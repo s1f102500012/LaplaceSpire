@@ -24,14 +24,6 @@
 - **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
 - **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
 
-### 伤害记录的追加顺序 damageHistory（机制）
-
-- **Rust 位置**：`sts2-kernel/src/commands/damage.rs`，转移部分先推入结果（`:684` 格挡前转移、`:770` Osty 等承伤），原目标最后推入（`:801`），再统一写进历史（`:804-822`）
-- **Rust 值**：怪物攻击同时打到玩家和 Osty 时，历史里先记 Osty、后记玩家
-- **原版值**：`CreatureCmd.Damage` 按 `DamageResults.AllResults()`（`DamageResults.cs:24-39`）的顺序追加：原目标、blockRedirect、preBlockRedirect、unblockedRedirect，即先记玩家
-- **影响判断**：大概率无影响。Rust 里读 `damage_history` 的地方都只查存在或计数（`cards/ironclad.rs:292/304`、`relics/batch_a_m.rs:2064`、`cards/colorless_special.rs:1231`、`cards/regent.rs:577`、`state.rs:6003`），没有按顺序取值；只有搜索的打包/哈希（`sts2-search/src/packer.rs:3171`）按序序列化。连走对拍里这一类从未引起实质发散，对拍器已把 `damageHistory` 按多重集比较（`sts2-cli/src/canonical.rs`）
-- **来源**：锁步对拍 2026-11-30（`m3-20` 的 `f04-s007`、`f04-s017`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
-
 ### 启迪 Enlightenment（卡牌）
 
 - **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:1030-1041`
@@ -105,3 +97,12 @@
 - **影响判断**：不确定。`damageHistory` 里读 dealer 的两处（`cards/colorless_special.rs:1231`、`cards/regent.rs:577`）都要求承伤者是敌人，玩家自伤条目本来不会被选中，所以历史这一层无影响（读码）；伤害结算过程中按来源分发的钩子（如 `AfterDamageGiven(dealer)`）拿到的来源也不同，没有逐个核对。连走对拍里有这一处差异的步：20 场 21 步、50 场 56 步，均未引起实质发散
 - **来源**：锁步对拍 2026-11-30（复现 `target/lockstep/m3-20/repro/damageHistory___.dealerCreatureHandle/f04-s007/`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
 - **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`colorless_special::on_turn_end_in_hand` 里 7 处自伤（坏运气 BadLuck、召唤 Beckon、灼伤 Burn/腐朽 Decay、感染 Infection、悔恨 Regret、毒素 Toxic、凋零 Wither）与附魔 Corrupted 的 OnPlay 自伤，来源都改成玩家；原版这 9 处都走 `CreatureCmd.Damage` 的 cardSource 重载。RoyalPoison 原版显式传 null，保持为空
+
+### 伤害记录的追加顺序 damageHistory（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/damage.rs`，转移部分先推入结果（`:684` 格挡前转移、`:770` Osty 等承伤），原目标最后推入（`:801`），再统一写进历史（`:804-822`）
+- **Rust 值**：怪物攻击同时打到玩家和 Osty 时，历史里先记 Osty、后记玩家
+- **原版值**：`CreatureCmd.Damage` 按 `DamageResults.AllResults()`（`DamageResults.cs:24-39`）的顺序追加：原目标、blockRedirect、preBlockRedirect、unblockedRedirect，即先记玩家
+- **影响判断**：大概率无影响。Rust 里读 `damage_history` 的地方都只查存在或计数（`cards/ironclad.rs:292/304`、`relics/batch_a_m.rs:2064`、`cards/colorless_special.rs:1231`、`cards/regent.rs:577`、`state.rs:6003`），没有按顺序取值；只有搜索的打包/哈希（`sts2-search/src/packer.rs:3171`）按序序列化。连走对拍里这一类从未引起实质发散，对拍器已把 `damageHistory` 按多重集比较（`sts2-cli/src/canonical.rs`）
+- **来源**：锁步对拍 2026-11-30（`m3-20` 的 `f04-s007`、`f04-s017`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`damage_single` 写历史时先记原目标（压入顺序里总在最后），其余转移条目保持原序；返回给调用方与后续钩子的结果顺序未改

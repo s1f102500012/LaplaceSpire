@@ -1306,3 +1306,59 @@ fn snap_auto_selects_sole_non_retain_card_and_skips_choice_when_osty_kills_last_
         .local_keywords
         .contains(CardKeywords::RETAIN));
 }
+
+// 原版 CreatureCmd.Damage 按 DamageResults.AllResults() 追加伤害记录：原目标、blockRedirect、
+// preBlockRedirect、unblockedRedirect。Osty 替玩家承伤时先记玩家、后记 Osty。
+#[test]
+fn damage_history_records_original_target_before_osty_redirect() {
+    let content = Sts2Content;
+    let (mut s, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    osty::summon(&mut s, &content, Dec::from_i32(10)).unwrap();
+    let pc = s.player.creature_handle;
+    let osty_h = s.osty_handle().unwrap();
+    s.invalidate_hook_cache();
+    let before = s.damage_history.len();
+    sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[pc],
+        Dec::from_i32(6),
+        sts2_types::ValueProp::MOVE,
+        Some(enemies[0]),
+        None,
+        None,
+    )
+    .unwrap();
+    let recv: Vec<_> = s.damage_history[before..]
+        .iter()
+        .map(|e| e.receiver_creature_handle)
+        .collect();
+    assert_eq!(recv, vec![pc, osty_h]);
+    assert!(s.damage_history[before..]
+        .iter()
+        .all(|e| e.original_target_creature_handle == pc));
+
+    // 边界：没有转移时只记一条
+    let before = s.damage_history.len();
+    sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[enemies[0]],
+        Dec::from_i32(3),
+        sts2_types::ValueProp::MOVE,
+        Some(pc),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(s.damage_history.len(), before + 1);
+    assert_eq!(s.damage_history[before].receiver_creature_handle, enemies[0]);
+}
