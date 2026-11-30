@@ -150,6 +150,11 @@ pub struct SearchPolicy {
     /// 「干净零代价」的胜利（零受伤、零药价、不可能回血或成长）仍是 T+1，与这个键无关。
     #[serde(default = "default_post_victory_extra_turns")]
     pub post_victory_extra_turns: i32,
+    /// 自适应分级追加级（第 4 级起，只在节点上限大于 15 万时存在）的触发口径。false（默认）：第 3 级
+    /// 跑过、且仍满足「还需要加宽」（沿用第 3 级阈值）才继续。true：不论前三级停在哪，只要预算有剩、
+    /// 当前最好还没达标（零掉血、零付费药、生命项无法再改进）就继续加宽。
+    #[serde(default)]
+    pub adaptive_extra_tiers_until_target: bool,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -331,6 +336,7 @@ impl Default for SearchPolicy {
             stop_at_acceptable_battle_hp_loss: true,
             defeat_rescue: true,
             post_victory_extra_turns: default_post_victory_extra_turns(),
+            adaptive_extra_tiers_until_target: false,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),
