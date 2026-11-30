@@ -2498,7 +2498,11 @@ pub fn monster_perform_move(
         if let Some(m) = &mut c.monster {
             m.performed_first_move = true;
             m.is_performing_move = false;
-            m.next_move_can_transition_away = true;
+            // 原版 MoveState.PerformMove 只把「刚执行的这个招式」记为已执行过；招式途中被 SetMoveImmediate
+            // 强制换成别的状态（如瀑布巨人死后换成必须先执行一次的 ABOUT_TO_BLOW）时，新状态能否离开由它自己决定
+            if m.current_state_id == move_id {
+                m.next_move_can_transition_away = true;
+            }
         }
     }
 

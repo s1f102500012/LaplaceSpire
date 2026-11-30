@@ -1052,3 +1052,33 @@ fn stunned_move_callbacks_end_to_end() {
         );
     }
 }
+
+#[test]
+fn waterfall_giant_dying_during_its_own_move_still_performs_about_to_blow_first() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        "WATERFALL_MIDMOVE",
+        GameMode::Standard,
+        0,
+        &[(MonsterId::WaterfallGiant, Some("slot_0"), FieldMap::new())],
+    );
+    let wg = enemies[0];
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    CombatEngine::end_player_turn(&mut state, &content).unwrap(); // PRESSURIZE
+    let next = |s: &BattleState| s.creature(wg).unwrap().monster.as_ref().unwrap().next_move_id.clone();
+    assert_eq!(next(&state).as_deref(), Some("STOMP_MOVE"));
+    // 巨人在自己的踩踏里被荆棘反伤打死：死亡钩子把招式强制换成 ABOUT_TO_BLOW（必须先执行一次）
+    let pc = state.player.creature_handle;
+    sts2_kernel::commands::power::apply(&mut state, &content, PowerId::ThornsPower, pc, Dec::from_i32(5), Some(pc), None)
+        .unwrap();
+    state.creature_mut(wg).unwrap().current_hp = 3;
+    state.invalidate_hook_cache();
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    assert_eq!(state.creature(wg).unwrap().current_hp, 999_999_999);
+    assert!(state.is_in_progress);
+    assert_eq!(next(&state).as_deref(), Some("ABOUT_TO_BLOW_MOVE"));
+    // 下一回合先执行 ABOUT_TO_BLOW（记下伤害、移除蒸汽喷发），之后才是 EXPLODE
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    assert!(!state.creature(wg).unwrap().powers.iter().any(|p| p.id == PowerId::SteamEruptionPower));
+    assert_eq!(next(&state).as_deref(), Some("EXPLODE_MOVE"));
+}
