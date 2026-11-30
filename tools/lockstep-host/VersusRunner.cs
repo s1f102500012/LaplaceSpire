@@ -1,0 +1,524 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using CombatSolver;
+using CombatSolver.HotKernel;
+using CombatSolver.HotSearch;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Players;
+
+namespace OfflineSearchHarness;
+
+/// <summary>
+/// 原版 C# 求解器 vs Rust 求解器：同一批真游戏根状态、同一时间预算与并行度，各自求解，再用同一个裁判打分。
+///
+/// - 根：<see cref="FuzzScenarioGenerator"/> + <see cref="RealCombatDriver.StartCombat"/>（与 --lockstep 同一批场景），
+///   开战后第一个玩家回合可操作时取根。真游戏不执行任何动作，三方面对的是同一个真实局面。
+/// - 设置：模组默认设置（<c>new SolverSettingsData()</c>，只改「最长求解秒数」= T 与并行度），不开无人测试会话，
+///   所以 <c>FixedSearchBudget=false</c>、无预算覆盖，与游戏内一致。
+/// - C#：照 <c>SolverController</c> 的做法 CaptureSearchPolicy → CombatRootSnapshot.Capture → HotSearchCoordinator.Solve。
+/// - Rust：照 <c>SolverController.PrepareInCombatRustKernel / TrySolveWithRustKernel</c> 的做法用
+///   <c>InCombatRustKernelPolicyMapper.TryBuildPolicy</c> 与抓取器构造 <c>RustKernelRequestDto</c>，
+///   用 <c>RustKernelAbi.JsonOptions</c> 序列化（同 Bridge），子进程 <c>sts2 solve-host</c> 调同一个求解入口，
+///   响应用 <c>RustKernelWireValidator.DeserializeAndValidateResponse</c> 解析，
+///   再用 <c>InCombatRustKernelResultMaterializer.TryMaterialize</c> 在 C# HotKernel 上回放验证（游戏内同一流程）。
+///   另外自己在 HotKernel 上逐动作回放一遍（不做终局一致性检查），给被拒绝的路线也拿到裁判结局。
+/// </summary>
+internal static class VersusRunner
+{
+    private sealed class Options
+    {
+        public int Fights = 50;
+        public int Seed = 4026;
+        public string Phase = "all";
+        public int MaxTurns = 30;
+        public int BudgetSeconds = 5;
+        public int Dop = 4;
+        public string Sts2 = "";
+        public string OutDir = Path.GetFullPath("versus-out");
+        public int BestBeam = 90;
+        public int BestNodes = 2_000_000;
+        public string Configs = "cs,rust-prod,rust-best";
+        public int? OnlyFight;
+    }
+
+    private static readonly JsonSerializerOptions LineJson = new() { WriteIndented = false };
+
+    public static int Run(string[] args)
+    {
+        Options o = new();
+        for (int i = 0; i < args.Length; i++)
+        {
+            string key = args[i];
+            string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{key} 缺少参数");
+            switch (key)
+            {
+                case "--fights": o.Fights = Math.Clamp(int.Parse(Next()), 1, 50); break;
+                case "--seed": o.Seed = int.Parse(Next()); break;
+                case "--phase": o.Phase = Next().ToLowerInvariant(); break;
+                case "--max-turns": o.MaxTurns = Math.Max(1, int.Parse(Next())); break;
+                case "--budget-s": o.BudgetSeconds = int.Parse(Next()); break;
+                case "--dop": o.Dop = int.Parse(Next()); break;
+                case "--sts2": o.Sts2 = Path.GetFullPath(Next()); break;
+                case "--out": o.OutDir = Path.GetFullPath(Next()); break;
+                case "--best-beam": o.BestBeam = int.Parse(Next()); break;
+                case "--best-nodes": o.BestNodes = int.Parse(Next()); break;
+                case "--configs": o.Configs = Next(); break;
+                case "--only-fight": o.OnlyFight = int.Parse(Next()); break;
+                default: throw new ArgumentException($"--versus 未知选项：{key}");
+            }
+        }
+        if (o.BudgetSeconds is < SolverSettings.MinimumMaxCombatSolveSeconds or > SolverSettings.MaximumMaxCombatSolveSeconds)
+            throw new ArgumentException("--budget-s 必须在 1..600（模组设置「最长求解秒数」的范围）");
+        if (!File.Exists(o.Sts2))
+            throw new FileNotFoundException($"找不到 sts2：{o.Sts2}（用 --sts2 指定）");
+        string[] configs = o.Configs.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string c in configs)
+        {
+            if (c is not ("cs" or "rust-prod" or "rust-best"))
+                throw new ArgumentException($"--configs 只认 cs,rust-prod,rust-best：{c}");
+        }
+
+        Directory.CreateDirectory(o.OutDir);
+        string work = Path.Combine(o.OutDir, "work");
+        Directory.CreateDirectory(work);
+
+        Console.WriteLine($"=== --versus (budget={o.BudgetSeconds}s, dop={o.Dop}, fights={o.Fights}, seed={o.Seed}, phase={o.Phase}, configs={o.Configs}, best=beam{o.BestBeam}/nodes{o.BestNodes}) ===");
+        Console.WriteLine($"sts2={o.Sts2} out={o.OutDir}");
+
+        HarnessLog.TraceInit = false;
+        HarnessLog.VerboseGameLog = false;
+        HarnessLog.Language = "eng";
+
+        MainLoopContext loop = new();
+        GameBootstrap.EnsureBootstrapped(loop);
+        InitModLogger(Path.Combine(o.OutDir, "logs"));
+        // 模组默认设置：只改「最长求解秒数」与并行度（玩家在设置面板里能改的两项）。
+        SolverSettings.ApplyForTesting(new SolverSettingsData
+        {
+            PerformanceMigrationVersion = SolverSettings.CurrentPerformanceMigrationVersion,
+            MaxCombatSolveSeconds = o.BudgetSeconds,
+            SearchMaxDegreeOfParallelism = o.Dop,
+            OnlineStatisticsEnabled = false,
+            SearchCompletionNotificationsEnabled = false,
+        });
+        SolverSettingsSnapshot s0 = SolverSettings.Capture();
+        Console.WriteLine($"settings: profile={s0.Profile} potion={s0.PotionPolicy} maxSolveS={s0.MaxCombatSolveSeconds} dop={s0.SearchMaxDegreeOfParallelism} adaptive={s0.AdaptiveEscalationEnabled} rust={s0.UseRustCombatKernel} acceptableLoss={s0.AcceptableBattleHpLoss} stopAtAcceptable={s0.StopAtAcceptableBattleHpLoss} fixedBudget={UnattendedTestRunner.FixedSearchBudget} budgetOverride={UnattendedTestRunner.SearchBudgetOverrideMilliseconds?.ToString() ?? "-"}");
+
+        List<FuzzScenarioSpec> scenarios = FuzzScenarioGenerator.Generate(o.Fights, o.Seed, o.Phase, o.MaxTurns);
+        Stopwatch total = Stopwatch.StartNew();
+        using StreamWriter results = new(Path.Combine(o.OutDir, "results.jsonl"), append: false, new UTF8Encoding(false));
+        try
+        {
+            for (int f = 0; f < scenarios.Count; f++)
+            {
+                if (o.OnlyFight is { } only && only != f)
+                    continue;
+                Dictionary<string, object?> row = RunFight(o, loop, scenarios[f], f, configs, work);
+                results.WriteLine(JsonSerializer.Serialize(row, LineJson));
+                results.Flush();
+                Console.WriteLine($"[versus] {f + 1}/{scenarios.Count} {scenarios[f].Tag} | {Brief(row)} | {total.Elapsed.TotalSeconds:F1}s");
+            }
+        }
+        finally
+        {
+            RealCombatDriver.CleanupActiveRun();
+        }
+        Console.WriteLine($"done in {total.Elapsed.TotalSeconds:F1}s");
+        return 0;
+    }
+
+    private static string Brief(Dictionary<string, object?> row)
+    {
+        var parts = new List<string>();
+        foreach (string k in new[] { "cs", "rust-prod", "rust-best" })
+        {
+            if (row.TryGetValue(k, out object? v) && v is Dictionary<string, object?> d)
+                parts.Add($"{k}:{d.GetValueOrDefault("judgeWon")}/{d.GetValueOrDefault("judgeHp")}/p{d.GetValueOrDefault("judgePotions")}/{d.GetValueOrDefault("status")}/{d.GetValueOrDefault("searchMs")}ms");
+        }
+        if (row.TryGetValue("error", out object? e) && e != null)
+            parts.Add($"error={e}");
+        return string.Join(" ", parts);
+    }
+
+    private static void Trace(string what)
+    {
+        if (Environment.GetEnvironmentVariable("VERSUS_TRACE") == "1")
+            Console.Error.WriteLine($"[trace] {what}");
+    }
+
+    private static void InitModLogger(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        PropertyInfo prop = typeof(Entry).GetProperty("Logger", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        prop.GetSetMethod(nonPublic: true)!.Invoke(null, [new CombatSolverLog(dir)]);
+    }
+
+    // ---------------- 单场 ----------------
+
+    private static Dictionary<string, object?> RunFight(Options o, MainLoopContext loop, FuzzScenarioSpec spec, int fightIdx, string[] configs, string work)
+    {
+        var row = new Dictionary<string, object?>
+        {
+            ["fight"] = fightIdx,
+            ["tag"] = spec.Tag,
+            ["character"] = spec.Setup.CharacterId,
+            ["encounter"] = spec.Setup.EncounterId,
+            ["budgetS"] = o.BudgetSeconds,
+            ["dop"] = o.Dop,
+        };
+        try
+        {
+            BattleDamageTracker.Reset();
+            CombatState combat = RealCombatDriver.StartCombat(loop, spec.Setup);
+            if (RealCombatDriver.GetLiveOutcome(combat) != HotCombatOutcome.Ongoing)
+            {
+                row["error"] = "开局即结束";
+                return row;
+            }
+            Trace("started");
+            Player player = LocalContext.GetMe(combat)!;
+            BattleDamageSnapshot damage = BattleDamageTracker.Observe(combat);
+            Trace("damage");
+            SolverSettingsSnapshot settings = SolverSettings.Capture();
+            SolverTheftPolicy? theft = SolverController.ResolveTheftPolicy(combat);
+            SearchPolicySnapshot policy = SolverController.CaptureSearchPolicy(settings, combat, includeTurnSetup: false, theftPolicy: theft);
+            Trace("policy");
+            CombatRootSnapshot root0 = CombatRootSnapshot.Capture(combat, settings.PredictPotionReward, settings.PotionThresholds);
+            Trace("root");
+            CombatHotState rs = root0.HotRoot.RootState;
+            row["startHp"] = rs.Player.CurrentHp;
+            row["startMaxHp"] = rs.Player.MaxHp;
+            row["startPotions"] = CountPotions(in rs);
+            row["roomType"] = root0.EncounterRoomType?.ToString();
+            row["theftPolicy"] = theft?.ToString();
+
+            // ---- Rust 请求：照 SolverController.PrepareInCombatRustKernel / TrySolveWithRustKernel ----
+            RustKernelRequestDto? reqProd = null;
+            // 游戏内在建请求前先做 InCombatRustKernelEligibility.AssessHostEligibility。离线宿主里调它会段错误
+            // （实测退出码 139，推断是 RitsuLib 的 GetMaxHandSize 或 ReleaseInfoManager 走到了 Godot 原生调用），
+            // 所以这里跳过准入检查：本该被排除、在游戏里直接用 C# 的场次，这里照样交给 Rust。
+            row["rustEligibilityChecked"] = false;
+            Trace("eligibility");
+            var effectivePotions = InCombatRustKernelPolicyMapper.CaptureEffectivePotions(player);
+            if (InCombatRustKernelPolicyMapper.TryBuildPolicy(
+                    SolverSettings.Current, settings, policy, effectivePotions, damage.PotionsUsedSoFar,
+                    out RustKernelPolicyDto? policyDto, out int budgetMs, out string? unsupported)
+                && policyDto is not null)
+            {
+                (RustKernelLiveStateDto live, int priorLoss) = InCombatLiveStateCapturer.Capture(combat, damage);
+                InCombatRustHostMetadata meta = InCombatLiveStateCapturer.CaptureHostMetadata(combat, root0.HotRoot.Rules.InitialEncounterMonsterCount);
+                int overallTimeoutMs = Math.Clamp(budgetMs + 5_000, 5_000, 620_000);
+                reqProd = new RustKernelRequestDto(
+                    AbiVersion: RustKernelAbi.Version,
+                    RequestId: $"versus-f{fightIdx:D2}-{Guid.NewGuid():N}",
+                    LiveState: live,
+                    CharacterId: meta.CharacterId,
+                    Ascension: meta.Ascension,
+                    GameMode: meta.GameMode,
+                    DominionId: meta.DominionId,
+                    RunModelIds: meta.RunModelIds,
+                    EncounterIsWeak: meta.EncounterIsWeak,
+                    InitialEncounterMonsterCount: meta.InitialEncounterMonsterCount,
+                    TotalFloor: meta.TotalFloor,
+                    ActIndex: meta.ActIndex,
+                    MapCol: meta.MapCol,
+                    MapRow: meta.MapRow,
+                    PriorBattleHpLost: priorLoss,
+                    SearchBudgetMilliseconds: budgetMs,
+                    OverallTimeoutMilliseconds: overallTimeoutMs,
+                    MaxDegreeOfParallelism: policy.MaxDegreeOfParallelism,
+                    Policy: policyDto,
+                    PotionRewardReplacementHpCredit: policy.PredictPotionReward ? root0.PotionRewardOutlook.ReplacementHpCredit : 0,
+                    IsNonFinalAct3Boss: root0.EncounterRoomType == MegaCrit.Sts2.Core.Rooms.RoomType.Boss
+                        && meta.ActIndex >= 2
+                        && root0.BossHpRelief == BossHpRelief.None,
+                    InitialBrightestFlameMaxHpSpent: root0.InitialBrightestFlameMaxHpSpent,
+                    HasMurderousModifier: meta.HasMurderousModifier);
+                row["rustBudgetMs"] = budgetMs;
+                if (fightIdx == 0 || o.OnlyFight != null)
+                    File.WriteAllText(Path.Combine(o.OutDir, $"policy-prod-f{fightIdx:D2}.json"), JsonSerializer.Serialize(policyDto, RustKernelAbi.JsonOptions));
+            }
+            else
+            {
+                row["rustPolicyUnsupported"] = unsupported;
+            }
+
+            Trace("rustreq");
+            // 交替先后：偶数场按 configs 顺序，奇数场倒序。
+            IEnumerable<string> order = fightIdx % 2 == 0 ? configs : configs.Reverse();
+            row["order"] = string.Join(",", order);
+            foreach (string cfg in order)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                row[cfg] = cfg switch
+                {
+                    "cs" => SolveCSharp(o, combat, settings, theft, damage),
+                    "rust-prod" => reqProd is null ? new Dictionary<string, object?> { ["status"] = "no_request" }
+                        : SolveRust(o, combat, settings, theft, damage, reqProd, work, cfg),
+                    "rust-best" => reqProd is null ? new Dictionary<string, object?> { ["status"] = "no_request" }
+                        : SolveRust(o, combat, settings, theft, damage,
+                            reqProd with { Policy = reqProd.Policy with { BeamWidth = o.BestBeam, MaxExpandedNodes = o.BestNodes } },
+                            work, cfg),
+                    _ => throw new InvalidOperationException(cfg),
+                };
+            }
+        }
+        catch (Exception ex)
+        {
+            Exception r = ex;
+            while (r is TargetInvocationException or AggregateException && r.InnerException != null)
+                r = r.InnerException;
+            row["error"] = $"{r.GetType().Name}: {r.Message}";
+        }
+        finally
+        {
+            RealCombatDriver.CleanupActiveRun();
+            BattleDamageTracker.Reset();
+        }
+        return row;
+    }
+
+    /// <summary>每个求解各自重新抓根（真游戏没动过，局面相同），避免求解器改动共享的根对象。</summary>
+    private static (CombatRootSnapshot Root, SolverDisplayNames Names, SearchPolicySnapshot Policy) FreshRoot(
+        CombatState combat, SolverSettingsSnapshot settings, SolverTheftPolicy? theft)
+    {
+        SearchPolicySnapshot policy = SolverController.CaptureSearchPolicy(settings, combat, includeTurnSetup: false, theftPolicy: theft);
+        CombatRootSnapshot root = CombatRootSnapshot.Capture(combat, settings.PredictPotionReward, settings.PotionThresholds);
+        return (root, SolverDisplayNames.Capture(combat), policy);
+    }
+
+    private static Dictionary<string, object?> SolveCSharp(Options o, CombatState combat, SolverSettingsSnapshot settings, SolverTheftPolicy? theft, BattleDamageSnapshot damage)
+    {
+        var d = new Dictionary<string, object?>();
+        (CombatRootSnapshot root, SolverDisplayNames names, SearchPolicySnapshot policy) = FreshRoot(combat, settings, theft);
+        Stopwatch sw = Stopwatch.StartNew();
+        SolverResult res;
+        try
+        {
+            res = HotSearchCoordinator.Solve(root, names, damage, policy, CancellationToken.None, null);
+        }
+        catch (Exception ex)
+        {
+            d["status"] = "error";
+            d["error"] = $"{ex.GetType().Name}: {ex.Message}";
+            d["wallMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 1);
+            return d;
+        }
+        sw.Stop();
+        d["status"] = "ok";
+        d["wallMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 1);
+        d["searchMs"] = Math.Round(res.TotalSearchElapsed > TimeSpan.Zero ? res.TotalSearchElapsed.TotalMilliseconds : res.Elapsed.TotalMilliseconds, 1);
+        d["elapsedMs"] = Math.Round(res.Elapsed.TotalMilliseconds, 1);
+        d["nodes"] = res.TotalExpandedNodes > 0 ? res.TotalExpandedNodes : res.ExpandedNodes;
+        d["escalationStage"] = res.EscalationStage;
+        d["limitReason"] = res.RequestBudget?.LimitReason.ToString();
+        d["budgetLimitMs"] = res.RequestBudget?.TimeLimitMilliseconds;
+        d["budgetElapsedMs"] = res.RequestBudget?.ElapsedMilliseconds;
+        d["nodeLimit"] = res.RequestBudget?.NodeLimit;
+        FillJudgeFromResult(d, res);
+        return d;
+    }
+
+    private static void FillJudgeFromResult(Dictionary<string, object?> d, SolverResult res)
+    {
+        SolverSnapshot s = res.Snapshot;
+        d["judgeWon"] = s.AllEnemiesDead && !s.PlayerDead;
+        d["judgeDead"] = s.PlayerDead;
+        d["judgeHp"] = s.PlayerHp;
+        d["judgePotions"] = res.PotionCount;
+        d["judgeActions"] = res.BestNode.Actions.Count;
+        d["judgeTurn"] = s.Turn;
+        d["combatEndedTurn"] = res.CombatEndedTurn;
+        d["boundary"] = s.BoundaryReason.ToString();
+        d["searchedTurns"] = res.SearchedTurns;
+    }
+
+    private static Dictionary<string, object?> SolveRust(Options o, CombatState combat, SolverSettingsSnapshot settings, SolverTheftPolicy? theft,
+        BattleDamageSnapshot damage, RustKernelRequestDto request, string work, string cfg)
+    {
+        var d = new Dictionary<string, object?>();
+        (CombatRootSnapshot root, SolverDisplayNames names, SearchPolicySnapshot policy) = FreshRoot(combat, settings, theft);
+        RustKernelWireValidator.ValidatePolicy(request.Policy);
+        string reqPath = Path.Combine(work, $"req-{cfg}.json");
+        string respPath = Path.Combine(work, $"resp-{cfg}.json");
+        File.WriteAllBytes(reqPath, JsonSerializer.SerializeToUtf8Bytes(request, RustKernelAbi.JsonOptions));
+        if (File.Exists(respPath))
+            File.Delete(respPath);
+
+        var psi = new ProcessStartInfo(o.Sts2)
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        psi.ArgumentList.Add("solve-host");
+        psi.ArgumentList.Add(reqPath);
+        psi.ArgumentList.Add("-o");
+        psi.ArgumentList.Add(respPath);
+        Stopwatch sw = Stopwatch.StartNew();
+        using Process p = Process.Start(psi)!;
+        Task<string> so = p.StandardOutput.ReadToEndAsync();
+        Task<string> se = p.StandardError.ReadToEndAsync();
+        p.WaitForExit();
+        sw.Stop();
+        string stderr = se.Result;
+        _ = so.Result;
+        d["processWallMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 1);
+        var m = System.Text.RegularExpressions.Regex.Match(stderr, @"solve_wall_ms=([0-9.]+)");
+        d["solveWallMs"] = m.Success ? double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
+        if (p.ExitCode != 0 || !File.Exists(respPath))
+        {
+            d["status"] = "process_error";
+            d["error"] = $"exit={p.ExitCode} {stderr.Trim()}";
+            return d;
+        }
+
+        RustKernelResponseDto resp;
+        try
+        {
+            resp = RustKernelWireValidator.DeserializeAndValidateResponse(File.ReadAllBytes(respPath));
+        }
+        catch (Exception ex)
+        {
+            d["status"] = "bridge_error";
+            d["error"] = $"{ex.GetType().Name}: {ex.Message}";
+            return d;
+        }
+        d["outcome"] = resp.Outcome;
+        d["totalElapsedMs"] = Math.Round(resp.TotalElapsedMilliseconds, 1);
+        d["dopEffective"] = resp.EffectiveDegreeOfParallelism;
+        if (resp.Outcome != "Succeeded" || resp.Result is null)
+        {
+            d["status"] = "rust_failed";
+            d["failureCode"] = resp.FailureCode ?? $"rust_kernel_{resp.Outcome.ToLowerInvariant()}";
+            d["error"] = resp.Error;
+            return d;
+        }
+        RustKernelResultDto r = resp.Result;
+        d["searchMs"] = Math.Round(r.SearchElapsedMilliseconds, 1);
+        d["nodes"] = r.ExpandedNodes;
+        d["claimWon"] = r.Terminal.AllEnemiesDead && !r.Terminal.PlayerDead;
+        d["claimDead"] = r.Terminal.PlayerDead;
+        d["claimHp"] = r.Terminal.PlayerHp;
+        d["claimPotions"] = r.PotionUses.Count;
+        d["claimActions"] = r.Actions.Count;
+        d["claimTurn"] = r.Terminal.Turn;
+        d["claimBoundary"] = r.Terminal.SearchBoundary;
+        d["claimConfidence"] = r.Terminal.Confidence;
+
+        // 裁判 1：游戏内同一流程，Materializer 回放验证并物化。
+        bool ok;
+        SolverResult? mat = null;
+        string? failCode = null, failDetail = null;
+        try
+        {
+            ok = InCombatRustKernelResultMaterializer.TryMaterialize(
+                root, names, damage, policy, r, resp.EffectiveDegreeOfParallelism,
+                TimeSpan.FromMilliseconds(resp.TotalElapsedMilliseconds), out mat, out failCode, out failDetail);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ok = false;
+            failCode = "rust_kernel_materialize_error";
+            failDetail = ex.GetBaseException().Message;
+        }
+        if (ok && mat is not null)
+        {
+            d["status"] = "ok";
+            FillJudgeFromResult(d, mat);
+        }
+        else
+        {
+            d["status"] = "rejected";
+            d["rejectCode"] = failCode ?? "rust_kernel_replay_mismatch";
+            d["rejectDetail"] = failDetail;
+        }
+
+        // 裁判 2：自己逐动作回放（与 Materializer 前半段同一套动作/选牌解析，但不做终局一致性检查）。
+        (CombatRootSnapshot root2, _, _) = FreshRoot(combat, settings, theft);
+        ReplayOutcome rep = JudgeReplay(root2, r);
+        d["replayOk"] = rep.Ok;
+        d["replayFail"] = rep.Fail;
+        d["replayStep"] = rep.FailStep;
+        d["replayWon"] = rep.Won;
+        d["replayDead"] = rep.Dead;
+        d["replayHp"] = rep.Hp;
+        d["replayPotions"] = rep.Potions;
+        d["replayTurn"] = rep.Turn;
+        return d;
+    }
+
+    private sealed record ReplayOutcome(bool Ok, string? Fail, int? FailStep, bool Won, bool Dead, int Hp, int Potions, int Turn);
+
+    private static readonly MethodInfo ResolveActionMi = typeof(InCombatRustKernelResultMaterializer)
+        .GetMethod("TryResolveHotAction", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new MissingMethodException("InCombatRustKernelResultMaterializer.TryResolveHotAction");
+    private static readonly MethodInfo ResolveChoicesMi = typeof(InCombatRustKernelResultMaterializer)
+        .GetMethod("TryResolveStepChoices", BindingFlags.Static | BindingFlags.NonPublic)
+        ?? throw new MissingMethodException("InCombatRustKernelResultMaterializer.TryResolveStepChoices");
+
+    /// <summary>
+    /// 在 C# HotKernel 上逐动作回放 Rust 路线，拿到裁判自己的结局。动作与选牌的解析借用 Materializer 的私有方法（反射），
+    /// 规范化与执行步骤与 Materializer 的回放循环相同；不做逐步击杀核对和终局一致性检查，也不检查药水策略。
+    /// 用药瓶数 = max(UsePotion 条数, 开战与终局药水栏的净减少数)（REFERENCE 文档口径）。
+    /// </summary>
+    private static ReplayOutcome JudgeReplay(CombatRootSnapshot root, RustKernelResultDto r)
+    {
+        HotRootBundle bundle = root.HotRoot;
+        HotRules rules = bundle.Rules;
+        CombatHotState state = bundle.RootState;
+        HotColdSidecar? cold = bundle.RootCold;
+        HotExecScratch scratch = new();
+        HotExecScratch probe = new();
+        int startPotions = CountPotions(in state);
+        int usePotion = 0;
+        for (int i = 0; i < r.Actions.Count; i++)
+        {
+            RustKernelActionTraceDto trace = r.Actions[i];
+            HotStatePacker.CanonicalizeForPack(ref state, ref cold);
+            HotParallelExpander.AssignDeterministicCardUids(ref state);
+            if (state.TerminalOutcome != HotCombatOutcome.Ongoing)
+                return Done(false, "replay_after_terminal", i);
+            object?[] a1 = [state, cold, rules, trace, i, null, null];
+            if (!(bool)ResolveActionMi.Invoke(null, a1)!)
+                return Done(false, $"replay_action_illegal: {a1[6]}", i);
+            HotAction act = (HotAction)a1[5]!;
+            object?[] a2 = [state, cold, rules, probe, act, trace.Choices, i, null, null];
+            if (!(bool)ResolveChoicesMi.Invoke(null, a2)!)
+                return Done(false, $"replay_choice_mismatch: {a2[8]}", i);
+            HotChoiceSelection[] choices = (HotChoiceSelection[])a2[7]!;
+            if (act.Kind == HotActionKind.UsePotion)
+                usePotion++;
+            HotStepResult step = HotCombatEngine.Step(ref state, ref cold, rules, scratch, act, choices);
+            if (!step.Executed || step.NeedsChoice)
+                return Done(false, $"replay_step_failed executed={step.Executed} needsChoice={step.NeedsChoice}", i);
+        }
+        return Done(true, null, null);
+
+        ReplayOutcome Done(bool ok, string? fail, int? at)
+        {
+            bool dead = state.TerminalOutcome is HotCombatOutcome.Defeat or HotCombatOutcome.EventDefeat || state.Player.CurrentHp <= 0;
+            bool won = state.TerminalOutcome == HotCombatOutcome.Victory && !dead;
+            int potions = Math.Max(usePotion, startPotions - CountPotions(in state));
+            return new ReplayOutcome(ok, fail, at, won, dead, state.Player.CurrentHp, potions, state.PlayerTurnNumber);
+        }
+    }
+
+    private static int CountPotions(in CombatHotState s)
+    {
+        int n = 0;
+        int slots = Math.Min((int)s.PotionSlotCount, HotLimits.MaxPotions);
+        for (int i = 0; i < slots; i++)
+        {
+            if (s.Potions[i] != 0)
+                n++;
+        }
+        return n;
+    }
+}

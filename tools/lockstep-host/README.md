@@ -117,6 +117,32 @@ tools/lockstep-host/run.sh fr-fight-20 --lockstep --fights 20 --seed 4026 --max-
 
 结果见 `docs/LOCKSTEP-FREERUN-2026-11-30.md`。
 
+## 求解器对比（`--versus`）
+
+同一批真游戏根（与 `--lockstep` 同一套场景，开战后第一个玩家回合取根），在模组默认设置下（只改「最长求解秒数」= T 与并行度）分别跑 C# `HotSearchCoordinator.Solve` 和 Rust 求解入口（子进程 `sts2 solve-host`，请求照 `SolverController` 用 `InCombatRustKernelPolicyMapper` + 抓取器构造），Rust 路线用 `InCombatRustKernelResultMaterializer` 在 C# HotKernel 上回放验证。设计、近似与结果见 `docs/VERSUS-2026-11-30.md`。
+
+```bash
+tools/lockstep-host/run.sh versus-t5 --versus --sts2 $PWD/target/release/sts2 --budget-s 5 --dop 4 --fights 50 --seed 4026 --out $PWD/target/lockstep/versus-t5
+```
+
+```bash
+python3 tools/lockstep-host/versus_report.py target/lockstep/versus-t5/results.jsonl --json target/versus/summary.json
+```
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| `--budget-s T` | 5 | 模组设置「最长求解秒数」（1..600），C# 与 Rust 的时间预算都由它决定 |
+| `--dop N` | 4 | 模组设置的并行度 |
+| `--configs` | `cs,rust-prod,rust-best` | 要跑的配置；`rust-best` = 生产请求上改 `beamWidth`/`maxExpandedNodes` |
+| `--best-beam W` / `--best-nodes N` | 90 / 2000000 | `rust-best` 的两个值（POLICY-LAB 的最佳） |
+| `--fights` `--seed` `--phase` `--max-turns` | 50 / 4026 / all / 30 | 同 `--lockstep` |
+| `--only-fight I` | 无 | 只跑第 I 场（取证用，另存该场的生产策略） |
+
+产物：`results.jsonl` 每场一行（开战生命/药水、各配置的状态、耗时、节点、裁判结局 `judge*`、Rust 自称结局 `claim*`、自回放结局 `replay*`、拒绝原因），`policy-prod-f00.json` 是第 0 场的生产策略，`work/` 是最近一次的请求与响应，`logs/` 是模组日志。
+
+- 离线宿主里不能调 `InCombatRustKernelEligibility.AssessHostEligibility`（段错误），所以没做游戏内的准入检查。
+- 设环境变量 `VERSUS_TRACE=1` 会在标准错误打印每场的进度点（定位崩溃用）。
+
 ## 动作与选牌怎么映射
 
 - 出牌：牌柄取 R_k（逐步模式下就是 S_k）的 `player.handHandles[手牌下标]`。抓取器按 `pcs.Hand.Cards` 的顺序列手牌，和真游戏执行时用的下标同源；映射后还会核对牌 ID。目标柄按 `combatId` 在 S_k 的 `creatures` 里查。
