@@ -1905,6 +1905,11 @@ fn prepare_staged_candidate(
         root_baseline,
     );
 
+    let trace_hash = if crate::ref_trace::enabled() {
+        Some(hash_canonical_key(&scratch.state))
+    } else {
+        None
+    };
     if !is_terminal
         && policy.accelerations.enable_closure_pruning
         && frozen_incumbent.is_pruned(
@@ -1925,11 +1930,17 @@ fn prepare_staged_candidate(
         )
     {
         scratch.incumbent_pruned += 1;
+        if let Some(h) = trace_hash {
+            crate::ref_trace::record_stage(h, "incumbentPruned");
+        }
         return None;
     }
 
-    let state_hash = hash_canonical_key(&scratch.state);
+    let state_hash = trace_hash.unwrap_or_else(|| hash_canonical_key(&scratch.state));
     if check_local_choice_tt && !scratch.try_insert_local_choice_tt(state_hash) {
+        if trace_hash.is_some() {
+            crate::ref_trace::record_stage(state_hash, "localChoiceDup");
+        }
         return None;
     }
     if !is_terminal {
@@ -1977,8 +1988,24 @@ fn prepare_staged_candidate(
         tt_score,
     );
 
+    if trace_hash.is_some() {
+        if let Some(p) = crate::ref_trace::lookup(state_hash) {
+            crate::ref_trace::record(
+                p,
+                crate::ref_trace::RefEvent {
+                    stage: if is_terminal { "genTerminal" } else { "gen" },
+                    beam_rank_score: Some(tt_score),
+                    potion_count: Some(u32::from(potion_count)),
+                    ..Default::default()
+                },
+            );
+        }
+    }
     if !is_terminal && tt.probe_dominated(state_hash, &label) {
         scratch.tt_probe_pruned += 1;
+        if trace_hash.is_some() {
+            crate::ref_trace::record_stage(state_hash, "ttDominated");
+        }
         return None;
     }
 
@@ -3862,6 +3889,13 @@ fn execute_action_from_parent(
         return;
     }
 
+    // 参照路线诊断：父节点在参照上时，记下这个动作的去向（出错、要选择、或子状态哈希），
+    // 用来区分「动作没生成」与「生成了但子状态与参照不同」。
+    let trace_parent = if crate::ref_trace::enabled() {
+        crate::ref_trace::lookup(hash_canonical_key(parent_state))
+    } else {
+        None
+    };
     let mut empty_q: SmallVec<[Vec<usize>; 2]> = SmallVec::new();
     scratch.transitions += 1;
     let outcome = match task.spec {
@@ -3891,6 +3925,29 @@ fn execute_action_from_parent(
         ActionSpec::EndTurn => CombatEngine::end_player_turn(&mut scratch.state, content),
     };
 
+    if let Some(p) = trace_parent {
+        let what = match task.spec {
+            ActionSpec::PlayCard { card_handle, target_handle, .. } => {
+                format!("出牌#{}{}", card_handle.0, target_handle.map(|t| format!("→{}", t.0)).unwrap_or_default())
+            }
+            ActionSpec::UsePotion { potion_slot, potion_id, .. } => format!("药水{potion_id:?}(栏{potion_slot})"),
+            ActionSpec::EndTurn => "结束回合".to_owned(),
+            ActionSpec::TurnSetup => "回合开始选择".to_owned(),
+        };
+        let result = match &outcome {
+            Err(err) => format!("出错: {err}"),
+            Ok(StepOutcome::NeedsChoice(_)) => "需要选择".to_owned(),
+            Ok(_) => format!("子状态 {:032x}", hash_canonical_key(&scratch.state).0),
+        };
+        crate::ref_trace::record(
+            p,
+            crate::ref_trace::RefEvent {
+                stage: "child",
+                note: Some(format!("{what}: {result}")),
+                ..Default::default()
+            },
+        );
+    }
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(err) => {
@@ -4967,6 +5024,81 @@ fn run_beam_pass_with_resources(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// 参照路线诊断：束截断前后，对输入里属于参照路线的候选记一条「保留 / 丢弃」事件。
+#[allow(clippy::too_many_arguments)]
+fn trace_prune<S: PruneSource>(
+    source: &S,
+    inputs: &[NodeId],
+    kept: &[NodeId],
+    hash_of: impl Fn(NodeId) -> StateHash,
+    use_rollout_scores: bool,
+    stage: &'static str,
+    width: usize,
+    arena: Option<&NodeArena>,
+) {
+    if !crate::ref_trace::enabled() || inputs.is_empty() {
+        return;
+    }
+    let refs: SmallVec<[(NodeId, crate::ref_trace::RefPoint); 4]> = inputs
+        .iter()
+        .filter_map(|&id| crate::ref_trace::lookup(hash_of(id)).map(|p| (id, p)))
+        .collect();
+    if refs.is_empty() {
+        return;
+    }
+    let kept_set: std::collections::HashSet<u32> = kept.iter().map(|n| n.0).collect();
+    let score = |id: NodeId| source.beam_score(id, use_rollout_scores);
+    let mut best: Option<(f64, NodeId)> = None;
+    let mut cutoff: Option<(f64, NodeId)> = None;
+    for &id in kept {
+        let sc = score(id);
+        if best.is_none_or(|(b, _)| sc > b) {
+            best = Some((sc, id));
+        }
+        if cutoff.is_none_or(|(c, _)| sc < c) {
+            cutoff = Some((sc, id));
+        }
+    }
+    let actions_json = |id: NodeId| -> Option<serde_json::Value> {
+        arena.and_then(|a| serde_json::to_value(a.reconstruct_actions(id)).ok())
+    };
+    for (id, p) in refs {
+        let sc = score(id);
+        let higher = inputs.iter().filter(|&&o| score(o) > sc).count();
+        let (brs, rs) = match arena {
+            Some(a) => {
+                let n = a.get(id);
+                (
+                    Some(n.beam_rank_score_or_base()),
+                    n.has_rollout_score().then_some(n.rollout_score),
+                )
+            }
+            None => (Some(source.beam_score(id, false)), None),
+        };
+        let is_kept = kept_set.contains(&id.0);
+        crate::ref_trace::record(
+            p,
+            crate::ref_trace::RefEvent {
+                stage,
+                kept: Some(is_kept),
+                rank: Some(higher as u32 + 1),
+                total: Some(inputs.len() as u32),
+                width: Some(width as u32),
+                kept_count: Some(kept.len() as u32),
+                score: Some(sc),
+                beam_rank_score: brs,
+                rollout_score: rs,
+                cutoff: cutoff.map(|c| c.0),
+                best: best.map(|b| b.0),
+                best_actions: if is_kept { None } else { best.and_then(|b| actions_json(b.1)) },
+                cutoff_actions: if is_kept { None } else { cutoff.and_then(|c| actions_json(c.1)) },
+                potion_count: Some(u32::from(source.potion_count(id))),
+                ..Default::default()
+            },
+        );
+    }
+}
+
 fn run_beam_pass_with_resources_inner(
     root: &BattleState,
     content: &(dyn ContentDispatcher + Sync),
@@ -4984,6 +5116,25 @@ fn run_beam_pass_with_resources_inner(
     resources: &mut PassResources,
 ) -> Result<BeamRunOutput, KernelError> {
     let started = Instant::now();
+    if crate::ref_trace::enabled() {
+        crate::ref_trace::begin_pass(&format!(
+            "W{}{}{:?}{}{}{}",
+            profile.beam_width,
+            if options.allow_paid_optional_potions { "/付费药/" } else { "/无付费药/" },
+            options.eval_mode,
+            fixed_prefix.map_or(String::new(), |p| format!("/前缀{}", p.len())),
+            if options.early_turn_scout_depth > 0 {
+                format!("/早期侦察{}", options.early_turn_scout_depth)
+            } else {
+                String::new()
+            },
+            if options.boss_tempo_scout_turns > 0 {
+                format!("/首领节奏{}", options.boss_tempo_scout_turns)
+            } else {
+                String::new()
+            },
+        ));
+    }
     // 波次内的工作线程也要守时限：到点后不再展开剩余的父节点，主循环随后以 TimeLimit 结束
     let time_watchdog = TimeWatchdog::start(started, profile.soft_time_budget_ms);
     let root_baseline = RootEvalBaseline::from_state_with_policy(root, content, policy);
@@ -5605,6 +5756,15 @@ fn run_beam_pass_with_resources_inner(
                                 );
                                 prev_sort_key = Some(cand.sort_key);
                             }
+                            if !is_terminal
+                                && tt_accepted_epoch[sort_idx] != epoch
+                                && crate::ref_trace::enabled()
+                            {
+                                crate::ref_trace::record_stage(
+                                    wo.candidates[c_idx].state_hash,
+                                    "ttReject",
+                                );
+                            }
                             if is_terminal || tt_accepted_epoch[sort_idx] == epoch {
                                 if fmeta.flags == 0 {
                                     if let Some(buf) = defer_mid_turn.as_deref_mut() {
@@ -5686,7 +5846,12 @@ fn run_beam_pass_with_resources_inner(
                     for (sort_idx, &(w_idx, c_idx)) in tt_flat_refs.iter().enumerate() {
                         let wo = &scratches[w_idx];
                         let cand = &wo.candidates[c_idx];
-                        if cand.is_terminal || flags_slice[sort_idx].load(Ordering::Relaxed) != 0 {
+                        let accepted =
+                            cand.is_terminal || flags_slice[sort_idx].load(Ordering::Relaxed) != 0;
+                        if !accepted && crate::ref_trace::enabled() {
+                            crate::ref_trace::record_stage(cand.state_hash, "ttReject");
+                        }
+                        if accepted {
                             commit_one_accepted(
                                 w_idx,
                                 c_idx,
@@ -5749,7 +5914,11 @@ fn run_beam_pass_with_resources_inner(
                             );
                             prev_sort_key = Some(cand.sort_key);
                         }
-                        if is_terminal || tt.try_insert_single(cand.state_hash, cand.label) {
+                        let accepted = is_terminal || tt.try_insert_single(cand.state_hash, cand.label);
+                        if !accepted && crate::ref_trace::enabled() {
+                            crate::ref_trace::record_stage(cand.state_hash, "ttReject");
+                        }
+                        if accepted {
                             if fmeta.flags == 0 {
                                 if let Some(buf) = defer_mid_turn.as_deref_mut() {
                                     buf.push(AcceptedMidTurn {
@@ -5805,7 +5974,12 @@ fn run_beam_pass_with_resources_inner(
                 for &(w_idx, c_idx, _) in sort_list.iter() {
                     let wo = &scratches[w_idx];
                     let cand = &wo.candidates[c_idx];
-                    if cand.is_terminal || tt.try_insert_single(cand.state_hash, cand.label) {
+                    let accepted =
+                        cand.is_terminal || tt.try_insert_single(cand.state_hash, cand.label);
+                    if !accepted && crate::ref_trace::enabled() {
+                        crate::ref_trace::record_stage(cand.state_hash, "ttReject");
+                    }
+                    if accepted {
                         commit_one_accepted(
                             w_idx,
                             c_idx,
@@ -6155,6 +6329,19 @@ fn run_beam_pass_with_resources_inner(
                 &mut current_turn_frontier,
                 prune_scratch,
             );
+            if crate::ref_trace::enabled() {
+                let a: &NodeArena = &*arena;
+                trace_prune(
+                    a,
+                    &next_step_candidates,
+                    &current_turn_frontier,
+                    |id| a.get(id).state_hash,
+                    use_setup_rollout,
+                    "pruneSetup",
+                    beam_width,
+                    Some(a),
+                );
+            }
         }
     }
 
@@ -6257,6 +6444,27 @@ fn run_beam_pass_with_resources_inner(
             let parent_slice = &active_frontier[..wave_count];
             expanded_nodes += wave_count;
             expanded_this_turn += wave_count;
+            if crate::ref_trace::enabled() {
+                crate::ref_trace::set_layer(turn_layer, _action_depth as i32);
+                for &pid in parent_slice {
+                    if let Some(p) = crate::ref_trace::lookup(arena.get(pid).state_hash) {
+                        crate::ref_trace::record(
+                            p,
+                            crate::ref_trace::RefEvent {
+                                stage: "expand",
+                                best_actions: serde_json::to_value(arena.reconstruct_actions(pid))
+                                    .ok(),
+                                ..Default::default()
+                            },
+                        );
+                    }
+                }
+                if wave_count < active_frontier.len() {
+                    for &pid in &active_frontier[wave_count..] {
+                        crate::ref_trace::record_stage(arena.get(pid).state_hash, "notExpandedBudget");
+                    }
+                }
+            }
 
             let frozen_incumbent = *incumbent;
             let parent_source = if frontier_in_worker_slabs {
@@ -6360,6 +6568,23 @@ fn run_beam_pass_with_resources_inner(
                     surviving_ords,
                     prune_scratch,
                 );
+                if crate::ref_trace::enabled() {
+                    trace_prune(
+                        &cand_source,
+                        mid_turn_ords,
+                        surviving_ords,
+                        |id| {
+                            let acc = cand_source.accepted[id.0 as usize];
+                            cand_source.scratches[acc.w_idx as usize].candidates
+                                [acc.c_idx as usize]
+                                .state_hash
+                        },
+                        false,
+                        "pruneMid",
+                        beam_width,
+                        None,
+                    );
+                }
                 active_frontier.resize(surviving_ords.len(), NodeId(0));
                 surviving_commit_order.clear();
                 surviving_commit_order.extend(0..surviving_ords.len());
@@ -6757,6 +6982,19 @@ fn run_beam_pass_with_resources_inner(
                     &mut shortlist_buf,
                     prune_scratch,
                 );
+                if crate::ref_trace::enabled() {
+                    let a: &NodeArena = &*arena;
+                    trace_prune(
+                        a,
+                        &next_turn_candidates,
+                        &shortlist_buf,
+                        |id| a.get(id).state_hash,
+                        false,
+                        "pruneShortlist",
+                        shortlist_cap,
+                        Some(a),
+                    );
+                }
             } else {
                 shortlist_buf.clear();
                 shortlist_buf.extend_from_slice(&next_turn_candidates);
@@ -6966,6 +7204,19 @@ fn run_beam_pass_with_resources_inner(
             &mut current_turn_frontier,
             prune_scratch,
         );
+        if crate::ref_trace::enabled() {
+            let a: &NodeArena = &*arena;
+            trace_prune(
+                a,
+                &next_turn_candidates,
+                &current_turn_frontier,
+                |id| a.get(id).state_hash,
+                ran_rollout,
+                "pruneTurn",
+                beam_width,
+                Some(a),
+            );
+        }
 
         let mut layer_progressed = false;
         let mut enemy_hp_decreased = false;
@@ -9207,6 +9458,120 @@ fn solve_beam_or_portfolio(
     Ok(out)
 }
 
+/// 求解前对根做的准备（压缩回合历史、记下根上的随机数 / 遗物 / 牌的基线等）；不需要时返回 `None`。
+/// 搜索里所有节点都从准备后的根出发，所以诊断工具算参照路线的状态哈希也要从同一个根出发。
+pub fn prepare_root_for_search(
+    root: &BattleState,
+    content: &(dyn ContentDispatcher + Sync),
+) -> Option<BattleState> {
+    let need_card_floors =
+        root.static_ctx.root_card_floors.is_empty() && !root.cards.is_empty();
+    let need_clutter_indices = !root.static_ctx.has_root_clutter_indices
+        && !root.cards.is_empty()
+        && root.cards.len() <= u16::MAX as usize;
+    let need_initial_cards = root.static_ctx.root_combat_delta_len == 0
+        && !root.cards.is_empty()
+        && root.cards.len() <= 512
+        && root.cards_are_contiguous();
+    let need_card_hook_mask = (root.static_ctx.root_combat_delta_len > 0 || need_initial_cards)
+        && !root.static_ctx.has_root_card_hook_mask
+        && content.hook_mask_tables().is_some();
+    let need_handle_layout = (!root.handle_layout.cards && root.cards_are_contiguous())
+        || (!root.handle_layout.creatures && root.creatures_are_contiguous());
+    let need_extra_clutter_clear = root.extra_clutter_hint.0
+        && !root.cards.is_empty()
+        && root.cards.len() <= u16::MAX as usize
+        && (!root.static_ctx.has_root_clutter_indices
+            || root.cards.len() == root.static_ctx.root_initial_cards_len);
+    let need_turn_cache = !root.semantic_history.turn_cache.valid;
+    let need_eot_clear = root.eot_card_cleanup_dirty.0
+        && !root.cards.iter().any(|c| {
+            BattleState::card_has_eot_cleanup_state(c, &root.card_extensions)
+        });
+    if !root.static_ctx.compact_turn_history
+        || !root.static_ctx.has_root_rngs
+        || !root.static_ctx.has_root_relics
+        || need_card_floors
+        || need_clutter_indices
+        || need_initial_cards
+        || need_card_hook_mask
+        || need_handle_layout
+        || need_extra_clutter_clear
+        || need_turn_cache
+        || need_eot_clear
+    {
+        let mut compacted_root = root.clone();
+        if need_eot_clear {
+            compacted_root.eot_card_cleanup_dirty =
+                sts2_kernel::state::EotCleanupDirtyFlag(false);
+        }
+        let mut ctx = (*root.static_ctx).clone();
+        ctx.compact_turn_history = true;
+        if !ctx.has_root_rngs {
+            ctx.set_root_rngs(root.run_rngs.streams, root.player_rngs.streams);
+        }
+        if !ctx.has_root_relics {
+            ctx.set_root_relics(&root.player.relics);
+            compacted_root.relic_dirty_mask = RelicDirtyMask(0);
+        }
+        if ctx.root_card_floors.is_empty() && !root.cards.is_empty() {
+            ctx.set_root_card_floors(&root.cards);
+        }
+        if !ctx.has_root_clutter_indices
+            && !root.cards.is_empty()
+            && root.cards.len() <= u16::MAX as usize
+        {
+            if let Some(tables) = content.hook_mask_tables() {
+                ctx.set_root_clutter_indices(&root.cards, |id| {
+                    tables.card_is_status_or_curse(id)
+                });
+            } else {
+                ctx.set_root_clutter_indices(&root.cards, |id| {
+                    content.card_meta(id).is_ok_and(|m| {
+                        matches!(m.card_type, sts2_types::CardType::Status | sts2_types::CardType::Curse)
+                    })
+                });
+            }
+        }
+        if ctx.has_root_clutter_indices
+            && compacted_root.cards.len() == ctx.root_initial_cards_len
+        {
+            compacted_root.extra_clutter_hint = sts2_kernel::state::ExtraClutterHintFlag(false);
+        }
+        ctx.root_deck_contiguous = ctx
+            .root_deck_cards
+            .iter()
+            .enumerate()
+            .all(|(i, c)| c.handle.0 == (i + 1) as u32);
+        if ctx.root_combat_delta_len == 0 && !root.cards.is_empty() && root.cards.len() <= 512 {
+            ctx.set_root_initial_cards(&root.cards, &root.player);
+            if ctx.root_combat_delta_len > 0 {
+                compacted_root.card_meta_dirty = sts2_kernel::state::CardMetaDirtyMask::CLEAN;
+            }
+        }
+        if ctx.root_combat_delta_len > 0 && !ctx.has_root_card_hook_mask {
+            if let Some(tables) = content.hook_mask_tables() {
+                ctx.set_root_card_hook_mask(|c| {
+                    !c.removed_from_state
+                        && (tables.card_has_hook(c.id)
+                            || c.ext_index.is_some()
+                            || (!tables.afflictions_self_card_entered_only
+                                && c.affliction.is_some()))
+                });
+            }
+        }
+        if !compacted_root.semantic_history.turn_cache.valid {
+            let tk = compacted_root.current_turn_key();
+            compacted_root.semantic_history.refresh_turn_cache(&tk);
+        }
+        compacted_root.recompute_handle_layout();
+        compacted_root.static_ctx = Arc::new(ctx);
+        Some(compacted_root)
+    } else {
+        None
+    }
+}
+
 pub struct CombatSearchCoordinator;
 
 impl CombatSearchCoordinator {
@@ -9217,113 +9582,8 @@ impl CombatSearchCoordinator {
         cancel: &AtomicBool,
         progress_cb: Option<&(dyn Fn(&SearchProgress) + Sync)>,
     ) -> Result<InCombatSolveResponse, KernelError> {
-        let mut compacted_root;
-        let need_card_floors =
-            root.static_ctx.root_card_floors.is_empty() && !root.cards.is_empty();
-        let need_clutter_indices = !root.static_ctx.has_root_clutter_indices
-            && !root.cards.is_empty()
-            && root.cards.len() <= u16::MAX as usize;
-        let need_initial_cards = root.static_ctx.root_combat_delta_len == 0
-            && !root.cards.is_empty()
-            && root.cards.len() <= 512
-            && root.cards_are_contiguous();
-        let need_card_hook_mask = (root.static_ctx.root_combat_delta_len > 0 || need_initial_cards)
-            && !root.static_ctx.has_root_card_hook_mask
-            && content.hook_mask_tables().is_some();
-        let need_handle_layout = (!root.handle_layout.cards && root.cards_are_contiguous())
-            || (!root.handle_layout.creatures && root.creatures_are_contiguous());
-        let need_extra_clutter_clear = root.extra_clutter_hint.0
-            && !root.cards.is_empty()
-            && root.cards.len() <= u16::MAX as usize
-            && (!root.static_ctx.has_root_clutter_indices
-                || root.cards.len() == root.static_ctx.root_initial_cards_len);
-        let need_turn_cache = !root.semantic_history.turn_cache.valid;
-        let need_eot_clear = root.eot_card_cleanup_dirty.0
-            && !root.cards.iter().any(|c| {
-                BattleState::card_has_eot_cleanup_state(c, &root.card_extensions)
-            });
-        let root = if !root.static_ctx.compact_turn_history
-            || !root.static_ctx.has_root_rngs
-            || !root.static_ctx.has_root_relics
-            || need_card_floors
-            || need_clutter_indices
-            || need_initial_cards
-            || need_card_hook_mask
-            || need_handle_layout
-            || need_extra_clutter_clear
-            || need_turn_cache
-            || need_eot_clear
-        {
-            compacted_root = root.clone();
-            if need_eot_clear {
-                compacted_root.eot_card_cleanup_dirty =
-                    sts2_kernel::state::EotCleanupDirtyFlag(false);
-            }
-            let mut ctx = (*root.static_ctx).clone();
-            ctx.compact_turn_history = true;
-            if !ctx.has_root_rngs {
-                ctx.set_root_rngs(root.run_rngs.streams, root.player_rngs.streams);
-            }
-            if !ctx.has_root_relics {
-                ctx.set_root_relics(&root.player.relics);
-                compacted_root.relic_dirty_mask = RelicDirtyMask(0);
-            }
-            if ctx.root_card_floors.is_empty() && !root.cards.is_empty() {
-                ctx.set_root_card_floors(&root.cards);
-            }
-            if !ctx.has_root_clutter_indices
-                && !root.cards.is_empty()
-                && root.cards.len() <= u16::MAX as usize
-            {
-                if let Some(tables) = content.hook_mask_tables() {
-                    ctx.set_root_clutter_indices(&root.cards, |id| {
-                        tables.card_is_status_or_curse(id)
-                    });
-                } else {
-                    ctx.set_root_clutter_indices(&root.cards, |id| {
-                        content.card_meta(id).is_ok_and(|m| {
-                            matches!(m.card_type, sts2_types::CardType::Status | sts2_types::CardType::Curse)
-                        })
-                    });
-                }
-            }
-            if ctx.has_root_clutter_indices
-                && compacted_root.cards.len() == ctx.root_initial_cards_len
-            {
-                compacted_root.extra_clutter_hint = sts2_kernel::state::ExtraClutterHintFlag(false);
-            }
-            ctx.root_deck_contiguous = ctx
-                .root_deck_cards
-                .iter()
-                .enumerate()
-                .all(|(i, c)| c.handle.0 == (i + 1) as u32);
-            if ctx.root_combat_delta_len == 0 && !root.cards.is_empty() && root.cards.len() <= 512 {
-                ctx.set_root_initial_cards(&root.cards, &root.player);
-                if ctx.root_combat_delta_len > 0 {
-                    compacted_root.card_meta_dirty = sts2_kernel::state::CardMetaDirtyMask::CLEAN;
-                }
-            }
-            if ctx.root_combat_delta_len > 0 && !ctx.has_root_card_hook_mask {
-                if let Some(tables) = content.hook_mask_tables() {
-                    ctx.set_root_card_hook_mask(|c| {
-                        !c.removed_from_state
-                            && (tables.card_has_hook(c.id)
-                                || c.ext_index.is_some()
-                                || (!tables.afflictions_self_card_entered_only
-                                    && c.affliction.is_some()))
-                    });
-                }
-            }
-            if !compacted_root.semantic_history.turn_cache.valid {
-                let tk = compacted_root.current_turn_key();
-                compacted_root.semantic_history.refresh_turn_cache(&tk);
-            }
-            compacted_root.recompute_handle_layout();
-            compacted_root.static_ctx = Arc::new(ctx);
-            &compacted_root
-        } else {
-            root
-        };
+        let compacted_root = prepare_root_for_search(root, content);
+        let root = compacted_root.as_ref().unwrap_or(root);
         let started = Instant::now();
         let cert = ClosureCertificate::certify(root, content);
         let incumbent_table = PrimaryIncumbentTable::new();

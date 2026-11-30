@@ -11,6 +11,7 @@ mod scenario;
 mod solve_host;
 mod step_host;
 mod teacher;
+mod trace_ref;
 
 use std::process::ExitCode;
 use sts2_content::Sts2Content;
@@ -32,6 +33,7 @@ const USAGE: &str = "\
   sts2 evaluate <scenario.json|root.json> --actions <文件> [--name 根名] [--policy <策略.json>]
   sts2 potion-marginal <路径...> --policy <策略.json> [--boss-policy <策略.json>] [--beams 96,64] [--refine-turns N] [--force] [--jobs N] -o <结果.json>
   sts2 audit-divergence <scenario.json|root.json> --reference <参照.json> [--name 根名] [--policy <策略.json>] [--tolerance N] [--no-refine] [--json-out <结果.json>]
+  sts2 trace-ref <scenario.json|root.json> --reference <参照.json> [--name 根名] [--policy <策略.json>] [--refine-turns N] [--json-out <结果.json>]
 
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
@@ -46,6 +48,7 @@ const USAGE: &str = "\
   evaluate  进程内回放一条动作序列，输出终局字段与 v1/v2 口径（sts2 evaluate --help）
   potion-marginal  药水边际价值：每瓶开战药水「正常 / 禁用这瓶 / 全部禁用」各求解一次（sts2 potion-marginal --help）
   audit-divergence  关键分歧步审计：沿参照路线逐前缀交给被审策略续解，找它在哪一步走偏（sts2 audit-divergence --help）
+  trace-ref  丢路诊断：报告参照路线（或同一局面）在搜索的每一趟、每一回合里的去留与原因（sts2 trace-ref --help）
 ";
 
 fn main() -> ExitCode {
@@ -67,6 +70,7 @@ fn main() -> ExitCode {
         Some("evaluate") => cmd_evaluate(&args[1..]),
         Some("potion-marginal") => marginal::run(&args[1..]),
         Some("teacher-convert") => teacher::run(&args[1..]),
+        Some("trace-ref") => trace_ref::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
         Some("diff-state") => return diff_state::main(&args[1..]),
         Some(other) => Err(format!("未知子命令: {other}\n\n{USAGE}")),

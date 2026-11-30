@@ -9,6 +9,7 @@ pub mod packer;
 pub mod por;
 pub mod portfolio;
 pub mod pruning;
+pub mod ref_trace;
 pub mod rollout;
 pub mod tt;
 

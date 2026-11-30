@@ -161,7 +161,11 @@ pub fn solve(root: &BattleState, policy: &SearchPolicy, refine_turns: usize, met
             best_after: main.clone(),
             error: None,
         };
-        match SearchEngine.solve_state(&s, &pol, &Sts2Content) {
+        // 参照路线诊断开着时，给这一步的各趟标签加前缀（关着时什么都不做）
+        sts2_search::ref_trace::set_prefix(&format!("精修{t}(前缀{k})/"));
+        let solved = SearchEngine.solve_state(&s, &pol, &Sts2Content);
+        sts2_search::ref_trace::set_prefix("");
+        match solved {
             Ok(r) => {
                 step.nodes_expanded = r.nodes_expanded;
                 step.elapsed_ms = r.stats.elapsed_ms;
