@@ -62,10 +62,12 @@ def main():
             body = "self.on_play_routed(state, ctx, choice_queue, resume_step)"
         elif n == "card_on_play_resume_after_select":
             body = "self.resume_routed(state, ctx, selected, resume_step)"
+        elif n == "card_on_turn_end_in_hand":
+            body = "self.turn_end_routed(state, card)"
         else:
             body = f"self.inner.{n}({', '.join(names)})"
         lines.append(f"    {sig} {{\n        {body}\n    }}")
-    hdr = """//! 包装分发器：除出牌（OnPlay 与选牌后的续接）外，全部原样委托给内核自带的 `Sts2Content`。
+    hdr = """//! 包装分发器：除出牌（OnPlay 与选牌后的续接）和 OnTurnEndInHand 外，全部原样委托给内核自带的 `Sts2Content`。
 //! 由 `py/gen_dispatch.py` 从 `ContentDispatcher` 特质的签名机械生成，内核改了特质时重生成。
 #![allow(clippy::all, unused_variables)]
 use smallvec::SmallVec;

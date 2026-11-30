@@ -55,6 +55,18 @@ impl Routed {
         self.inner.card_on_play(state, ctx, choice_queue, resume_step)
     }
 
+    pub fn turn_end_routed(&self, state: &mut BattleState, card: CardHandle) -> Result<(), KernelError> {
+        if self.card_id(state, card) == self.gen_for && self.gen_for.is_some() {
+            if self.noop {
+                return Ok(());
+            }
+            if let Some(()) = generated::on_turn_end_in_hand(self, state, card)? {
+                return Ok(());
+            }
+        }
+        self.inner.card_on_turn_end_in_hand(state, card)
+    }
+
     pub fn resume_routed(
         &self,
         state: &mut BattleState,
@@ -250,8 +262,12 @@ fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--hooks") {
+        hooks_run(seeds, get("--json"));
+        return;
+    }
     if args.iter().any(|a| a == "--mutate") {
-        mutation_run(seeds, only.as_deref(), get("--json"));
+        mutation_run(seeds, only.as_deref(), get("--json"), get("--sample").and_then(|s| s.parse().ok()).unwrap_or(usize::MAX));
         return;
     }
     let mut report = BTreeMap::new();
@@ -380,48 +396,104 @@ fn main() {
     }
 }
 
-/// 变异测试：逐个把生成牌的变量值 +1，看对拍能不能发现。检出率衡量测试局面的灵敏度。
-fn mutation_run(seeds: u64, only: Option<&str>, json_out: Option<String>) {
+/// 变异测试：逐个把生成牌的变量值 +1、逐条删掉效果语句，看对拍能不能发现。检出率衡量测试局面的灵敏度。
+/// `--sample K`：每张牌每类变异最多取 K 个（默认全取）。
+fn mutation_run(seeds: u64, only: Option<&str>, json_out: Option<String>, sample: usize) {
     let hand_written = Routed { inner: Sts2Content, gen_for: None, noop: false };
-    let mut total = 0usize;
-    let mut caught = 0usize;
+    let mut totals = BTreeMap::new();
     let mut missed = Vec::new();
     for &id in generated::GENERATED {
         if only.is_some_and(|o| o != format!("{id:?}")) {
             continue;
         }
         let generated_c = Routed { inner: Sts2Content, gen_for: Some(id), noop: false };
-        for (slot, name) in generated::var_slots(id).iter().enumerate() {
-            *rt::MUTATE.lock().unwrap() = Some((id, slot));
-            let mut hit = false;
-            'outer: for upgraded in [false, true] {
-                for seed in 0..seeds {
-                    let Ok((state, card)) = scenario::random_state(id, upgraded, seed) else { continue };
-                    for &mode in &[ChoiceMode::Queued(0), ChoiceMode::Paused(1)] {
-                        let a = run_case(state.clone(), &hand_written, card, seed as usize, mode);
-                        let b = run_case(state.clone(), &generated_c, card, seed as usize, mode);
-                        if a.raw.len() != b.raw.len() || a.raw.iter().zip(&b.raw).any(|(x, y)| x != y)
-                            || a.states.iter().zip(&b.states).any(|(x, y)| x.1 != y.1)
-                        {
-                            hit = true;
-                            break 'outer;
+        let vars: Vec<(String, usize)> = generated::var_slots(id).iter().enumerate().take(sample).map(|(i, n)| (format!("+1 {n}"), i)).collect();
+        let effs: Vec<(String, usize)> = (0..generated::effect_slots(id)).take(sample).map(|i| (format!("删效果#{i}"), i)).collect();
+        for (kind, list) in [("var", vars), ("effect", effs)] {
+            for (name, slot) in list {
+                if kind == "var" {
+                    *rt::MUTATE.lock().unwrap() = Some((id, slot));
+                } else {
+                    *rt::SKIP.lock().unwrap() = Some((id, slot));
+                }
+                let mut hit = false;
+                'outer: for upgraded in [false, true] {
+                    for seed in 0..seeds {
+                        let Ok((state, card)) = scenario::random_state(id, upgraded, seed) else { continue };
+                        for &mode in &[ChoiceMode::Queued(0), ChoiceMode::Paused(1)] {
+                            let a = run_case(state.clone(), &hand_written, card, seed as usize, mode);
+                            let b = run_case(state.clone(), &generated_c, card, seed as usize, mode);
+                            // 只看导出状态（Feed 等牌的内部记账本来就不同，算进来会虚报检出）
+                            if a.states.len() != b.states.len() || a.states.iter().zip(&b.states).any(|(x, y)| x.1 != y.1) {
+                                hit = true;
+                                break 'outer;
+                            }
                         }
                     }
                 }
-            }
-            *rt::MUTATE.lock().unwrap() = None;
-            total += 1;
-            caught += hit as usize;
-            if !hit {
-                missed.push(format!("{id:?}.{name}"));
+                *rt::MUTATE.lock().unwrap() = None;
+                *rt::SKIP.lock().unwrap() = None;
+                let e = totals.entry(kind).or_insert((0usize, 0usize));
+                e.0 += 1;
+                e.1 += hit as usize;
+                if !hit {
+                    missed.push(format!("{id:?} {name}"));
+                }
             }
         }
     }
-    println!("mutations {total}, caught {caught}, missed {}", total - caught);
+    for (k, (t, c)) in &totals {
+        println!("{k}: mutations {t}, caught {c}, missed {}", t - c);
+    }
     for m in &missed {
         println!("  missed {m}");
     }
     if let Some(p) = json_out {
-        std::fs::write(&p, serde_json::to_string_pretty(&serde_json::json!({"total": total, "caught": caught, "missed": missed})).unwrap()).unwrap();
+        std::fs::write(&p, serde_json::to_string_pretty(&serde_json::json!({"totals": totals, "missed": missed})).unwrap()).unwrap();
     }
+}
+
+/// 牌的 OnTurnEndInHand：被测牌留在手里，直接结束回合；比较结束回合后的导出状态（手写 / 生成 / 什么也不做）。
+fn hooks_run(seeds: u64, json_out: Option<String>) {
+    let mut report = BTreeMap::new();
+    for &id in generated::HOOK_TURN_END_GENERATED {
+        let hand = Routed { inner: Sts2Content, gen_for: Some(id), noop: false };
+        let hw = Routed { inner: Sts2Content, gen_for: None, noop: false };
+        let z = Routed { inner: Sts2Content, gen_for: Some(id), noop: true };
+        let (mut cases, mut eff, mut diff) = (0usize, 0usize, 0usize);
+        let mut example = None;
+        for upgraded in [false, true] {
+            for seed in 0..seeds {
+                let Ok((state, _card)) = scenario::random_state(id, upgraded, seed) else { continue };
+                cases += 1;
+                let run = |c: &Routed| {
+                    let mut s = state.clone();
+                    CombatEngine::end_player_turn(&mut s, c).map_err(|e| e.to_string()).and_then(|_| export(&s))
+                };
+                let (a, b, n) = (run(&hw), run(&hand), run(&z));
+                eff += (a.is_ok() && a != n) as usize;
+                if a != b {
+                    diff += 1;
+                    if example.is_none() {
+                        let mut out = Vec::new();
+                        if let (Ok(x), Ok(y)) = (&a, &b) {
+                            diff_json(x, y, &mut String::new(), &mut out);
+                        } else {
+                            out.push(format!("{:?} / {:?}", a.as_ref().err(), b.as_ref().err()));
+                        }
+                        example = Some(serde_json::json!({"seed": seed, "upgraded": upgraded, "diffs": out}));
+                    }
+                }
+            }
+        }
+        println!("{:24} cases {:3} eff {:3} {}", format!("{id:?}"), cases, eff, if diff == 0 { "SAME".to_owned() } else { format!("DIFF in {diff}") });
+        report.insert(format!("{id:?}"), serde_json::json!({"cases": cases, "effective": eff, "mismatch_cases": diff, "example": example}));
+    }
+    if let Some(p) = json_out {
+        std::fs::write(&p, serde_json::to_string_pretty(&report).unwrap()).unwrap();
+    }
+}
+
+fn diff_json(a: &Value, b: &Value, path: &mut String, out: &mut Vec<String>) {
+    diff(a, b, path, out)
 }

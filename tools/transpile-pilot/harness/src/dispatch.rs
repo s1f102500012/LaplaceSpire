@@ -1,4 +1,4 @@
-//! 包装分发器：除出牌（OnPlay 与选牌后的续接）外，全部原样委托给内核自带的 `Sts2Content`。
+//! 包装分发器：除出牌（OnPlay 与选牌后的续接）和 OnTurnEndInHand 外，全部原样委托给内核自带的 `Sts2Content`。
 //! 由 `py/gen_dispatch.py` 从 `ContentDispatcher` 特质的签名机械生成，内核改了特质时重生成。
 #![allow(clippy::all, unused_variables)]
 use smallvec::SmallVec;
@@ -61,7 +61,7 @@ impl ContentDispatcher for Routed {
         state: &mut BattleState,
         card: CardHandle,
     ) -> Result<(), KernelError> {
-        self.inner.card_on_turn_end_in_hand(state, card)
+        self.turn_end_routed(state, card)
     }
     fn card_resolved_type(
         &self,

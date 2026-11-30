@@ -34,8 +34,10 @@ def rust_int(numstr):
 
 
 class CardGen:
-    def __init__(self, card):
+    def __init__(self, card, hook=None):
         self.card = card
+        self.hook = hook
+        self.self_code = "this" if hook else "ctx.card"
         self.vars = {v["name"]: v for v in card["vars"]}
         self.deltas = {}
         for u in card["upgrade"]:
@@ -137,7 +139,9 @@ class CardGen:
             if k == "owner":
                 return "owner", "creature"
             if k == "self":
-                return "ctx.card", "card"
+                return self.self_code, "card"
+            if k == "card_play" and self.hook:
+                raise GenUnsup("钩子里引用 cardPlay", "")
             return k, k
         if "local" in e:
             n = e["local"]
@@ -145,7 +149,7 @@ class CardGen:
                 raise GenUnsup("未知局部", n)
             t, code = self.locals[n]
             if t == "self_card":
-                return "ctx.card", "card"
+                return self.self_code, "card"
             if t == "creature" and code is not None:
                 return code, "creature"
             return (code or n), t
@@ -210,6 +214,8 @@ class CardGen:
             return self.ex(e["e"])
         if "null" in e:
             return "None", "null"
+        if "list" in e and e["list"] == []:
+            return "rt::Cards::new()", "cards"
         raise GenUnsup("IR 表达式", next(iter(e)))
 
     def binop(self, e):
@@ -283,6 +289,12 @@ class CardGen:
             return "player", "player"
         if n == "Creature" and on == "Player":
             return "owner", "creature"
+        if n == "AllCards" and on == "PlayerCombat":
+            return "rt::all_combat_cards(state)", "cards"
+        if n == "Cards" and on == "Pile" and of.get("read") in ("ExhaustPile", "DrawPile", "DiscardPile", "Hand", "PlayPile") \
+                and of["of"].get("read") == "PlayerCombatState" and of["of"]["of"].get("ctx") == "player":
+            pt = {"ExhaustPile": "Exhaust", "DrawPile": "Draw", "DiscardPile": "Discard", "Hand": "Hand", "PlayPile": "Play"}[of["read"]]
+            return f"rt::pile_cards(state, PileType::{pt})", "cards"
         if n == "IsOstyAlive" and on == "Player":
             return "!rt::osty_missing(state)", "bool"
         if n == "IsOstyMissing" and on == "Player":
@@ -432,6 +444,22 @@ class CardGen:
             return "SEL:hand_upgrade", "sel"
         if api in ("CardSelectCmd.FromHand", "CardSelectCmd.FromCombatPile"):
             return "SEL:" + api, "sel"
+        if api in ("Math.Min", "Math.Max") and len(a) == 2:
+            x, xt = self.ex(a[0])
+            y, yt = self.ex(a[1])
+            fn = "min" if api.endswith("Min") else "max"
+            return f"{self.as_dec(x, xt)}.{fn}({self.as_dec(y, yt)})", "dec"
+        if api == "CreatureCmd.GainBlock" and len(a) >= 2 and "varref" in a[1]:
+            tgt = self.creature(a[0])
+            amt = self.var_value(a[1]["varref"])
+            props = self.var_props(a[1]["varref"])
+            return f"rt::gain_block(state, content, {tgt}, {amt}, {props}, ctx)?", "dec"
+        if api == "CardPileCmd.Draw":
+            n, nt = self.ex(a[1])
+            return f"rt::draw(state, content, {self.as_i32(n, nt)})?", "cards"
+        if api == "Shiv.CreateInHand" and len(a) == 3:
+            n, nt = self.ex(a[1])
+            return f"rt::shiv_create_in_hand(state, content, {self.as_i32(n, nt)})?", "cards"
         if api == "Osty.CheckMissingWithAnim":
             return "rt::osty_missing(state)", "bool"
         if api == "Card.ResolveEnergyXValue":
@@ -483,22 +511,42 @@ class CardGen:
         tgt, tt = self.ex(a[1])
         amt, at = self.ex(a[2])
         amt = self.as_dec(amt, at)
-        if a[3].get("ctx") != "owner" or a[4].get("ctx") != "self":
+        src_self = a[4].get("ctx") == "self" or (a[4].get("read") == "Card" and a[4]["of"].get("ctx") == "card_play")
+        if a[3].get("ctx") == "owner":
+            applier = "Some(owner)"
+        elif a[3].get("null"):
+            applier = "None"
+        else:
             raise GenUnsup("PowerCmd.Apply 的施加者/来源", "")
+        if not src_self:
+            raise GenUnsup("PowerCmd.Apply 的施加者/来源", "")
+        csrc = f"Some({self.self_code})"
         if tt == "creature":
-            return f"rt::apply_power(state, content, PowerId::{pid}, {tgt}, {amt}, owner, ctx.card)?"
+            return f"rt::apply_power(state, content, PowerId::{pid}, {tgt}, {amt}, {applier}, {csrc})?"
         if tt == "creatures":
             self.tmp += 1
             return (f"{{ let ts = {tgt}; let a = {amt}; let mut last = None; for t in ts {{ last = rt::apply_power(state, content, "
-                    f"PowerId::{pid}, t, a, owner, ctx.card)?; }} last }}")
+                    f"PowerId::{pid}, t, a, {applier}, {csrc})?; }} last }}")
         raise GenUnsup("PowerCmd.Apply 的目标类型", tt)
 
     # ------------------------------------------------------------ 语句
     def stmt_do(self, e, out, ind):
+        if "list_add" in e:
+            p = "    " * ind
+            lst = e["list_add"].get("local")
+            if not lst or self.locals.get(lst, ("",))[0] != "cards":
+                raise GenUnsup("列表追加", "")
+            c, t = self.ex(e["e"])
+            self.need(t, "card")
+            self.mut_locals.add(lst)
+            out.append(f"{p}{{ let lc = {c}; {lst}.push(lc); }}")
+            return
         api = e.get("api")
         a = self.pos_args(e) if api else []
         p = "    " * ind
         if api == "CreatureCmd.GainBlock":
+            if self.hook:
+                raise GenUnsup("钩子里的 GainBlock", "")
             tgt = self.creature(a[0])
             if "varref" in a[1]:
                 amt = self.var_value(a[1]["varref"])
@@ -507,13 +555,51 @@ class CardGen:
                 amt, at = self.ex(a[1])
                 amt = self.as_dec(amt, at)
                 props, pt = self.ex(a[2])
-            out.append(f"{p}rt::gain_block(state, content, {tgt}, {amt}, {props}, ctx)?;")
+            out.append(f"{p}let _ = rt::gain_block(state, content, {tgt}, {amt}, {props}, ctx)?;")
             return
         if api == "CreatureCmd.Damage":
+            # 按 C# 重载解析：Damage(ctx, target, DamageVar|amount+props, [dealer], [cardSource, cardPlay])；
+            # 只给 cardSource 时 dealer = cardSource?.Owner.Creature
             tgt = self.creature(a[1])
-            amt, at = self.ex(a[2])
-            props, _ = self.ex(a[3])
-            out.append(f"{p}rt::damage(state, content, {tgt}, {self.as_dec(amt, at)}, {props}, owner, ctx)?;")
+            if "varref" in a[2]:
+                amt = self.var_value(a[2]["varref"])
+                props = self.var_props(a[2]["varref"])
+                rest = a[3:]
+            else:
+                amt, at = self.ex(a[2])
+                amt = self.as_dec(amt, at)
+                props, _ = self.ex(a[3])
+                rest = a[4:]
+            def kind(x):
+                if x.get("null"):
+                    return "null"
+                if x.get("ctx") == "self":
+                    return "card"
+                if x.get("ctx") == "card_play":
+                    return "play"
+                return "creature"
+            ks = [kind(x) for x in rest]
+            dealer, csrc, play = "None", "None", "None"
+            if ks and ks[0] == "creature":
+                dealer = f"Some({self.creature(rest[0])})"
+                ks2, rest2 = ks[1:], rest[1:]
+            else:
+                ks2, rest2 = ks, rest
+                if ks2 and ks2[0] == "card":
+                    dealer = "Some(owner)"
+            if ks2:
+                if ks2[0] == "card":
+                    csrc = f"Some({self.self_code})"
+                elif ks2[0] != "null":
+                    raise GenUnsup("Damage 的牌来源", ks2[0])
+                if len(ks2) > 1:
+                    if ks2[1] == "play":
+                        if self.hook:
+                            raise GenUnsup("钩子里引用 cardPlay", "")
+                        play = "Some(*ctx)"
+                    elif ks2[1] != "null":
+                        raise GenUnsup("Damage 的 cardPlay", ks2[1])
+            out.append(f"{p}let _ = rt::damage_ex(state, content, {tgt}, {amt}, {props}, {dealer}, {csrc}, {play})?;")
             return
         if api == "PowerCmd.Apply":
             out.append(f"{p}{self.power_apply(e)};")
@@ -624,7 +710,7 @@ class CardGen:
             else:
                 n, nt = self.ex(a[1])
                 cnt = self.as_i32(n, nt)
-            out.append(f"{p}rt::shiv_create_in_hand(state, content, {cnt})?;")
+            out.append(f"{p}let _ = rt::shiv_create_in_hand(state, content, {cnt})?;")
             return
         if api == "CreatureCmd.Kill":
             c = self.creature(a[0])
@@ -672,6 +758,8 @@ class CardGen:
             raise GenUnsup("参数类型", f"要 {want} 得 {t}")
 
     def attack(self, s, out, ind):
+        if self.hook:
+            raise GenUnsup("钩子里的攻击", "")
         p = "    " * ind
         tg = s["target"]
         src = s.get("src") or {}
@@ -716,6 +804,17 @@ class CardGen:
         if bind:
             self.locals[bind] = ("results", bind)
 
+    def wrap_skip(self, emit, out, ind):
+        """变异测试「删一条效果」：每条效果语句包一层 if !rt::skip(牌, 序号)。"""
+        p = "    " * ind
+        idx = self.n_effects
+        self.n_effects += 1
+        inner = []
+        emit(inner, ind + 1)
+        out.append(f"{p}if !rt::skip(CardId::{self.card['id']}, {idx}) {{")
+        out.extend(inner)
+        out.append(f"{p}}}")
+
     def mutable_var(self, name):
         v = self.vars[name]
         key = rt_card_var(self.card["id"], name)
@@ -737,11 +836,14 @@ class CardGen:
                 out.append(f"{p}let target = rt::require_target(ctx)?;")
                 self.uses_target_decl = True
             return
+        if k == "attack" and not s.get("bind"):
+            self.wrap_skip(lambda o, i: self.attack(s, o, i), out, ind)
+            return
         if k == "attack":
             self.attack(s, out, ind)
             return
         if k == "do":
-            self.stmt_do(s["e"], out, ind)
+            self.wrap_skip(lambda o, i: self.stmt_do(s["e"], o, i), out, ind)
             return
         if k == "let":
             e = s["e"]
@@ -879,6 +981,8 @@ class CardGen:
     SEL_ORDER = {
         "CardSelectCmd.FromHand": ["context", "player", "prefs", "filter", "source"],
         "CardSelectCmd.FromCombatPile": ["context", "pile", "player", "prefs", "filter"],
+        # 游戏里 FromHandForDiscard 只多设一个界面高亮回调，然后调 FromHand
+        "CardSelectCmd.FromHandForDiscard": ["context", "player", "prefs", "filter", "source"],
     }
 
     def sel_args(self, api, src):
@@ -925,7 +1029,7 @@ class CardGen:
                 m, mt = self.ex(prefs["max"])
                 mx = f"{self.as_i32(m, mt)} as usize"
             fc = self.sel_filter(d.get("filter"))
-            if api == "CardSelectCmd.FromHand":
+            if api in ("CardSelectCmd.FromHand", "CardSelectCmd.FromHandForDiscard"):
                 if d.get("source", {}).get("ctx") not in ("self", None):
                     raise GenUnsup("选牌来源", "")
                 call = f"rt::select_from_hand(state, {mn}, {mx}, {fc}, {source}, choice_queue)?"
@@ -985,8 +1089,11 @@ class CardGen:
         for n in A.walk(self.card["on_play"]):
             if n.get("s") == "set" and "local" in n["lhs"]:
                 self.mut_locals.add(n["lhs"]["local"])
+            if isinstance(n, dict) and isinstance(n.get("list_add"), dict) and n["list_add"].get("local"):
+                self.mut_locals.add(n["list_add"]["local"])
         self.uses_target_decl = False
         self.in_loop = 0
+        self.n_effects = 0
         body = []
         self.block(self.card["on_play"], body, 3, [])
         # 续接函数
@@ -1070,18 +1177,52 @@ def main():
             continue
         report["generated"].append(c["id"])
         report.setdefault("slots", {})[c["id"]] = sorted(g.used_vars)
+        report.setdefault("effects", {})[c["id"]] = g.n_effects
         tail = f"\n            rt::kernel_after_play(state, ctx.card, CardId::{c['id']});" if c["id"] in KERNEL_AFTER_PLAY else ""
         play_arms.append(f"        CardId::{c['id']} => {{\n" + "\n".join(body) + tail +
                          "\n            Ok(Some(CardPlayOutcome::default()))\n        }")
         for step, r in resumes:
             resume_arms.append(f"        (CardId::{c['id']}, {step}) => {{\n" + "\n".join(r) +
                                "\n            Ok(Some(CardPlayOutcome::default()))\n        }")
+    # ---- 牌的其它钩子：OnTurnEndInHand
+    hook_arms = []
+    report["hook_generated"] = []
+    report["hook_skipped"] = {}
+    for c in cards:
+        if pools is not None and c["pool"] not in pools:
+            continue
+        h = (c.get("hooks") or {}).get("OnTurnEndInHand")
+        if not h:
+            continue
+        if h["issues"]:
+            report["hook_skipped"][c["id"]] = {"cat": "IR 未完整", "detail": "; ".join(i["cat"] for i in h["issues"])}
+            continue
+        if not h["body"]:
+            report["hook_skipped"][c["id"]] = {"cat": "提升后为空", "detail": ""}
+            continue
+        g = CardGen(dict(c, on_play=h["body"]), hook="OnTurnEndInHand")
+        try:
+            body, resumes = g.gen()
+            if resumes:
+                raise GenUnsup("钩子里选牌", "")
+        except GenUnsup as u:
+            report["hook_skipped"][c["id"]] = {"cat": u.cat, "detail": u.detail}
+            continue
+        except (KeyError, TypeError, IndexError, AttributeError, ValueError) as x:
+            report["hook_skipped"][c["id"]] = {"cat": "生成器未处理的 IR 形态", "detail": f"{type(x).__name__}: {x}"}
+            continue
+        report["hook_generated"].append(c["id"])
+        hook_arms.append(f"        CardId::{c['id']} => {{\n" + "\n".join(body) + "\n            Ok(Some(()))\n        }")
     src = HEADER
     src += "\npub const GENERATED: &[CardId] = &[" + ", ".join(f"CardId::{x}" for x in report["generated"]) + "];\n"
     src += "\n/// 每张生成牌用到的变量（变异测试的槽位）\npub fn var_slots(id: CardId) -> &'static [&'static str] {\n    match id {\n"
     for cid, names in report.get("slots", {}).items():
         src += f"        CardId::{cid} => &[" + ", ".join(json.dumps(n) for n in names) + "],\n"
     src += "        _ => &[],\n    }\n}\n"
+    src += "\n/// 每张生成牌的效果语句数（变异测试「删一条效果」的槽位）\npub fn effect_slots(id: CardId) -> usize {\n    match id {\n"
+    for cid, n in report.get("effects", {}).items():
+        src += f"        CardId::{cid} => {n},\n"
+    src += "        _ => 0,\n    }\n}\n"
     pre = """    let card = *state.card(ctx.card).ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
     let lvl = card.upgrade_level;
     let upg = lvl > 0;
@@ -1108,11 +1249,29 @@ pub fn on_play_resume(
     let mut choice_queue: SmallVec<[Vec<usize>; 2]> = SmallVec::new();
     let choice_queue = &mut choice_queue;
 """ + pre + "    match (card.id, resume_step) {\n" + "\n".join(resume_arms) + "\n        _ => Ok(None),\n    }\n}\n"
+    src += "\npub const HOOK_TURN_END_GENERATED: &[CardId] = &[" + ", ".join(f"CardId::{x}" for x in report["hook_generated"]) + "];\n"
+    src += """
+/// OnTurnEndInHand(choiceContext)：回合结束时这张牌在手里
+pub fn on_turn_end_in_hand(
+    content: &dyn ContentDispatcher,
+    state: &mut BattleState,
+    this: CardHandle,
+) -> Result<Option<()>, KernelError> {
+    let card = *state.card(this).ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let lvl = card.upgrade_level;
+    let upg = lvl > 0;
+    let owner = state.player.creature_handle;
+    let player = ();
+    match card.id {
+""" + "\n".join(hook_arms) + "\n        _ => Ok(None),\n    }\n}\n"
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(src)
     if "--report" in sys.argv:
         json.dump(report, open(sys.argv[sys.argv.index("--report") + 1], "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    print(f"generated {len(report['generated'])}, skipped {len(report['skipped'])}")
+    print(f"generated {len(report['generated'])}, skipped {len(report['skipped'])}; "
+          f"OnTurnEndInHand generated {len(report['hook_generated'])}, skipped {len(report['hook_skipped'])}")
+    for k, v in report["hook_skipped"].items():
+        print(f"  hook skip {k}: {v['cat']} {v['detail']}")
     for k, v in report["skipped"].items():
         print(f"  skip {k}: {v['cat']} {v['detail']}")
 

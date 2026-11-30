@@ -40,6 +40,14 @@ pub fn up_at(id: CardId, slot: usize, base: i32, delta: i32, lvl: i32) -> Dec {
     Dec::from_i32(base + delta * lvl + bump)
 }
 
+/// 变异测试「删一条效果」：harness 设定 (牌, 效果序号) 后，该语句不执行。
+pub static SKIP: std::sync::Mutex<Option<(CardId, usize)>> = std::sync::Mutex::new(None);
+
+#[inline]
+pub fn skip(id: CardId, idx: usize) -> bool {
+    SKIP.lock().ok().and_then(|m| *m).is_some_and(|(c, s)| c == id && s == idx)
+}
+
 #[inline]
 pub fn d(n: i32) -> Dec {
     Dec::from_i32(n)
@@ -85,9 +93,13 @@ pub fn gain_block(
     amount: Dec,
     props: ValueProp,
     ctx: &CardPlayContext,
-) -> Result<(), KernelError> {
-    let _ = block::gain_block(state, content, target, amount, props, Some(ctx.card), Some(*ctx))?;
-    Ok(())
+) -> Result<Dec, KernelError> {
+    block::gain_block(state, content, target, amount, props, Some(ctx.card), Some(*ctx))
+}
+
+/// CardPileCmd.Draw(ctx, n, player) → 抽到的牌
+pub fn draw(state: &mut BattleState, content: &dyn ContentDispatcher, n: i32) -> Result<Cards, KernelError> {
+    Ok(card_pile::draw(state, content, n, false)?.iter().copied().collect())
 }
 
 /// CreatureCmd.Damage(choiceContext, target, amount, props, cardSource, cardPlay)：来源取牌的主人
@@ -111,10 +123,26 @@ pub fn apply_power(
     id: PowerId,
     target: CreatureHandle,
     amount: Dec,
-    applier: CreatureHandle,
-    card: CardHandle,
+    applier: Option<CreatureHandle>,
+    card: Option<CardHandle>,
 ) -> Result<Option<usize>, KernelError> {
-    power::apply(state, content, id, target, amount, Some(applier), Some(card))
+    power::apply(state, content, id, target, amount, applier, card)
+}
+
+/// CreatureCmd.Damage 的完整形式（dealer、cardSource、cardPlay 都按 IR 里的实参传；生成器负责按 C# 重载补 dealer）
+#[allow(clippy::too_many_arguments)]
+pub fn damage_ex(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    target: CreatureHandle,
+    amount: Dec,
+    props: ValueProp,
+    dealer: Option<CreatureHandle>,
+    card: Option<CardHandle>,
+    play: Option<CardPlayContext>,
+) -> Result<Results, KernelError> {
+    let r = damage::damage_targets(state, content, &[target], amount, props, dealer, card, play)?;
+    Ok(r.into_iter().collect())
 }
 
 /// PowerModel.IncrementSelfDamage()（CrimsonMantlePower / InfernoPower 各自的实现，见内容包辅助）
@@ -619,19 +647,19 @@ pub fn forge(state: &mut BattleState, content: &dyn ContentDispatcher, amount: D
 }
 
 /// Shiv.CreateInHand(owner, count, combat)：IsOverOrEnding 时不做；先建 count 张小刀，再按 AddGeneratedCardsToCombat 逐张入手牌（生成者 = owner）
-pub fn shiv_create_in_hand(state: &mut BattleState, content: &dyn ContentDispatcher, count: i32) -> Result<(), KernelError> {
+pub fn shiv_create_in_hand(state: &mut BattleState, content: &dyn ContentDispatcher, count: i32) -> Result<Cards, KernelError> {
+    let mut made = Cards::new();
     if count <= 0 || hooks::is_over_or_ending(state) {
-        return Ok(());
+        return Ok(made);
     }
     let owner = state.player.creature_handle;
-    let mut made = Cards::new();
     for _ in 0..count {
         made.push(create_card(state, content, CardId::Shiv)?);
     }
-    for c in made {
+    for &c in &made {
         add_generated(state, content, c, PileType::Hand, CardPilePosition::Bottom, Some(owner))?;
     }
-    Ok(())
+    Ok(made)
 }
 
 /// CreatureCmd.Kill(creature, source)
