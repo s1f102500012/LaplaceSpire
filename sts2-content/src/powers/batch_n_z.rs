@@ -1943,7 +1943,7 @@ pub fn on_after_applied(
         PowerId::RingingPower => {
             for card in all_combat_card_handles(state) {
                 if state.card(card).is_some_and(|c| c.affliction.is_none()) {
-                    let _ = card_cmd::afflict(state, card, AfflictionId::Ringing, 1);
+                    let _ = card_cmd::afflict(state, content, card, AfflictionId::Ringing, 1)?;
                 }
             }
         }
@@ -1963,7 +1963,7 @@ pub fn on_after_applied(
                 if card_type_of(state, card) == Some(CardType::Attack)
                     && state.card(card).is_some_and(|c| c.affliction.is_none())
                 {
-                    let _ = card_cmd::afflict(state, card, AfflictionId::Entangled, 1);
+                    let _ = card_cmd::afflict(state, content, card, AfflictionId::Entangled, 1)?;
                 }
             }
         }
@@ -2708,8 +2708,7 @@ pub fn resolve_tools_of_the_trade_after_turn_start(
         return Ok(None);
     }
     let count = power_amount.max(0) as usize;
-    match card_select::from_hand_for_discard(
-        state,
+    match card_select::from_hand_for_discard(state, content,
         count,
         "POWER.TOOLS_OF_THE_TRADE_POWER",
         choice_queue,
@@ -3442,7 +3441,7 @@ pub fn dispatch_hook(
                     if card_type_of(state, *card) == Some(CardType::Skill)
                         && state.card(*card).is_some_and(|c| c.affliction.is_none())
                     {
-                        let _ = card_cmd::afflict(state, *card, AfflictionId::Tainted, p.amount);
+                        let _ = card_cmd::afflict(state, content, *card, AfflictionId::Tainted, p.amount)?;
                     }
                 }
                 Ok(HookResult::default())
@@ -3475,7 +3474,7 @@ pub fn dispatch_hook(
                     if card_type_of(state, card) == Some(CardType::Skill)
                         && state.card(card).is_some_and(|c| c.affliction.is_none())
                     {
-                        let _ = card_cmd::afflict(state, card, AfflictionId::Tainted, p.amount);
+                        let _ = card_cmd::afflict(state, content, card, AfflictionId::Tainted, p.amount)?;
                     }
                 }
                 Ok(HookResult::default())
@@ -5239,7 +5238,7 @@ fn dispatch_hook_cold(
                     if creature == state.player.creature_handle
                         && state.card(*card).is_some_and(|c| c.affliction.is_none())
                     {
-                        let _ = card_cmd::afflict(state, *card, AfflictionId::Ringing, 1);
+                        let _ = card_cmd::afflict(state, content, *card, AfflictionId::Ringing, 1)?;
                     }
                 }
                 Ok(HookResult::default())
@@ -5747,7 +5746,7 @@ fn dispatch_hook_cold(
                         )
                         && state.card(*card).is_some_and(|c| c.affliction.is_none())
                     {
-                        let _ = card_cmd::afflict(state, *card, AfflictionId::Smog, 1);
+                        let _ = card_cmd::afflict(state, content, *card, AfflictionId::Smog, 1)?;
                     }
                 }
                 Ok(HookResult::default())
@@ -5761,7 +5760,7 @@ fn dispatch_hook_cold(
                             if card_type_of(state, card) == Some(CardType::Skill)
                                 && state.card(card).is_some_and(|c| c.affliction.is_none())
                             {
-                                let _ = card_cmd::afflict(state, card, AfflictionId::Smog, 1);
+                                let _ = card_cmd::afflict(state, content, card, AfflictionId::Smog, 1)?;
                             }
                         }
                     }
@@ -6579,7 +6578,7 @@ fn dispatch_hook_cold(
                         && state.card(*card).is_some_and(|c| c.affliction.is_none())
                         && card_type_of(state, *card) == Some(CardType::Attack)
                     {
-                        let _ = card_cmd::afflict(state, *card, AfflictionId::Entangled, 1);
+                        let _ = card_cmd::afflict(state, content, *card, AfflictionId::Entangled, 1)?;
                     }
                 }
                 Ok(HookResult::default())

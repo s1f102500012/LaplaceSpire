@@ -1025,3 +1025,41 @@ fn compact_batch_transform_reinserts_at_post_removal_indices() {
     play_hand_idx(&mut state, &content, 1, None);
     assert_eq!(ids(&state), vec![CardId::StrikeDefect, CardId::Fuel, CardId::Zap]);
 }
+
+#[test]
+fn hologram_still_selects_while_a_power_stops_combat_from_ending() {
+    let content = Sts2Content;
+    let setup = |stop_power: bool| {
+        let (mut state, enemy) = build_defect_battle(&[CardId::Hologram], &[], 50);
+        let d1 = CardHandle(state.next_card_handle);
+        state.next_card_handle += 1;
+        state.cards.push(make_card(&content, d1.0, CardId::Zap, PileType::Discard));
+        state.player.discard.push(d1);
+        if stop_power {
+            sts2_kernel::commands::power::apply(
+                &mut state,
+                &content,
+                PowerId::AdaptablePower,
+                enemy,
+                Dec::ONE,
+                Some(enemy),
+                None,
+            )
+            .unwrap();
+        }
+        // 主要敌人生命归零但还在场（如试验体第一阶段等复活）
+        state.creature_mut(enemy).unwrap().current_hp = 0;
+        state.invalidate_hook_cache();
+        (state, d1)
+    };
+    // 原版 CombatManager.IsCombatEnding 要问 ShouldStopCombatFromEnding：有阻止结束的能力时不算正在结束
+    let (mut state, d1) = setup(true);
+    // 弃牌堆只有 1 张时直接选中回手
+    play_hand_idx(&mut state, &content, 0, None);
+    assert_eq!(state.player.hand.as_slice(), &[d1]);
+    // 边界：没有阻止结束的能力时战斗正在结束，不让选
+    let (mut state, d1) = setup(false);
+    play_hand_idx(&mut state, &content, 0, None);
+    assert!(!state.player.hand.contains(&d1));
+    assert!(state.player.discard.contains(&d1));
+}

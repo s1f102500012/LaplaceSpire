@@ -1529,6 +1529,8 @@ pub fn collect_combat_hook_listeners_checked(
     Ok(collect_combat_only_listeners(state))
 }
 
+/// 不问 `ShouldStopCombatFromEnding`，比原版 `CombatManager.IsOverOrEnding` 宽：主要敌人全死但有阻止结束的能力时也返回 true。
+/// 规则代码一律用 `is_over_or_ending_checked` / `is_ending_checked`；这里只剩搜索侧的粗判断在用。
 #[inline]
 pub fn is_over_or_ending(state: &BattleState) -> bool {
     is_ending(state) || !state.is_in_progress
