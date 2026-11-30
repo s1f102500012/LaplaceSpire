@@ -168,6 +168,9 @@ pub struct SearchPolicy {
     /// Offense 模式下这两项按 55%）。默认 false：中途也按首领折算（生命 35% / 20%，非致死来伤 /5、/4）。
     #[serde(default)]
     pub boss_mid_combat_full_hp: bool,
+    /// 显式能力铺垫权重的上限（`clamp(-24, 上限)`）。默认 30（移植时的值）；C# 现行 48。
+    #[serde(default = "default_explicit_power_setup_cap")]
+    pub explicit_power_setup_cap: i32,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -192,6 +195,10 @@ fn default_true() -> bool {
 
 fn default_post_victory_extra_turns() -> i32 {
     4
+}
+
+fn default_explicit_power_setup_cap() -> i32 {
+    eval::LEGACY_EXPLICIT_POWER_SETUP_CAP
 }
 
 fn default_dop() -> usize {
@@ -353,6 +360,7 @@ impl Default for SearchPolicy {
             eval_weight_set: eval::EvalWeightSet::Legacy,
             tie_break_hp_lost_first: false,
             boss_mid_combat_full_hp: false,
+            explicit_power_setup_cap: default_explicit_power_setup_cap(),
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),

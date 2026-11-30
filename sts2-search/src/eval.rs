@@ -1940,6 +1940,8 @@ pub struct RootEvalBaseline {
     pub tie_break_hp_lost_first: bool,
     /// 首领战节点分（非终局）里生命与未挡来伤按满价计（策略键 `bossMidCombatFullHp`）。
     pub boss_mid_combat_full_hp: bool,
+    /// 显式能力铺垫权重的上限（策略键 `explicitPowerSetupCap`，默认 30）。
+    pub explicit_power_setup_cap: i32,
 }
 
 impl Default for RootEvalBaseline {
@@ -2003,6 +2005,7 @@ impl Default for RootEvalBaseline {
             eval_weight_set: EvalWeightSet::Legacy,
             tie_break_hp_lost_first: false,
             boss_mid_combat_full_hp: false,
+            explicit_power_setup_cap: LEGACY_EXPLICIT_POWER_SETUP_CAP,
         }
     }
 }
@@ -2429,6 +2432,7 @@ impl RootEvalBaseline {
             eval_weight_set: policy.eval_weight_set,
             tie_break_hp_lost_first: policy.tie_break_hp_lost_first,
             boss_mid_combat_full_hp: policy.boss_mid_combat_full_hp,
+            explicit_power_setup_cap: policy.explicit_power_setup_cap,
         };
         let fast = evaluate_fast(state, content, &baseline, None);
         let full = evaluate_full(state, content, &fast, &baseline);
@@ -3078,6 +3082,7 @@ fn compute_player_power_setup_weight(
     id: PowerId,
     amount: i32,
     meta: Option<&sts2_types::PowerMeta>,
+    explicit_cap: i32,
 ) -> i32 {
     if meta.is_some_and(|m| m.power_type == PowerType::Debuff) {
         let mag = amount.abs().clamp(1, 6);
@@ -3169,7 +3174,8 @@ fn compute_player_power_setup_weight(
         _ => 0,
     };
     if explicit_weight != 0 {
-        return explicit_weight.clamp(-24, 30);
+        // 上限由策略键 explicitPowerSetupCap 给出（默认 30；C# 现行 48）。
+        return explicit_weight.clamp(-24, explicit_cap.max(-24));
     }
 
     let catalog_weight = catalog_power_setup_weight(id);
@@ -3491,7 +3497,8 @@ pub(crate) fn evaluate_full_details_cached(
             {
                 player_buff_stacks += 6 + p.amount.min(10_000);
             }
-            persistent_buff_value += compute_player_power_setup_weight(p.id, p.amount, meta);
+            persistent_buff_value +=
+                compute_player_power_setup_weight(p.id, p.amount, meta, root.explicit_power_setup_cap);
         }
     }
 
@@ -4036,6 +4043,9 @@ pub enum EvalWeightSet {
     /// 在 `CsharpThreatBlock` 之上再把生命（含药价与胜利 V）改成 3.9 万（各模式不变），其余旧值。
     CsharpHpThreatBlock,
 }
+
+/// 显式能力铺垫权重上限的旧值（移植时）。上游 C# 现行为 48。
+pub const LEGACY_EXPLICIT_POWER_SETUP_CAP: i32 = 30;
 
 /// 一种权重组在某个评估模式下的全部系数。`Legacy` 的各项与原式逐位相同（乘 1.0 在浮点下精确）。
 #[derive(Clone, Copy, Debug)]
@@ -5377,5 +5387,25 @@ mod boss_mid_combat_full_hp_tests {
         root.boss_hp_relief = BossHpRelief::None;
         let off_full = s(&root, EvalMode::Offense);
         assert!(off > off_full);
+    }
+}
+
+#[cfg(test)]
+mod explicit_power_setup_cap_tests {
+    use super::compute_player_power_setup_weight;
+    use sts2_types::PowerId;
+
+    #[test]
+    fn cap_only_affects_explicit_weights_above_30() {
+        // 回响形态 3 层 = 48：旧上限截到 30，C# 上限 48 不截
+        assert_eq!(compute_player_power_setup_weight(PowerId::EchoFormPower, 3, None, 30), 30);
+        assert_eq!(compute_player_power_setup_weight(PowerId::EchoFormPower, 3, None, 48), 48);
+        // 本来不到 30 的不变
+        assert_eq!(compute_player_power_setup_weight(PowerId::BlurPower, 2, None, 48), 10);
+        // 目录表那一支（上限 28）不受影响
+        assert_eq!(
+            compute_player_power_setup_weight(PowerId::CorruptionPower, 10, None, 48),
+            compute_player_power_setup_weight(PowerId::CorruptionPower, 10, None, 30)
+        );
     }
 }
