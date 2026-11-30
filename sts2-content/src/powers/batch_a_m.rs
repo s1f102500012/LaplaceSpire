@@ -4715,10 +4715,16 @@ fn dispatch_hook_cold(
                                 Some(creature),
                                 None,
                             )?;
+                            // 施加力量可能让力量归零被移除，能力列表下标随之前移：按句柄重新找自己
+                            let Some(cur_idx) = state.creature(creature).and_then(|c| {
+                                c.powers.iter().position(|pw| pw.handle == p.handle)
+                            }) else {
+                                return Ok(HookResult::default());
+                            };
                             let applied = get_decimal_field(
                                 state,
                                 creature,
-                                power_idx,
+                                cur_idx,
                                 "MonologuePower._strengthApplied",
                                 Dec::ZERO,
                             );
@@ -4728,7 +4734,7 @@ fn dispatch_hook_cold(
                             set_decimal_field(
                                 state,
                                 creature,
-                                power_idx,
+                                cur_idx,
                                 "MonologuePower._strengthApplied",
                                 next_applied,
                             );

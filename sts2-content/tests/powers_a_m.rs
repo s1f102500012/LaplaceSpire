@@ -1351,3 +1351,34 @@ fn w0b_wired_lifecycle_choices_and_commands_end_to_end() {
         .all(|p| p.id != PowerId::MagicBombPower));
 }
 
+
+// 原版 MonologuePower.AfterCardPlayed：施加力量后 StrengthApplied 加 1；回合结束移除自身并施加
+// -StrengthApplied 力量。力量从 -1 加到 0 被移除时，Rust 原来用旧下标把计数写到别的能力上。
+#[test]
+fn monologue_counts_strength_even_when_strength_power_is_removed() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 6];
+    let (mut state, pc, enemy) = build_test_battle(CharacterId::Ironclad, &deck, 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    power::apply(&mut state, &content, PowerId::StrengthPower, pc, Dec::from_i32(-1), Some(pc), None)
+        .unwrap();
+    power::apply(&mut state, &content, PowerId::DexterityPower, pc, Dec::from_i32(-1), Some(pc), None)
+        .unwrap();
+    power::apply(&mut state, &content, PowerId::MonologuePower, pc, Dec::ONE, Some(pc), None).unwrap();
+    let strike = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, strike, Some(enemy), &mut choices).unwrap();
+    let str_amt = |s: &BattleState| {
+        s.creature(pc)
+            .unwrap()
+            .powers
+            .iter()
+            .find(|p| p.id == PowerId::StrengthPower)
+            .map_or(0, |p| p.amount)
+    };
+    assert_eq!(str_amt(&state), 0);
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    // 回合结束回退 StrengthApplied = 1：力量回到 -1（修复前计数丢失，力量停在 0）
+    assert_eq!(str_amt(&state), -1);
+    assert!(!state.creature(pc).unwrap().powers.iter().any(|p| p.id == PowerId::MonologuePower));
+}
