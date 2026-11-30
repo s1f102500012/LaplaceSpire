@@ -125,6 +125,7 @@ fn impale_target_after_action(
             .position(|p| p.id == PowerId::ImpaledPower && p.applier_handle == Some(player_creature))
     });
 
+    let mut orphan = false;
     if existing_idx.is_none() {
         let mut ext = PowerExtension::default();
         ext.hit_counter = 3;
@@ -138,6 +139,7 @@ fn impale_target_after_action(
             Some(source_card),
             ext,
         )?;
+        orphan = existing_idx.is_none();
     }
 
     if let Some(pidx) = existing_idx {
@@ -153,7 +155,11 @@ fn impale_target_after_action(
 
     hooks::after_arrow_impaled(state, content, target, Some(source_card))?;
 
-    if state.creature(target).is_some_and(|c| c.is_dead()) {
+    if orphan {
+        if state.creature(target).is_some_and(|c| c.is_dead()) {
+            arrow::dislodge_orphan_arrow(state, content, target, arrow_idx, Some(source_card))?;
+        }
+    } else if state.creature(target).is_some_and(|c| c.is_dead()) {
         let contains_arrow = state
             .creature(target)
             .and_then(|c| {

@@ -87,6 +87,26 @@ pub fn apply_new_with_extension(
     card_source: Option<CardHandle>,
     extension: PowerExtension,
 ) -> Result<Option<usize>, KernelError> {
+    // 原版 PowerCmd.Apply(power 实例, ...)：战斗正在结束、数量为 0、目标不能接受能力
+    // （CombatState 为空即已脱离，或 ShouldAllowHitting 为假）时直接返回；目标已有可叠加
+    // 的实例时改为 ModifyAmount，新实例（连同扩展数据）丢弃。
+    // 注意原版这里看的是 CanReceivePowers（只要求已挂到战斗上），不要求已加入战斗，
+    // 所以这里不检查 contains_creature（SurprisePower 给刚创建、尚未加入的胖地精挂 HeistPower）。
+    if hooks::is_ending_checked(state, content)? || amount.is_zero() {
+        return Ok(None);
+    }
+    if state.creature(target).is_none_or(|c| c.is_detached) {
+        return Ok(None);
+    }
+    if !hooks::should_allow_hitting(state, content, target)? {
+        return Ok(None);
+    }
+    if let Some(existing_idx) =
+        find_existing_instance_for_stacking(state, content, power_id, target, applier)?
+    {
+        modify_amount(state, content, target, existing_idx, amount, applier, card_source)?;
+        return Ok(Some(existing_idx));
+    }
     let ext_idx = state.power_extensions.len() as u32;
     state.power_extensions.push(extension);
     apply_new(
