@@ -2204,6 +2204,16 @@ fn dispatch_hook_cold(
                             None,
                             None,
                         )?;
+                        // 原版 CurlUpPower.AfterCardPlayed：主人是 LouseProgenitor 时置 Curled = true。
+                        // 只决定之后出招前是否播放展开动画，不影响数值；补上以与抓取的 setupFields 一致。
+                        if let Some(m) = state.creature_mut(creature).and_then(|c| c.monster.as_mut()) {
+                            if m.monster_id == MonsterId::LouseProgenitor {
+                                m.setup_fields.insert(
+                                    std::borrow::Cow::Borrowed("LouseProgenitor._curled"),
+                                    FieldValue::Bool(true),
+                                );
+                            }
+                        }
                         let _ = power::remove_by_handle(state, content, creature, p.handle)?;
                     }
                 }

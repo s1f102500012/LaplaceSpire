@@ -62,6 +62,20 @@ fn set_monster_bool(state: &mut BattleState, creature: CreatureHandle, key: &'st
     }
 }
 
+/// LouseProgenitor.Curled：原版只用它决定出招前是否播放展开动画，没有数值读取方。
+/// 抓取器把它导出在 setupFields（false 时不写），这里照同样的位置与形式记，使状态与抓取一致。
+fn set_louse_curled(state: &mut BattleState, creature: CreatureHandle, curled: bool) {
+    if let Some(m) = state.creature_mut(creature).and_then(|c| c.monster.as_mut()) {
+        m.private_fields.remove("LouseProgenitor._curled");
+        if curled {
+            m.setup_fields
+                .insert(Cow::Borrowed("LouseProgenitor._curled"), FieldValue::Bool(true));
+        } else {
+            m.setup_fields.remove("LouseProgenitor._curled");
+        }
+    }
+}
+
 fn set_monster_int(state: &mut BattleState, creature: CreatureHandle, key: &'static str, val: i32) {
     if let Some(c) = state.creature_mut(creature) {
         if let Some(m) = &mut c.monster {
@@ -1491,6 +1505,7 @@ pub fn monster_perform_move(
             )?;
         }
         (MonsterId::LouseProgenitor, "WEB_CANNON_MOVE") => {
+            set_louse_curled(state, creature, false);
             let dmg = Dec::from_i32(state.ascension_value(AscensionLevel::DeadlyEnemies, 10, 9));
             AttackBuilder::from_monster(creature, dmg).execute(state, content)?;
             if let Some(pc) = living_player_creature(state) {
@@ -1519,9 +1534,10 @@ pub fn monster_perform_move(
                 Some(creature),
                 None,
             )?;
-            set_monster_bool(state, creature, "LouseProgenitor._curled", true);
+            set_louse_curled(state, creature, true);
         }
         (MonsterId::LouseProgenitor, "POUNCE_MOVE") => {
+            set_louse_curled(state, creature, false);
             let dmg = Dec::from_i32(state.ascension_value(AscensionLevel::DeadlyEnemies, 16, 14));
             AttackBuilder::from_monster(creature, dmg).execute(state, content)?;
         }
