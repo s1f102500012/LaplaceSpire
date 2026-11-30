@@ -88,19 +88,5 @@
     "card": true
    }
   }
- ],
- "other_methods": [],
- "issues": [],
- "vocab": [
-  "api:AttackCommand.Execute",
-  "api:AttackCommand.FromCard",
-  "api:AttackCommand.Targeting",
-  "api:DamageCmd.Attack",
-  "read:Card.Owner",
-  "read:CardList.Count",
-  "read:Pile.Cards"
- ],
- "ignored": [
-  "AttackCommand.WithHitFx"
  ]
 }

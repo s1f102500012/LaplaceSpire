@@ -1,0 +1,42 @@
+{
+ "id": "Zap",
+ "pool": "Defect",
+ "meta": {
+  "cost": 1,
+  "type": "Skill",
+  "rarity": "Basic",
+  "target": "Self",
+  "keywords": [],
+  "tags": []
+ },
+ "vars": [],
+ "upgrade": [
+  {
+   "op": "cost",
+   "delta": "-1"
+  }
+ ],
+ "on_play": [
+  {
+   "s": "do",
+   "e": {
+    "api": "OrbCmd.Channel",
+    "args": [
+     {
+      "e": {
+       "ctx": "choice"
+      }
+     },
+     {
+      "e": {
+       "ctx": "player"
+      }
+     }
+    ],
+    "targs": [
+     "LightningOrb"
+    ]
+   }
+  }
+ ]
+}

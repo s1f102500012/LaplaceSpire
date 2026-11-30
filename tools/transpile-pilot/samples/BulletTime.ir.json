@@ -1,0 +1,101 @@
+{
+ "id": "BulletTime",
+ "pool": "Silent",
+ "meta": {
+  "cost": 3,
+  "type": "Skill",
+  "rarity": "Rare",
+  "target": "Self",
+  "keywords": [],
+  "tags": []
+ },
+ "vars": [],
+ "upgrade": [
+  {
+   "op": "cost",
+   "delta": "-1"
+  }
+ ],
+ "on_play": [
+  {
+   "s": "foreach",
+   "v": "card",
+   "coll": {
+    "read": "Cards",
+    "of": {
+     "pile": "Hand",
+     "owner": {
+      "ctx": "player"
+     }
+    },
+    "on": "Pile"
+   },
+   "body": [
+    {
+     "s": "if",
+     "c": {
+      "not": {
+       "read": "CostsX",
+       "of": {
+        "read": "EnergyCost",
+        "of": {
+         "local": "card"
+        },
+        "on": "Card"
+       },
+       "on": "EnergyCost"
+      }
+     },
+     "then": [
+      {
+       "s": "do",
+       "e": {
+        "api": "Card.SetToFreeThisTurn",
+        "recv": {
+         "local": "card"
+        },
+        "args": []
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "s": "do",
+   "e": {
+    "api": "PowerCmd.Apply",
+    "args": [
+     {
+      "e": {
+       "ctx": "choice"
+      }
+     },
+     {
+      "e": {
+       "ctx": "owner"
+      }
+     },
+     {
+      "e": {
+       "num": "1"
+      }
+     },
+     {
+      "e": {
+       "ctx": "owner"
+      }
+     },
+     {
+      "e": {
+       "ctx": "self"
+      }
+     }
+    ],
+    "targs": [
+     "NoDrawPower"
+    ]
+   }
+  }
+ ]
+}
