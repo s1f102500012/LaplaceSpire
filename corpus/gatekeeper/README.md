@@ -12,6 +12,7 @@
 | `host-requests/<名>.json` | `sts2 solve-host` 的完整请求（同 `--restore-bundle`：生产配置策略、模组默认设置，最长求解 30 秒、并行度 4） |
 | `manifest.json` | 每场一条：文件名、种子、phase、场次编号、生成器标签、角色、遭遇、房间类型、模式与统治、进阶、怪物数、幕与地图位置、开战生命；另有按 phase / 角色 / 房间类型 / 模式的计数与跳过原因 |
 | `split.json` | 分类（平凡 / 两遍都输 / 非平凡）与调试集 / 保留集 / 守门集划分，由 `tools/gatekeeper_split.py` 生成（规则、种子、各集名单、每根的生成单元、分布）；**已冻结**，建参照表、改搜索后不要重跑 |
+| `teacher-csharp.json` | C# 求解器（模组默认设置，并行度 4、预算 30 秒）在真游戏状态上解出的 387 条路线，转成 Rust 动作序列并在 Rust 内核上回放验证（387/387 与 C# 自己的裁判一致）；`hostActions` 对应宿主请求 / `prepare-host` 的根。生成与用法见 `docs/GATEKEEPER-TEACHER-2026-12-01.md` |
 | `force-debug.json` | 划分前后逐根看过（结果或 `STS2_ADAPTIVE_TRACE` 追踪）的根，连同所在生成单元强制进调试集，带原因 |
 
 名字是 `s<种子>-<phase>-f<场次>`，场次是该种子、该 phase、生成场数下的全局编号（与对拍 `target/lockstep/cov-*/` 的 `fNN` 相同）。
