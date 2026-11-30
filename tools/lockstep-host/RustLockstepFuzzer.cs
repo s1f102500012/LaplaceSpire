@@ -554,7 +554,7 @@ internal static class RustLockstepFuzzer
     /// 照 sts2-ffi/src/host_wire.rs 的 solve_in_combat_host_v1_json（1580-1599 行）把宿主元数据抄进 liveState；
     /// run model 过滤掉 MULTIPLAYER_SCALING。act_index/map_col/map_row 没有对应的 LiveStateJson 字段，step 入口传不进去。
     /// </summary>
-    private static void MergeHostMetadata(JsonObject obj, InCombatRustHostMetadata meta)
+    internal static void MergeHostMetadata(JsonObject obj, InCombatRustHostMetadata meta)
     {
         obj["characterId"] = meta.CharacterId;
         obj["ascension"] = meta.Ascension;
