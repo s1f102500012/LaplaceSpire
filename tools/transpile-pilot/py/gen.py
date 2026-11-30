@@ -821,9 +821,12 @@ class CardGen:
             return
         if api == "CardPileCmd.Add":
             c, t = self.ex(a[0])
-            self.need(t, "card")
             pile, _ = self.ex(a[1])
             pos, _ = self.ex(a[2]) if len(a) > 2 else ("CardPilePosition::Bottom", "pos")
+            if t == "cards":
+                out.append(f"{p}{{ let cs = {c}; rt::pile_add_many(state, content, &cs, {pile}, {pos})?; }}")
+                return
+            self.need(t, "card")
             out.append(f"{p}rt::pile_add(state, content, {c}, {pile}, {pos})?;")
             return
         if api == "CardPileCmd.AutoPlayFromDrawPile":
@@ -1298,9 +1301,42 @@ class CardGen:
             i += 1
         return out
 
+    SEL_APIS = ("CardSelectCmd.FromHand", "CardSelectCmd.FromCombatPile", "CardSelectCmd.FromHandForDiscard")
+
+    @staticmethod
+    def hoist_selections(stmts, counter=None):
+        """选牌直接当参数用（Add(FromCombatPile(..), Hand)、Discard(FromHandForDiscard(..))、foreach (x in FromHand(..))）：
+        先 let 一个多选结果再用，语义不变（C# 也是先 await 选牌再调外层命令）。"""
+        counter = counter if counter is not None else [0]
+        out = []
+        for s0 in stmts:
+            s0 = dict(s0)
+            for k in ("then", "else", "body"):
+                if isinstance(s0.get(k), list):
+                    s0[k] = CardGen.hoist_selections(s0[k], counter)
+            if s0.get("s") == "do" and isinstance(s0.get("e"), dict):
+                e = dict(s0["e"])
+                args = []
+                for a in e.get("args", []):
+                    if isinstance(a.get("e"), dict) and a["e"].get("api") in CardGen.SEL_APIS:
+                        counter[0] += 1
+                        n = f"sel_h{counter[0]}"
+                        out.append({"s": "let", "n": n, "e": {"linq": "ToList", "src": a["e"]}})
+                        a = dict(a, e={"local": n})
+                    args.append(a)
+                e["args"] = args
+                s0["e"] = e
+            if s0.get("s") == "foreach" and isinstance(s0.get("coll"), dict) and s0["coll"].get("api") in CardGen.SEL_APIS:
+                counter[0] += 1
+                n = f"sel_h{counter[0]}"
+                out.append({"s": "let", "n": n, "e": {"linq": "ToList", "src": s0["coll"]}})
+                s0["coll"] = {"local": n}
+            out.append(s0)
+        return out
+
     def gen(self):
         import astlib as A
-        self.card = dict(self.card, on_play=CardGen.rewrite_transform(self.card["on_play"]))
+        self.card = dict(self.card, on_play=CardGen.hoist_selections(CardGen.rewrite_transform(self.card["on_play"])))
         for n in A.walk(self.card["on_play"]):
             if n.get("s") == "set" and "local" in n["lhs"]:
                 self.mut_locals.add(n["lhs"]["local"])

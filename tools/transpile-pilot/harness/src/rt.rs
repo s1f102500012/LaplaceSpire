@@ -818,3 +818,17 @@ pub fn shoot_arrow_at_target(
         .from_arrow();
     sts2_kernel::commands::arrow::shoot_arrow_at_target(state, content, target, b)
 }
+
+/// CardPileCmd.Add(IEnumerable<CardModel> cards, pile, position)：批量移动（内核 add_and_notify 本身接收一组牌）
+pub fn pile_add_many(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    cs: &[CardHandle],
+    pile: PileType,
+    pos: CardPilePosition,
+) -> Result<(), KernelError> {
+    if cs.is_empty() {
+        return Ok(());
+    }
+    card_pile::add_and_notify(state, content, cs, pile, pos)
+}
