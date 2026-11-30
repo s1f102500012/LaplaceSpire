@@ -8,63 +8,37 @@
 
 ---
 
-### 循环里逐张自动出牌遇到嵌套选择 ChoChorus / BeatDown / Catastrophe / TheFool（机制）
+### 怪物招式收尾无条件置「可离开」 act2 / act3_shared monster_perform_move（机制）
 
-- **Rust 位置**：`sts2-content/src/cards/fool.rs` `CardId::ChoChorus`（循环里 `if state.pending.is_some() { break; }`）；`sts2-content/src/cards/colorless_special.rs` 的 BeatDown、Catastrophe、TheFool 臂（循环里逐张 `let _ = autoplay::from_cards(.., &[牌], ..)`，不检查待选项）
-- **Rust 值**：被自动打出的某张牌停在选择上后，ChoChorus 直接跳过其余该打的牌；另外三处会在待选项尚未处理时继续自动打下一张，下一张若也要选择会覆盖 `state.pending`（读码推断，未构造实例）
-- **原版值**：逐张 `await CardCmd.AutoPlay(choiceContext, ..)`，每张的选择处理完才打下一张，其余牌照常打出
-- **影响判断**：不确定。只在这几张牌自动打出的牌本身需要选择时才出现；本轮的语料与对拍里没有观察到。做法可照显灵（ac9592c）：一次把全部牌交给 `autoplay::from_cards`，由 AutoPlayResume 续行
-- **来源**：第二轮修复 A 组排查自动出牌调用方时读码，2026-11-30；见 `docs/FORK-FIXES-ROUND2-2026-11-30.md`
+- **Rust 位置**：`sts2-content/src/monsters/act2.rs` 约 1085 行、`sts2-content/src/monsters/act3_shared.rs` 的招式收尾（`m.next_move_can_transition_away = true`）
+- **Rust 值**：招式执行完一律置可离开，即使招式途中被 SetMoveImmediate 强制换成了「必须先执行一次」的状态
+- **原版值**：`MoveState.PerformMove` 只给刚执行的招式置 `_performedAtLeastOnce`，被强制换入的新状态能否离开由它自己的 `MustPerformOnceBeforeTransitioning` 决定
+- **影响判断**：不确定。act1 的同一问题让瀑布巨人不爆炸（第三轮 887729b 只改了 act1）；act2 / act3 里有没有「招式途中被强制换成必须执行一次的状态」的怪物没有逐个核对（读码推断，未构造实例）
+- **来源**：第三轮修复瀑布巨人时读码，2026-11-30；见 `docs/FORK-FIXES-ROUND3-2026-11-30.md`
 
----
+### 搜索侧部分剪枝仍用未检查的「正在结束」判断 por.rs collect_combat_hook_listeners（搜索）
 
-### 卫队（官方中文名未核对） Guards（卡牌）
+- **Rust 位置**：`sts2-search/src/por.rs:59` 调 `hooks::collect_combat_hook_listeners`（内部用不问钩子的 `is_over_or_ending`）
+- **Rust 值**：主要敌人全死但有阻止结束的能力时，部分序约简把监听者集合当成空
+- **原版值**：不是规则问题；原版 `Hook.IterateCombatHookListeners` 按 `IsOverOrEnding`（问钩子）
+- **影响判断**：大概率无影响，只影响搜索的部分序约简在这一窗口里怎样判断动作独立；第三轮规则侧已全部改为检查版本（6c6174d）
+- **来源**：第三轮修复「正在结束」判断时读码，2026-11-30
 
-- **Rust 位置**：`sts2-content/src/cards/regent.rs:1046` `CardId::Guards => Ok(CardPlayOutcome::default())`
-- **Rust 值**：打出后什么都不做：不问选择，手牌不变
-- **原版值**：`Guards.OnPlay` 用 `CardSelectCmd.FromHand`（0..999999999 张）让玩家选手牌，每张 `CardCmd.Transform` 成 `MinionSacrifice`，升级版的 Guards 把生成的牌再升级
-- **影响判断**：会改变战斗结果。C# 路线里 4 场（`Q003-O007`、`Q008-O033`、`Q012-O055`、`Q014-O061`）打了卫队，Rust 回放从那一步起手牌不同、后续动作走不通；Rust 搜索也看不到这张牌的价值
-- **来源**：C# 老师路线在 Rust 内核上回放，2026-11-30；见 `docs/CSHARP-TEACHER-2026-11-30.md` 第 2 节
+### 生产配置并行度 4 下批跑结果不完全可复现（搜索）
 
-### 丰饶（官方中文名未核对） Abundance（卡牌）
+- **Rust 位置**：`sts2-search`（束宽组合 `useBeamWidthPortfolio` 与并行展开，具体来源未定位）
+- **Rust 值**：同一二进制、同一根（`corpus/restored/roots/q001-q04-silent-lagavulin-matriarch-boss.json`，`prod-boss.json`，`--dop 4`，不限时）重复运行，展开节点数在 324936 / 324939 / 324942 之间变化，动作序列相同
+- **原版值**：不是原版行为问题；`sts2 bench --help` 写的是并行度「不影响结果」
+- **影响判断**：大概率无影响（这一根动作与成绩不变），但会让语料 `--exact` 回归出现与改动无关的差异；第三轮每条回归都在 restored-prod 里看到这一根
+- **来源**：第三轮修复回归，2026-11-30 实测
 
-- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:620–640`
-- **Rust 值**：生成 3 张升级的能力牌，直接把第 0 张（本回合免费）加进手牌，其余两张移出；没有选择
-- **原版值**：`Abundance.OnPlay` 生成 3 张、全部升级后 `CardSelectCmd.FromChooseACardScreen` 让玩家选 1 张，选中的本回合免费、加入手牌
-- **影响判断**：会改变战斗结果。`Q013-O058`：C# 选 `DEMON_FORM+1`，Rust 只能拿到 `BARRICADE+1`；Rust 自己的路线也因此被 Materializer 拒绝（HotKernel 要一次 `GeneratedCard` 选择，Rust 轨迹里没有）
-- **来源**：同上，第 2 节与第 4.2 节
+### 痛打 BeatDown 停在选择上后续打的牌的目标次序（卡牌）
 
-### 战斗是否正在结束不看「阻止战斗结束」钩子 hooks::is_ending / is_over_or_ending（机制）
-
-- **Rust 位置**：`sts2-kernel/src/hooks.rs:1533–1541`（`is_over_or_ending` / `is_ending` 只看 `has_lost`、`battleworn_dummy_timed_out`、`has_won_raw`）；`sts2-content/src` 里有 50 处调用这两个未检查版本（`grep -rn "hooks::is_ending(\|hooks::is_over_or_ending(" sts2-content/src`），如全息影像 `cards/defect.rs:1035`、预思 `cards/colorless_special.rs:2738`。同文件已有看钩子的 `is_ending_checked` / `is_over_or_ending_checked`
-- **Rust 值**：主要敌人全部生命 ≤ 0 时即视为「正在结束」，即使有 `ShouldStopCombatFromEnding` 为真的能力（试验体复活 `AdaptablePower`、瀑布巨人 `SteamEruptionPower`、寄生蛙 `InfestedPower`、`SurprisePower`、`StockPower`）；这期间的选牌、后续效果被跳过
-- **原版值**：`CombatManager.IsCombatEnding`（`IsEnding` 的实现）在没有活着的主要敌人时还要问 `Hook.ShouldStopCombatFromEnding`，为真则不算正在结束；`CardSelectCmd.FromCombatPile` 等按 `IsEnding` 判断
-- **影响判断**：会改变战斗结果。实测：`Q012-O054`（试验体第一阶段刚死）全息影像不让选牌回手（C# 路线走不通）、预思不让选牌放回（Rust 自己的路线被 Materializer 拒绝）。推断同源但没逐步追到判断处：`Q006-O022` 瀑布巨人「死」后不执行 `ABOUT_TO_BLOW_MOVE`/`EXPLODE_MOVE`、战斗不结束（见下一条）
-- **来源**：同上，第 2 节与第 4.2 节
-
-### 永恒牌在战斗中不能被变化 card_cmd::transform（机制）
-
-- **Rust 位置**：`sts2-kernel/src/commands/card.rs:150`、`:208`、`:257`（三个变化入口都在牌带 `ETERNAL` 时报 `Eternal cards cannot be transformed.`）
-- **Rust 值**：战斗中任何牌堆里的永恒牌（如进阶之灾）都不能被变化，选中即报错
-- **原版值**：`CardModel.IsTransformable`：`!IsRemovable`（带永恒）时只在牌位于牌组（`PileType.Deck`）才返回 false，战斗牌堆里的永恒牌可以变化；冲锋 Charge 的 `CardSelectCmd.FromCombatPile` 也不过滤
-- **影响判断**：会改变战斗结果。`Q013-O060`：C# 用冲锋把抽牌堆里的进阶之灾变成俯冲轰炸，Rust 回放在这一步报错；Rust 搜索里这类分支全部失败
-- **来源**：同上，第 2 节
-
-### 瀑布巨人 WaterfallGiant 将爆后不爆炸（怪物，待核实）
-
-- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs:1789–1797`（`trigger_waterfall_giant_about_to_blow`）、`sts2-content/src/monsters/act1.rs:2472–2487`（`ABOUT_TO_BLOW_MOVE` / `EXPLODE_MOVE`）、`:1362`（招式后继）
-- **Rust 值**：`Q006-O022` 的 C# 路线上，巨人在第 12 回合敌人回合里死亡触发将爆（生命设为 999999999）后，招式日志直接记 `EXPLODE_MOVE`，没有执行 `ABOUT_TO_BLOW_MOVE`（蒸汽喷发 53 层一直不清），第 13、14 回合招式日志又记了 `EXPLODE_MOVE` 但没有造成伤害、巨人没死，战斗一直不结束
-- **原版值**：`SteamEruptionPower.AfterDeath` → `WaterfallGiant.TriggerAboutToBlowState`：`SetMoveImmediate(AboutToBlowState, forceTransition: true)`，`ABOUT_TO_BLOW_MOVE` 必须先执行一次（记下伤害、移除蒸汽喷发），下一回合 `EXPLODE_MOVE` 攻击后自杀；HotKernel 的结算与此一致（第 14 回合打 32 后战斗胜利）
-- **影响判断**：会改变战斗结果（Rust 认为战斗不会以巨人自爆结束）。归因没有追完：推断与上一条（未检查的「正在结束」判断跳过了它的回合）同源，也可能是招式后继在敌人回合中途被改写；需要逐步打印 Rust 敌人回合内的判断再定
-- **来源**：同上，第 2 节
-
-### Rust 搜索单个动作的执行没有时间/步数上限（搜索）
-
-- **Rust 位置**：`sts2-search/src/coordinator.rs:6145`、`:6199`（只在回合层、波次之间检查时限）、`:6448–6452`（工作线程循环只看取消），`:3715` `execute_action_from_parent`；`sts2-ffi/src/host_wire.rs:1747`
-- **Rust 值**：`Q010-O041` 的生产请求（30 秒预算、整体超时 35 秒）一个出牌动作执行一分多钟不返回，进程不退出；不限时求解永远不结束
-- **原版值**：不是原版行为问题；游戏内桥接超时后回退 C#，但 Rust 线程继续占一个核
-- **影响判断**：不改变战斗结果，影响游戏内可用性（该场永远回退 C#、后台空转）；见第 4.1 节
-- **来源**：本次对比与复现，2026-11-30
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` `CardId::BeatDown` 臂
+- **Rust 值**：某张被打出的牌停在选择上后，其余已选定的牌交给 AutoPlayResume 续打，AnyEnemy 目标在打出时随机取（CardCmd.AutoPlay 的做法），且在不可打出 / ShouldPlay 检查之后才取
+- **原版值**：`BeatDown.OnPlay` 每张都先用 CombatTargets 随机取目标再 `CardCmd.AutoPlay`，即使这张随后被 ShouldPlay 拦下也已消耗一次随机数
+- **影响判断**：大概率无影响，只在「停在选择上之后、剩余某张被拦下」时随机数消耗次序不同；没有停在选择上时逐张逻辑与原版相同
+- **来源**：第三轮修复循环自动出牌，2026-11-30；见 ddb5a64
 
 ## 抓取器与内核的接口约定问题
 
@@ -81,7 +55,7 @@
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），最后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`）。
 
 ### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
 
@@ -218,3 +192,66 @@
 - **影响判断**：会改变战斗结果，但只在「第 2 回合起、本回合已打出首张旋律牌之后、从抓取状态导入」时：整场序号可能与之后某张牌的回合内序号相撞。合成实测（`target/lockstep/fr-a-synth/`，基于真实抓取 `f17-s016` 加一层 ViolentChordPower 5）：`firstWah` 取整场写法的 2 时，再打一张哇（Wah）触发 5 点伤害（恐怖鳗 52→47）；取回合内写法的 1 时不触发（52）。Rust 从开战自己推进、或在回合开始导入时都不会错（连走对拍 70 场实测记账层有差异、实质层从未因此发散）
 - **来源**：连走对拍 2026-11-30；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` A 类
 - **修复**：148ab14，内核改按整场编号（`PlayerCounters::last_started_play_ordinal` = 整场已结束 − 本回合已结束 + 本回合已开始），与抓取器一致，导入无需换算；对旧的按本回合编号的 Rust 文件也不会相撞。合成复现 wholefight2 不再误触发（恐怖鳗 52）；锁步 step 20 场有差异的步 65 → 17、fight 50 场 579 → 216，序号类全部消失
+
+### 循环里逐张自动出牌遇到嵌套选择 ChoChorus / BeatDown / Catastrophe / TheFool（机制）
+
+- **Rust 位置**：`sts2-content/src/cards/fool.rs` `CardId::ChoChorus`（循环里 `if state.pending.is_some() { break; }`）；`sts2-content/src/cards/colorless_special.rs` 的 BeatDown、Catastrophe、TheFool 臂（循环里逐张 `let _ = autoplay::from_cards(.., &[牌], ..)`，不检查待选项）
+- **Rust 值**：被自动打出的某张牌停在选择上后，ChoChorus 直接跳过其余该打的牌；另外三处会在待选项尚未处理时继续自动打下一张，下一张若也要选择会覆盖 `state.pending`（读码推断，未构造实例）
+- **原版值**：逐张 `await CardCmd.AutoPlay(choiceContext, ..)`，每张的选择处理完才打下一张，其余牌照常打出
+- **影响判断**：不确定。只在这几张牌自动打出的牌本身需要选择时才出现；本轮的语料与对拍里没有观察到。做法可照显灵（ac9592c）：一次把全部牌交给 `autoplay::from_cards`，由 AutoPlayResume 续行
+- **来源**：第二轮修复 A 组排查自动出牌调用方时读码，2026-11-30；见 `docs/FORK-FIXES-ROUND2-2026-11-30.md`
+- **修复**：ddb5a64，ChoChorus 一次交给 `autoplay::from_cards`；BeatDown 停在选择上时把已选定的剩余牌插一帧 AutoPlayResume；Catastrophe、TheFool 用内核新增的 `CardPlayOutcome::resume_after_nested_step` 续行（内层选完回到本牌继续，剩余次数编码在续行步里）。构造了实例（两张头槌 / 两张奇之咏），修复前只问一次选择、有牌卡在结算牌堆或留在手里
+
+### 卫队（官方中文名未核对） Guards（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/regent.rs:1046` `CardId::Guards => Ok(CardPlayOutcome::default())`
+- **Rust 值**：打出后什么都不做：不问选择，手牌不变
+- **原版值**：`Guards.OnPlay` 用 `CardSelectCmd.FromHand`（0..999999999 张）让玩家选手牌，每张 `CardCmd.Transform` 成 `MinionSacrifice`，升级版的 Guards 把生成的牌再升级
+- **影响判断**：会改变战斗结果。C# 路线里 4 场（`Q003-O007`、`Q008-O033`、`Q012-O055`、`Q014-O061`）打了卫队，Rust 回放从那一步起手牌不同、后续动作走不通；Rust 搜索也看不到这张牌的价值
+- **来源**：C# 老师路线在 Rust 内核上回放，2026-11-30；见 `docs/CSHARP-TEACHER-2026-11-30.md` 第 2 节
+- **修复**：c117d51，照原版 FromHand(0..N) 选手牌、逐张 `transform_with_upgrade` 成 MinionSacrifice（升级版生成升级的）
+
+### 丰饶（官方中文名未核对） Abundance（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:620–640`
+- **Rust 值**：生成 3 张升级的能力牌，直接把第 0 张（本回合免费）加进手牌，其余两张移出；没有选择
+- **原版值**：`Abundance.OnPlay` 生成 3 张、全部升级后 `CardSelectCmd.FromChooseACardScreen` 让玩家选 1 张，选中的本回合免费、加入手牌
+- **影响判断**：会改变战斗结果。`Q013-O058`：C# 选 `DEMON_FORM+1`，Rust 只能拿到 `BARRICADE+1`；Rust 自己的路线也因此被 Materializer 拒绝（HotKernel 要一次 `GeneratedCard` 选择，Rust 轨迹里没有）
+- **来源**：同上，第 2 节与第 4.2 节
+- **修复**：81955cb，照发现 Discovery 做候选与续行，FromChooseACardScreen 不可跳过（min 1）
+
+### 战斗是否正在结束不看「阻止战斗结束」钩子 hooks::is_ending / is_over_or_ending（机制）
+
+- **Rust 位置**：`sts2-kernel/src/hooks.rs:1533–1541`（`is_over_or_ending` / `is_ending` 只看 `has_lost`、`battleworn_dummy_timed_out`、`has_won_raw`）；`sts2-content/src` 里有 50 处调用这两个未检查版本（`grep -rn "hooks::is_ending(\|hooks::is_over_or_ending(" sts2-content/src`），如全息影像 `cards/defect.rs:1035`、预思 `cards/colorless_special.rs:2738`。同文件已有看钩子的 `is_ending_checked` / `is_over_or_ending_checked`
+- **Rust 值**：主要敌人全部生命 ≤ 0 时即视为「正在结束」，即使有 `ShouldStopCombatFromEnding` 为真的能力（试验体复活 `AdaptablePower`、瀑布巨人 `SteamEruptionPower`、寄生蛙 `InfestedPower`、`SurprisePower`、`StockPower`）；这期间的选牌、后续效果被跳过
+- **原版值**：`CombatManager.IsCombatEnding`（`IsEnding` 的实现）在没有活着的主要敌人时还要问 `Hook.ShouldStopCombatFromEnding`，为真则不算正在结束；`CardSelectCmd.FromCombatPile` 等按 `IsEnding` 判断
+- **影响判断**：会改变战斗结果。实测：`Q012-O054`（试验体第一阶段刚死）全息影像不让选牌回手（C# 路线走不通）、预思不让选牌放回（Rust 自己的路线被 Materializer 拒绝）。推断同源但没逐步追到判断处：`Q006-O022` 瀑布巨人「死」后不执行 `ABOUT_TO_BLOW_MOVE`/`EXPLODE_MOVE`、战斗不结束（见下一条）
+- **来源**：同上，第 2 节与第 4.2 节
+- **修复**：6c6174d，content 与内核命令里 56 处换成 `_checked` 版本，相关函数补 content 参数；未检查版本只剩搜索侧 `por.rs` 在用（见新条目）
+
+### 永恒牌在战斗中不能被变化 card_cmd::transform（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card.rs:150`、`:208`、`:257`（三个变化入口都在牌带 `ETERNAL` 时报 `Eternal cards cannot be transformed.`）
+- **Rust 值**：战斗中任何牌堆里的永恒牌（如进阶之灾）都不能被变化，选中即报错
+- **原版值**：`CardModel.IsTransformable`：`!IsRemovable`（带永恒）时只在牌位于牌组（`PileType.Deck`）才返回 false，战斗牌堆里的永恒牌可以变化；冲锋 Charge 的 `CardSelectCmd.FromCombatPile` 也不过滤
+- **影响判断**：会改变战斗结果。`Q013-O060`：C# 用冲锋把抽牌堆里的进阶之灾变成俯冲轰炸，Rust 回放在这一步报错；Rust 搜索里这类分支全部失败
+- **来源**：同上，第 2 节
+- **修复**：cfdca8c，新增 `card::is_transformable`（牌组里且带永恒才不可变化），三个变化入口与压缩 Compact 的过滤都改用它
+
+### 瀑布巨人 WaterfallGiant 将爆后不爆炸（怪物，待核实）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs:1789–1797`（`trigger_waterfall_giant_about_to_blow`）、`sts2-content/src/monsters/act1.rs:2472–2487`（`ABOUT_TO_BLOW_MOVE` / `EXPLODE_MOVE`）、`:1362`（招式后继）
+- **Rust 值**：`Q006-O022` 的 C# 路线上，巨人在第 12 回合敌人回合里死亡触发将爆（生命设为 999999999）后，招式日志直接记 `EXPLODE_MOVE`，没有执行 `ABOUT_TO_BLOW_MOVE`（蒸汽喷发 53 层一直不清），第 13、14 回合招式日志又记了 `EXPLODE_MOVE` 但没有造成伤害、巨人没死，战斗一直不结束
+- **原版值**：`SteamEruptionPower.AfterDeath` → `WaterfallGiant.TriggerAboutToBlowState`：`SetMoveImmediate(AboutToBlowState, forceTransition: true)`，`ABOUT_TO_BLOW_MOVE` 必须先执行一次（记下伤害、移除蒸汽喷发），下一回合 `EXPLODE_MOVE` 攻击后自杀；HotKernel 的结算与此一致（第 14 回合打 32 后战斗胜利）
+- **影响判断**：会改变战斗结果（Rust 认为战斗不会以巨人自爆结束）。归因没有追完：推断与上一条（未检查的「正在结束」判断跳过了它的回合）同源，也可能是招式后继在敌人回合中途被改写；需要逐步打印 Rust 敌人回合内的判断再定
+- **来源**：同上，第 2 节
+- **修复**：887729b。核实为内核行为差异，与「阻止战斗结束」无关：巨人在自己的踩踏里被打死，死亡钩子强制换成 ABOUT_TO_BLOW 后，act1 招式收尾无条件把 `next_move_can_transition_away` 置 true，回合末便跳到 EXPLODE。改为只在当前状态仍是刚执行的招式时才置可离开（原版 `MoveState._performedAtLeastOnce` 属于刚执行的招式）
+
+### Rust 搜索单个动作的执行没有时间/步数上限（搜索）
+
+- **Rust 位置**：`sts2-search/src/coordinator.rs:6145`、`:6199`（只在回合层、波次之间检查时限）、`:6448–6452`（工作线程循环只看取消），`:3715` `execute_action_from_parent`；`sts2-ffi/src/host_wire.rs:1747`
+- **Rust 值**：`Q010-O041` 的生产请求（30 秒预算、整体超时 35 秒）一个出牌动作执行一分多钟不返回，进程不退出；不限时求解永远不结束
+- **原版值**：不是原版行为问题；游戏内桥接超时后回退 C#，但 Rust 线程继续占一个核
+- **影响判断**：不改变战斗结果，影响游戏内可用性（该场永远回退 C#、后台空转）；见第 4.1 节
+- **来源**：本次对比与复现，2026-11-30
+- **修复**：7b62ca4。原版核实：卡住的分支是掠夺 Pillage 的 do/while 抽牌 + HellraiserPower 自动打出抽到的打击，攻击 0 伤害、弃牌堆不断洗回；原版这条连锁同样没有上限，内核行为与原版一致。内核加单个动作内自动出牌 1000 次的保险上限（超过报 InvalidAction、搜索丢弃分支）；束搜索加时限看门狗，波次内工作线程到点不再展开。q010-o041 生产请求由挂住变为 2.1 秒返回
