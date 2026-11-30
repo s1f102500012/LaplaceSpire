@@ -99,6 +99,8 @@ API_RET = {
 }
 
 CHOICE_TYPES = {"PlayerChoiceContext"}
+PARAM_TYPES = {"DamageResult": "Result", "ValueProp": "Enum", "CardPlay": "CardPlay", "IRunState": "Run",
+               "ICombatState": "Combat", "CombatState": "Combat", "CombatSide": "Enum", "PileType": "Enum"}
 
 
 class Unsup(Exception):
@@ -137,7 +139,7 @@ def rewrite_condaccess(e):
         def sub(w):
             if isinstance(w, dict):
                 if w.get("k") == "mbind":
-                    return {"k": "mem", "e": recv, "n": w["n"], "nullsafe": True}
+                    return {"k": "mem", "e": recv, "n": w["n"], "nullsafe": True, "targs": w.get("targs")}
                 if w.get("k") in ("mem", "call", "index", "condaccess"):
                     w = dict(w)
                     key = "e" if w["k"] != "call" else "f"
@@ -242,7 +244,8 @@ def lx(e, ctx):
                 return {"ctx": "choice"}, "Choice"
             if t == "CardPlay":
                 return {"ctx": "card_play"}, "CardPlay"
-            return {"param": n}, DECL_TYPES.get(t, t or "?")
+            tt = (t or "?").rstrip("?")
+            return {"param": n}, DECL_TYPES.get(tt, PARAM_TYPES.get(tt, tt))
         if n in ctx.own_props or n in ctx.own_fields:
             return lift_own_member(n, ctx)
         if n == "_":
@@ -390,8 +393,9 @@ def elem_type(t):
 
 def lift_lambda(e, ctx, param_type):
     ps = e["ps"]
-    for p in ps:
-        ctx.lambda_types[p] = param_type
+    types = param_type if isinstance(param_type, list) else [param_type] * len(ps)
+    for p, t in zip(ps, types):
+        ctx.lambda_types[p] = t
     try:
         if e.get("body") is not None:
             body, _ = lx(e["body"], ctx)
@@ -494,6 +498,13 @@ def lift_member(recv, n, whole, ctx):
             return {"str": "prompt"}, "Str"
         if n in ctx.own_props or n in ctx.own_fields:
             return lift_own_member(n, ctx)
+    if r.get("ctx") == "self" and ctx.entity in ("Power", "Relic"):
+        if n == "Owner":
+            return ({"ctx": "owner"}, "Creature") if ctx.entity == "Power" else ({"ctx": "player"}, "Player")
+        if n == "CombatState":
+            return {"ctx": "combat"}, "Combat"
+        if n in ctx.own_props or n in ctx.own_fields:
+            return lift_own_member(n, ctx)
     if r.get("ctx") == "player" and n == "Creature":
         return {"ctx": "owner"}, "Creature"
     if r.get("ctx") == "card_play" and n == "Target":
@@ -515,6 +526,9 @@ def lift_member(recv, n, whole, ctx):
 
 
 def var_field(r, n, ctx):
+    if "varref" not in r:
+        ctx.vocab.append(("read", f"Var.{n}"))
+        return {"read": n, "of": r, "on": "Var"}, "?"
     name = r["varref"]
     if n == "BaseValue":
         return {"var": name}, "Num"
@@ -613,7 +627,7 @@ def lift_call(call, ctx):
         ctx.vocab.append(("rng", meth))
         args = lift_args(call["args"], ctx)
         if rt == "RngStream":
-            return {"rng": meth, "stream": r["rngstream"], "args": args}, elem_type(lx(call["args"][0]["e"], ctx)[1]) if call["args"] else "Num"
+            return {"rng": meth, "stream": r.get("rngstream", "?"), "args": args}, elem_type(lx(call["args"][0]["e"], ctx)[1]) if call["args"] else "Num"
         return {"rng": meth, "src": r, "args": args}, rt if meth != "NextItem" else elem_type(rt)
     if meth == "Add" and rt in ("CardList", "CreatureList", "List"):
         ctx.vocab.append(("linq", "Add"))
@@ -767,6 +781,9 @@ def lift_stmt(s, ctx):
                         return []
                     raise Unsup("攻击构造器分步构建", f["n"])
             if inner["k"] == "assign":
+                if inner["l"].get("k") == "id" and inner["l"]["n"] in ctx.dead:
+                    ctx.ignored.append("表现局部赋值")
+                    return []
                 lhs = lvalue(inner["l"], ctx)
                 rhs, _ = lx(inner["r"], ctx)
                 return [{"s": "set", "lhs": lhs, "op": inner["op"], "e": rhs}]
@@ -896,6 +913,10 @@ def lift_method(cls, method, entity="Card"):
         except Unsup as u:
             issues.append({"where": method["name"], "cat": u.cat, "detail": u.detail, "line": s.get("line")})
             body.append({"s": "unsupported", "cat": u.cat, "detail": u.detail})
+        except (KeyError, TypeError, IndexError, AttributeError) as x:
+            # 提升器自身没覆盖到的形态（不是语法错误）：同样记失败，类别单列
+            issues.append({"where": method["name"], "cat": "提升器未覆盖", "detail": type(x).__name__, "line": s.get("line")})
+            body.append({"s": "unsupported", "cat": "提升器未覆盖", "detail": type(x).__name__})
     for n in ctx.pending_attacks:
         issues.append({"where": method["name"], "cat": "攻击命令", "detail": f"{n} 未 Execute"})
     return body, issues, ctx
@@ -970,7 +991,7 @@ def lift_vars(cls, issues):
         if mult is not None:
             c = Ctx(cls, {"params": [], "name": "CanonicalVars"})
             try:
-                v["mult"] = lift_lambda(rewrite_condaccess(mult), c, "Card")
+                v["mult"] = lift_lambda(rewrite_condaccess(mult), c, ["Card", "Creature"])
                 # 第一个参数是牌，第二个是目标
                 v["mult_params"] = mult["ps"]
             except (Unsup, Presentation) as u:

@@ -330,7 +330,7 @@ static class Dump
             case ConditionalAccessExpressionSyntax ca:
                 return new JsonObject { ["k"] = "condaccess", ["e"] = Expr(ca.Expression), ["w"] = Expr(ca.WhenNotNull) };
             case MemberBindingExpressionSyntax mb:
-                return new JsonObject { ["k"] = "mbind", ["n"] = mb.Name.Identifier.Text };
+                return new JsonObject { ["k"] = "mbind", ["n"] = mb.Name.Identifier.Text, ["targs"] = mb.Name is GenericNameSyntax bg ? TArgs(bg) : null };
             case IsPatternExpressionSyntax ip:
                 return new JsonObject { ["k"] = "is", ["e"] = Expr(ip.Expression), ["pat"] = Pattern(ip.Pattern) };
             case TypeOfExpressionSyntax to:

@@ -1,0 +1,106 @@
+{
+ "id": "AshenStrike",
+ "pool": "Ironclad",
+ "meta": {
+  "cost": 1,
+  "type": "Attack",
+  "rarity": "Uncommon",
+  "target": "AnyEnemy",
+  "keywords": [],
+  "tags": [
+   "Strike"
+  ]
+ },
+ "vars": [
+  {
+   "name": "CalculationBase",
+   "kind": "CalculationBaseVar",
+   "base": "6"
+  },
+  {
+   "name": "ExtraDamage",
+   "kind": "ExtraDamageVar",
+   "base": "3"
+  },
+  {
+   "name": "CalculatedDamage",
+   "kind": "CalculatedDamageVar",
+   "base": null,
+   "props": "Move",
+   "mult": {
+    "lambda": [
+     "card",
+     "_"
+    ],
+    "body": {
+     "read": "Count",
+     "of": {
+      "read": "Cards",
+      "of": {
+       "pile": "Exhaust",
+       "owner": {
+        "read": "Owner",
+        "of": {
+         "local": "card"
+        },
+        "on": "Card"
+       }
+      },
+      "on": "Pile"
+     },
+     "on": "CardList"
+    }
+   },
+   "mult_params": [
+    "card",
+    "_"
+   ]
+  }
+ ],
+ "upgrade": [
+  {
+   "op": "var",
+   "name": "ExtraDamage",
+   "delta": "1"
+  }
+ ],
+ "on_play": [
+  {
+   "s": "require_target",
+   "e": {
+    "ctx": "target"
+   }
+  },
+  {
+   "s": "attack",
+   "dmg": {
+    "varref": "CalculatedDamage"
+   },
+   "hits": {
+    "num": "1"
+   },
+   "target": {
+    "single": {
+     "ctx": "target"
+    }
+   },
+   "src": {
+    "card": true
+   }
+  }
+ ],
+ "other_methods": [],
+ "issues": [],
+ "vocab": [
+  "api:AttackCommand.Execute",
+  "api:AttackCommand.FromCard",
+  "api:AttackCommand.Targeting",
+  "api:DamageCmd.Attack",
+  "read:Card.Owner",
+  "read:CardList.Count",
+  "read:Pile.Cards"
+ ],
+ "ignored": [
+  "AttackCommand.WithHitFx"
+ ]
+}
