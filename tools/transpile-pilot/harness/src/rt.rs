@@ -800,3 +800,21 @@ pub fn gain_block_ex(
 ) -> Result<Dec, KernelError> {
     block::gain_block(state, content, target, amount, props, card, play)
 }
+
+/// ArrowCmd.ShootArrowAtTarget(target, player, attackCommand, ctx)：attackCommand = Attack(dmg).FromArrow().FromCard(..).Targeting(t).WithHitCount(n)
+#[allow(clippy::too_many_arguments)]
+pub fn shoot_arrow_at_target(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    target: CreatureHandle,
+    owner: CreatureHandle,
+    ctx: &CardPlayContext,
+    dmg: Dec,
+    hits: i32,
+    attack_target: CreatureHandle,
+) -> Result<bool, KernelError> {
+    let b = damage::AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, damage::AttackTargetSpec::Single(attack_target))
+        .with_hit_count(hits)
+        .from_arrow();
+    sts2_kernel::commands::arrow::shoot_arrow_at_target(state, content, target, b)
+}

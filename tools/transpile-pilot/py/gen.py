@@ -801,6 +801,23 @@ class CardGen:
             fc = "true" if force and force.get("bool") else "false"
             out.append(f"{p}let _ = autoplay::from_top_of_draw_pile(state, content, {self.as_i32(n, nt)}.max(0) as usize, {fc}, choice_queue)?;")
             return
+        if api == "ArrowCmd.ShootArrowAtTarget" and len(a) == 4 and "attack_spec" in a[2]:
+            # ShootArrowAtTarget(target, player, attackCommand, ctx)：攻击命令带 FromArrow，由射箭命令执行
+            sp = a[2]["attack_spec"]
+            if sp.get("src") != {"card": True} or sp.get("before_damage") or sp.get("after_anim") or sp.get("unpowered") \
+                    or not sp.get("from_arrow") or "single" not in (sp.get("target") or {}):
+                raise GenUnsup("射箭的攻击命令", "")
+            tgt = self.creature(a[0])
+            st = self.creature(sp["target"]["single"])
+            dmg = sp["dmg"]
+            if "varref" in dmg:
+                dc, dt = self.calc(dmg["varref"], st)
+            else:
+                dc, dt = self.ex(dmg)
+            hc, ht = self.ex(sp["hits"])
+            out.append(f"{p}let (atk_d, atk_n) = ({self.as_dec(dc, dt)}, {self.as_i32(hc, ht)});")
+            out.append(f"{p}let _ = rt::shoot_arrow_at_target(state, content, {tgt}, owner, ctx, atk_d, atk_n, {st})?;")
+            return
         if api == "CreatureCmd.LoseBlock":
             c = self.creature(a[1])
             n, nt = self.ex(a[2])
