@@ -1209,3 +1209,42 @@ fn mad_science_decodes_int_type_and_rider_private_fields() {
     assert_eq!(improvement, 1);
     assert!(state.card(ms_pwr).unwrap().removed_from_state || state.card(ms_pwr).unwrap().pile == PileType::None);
 }
+
+// 原版这些牌调 CreatureCmd.Damage(ctx, Owner.Creature, .., this, null)，该重载把来源设为 cardSource.Owner.Creature。
+#[test]
+fn self_damaging_turn_end_cards_record_player_as_dealer() {
+    let content = Sts2Content;
+    let cards = [
+        CardId::BadLuck,
+        CardId::Beckon,
+        CardId::Burn,
+        CardId::Decay,
+        CardId::Infection,
+        CardId::Toxic,
+        CardId::Regret,
+        CardId::Wither,
+    ];
+    let (mut state, _) = build_battle(
+        CharacterId::Ironclad,
+        &cards,
+        &[],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 50)],
+    );
+    let owner = state.player.creature_handle;
+    let regret_h = state.player.hand[6];
+    state.card_ext_mut(regret_h).unwrap().private_fields.insert(
+        "Regret._cardsInHand".to_owned(),
+        FieldValue::Int(3),
+    );
+    for i in 0..cards.len() {
+        let h = state.player.hand[i];
+        let before = state.damage_history.len();
+        on_turn_end_in_hand(&content, &mut state, h).unwrap();
+        assert_eq!(state.damage_history.len(), before + 1, "{:?}", cards[i]);
+        let e = state.damage_history.last().unwrap();
+        assert_eq!(e.receiver_creature_handle, owner);
+        assert_eq!(e.dealer_creature_handle, Some(owner), "{:?}", cards[i]);
+        assert_eq!(e.card_source_handle, Some(h));
+    }
+}

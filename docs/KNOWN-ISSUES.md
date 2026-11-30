@@ -24,14 +24,6 @@
 - **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
 - **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
 
-### 自伤牌的伤害来源 Wither / Toxic / Burn / Decay / Regret（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` 约 520-570 行，这几张牌回合末伤害自己时调 `damage::damage_targets(.., dealer=None, card=Some(card), ..)`
-- **Rust 值**：伤害来源为空，`damageHistory` 里这条的 `dealerCreatureHandle` 为 null
-- **原版值**：这几张牌都调 `CreatureCmd.Damage(ctx, Owner.Creature, DamageVar, this, null)`，该重载（`CreatureCmd.cs:100-102` → `:121`）把来源设为 `cardSource.Owner.Creature`，即玩家自己
-- **影响判断**：不确定。`damageHistory` 里读 dealer 的两处（`cards/colorless_special.rs:1231`、`cards/regent.rs:577`）都要求承伤者是敌人，玩家自伤条目本来不会被选中，所以历史这一层无影响（读码）；伤害结算过程中按来源分发的钩子（如 `AfterDamageGiven(dealer)`）拿到的来源也不同，没有逐个核对。连走对拍里有这一处差异的步：20 场 21 步、50 场 56 步，均未引起实质发散
-- **来源**：锁步对拍 2026-11-30（复现 `target/lockstep/m3-20/repro/damageHistory___.dealerCreatureHandle/f04-s007/`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
-
 ### 伤害记录的追加顺序 damageHistory（机制）
 
 - **Rust 位置**：`sts2-kernel/src/commands/damage.rs`，转移部分先推入结果（`:684` 格挡前转移、`:770` Osty 等承伤），原目标最后推入（`:801`），再统一写进历史（`:804-822`）
@@ -104,3 +96,12 @@
 - **影响判断**：大概率无影响。Rust 读 `resolve_star_cost` 的 5 处（`engine.rs:886`、`commands/autoplay.rs:42`、`relics/batch_a_m.rs:919`、`potions/mod.rs:644`、`sts2-search/src/por.rs:290`）都取 `max(0)` 或判断 `> 0`，-1 与 0 结果相同。实测（`f09-s010`，辉煌围巾第 5 张）：手牌 8 张星费 Rust 为 0，原版为 -1，能量费两边都是 0
 - **来源**：`tools/lockstep-host` 连走对拍 2026-11-30 的实际费用比较，复现包 `target/lockstep/fr-fight-20/repro/subst/player.hand___._实际费用_/f09-s010/`
 - **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`modify_star_cost_in_combat_unchecked_active` 开头加 `original_cost < 0` 时原样返回、不算修改；两个入口（`ordering::resolve_star_cost` 与 `engine.rs` 出牌判定）都经过它
+
+### 自伤牌的伤害来源 Wither / Toxic / Burn / Decay / Regret（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` 约 520-570 行，这几张牌回合末伤害自己时调 `damage::damage_targets(.., dealer=None, card=Some(card), ..)`
+- **Rust 值**：伤害来源为空，`damageHistory` 里这条的 `dealerCreatureHandle` 为 null
+- **原版值**：这几张牌都调 `CreatureCmd.Damage(ctx, Owner.Creature, DamageVar, this, null)`，该重载（`CreatureCmd.cs:100-102` → `:121`）把来源设为 `cardSource.Owner.Creature`，即玩家自己
+- **影响判断**：不确定。`damageHistory` 里读 dealer 的两处（`cards/colorless_special.rs:1231`、`cards/regent.rs:577`）都要求承伤者是敌人，玩家自伤条目本来不会被选中，所以历史这一层无影响（读码）；伤害结算过程中按来源分发的钩子（如 `AfterDamageGiven(dealer)`）拿到的来源也不同，没有逐个核对。连走对拍里有这一处差异的步：20 场 21 步、50 场 56 步，均未引起实质发散
+- **来源**：锁步对拍 2026-11-30（复现 `target/lockstep/m3-20/repro/damageHistory___.dealerCreatureHandle/f04-s007/`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`colorless_special::on_turn_end_in_hand` 里 7 处自伤（坏运气 BadLuck、召唤 Beckon、灼伤 Burn/腐朽 Decay、感染 Infection、悔恨 Regret、毒素 Toxic、凋零 Wither）与附魔 Corrupted 的 OnPlay 自伤，来源都改成玩家；原版这 9 处都走 `CreatureCmd.Damage` 的 cardSource 重载。RoyalPoison 原版显式传 null，保持为空

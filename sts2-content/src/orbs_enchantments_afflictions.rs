@@ -579,7 +579,7 @@ pub fn enchantment_on_play(
                 &[owner],
                 Dec::TWO,
                 ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 Some(*ctx),
             )?;

@@ -478,7 +478,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(13),
                 ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -490,7 +490,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(6),
                 ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -502,7 +502,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(2),
                 ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -521,7 +521,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(3),
                 ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -534,7 +534,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(cards_in_hand),
                 ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -550,7 +550,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(5),
                 ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -564,7 +564,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(dmg),
                 ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
