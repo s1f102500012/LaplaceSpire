@@ -171,8 +171,8 @@ pub struct SearchPolicy {
     /// 缩下来的座位归主分数。回合边界不受影响。
     #[serde(default = "default_pct_100")]
     pub mid_turn_niche_scale_pct: u16,
-    /// 回合内截断里主分数座位至少占小生境余额的百分比（0 = 不设，默认）。
-    #[serde(default)]
+    /// 回合内截断里主分数座位至少占小生境余额的百分比（0 = 不设；默认 60）。回合边界不受影响。
+    #[serde(default = "default_mid_turn_primary_floor_pct")]
     pub mid_turn_primary_floor_pct: u16,
     /// 许付费药那一段（B 段）截断时零药桶的名额百分比（默认 35）。
     #[serde(default = "default_phase_b_zero_bucket_pct")]
@@ -209,6 +209,10 @@ fn default_post_victory_extra_turns() -> i32 {
 
 fn default_clone_cap() -> u16 {
     1
+}
+
+fn default_mid_turn_primary_floor_pct() -> u16 {
+    60
 }
 
 fn default_pct_100() -> u16 {
@@ -390,7 +394,7 @@ impl Default for SearchPolicy {
             boundary_clone_cap: default_clone_cap(),
             clone_signature: CloneSignatureKind::OrderFree,
             mid_turn_niche_scale_pct: default_pct_100(),
-            mid_turn_primary_floor_pct: 0,
+            mid_turn_primary_floor_pct: default_mid_turn_primary_floor_pct(),
             phase_b_zero_bucket_pct: default_phase_b_zero_bucket_pct(),
             phase_b_zero_bucket_adaptive: false,
             potion_free_beam_width: None,
