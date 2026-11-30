@@ -1,0 +1,145 @@
+# Human verdicts for flags printed by tools/audit_hooks.py (tab separated).
+# category	entity	game-hook	flag(A/B/C/D/U)	verdict	note
+# verdict: 真实缺失 / 等价实现 / 无需实现 / 脚本误报 / 无法判断. Reviewed 2026-11-30 against v0.114.0 (both sides read).
+cards	HeavyShot	ModifyDamageAdditive	D	等价实现	game: AimPower.ModifyDamageAdditive calls HeavyShot.ModifyAimAmount; Rust puts the extra aim on the card arm (cards/fool.rs:1760)
+cards	ParticleWall	ModifyCardPlayResultLocation	D	等价实现	game uses CardModel.GetResultLocationForCardPlay (non-hook virtual); Rust models it as a hook slot (cards/regent.rs:1878)
+cards	ShiningStrike	ModifyCardPlayResultLocation	D	等价实现	same as ParticleWall (cards/regent.rs:1897)
+cards	SovereignBlade	AfterCardChangedPiles	C	无需实现	forge vfx / remove blade node only
+cards	SpoilsMap	AfterCardChangedPiles	C	无需实现	adds a quest marker on the map when the card enters the deck (out of combat)
+powers	AdaptablePower	ShouldPowerBeRemovedAfterOwnerDeath	U	等价实现	game false; Rust AM_POWER_META skips REMOVE_AFTER_OWNER_DEATH for this id (powers/batch_a_m.rs:24), used in commands/creature.rs:470
+powers	BarricadePower	AfterApplied	A	无需实现	sets the applier-name string var for the tooltip
+powers	BlurPower	AfterPreventingBlockClear	C	无需实现	Flash only; mask bit harmless
+powers	CorruptionPower	AfterModifyingCardPlayResultLocation	C	无需实现	Flash only; mask bit harmless
+powers	CoveredPower	AfterApplied	A	无需实现	applies InterceptPower to the applier; only reachable from Intercept, a MultiplayerOnly card (Rust also never applies Intercept from Covered: multiplayer gap)
+powers	CoveredPower	AfterRemoved	A	无需实现	removes the applier's InterceptPower; multiplayer only (Intercept card is MultiplayerOnly)
+powers	DemonFormPower	AfterApplied	A	无需实现	creates the form vfx only
+powers	DemonFormPower	AfterRemoved	A	无需实现	disables the form vfx only
+powers	DieForYouPower	ShouldPowerBeRemovedAfterOwnerDeath	U	等价实现	game false; Rust AM_POWER_META skips REMOVE_AFTER_OWNER_DEATH for this id (powers/batch_a_m.rs:24), used in commands/creature.rs:470
+powers	EchoFormPower	AfterApplied	A	无需实现	creates the form vfx only
+powers	EchoFormPower	AfterCardPlayed	C	无需实现	toggles vfx only; mask bit harmless
+powers	EchoFormPower	AfterModifyingCardPlayCount	C	无需实现	Flash only; mask bit harmless
+powers	EchoFormPower	AfterRemoved	A	无需实现	disables the form vfx only
+powers	EchoFormPower	BeforeSideTurnStart	C	无需实现	re-enables vfx only; mask bit harmless
+powers	EncorePower	AfterApplied	A	无需实现	refreshes the PlaysRemaining display var; logic reads the computed property
+powers	FastenPower	AfterModifyingBlockAmount	C	无需实现	Flash only; mask bit harmless
+powers	FlankingPower	AfterApplied	A	无需实现	sets the applier-name string var for the tooltip
+powers	ForbiddenGrimoirePower	AfterCombatEnd	C	无需实现	adds card-removal rewards after combat (out of combat); mask bit harmless
+powers	GuardedPower	AfterApplied	A	无需实现	sets the applier-name string var for the tooltip
+powers	HardToKillPower	AfterModifyingHpLostBeforeOsty	C	无需实现	Flash only; mask bit harmless
+powers	HardenedShellPower	AfterModifyingHpLostBeforeOsty	C	无需实现	Flash only; mask bit harmless
+powers	HeistPower	BeforeDeath	C	无需实现	adds the stolen gold back as a reward (out of combat); mask bit harmless
+powers	HellraiserPower	BeforeAttack	C	无需实现	sets hit vfx/anim on the attack command only; mask bit harmless
+powers	IllusionPower	AfterCombatEnd	C	无需实现	plays the Dead animation after combat; mask bit harmless
+powers	ImpaledPower	AfterApplied	A	无需实现	sets the applier-name string var for the tooltip
+powers	InsatiableDominionPower	AfterApplied	A	等价实现	RefreshDamage sets Damage=2+TurnNumber; Rust computes 2+turn_number inline in AfterSideTurnEndLate (powers/batch_a_m.rs:4107)
+powers	InsatiableDominionPower	AfterSideTurnStart	C	等价实现	same as AfterApplied row: Rust computes the damage at AfterSideTurnEndLate
+powers	IntangiblePower	AfterModifyingDamageAmount	U	无需实现	Flash only
+powers	IntangiblePower	AfterModifyingHpLostAfterOsty	C	无需实现	Flash only; mask bit harmless
+powers	KnockdownPower	AfterApplied	A	无需实现	sets the applier-name string var for the tooltip
+powers	MindRotPower	AfterModifyingHandDraw	C	无需实现	Flash only; mask bit harmless
+powers	MinionPower	ShouldOwnerDeathTriggerFatal	B	等价实现	mask lacks the bit so the arm (batch_a_m.rs:111) is dead, but sts2-kernel/src/hooks.rs:4661 should_owner_death_trigger_fatal returns false for MinionPower owners before dispatch
+powers	MinionPower	ShouldPowerBeRemovedAfterOwnerDeath	U	等价实现	game false; Rust AM_POWER_META skips REMOVE_AFTER_OWNER_DEATH for this id (powers/batch_a_m.rs:24), used in commands/creature.rs:470
+powers	NoEnergyGainPower	AfterModifyingEnergyGain	C	无需实现	Flash only; mask bit harmless
+powers	NostalgiaPower	AfterModifyingCardPlayResultLocation	A	无需实现	Flash only
+powers	PaleBlueDotPower	AfterSideTurnStart	A	无需实现	InvokeDisplayAmountChanged only
+powers	PhantomBladesPower	AfterApplied	A	无需实现	InvokeKeywordsChangedOnShivs: UI refresh; keywords themselves come from TryModifyKeywordsInCombat (handled)
+powers	PhantomBladesPower	AfterRemoved	A	无需实现	same as AfterApplied
+powers	ReaperFormPower	AfterApplied	A	无需实现	creates the form vfx only
+powers	ReaperFormPower	AfterRemoved	A	无需实现	disables the form vfx only
+powers	ReattachPower	ShouldPowerBeRemovedAfterOwnerDeath	U	等价实现	game false; Rust keeps REMOVE flag but its ShouldPowerBeRemovedOnDeath arm returns false for its own handle (batch_n_z.rs:3209), same result in creature.rs:470
+powers	ReattachPower	ShouldPowerBeRemovedOnDeath	D	等价实现	stand-in for game ShouldPowerBeRemovedAfterOwnerDeath()=false, see U row
+powers	RoyaltiesPower	AfterCombatEnd	A	无需实现	adds a gold reward after combat (out of combat)
+powers	SandpitPower	AfterApplied	A	无需实现	UpdateCreaturePositions / position bookkeeping / music parameter: node positions only
+powers	SandpitPower	AfterCreatureAddedToCombat	A	无需实现	UpdateCreaturePositions / position bookkeeping / music parameter: node positions only
+powers	SandpitPower	AfterOstyRevived	A	无需实现	UpdateCreaturePositions / position bookkeeping / music parameter: node positions only
+powers	SandpitPower	AfterPowerAmountChanged	A	无需实现	UpdateCreaturePositions / position bookkeeping / music parameter: node positions only
+powers	SandpitPower	BeforeSideTurnEnd	A	无需实现	UpdateCreaturePositions / position bookkeeping / music parameter: node positions only
+powers	SerpentFormPower	AfterApplied	A	无需实现	creates the form vfx only
+powers	SerpentFormPower	AfterRemoved	A	无需实现	disables the form vfx only
+powers	ShrinkPower	AfterApplied	A	无需实现	scales the creature node, applier-name var
+powers	ShrinkPower	AfterRemoved	A	无需实现	scales the creature node back
+powers	SlowPower	AfterModifyingDamageAmount	U	无需实现	Flash only
+powers	SlumberPower	AfterRemoved	A	无需实现	stops the sleep sfx loop
+powers	SmoggyPower	BeforeCardPlayed	D	等价实现	records _skillCardPlayStartedThisTurn; replaces the game's CombatManager.History.CardPlaysStarted query in AfterCardEnteredCombat
+powers	SteamEruptionPower	ShouldPowerBeRemovedAfterOwnerDeath	U	等价实现	game false; Rust meta flags PowerStaticFlags::empty() (no REMOVE_AFTER_OWNER_DEATH), powers/batch_n_z.rs
+powers	SwordSagePower	AfterCardOwnerChanged	D	无需实现	Rust-only slot that the kernel never dispatches (dead arm); card owner changes are multiplayer only
+powers	TankPower	AfterRemoved	A	无需实现	removes GuardedPower it gave to teammates; Tank is MultiplayerOnly, single player has no teammate
+powers	VoidFormPower	AfterRemoved	A	无需实现	disables the form vfx only
+powers	VoidFormPower	BeforeApplied	A	无需实现	HideTemporaryZeroCostVisual: card visual only
+powers	WuppysLoyaltyPower	ShouldPowerBeRemovedAfterOwnerDeath	U	等价实现	game false; Rust meta flags PowerStaticFlags::empty() (no REMOVE_AFTER_OWNER_DEATH), powers/batch_n_z.rs
+relics	BathRobes	AfterRoomEntered	C	无需实现	relic Status only; mask bit harmless
+relics	BeatingRemnant	AfterModifyingHpLostAfterOsty	C	无需实现	Flash only; mask bit harmless
+relics	BeltBuckle	AfterCombatVictory	C	无需实现	resets DexterityApplied for the next combat / status; mask bit harmless
+relics	BigMushroom	AfterRoomEntered	C	无需实现	Grow(): scales the player node; mask bit harmless
+relics	BingBong	AfterCardChangedPiles	C	无需实现	duplicates cards added to the permanent Deck pile (out of combat); mask bit harmless
+relics	BowlerHat	AfterModifyingGoldGained	U	无需实现	Flash only
+relics	ChemicalX	BeforeCardPlayed	C	无需实现	Flash only; mask bit harmless
+relics	Ectoplasm	AfterModifyingGoldGained	U	无需实现	Flash only
+relics	EmotionChip	AfterCombatEnd	C	无需实现	Status only; mask bit harmless
+relics	EmotionChip	AfterDamageReceived	C	无需实现	Status/Flash only; trigger reads damage history (handled in AfterPlayerTurnStart); mask bit harmless
+relics	FakeHappyFlower	AfterCombatEnd	C	无需实现	Status only; mask bit harmless
+relics	Fiddle	AfterPreventingDraw	U	无需实现	Flash only
+relics	GhostSeed	AfterCardEnteredCombat	C	真实缺失	game makes basic Strike/Defend entering combat mid-fight Ethereal; Rust only does it for the starting piles in AfterRoomEntered (relics/batch_a_m.rs:2471)
+relics	GoldPlatedCables	AfterModifyingOrbPassiveTriggerCount	C	无需实现	Flash only; mask bit harmless
+relics	HappyFlower	AfterCombatEnd	C	无需实现	Status only; mask bit harmless
+relics	HistoryCourse	AfterCardPlayed	B	等价实现	mask lacks the bit, arm dead; same bookkeeping is inlined in sts2-kernel/src/engine.rs:1420 (card play finished)
+relics	HistoryCourse	AfterCombatEnd	B	等价实现	mask lacks the bit, arm dead; reset inlined in sts2-kernel/src/hooks.rs:2369 after_combat_end
+relics	LetterOpener	AfterCombatEnd	C	无需实现	resets IsActivating/Status; mask bit harmless
+relics	LordsParasol	AfterRoomEntered	C	无需实现	merchant room only; mask bit harmless
+relics	MeatOnTheBone	AfterCurrentHpChanged	C	无需实现	Status only; mask bit harmless
+relics	MeatOnTheBone	BeforeCombatStart	C	无需实现	Status only; mask bit harmless
+relics	PaelsEye	BeforeCardPlayed	A	无需实现	relic Status only
+relics	PaelsFlesh	AfterCombatEnd	A	无需实现	Status/DisplayAmount only; the energy comes from ModifyMaxEnergy (handled)
+relics	PaelsFlesh	AfterSideTurnStart	A	无需实现	Status/DisplayAmount only; the energy comes from ModifyMaxEnergy (handled)
+relics	PaelsFlesh	BeforeCombatStart	A	无需实现	Status/DisplayAmount only; the energy comes from ModifyMaxEnergy (handled)
+relics	PaelsFlesh	BeforeSideTurnStart	A	无需实现	Status/DisplayAmount only; the energy comes from ModifyMaxEnergy (handled)
+relics	Pantograph	AfterRoomEntered	A	无需实现	Status only; the boss heal is BeforeCombatStart (handled)
+relics	Pendulum	AfterCombatEnd	A	无需实现	Status only
+relics	Planisphere	AfterRoomEntered	A	无需实现	heals on entering an Unknown map point: needs map info, happens before the snapshot the kernel starts from
+relics	Pocketwatch	AfterModifyingHandDraw	A	无需实现	Flash only
+relics	Pocketwatch	AfterSideTurnStart	A	无需实现	RefreshCounter: Status/display only
+relics	PollinousCore	AfterCombatEnd	A	无需实现	Status only
+relics	RegalPillow	AfterRoomEntered	A	无需实现	Status for rest site rooms
+relics	SneckoSkull	AfterModifyingPowerAmountGiven	U	无需实现	Flash only
+relics	TheBoot	AfterModifyingHpLostAfterOsty	A	无需实现	Flash only
+relics	Toolbox	AfterCombatEnd	D	等价实现	Rust resets its own _wasUsedThisCombat/_pendingCandidates state; game has no such field
+relics	Toolbox	BeforeCombatStart	D	等价实现	same as AfterCombatEnd row
+relics	TungstenRod	AfterModifyingHpLostAfterOsty	A	无需实现	Flash only
+relics	VelvetChoker	AfterCardPlayed	A	无需实现	InvokeDisplayAmountChanged only
+relics	VelvetChoker	AfterCombatEnd	A	无需实现	InvokeDisplayAmountChanged only
+relics	VelvetChoker	AfterRoomEntered	A	无需实现	InvokeDisplayAmountChanged only
+relics	VelvetChoker	BeforeSideTurnStart	A	无需实现	InvokeDisplayAmountChanged only
+relics	WingedBoots	AfterRoomEntered	A	无需实现	map travel bookkeeping (out of combat)
+monsters	Aeonglass	AfterDeath	A	无需实现	music parameter / ambient sfx only
+monsters	BattleFriendV1	AfterSideTurnEnd	D	等价实现	Rust splits BattlewornDummyTimeLimitPower.AfterSideTurnEnd: power sets _shouldEscape, monster arm does the Escape (act3_shared.rs:2820)
+monsters	BattleFriendV2	AfterSideTurnEnd	D	等价实现	Rust splits BattlewornDummyTimeLimitPower.AfterSideTurnEnd: power sets _shouldEscape, monster arm does the Escape (act3_shared.rs:2820)
+monsters	BattleFriendV3	AfterSideTurnEnd	D	等价实现	Rust splits BattlewornDummyTimeLimitPower.AfterSideTurnEnd: power sets _shouldEscape, monster arm does the Escape (act3_shared.rs:2820)
+monsters	CeremonialBeast	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	Crusher	AfterCurrentHpChanged	A	无需实现	Kaiser Crab background hurt animation
+monsters	Crusher	BeforeDeath	A	无需实现	death sfx / background animation / music
+monsters	Crusher	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	DecimillipedeSegmentBack	AfterDeath	A	无需实现	phobia-mode texture swap (base class DecimillipedeSegment)
+monsters	DecimillipedeSegmentBack	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	DecimillipedeSegmentFront	AfterDeath	A	无需实现	phobia-mode texture swap (base class DecimillipedeSegment)
+monsters	DecimillipedeSegmentFront	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	DecimillipedeSegmentMiddle	AfterDeath	A	无需实现	phobia-mode texture swap (base class DecimillipedeSegment)
+monsters	DecimillipedeSegmentMiddle	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	EyeWithTeeth	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	KinPriest	AfterDeath	A	无需实现	music parameter; AllFollowerDeathResponse only plays a talk line
+monsters	LagavulinMatriarch	AfterDeath	A	无需实现	eye animation / sleep vfx only
+monsters	Parafright	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	Rocket	AfterCurrentHpChanged	A	无需实现	Kaiser Crab background hurt animation
+monsters	Rocket	BeforeDeath	A	无需实现	death sfx / background animation / music
+monsters	Rocket	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	SoulFysh	AfterCardChangedPilesLate	A	无需实现	Beckon music parameter only
+monsters	SoulFysh	AfterDeath	A	无需实现	music parameter / ambient sfx only
+monsters	TestSubject	AfterDeath	A	无需实现	SetColor + music parameter only
+monsters	TheInsatiable	AfterDeath	A	无需实现	music parameter / ambient sfx only
+monsters	Vantom	AfterDeath	A	无需实现	music parameter / ambient sfx only
+monsters	Vantom	ShouldDisappearFromDoom	A	无需实现	MonsterModel property read only by DoomPower.PlayVfx (animation); Rust should_disappear_from_doom (kernel hooks.rs:6296) is never called
+monsters	WaterfallGiant	AfterDeath	A	无需实现	music parameter / ambient sfx only
+enchantments	Goopy	AfterCardPlayed	A	等价实现	Amount++ (and DeckVersion) is done in enchantment_on_play (orbs_enchantments_afflictions.rs:588), which runs after the card OnPlay like the game, once per play
+enchantments	Goopy	ModifyBlockAdditive	D	等价实现	game EnchantmentModel.EnchantBlockAdditive (non-hook virtual) -> Rust hook arm
+enchantments	Nimble	ModifyBlockAdditive	D	等价实现	game EnchantBlockAdditive -> Rust hook arm
+enchantments	PerfectFit	ModifyShuffleOrder	U	等价实现	no HookSlot; Rust enchantment_modify_shuffle_order (orbs_enchantments_afflictions.rs:373) does the same move-to-top
+runmodels	MultiplayerScalingModel	ModifyBlockMultiplicative	A	无需实现	returns player count (1 in single player): multiplayer scaling only
