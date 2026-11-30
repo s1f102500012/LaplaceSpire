@@ -4770,6 +4770,54 @@ fn select_stand_pat_candidates(
     out
 }
 
+/// 胜利后的回合截断：已有胜利、V 最好的那条结束于 `win_turn` 时，第 `turn` 回合是否已超出可展开的范围。
+/// 「干净零代价」的胜利（V 已达上限，只剩回合数这个平局键）只再看 1 回合；其余按
+/// `policy.post_victory_extra_turns`。
+#[inline]
+fn past_post_victory_turn_cap(
+    policy: &SearchPolicy,
+    best_victory_turn: Option<i32>,
+    best_victory_clean_zero_cost: bool,
+    turn: i32,
+) -> bool {
+    let Some(win_turn) = best_victory_turn else {
+        return false;
+    };
+    let extra = if best_victory_clean_zero_cost {
+        1
+    } else {
+        policy.post_victory_extra_turns
+    };
+    turn > win_turn.saturating_add(extra)
+}
+
+#[cfg(test)]
+mod post_victory_turn_cap_tests {
+    use super::past_post_victory_turn_cap;
+    use crate::SearchPolicy;
+
+    #[test]
+    fn default_keeps_four_turns_and_clean_keeps_one() {
+        let p = SearchPolicy::default();
+        assert_eq!(p.post_victory_extra_turns, 4);
+        assert!(!past_post_victory_turn_cap(&p, None, false, 99));
+        assert!(!past_post_victory_turn_cap(&p, Some(3), false, 7));
+        assert!(past_post_victory_turn_cap(&p, Some(3), false, 8));
+        assert!(!past_post_victory_turn_cap(&p, Some(3), true, 4));
+        assert!(past_post_victory_turn_cap(&p, Some(3), true, 5));
+    }
+
+    #[test]
+    fn policy_key_changes_only_non_clean_cap() {
+        let p = SearchPolicy {
+            post_victory_extra_turns: i32::MAX,
+            ..SearchPolicy::default()
+        };
+        assert!(!past_post_victory_turn_cap(&p, Some(3), false, 40));
+        assert!(past_post_victory_turn_cap(&p, Some(3), true, 5));
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn record_victory_and_tighten_precomputed(
     root_baseline: &RootEvalBaseline,
@@ -6369,14 +6417,15 @@ fn run_beam_pass_with_resources_inner(
         if current_turn_frontier.is_empty() && (turn_layer > 0 || turn_setup_ended_turn.is_empty()) {
             break;
         }
-        if has_victory {
-            if let Some(win_turn) = best_victory_turn {
-                let current_turn = root_baseline.start_turn_number + turn_layer;
-                let turn_cap = win_turn + if best_victory_clean_zero_cost { 1 } else { 4 };
-                if current_turn > turn_cap {
-                    break;
-                }
-            }
+        if has_victory
+            && past_post_victory_turn_cap(
+                policy,
+                best_victory_turn,
+                best_victory_clean_zero_cost,
+                root_baseline.start_turn_number + turn_layer,
+            )
+        {
+            break;
         }
         if let Some(err) = abort.clone_error() {
             return Err(err);
@@ -6971,14 +7020,15 @@ fn run_beam_pass_with_resources_inner(
             }
             break;
         }
-        if has_victory {
-            if let Some(win_turn) = best_victory_turn {
-                let next_turn = root_baseline.start_turn_number + turn_layer + 1;
-                let turn_cap = win_turn + if best_victory_clean_zero_cost { 1 } else { 4 };
-                if next_turn > turn_cap {
-                    break;
-                }
-            }
+        if has_victory
+            && past_post_victory_turn_cap(
+                policy,
+                best_victory_turn,
+                best_victory_clean_zero_cost,
+                root_baseline.start_turn_number + turn_layer + 1,
+            )
+        {
+            break;
         }
 
         let has_time_for_rollout = profile.soft_time_budget_ms == 0
@@ -7201,14 +7251,15 @@ fn run_beam_pass_with_resources_inner(
             termination = "HpTarget";
             break;
         }
-        if has_victory {
-            if let Some(win_turn) = best_victory_turn {
-                let next_turn = root_baseline.start_turn_number + turn_layer + 1;
-                let turn_cap = win_turn + if best_victory_clean_zero_cost { 1 } else { 4 };
-                if next_turn > turn_cap {
-                    break;
-                }
-            }
+        if has_victory
+            && past_post_victory_turn_cap(
+                policy,
+                best_victory_turn,
+                best_victory_clean_zero_cost,
+                root_baseline.start_turn_number + turn_layer + 1,
+            )
+        {
+            break;
         }
 
         BeamRetentionPolicy::prune_wave_with_rollout_into(

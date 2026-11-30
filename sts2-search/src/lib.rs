@@ -146,6 +146,10 @@ pub struct SearchPolicy {
     /// （`coordinator::DEFEAT_RESCUE_MID_TURN_WIDTH_MULT` 倍），只在比原结果更好时采用。打赢了的根不受影响。
     #[serde(default = "default_true")]
     pub defeat_rescue: bool,
+    /// 胜利后的回合截断：找到 V 最好的胜利（结束于第 T 回合）后，只再展开到第 T+N 回合。
+    /// 「干净零代价」的胜利（零受伤、零药价、不可能回血或成长）仍是 T+1，与这个键无关。
+    #[serde(default = "default_post_victory_extra_turns")]
+    pub post_victory_extra_turns: i32,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -166,6 +170,10 @@ pub struct SearchPolicy {
 
 fn default_true() -> bool {
     true
+}
+
+fn default_post_victory_extra_turns() -> i32 {
+    4
 }
 
 fn default_dop() -> usize {
@@ -322,6 +330,7 @@ impl Default for SearchPolicy {
             acceptable_battle_hp_loss: 0,
             stop_at_acceptable_battle_hp_loss: true,
             defeat_rescue: true,
+            post_victory_extra_turns: default_post_victory_extra_turns(),
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),
