@@ -17,13 +17,13 @@ use sts2_content::Sts2Content;
 use sts2_kernel::commands::card as card_cmd;
 use sts2_kernel::state::AfflictionInst;
 use sts2_kernel::{
-    BattleState, CardExtension, CardHandle, CardInst, CardTempFlags, CombatEngine,
+    ArrowSlotInst, BattleState, CardExtension, CardHandle, CardInst, CardTempFlags, CombatEngine,
     ContentDispatcher, CreatureHandle, CreatureInst, EnchantmentInst, FieldMap, FieldValue,
     MonsterInst, PlayerCounters, PlayerInst, RelicInst, RootStaticContext, SemanticHistory,
     sym_cow,
 };
 use sts2_types::{
-    AfflictionId, CardId, CardKeywords, CardStaticFlags, CharacterId, CombatSide, Dec,
+    AfflictionId, ArrowStatus, CardId, CardKeywords, CardStaticFlags, CharacterId, CombatSide, Dec,
     EnchantmentId, EnchantmentStatus, GameMode, MonsterId, PileType, PlayerRngSet,
     PlayerTurnPhase, PotionId, RelicId, Rng, RoomType, RunRngSet,
 };
@@ -578,7 +578,10 @@ pub fn build(sc: &Scenario) -> Result<BattleState, String> {
             combat_generated_potion_mask: 0,
             orb_capacity: character.base_orb_slot_count(),
             orbs: Vec::new(),
-            arrows: Vec::new(),
+            // 原版 PlayerCombatState 构造时按 Character.BaseArrowSlotCount 调 GainArrow，新箭位为 Retrieved。
+            arrows: (0..character.base_arrow_slot_count())
+                .map(|_| ArrowSlotInst { status: ArrowStatus::Retrieved })
+                .collect(),
             relics,
             card_or_potion_effect_depth: 0,
         },
@@ -656,6 +659,19 @@ mod tests {
     const FILLER: [&str; 8] = [
         "StrikeSilent", "StrikeSilent", "StrikeSilent", "StrikeSilent", "DefendSilent", "DefendSilent", "DefendSilent", "DefendSilent",
     ];
+
+    // 原版 PlayerCombatState 构造时按 BaseArrowSlotCount 建箭位：愚者 1 个，其他角色 0 个。
+    #[test]
+    fn fool_starts_with_base_arrow_slot() {
+        let mut v = base(json!(["StrikeFool", "StrikeFool", "DefendFool", "DefendFool", "FoolishShot"]));
+        v["character"] = json!("Fool");
+        let s = build_json(v).unwrap();
+        assert_eq!(s.player.arrows.len(), 1);
+        assert_eq!(s.player.arrows[0].status, ArrowStatus::Retrieved);
+        // 边界：基础箭位为 0 的角色不建
+        let s = build_json(base(json!(FILLER))).unwrap();
+        assert!(s.player.arrows.is_empty());
+    }
 
     #[test]
     fn string_form_has_no_extensions() {
