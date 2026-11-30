@@ -182,7 +182,7 @@ target/release/sts2 audit-divergence corpus/community/scenarios/q014-o061-regent
 批量跑（建参照、对有遗憾的根逐个审计、汇总）用 `tools/divergence_audit.py`（`table` / `audit` 默认 v2，`--metric v1` 切回；`tools/reference.py` 的 `build` / `merge` / `regret` 同样默认 v2）：
 
 ```bash
-python3 -I tools/divergence_audit.py --work-dir target/metric/audit --jobs 1 bench --inner-jobs 2
+python3 -I tools/divergence_audit.py --work-dir target/metric/audit --jobs 2 bench
 ```
 
 ```bash
@@ -205,7 +205,7 @@ python3 -I tools/divergence_audit.py --work-dir target/metric/audit audit --benc
 python3 -I tools/divergence_audit.py --work-dir target/metric/audit summary --group prod-v2
 ```
 
-恢复语料用 `bench --corpus corpus/restored/roots`（另给一个 `--work-dir`）。
+`bench` 的每个（配置，根）单独一个 `sts2` 进程、带墙钟上限（`--timeout`，默认 180 秒，`prod-r5` 即生产配置 + `--refine-turns 5` 按 6 倍），逐根追加到 `<配置>.jsonl`，重跑同一命令续跑。恢复语料用 `bench --corpus corpus/restored/roots --exclude q010-o041-ironclad-hunter-killer-normal`（另给一个 `--work-dir`；这一根在某些配置下会在单个动作里长时间连锁、不受节点上限约束）。
 
 生产配置（上游模组给 Rust 的策略，见 `docs/VERSUS-2026-11-30.md` 第 3 节）是 `tools/policy-lab/policies/prod.json`，首领房用 `prod-boss.json`（只差 `maxTurns` 40）。结果与方法见 [`docs/DIVERGENCE-AUDIT-2026-11-30.md`](docs/DIVERGENCE-AUDIT-2026-11-30.md)（v1 口径）与 [`docs/METRIC-REFINE-POTION-2026-11-30.md`](docs/METRIC-REFINE-POTION-2026-11-30.md)（v2 口径重算）。
 

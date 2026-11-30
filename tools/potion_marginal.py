@@ -246,6 +246,7 @@ def analyze(results):
                     "runEnding": root["runEnding"], "marginal": marginal, "save": bool(save),
                     "anomaly": bool(anomaly), "drank": drank, "cost": cost, "worth": worth,
                     "allowedVariant": ab["variant"], "allowedBeam": ab["beam"], "disabledBeam": db["beam"],
+                    "usedInAllowed": p["slot"] in ab.get("consumedSlots", []),
                     "wastedDrink": bool(drank and not save and worth is not None and worth < cost),
                     "missedDrink": bool((not drank) and (save or (worth is not None and worth > cost))),
                 })
@@ -289,6 +290,15 @@ def cmd_summary(a):
         d = dist([r for r in rows if r["tier"] == t])
         out["byTier"][t] = d
         print(f"| {t} | {fmt(d)} |")
+
+    print("\n## 按内核计价档位（只看「允许时的最好」那条路线确实用了这瓶）\n" + head)
+    out["byTierUsed"] = {}
+    for t in sorted({r["tier"] for r in rows}, key=lambda t: (len(t), t)):
+        sub = [r for r in rows if r["tier"] == t and r["usedInAllowed"]]
+        if sub:
+            d = dist(sub)
+            out["byTierUsed"][t] = d
+            print(f"| {t} | {fmt(d)} |")
 
     print("\n## 按房间类型 × 档位\n" + head)
     out["byRoomTier"] = {}
