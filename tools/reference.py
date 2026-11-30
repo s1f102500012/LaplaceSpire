@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""社区语料「已知最好结果」参照表与遗憾值工具（只用 Python 3 标准库，用 python3 -I 运行）。
+
+子命令：
+  build   按一组束宽批跑语料、逐条回放验证、写参照表
+  regret  给一次 bench 结果算相对参照表的遗憾值
+
+指标（口径集中在本文件开头的常量与 metric()，要改口径改这里）：
+  终局生命      打赢时为回放到战斗结束瞬间玩家的 currentHp；没打赢记 0
+  用药瓶数      max(动作序列里 UsePotion 的条数, 开战与终局药水栏的净减少数)：
+                主动喝药之外，把自动触发的药水（如瓶装妖精）也算上；战斗中生成又喝掉的药也算
+  折算终局生命  打赢时 = 终局生命 − 9 × 用药瓶数
+                没打赢 = −9 × 开战时持有的药水瓶数（「生命归零、药水全丢」），
+                保证任何一场胜利都不低于失败（照字面「没打赢记 0」时，靠喝药险胜会排在失败后面）
+  排序          先胜负（胜在前），再折算终局生命高、原始终局生命高、节点数少、束宽小
+
+回放：sts2 new 建根，sts2 step 一次性回放整条动作序列。bench 结果里的动作是
+sts2_search::PlannedAction，转成 sts2-ffi 的 OracleActionJson：
+  PlayCard / EndTurn    原样（字段名一致）
+  UsePotion             去掉 potionId（OracleActionJson 没有这个字段）
+  TurnSetup{choices}    每个 choices[i] 转成一条 ResumeChoice{selectedIndices: choices[i]}
+另做一次「去掉最后一个动作」的回放，确认战斗恰好在最后一个动作结束（step 遇到战斗结束会
+忽略剩下的动作，只回放一次看不出来）。
+
+已知回放不了的情况：根状态停在待决选择上（如赌博筹码，搜索第一步是 TurnSetup）。sts2 new
+导出的 LiveStateJson 不带待决选择（导入时 pending 固定为 None），ResumeChoice 报
+「no pending choice to resume」。这类根退回搜索统计：终局生命取下界 max(startHp − hpLost, 1)，
+标为 lowerBoundFromHpLost。
+
+用法（工程根目录）：
+  python3 -I tools/reference.py build [--sts2 BIN] [--scenarios DIR] [-o corpus/community/reference.json]
+  python3 -I tools/reference.py regret <bench结果.json> [--reference corpus/community/reference.json]
+"""
+
+import argparse
+import concurrent.futures
+import datetime
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+DEFAULT_BEAMS = [10, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480]
+DEFAULT_NODES = 2_000_000
+DEFAULT_DOP = 4
+POTION_HP_COST = 9  # 上游社区口径：每多用一瓶药折 9 点生命
+METRIC_VERSION = 1
+
+
+# ---------------------------------------------------------------- 指标
+
+
+def metric(won, final_hp, potions, start_potions):
+    """返回 (终局生命, 折算终局生命)。口径见文件头。"""
+    if not won:
+        return 0, -POTION_HP_COST * start_potions
+    return final_hp, final_hp - POTION_HP_COST * potions
+
+
+def rank_key(r):
+    """越小越好。r 需要 won / adjustedFinalHp / finalHp / nodesExpanded / beam。"""
+    return (
+        0 if r["won"] else 1,
+        -r["adjustedFinalHp"],
+        -r["finalHp"],
+        r["nodesExpanded"],
+        r.get("beam", 0),
+    )
+
+
+# ---------------------------------------------------------------- 回放
+
+
+def convert_actions(planned):
+    out = []
+    for a in planned:
+        k = a["kind"]
+        if k == "TurnSetup":
+            for c in a.get("choices") or []:
+                out.append({"kind": "ResumeChoice", "selectedIndices": c})
+        elif k == "UsePotion":
+            out.append(
+                {
+                    "kind": "UsePotion",
+                    "potionSlot": a["potionSlot"],
+                    "targetHandle": a.get("targetHandle"),
+                    "choices": a.get("choices"),
+                }
+            )
+        elif k == "PlayCard":
+            out.append(
+                {
+                    "kind": "PlayCard",
+                    "cardHandle": a["cardHandle"],
+                    "targetHandle": a.get("targetHandle"),
+                    "choices": a.get("choices"),
+                }
+            )
+        elif k == "EndTurn":
+            out.append({"kind": "EndTurn", "choices": a.get("choices")})
+        else:
+            raise ValueError(f"不认识的动作种类: {k}")
+    return out
+
+
+def ensure_root(sts2, scenario_path, roots_dir):
+    """sts2 new 建根，缓存在 roots_dir；返回根状态（dict）。"""
+    os.makedirs(roots_dir, exist_ok=True)
+    name = os.path.splitext(os.path.basename(scenario_path))[0]
+    out = os.path.join(roots_dir, name + ".json")
+    if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(scenario_path):
+        p = subprocess.run([sts2, "new", scenario_path, "-o", out], capture_output=True, text=True)
+        if p.returncode != 0:
+            raise RuntimeError(f"sts2 new {scenario_path} 失败: {p.stderr.strip()}")
+    with open(out, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def run_step(sts2, state, actions, tmp_dir):
+    fd, req = tempfile.mkstemp(prefix="step-", suffix=".json", dir=tmp_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"state": state, "actions": actions}, f)
+        p = subprocess.run([sts2, "step", req], capture_output=True, text=True)
+    finally:
+        os.unlink(req)
+    try:
+        return json.loads(p.stdout)
+    except json.JSONDecodeError:
+        return {"outcome": "Error", "error": (p.stderr or p.stdout).strip()[:500]}
+
+
+def filled_slots(player):
+    return sum(1 for s in player.get("potionSlots") or [] if s)
+
+
+def replay(sts2, root, planned, tmp_dir, claimed=None):
+    """回放一条动作序列。claimed 为 bench 记录（含 won / hpLost），给出时逐项核对。
+
+    返回 dict：ok（能走通且恰好在最后一个动作结束战斗或停在非终局）、outcome、won、
+    finalHp（回放终态 currentHp）、maxHp、hpLostReplay（终态 cumulativeHpLost − 根）、
+    potionsUsed、potionSlotsConsumed、issues（不一致列表）。
+    """
+    issues = []
+    potions = sum(1 for a in planned if a["kind"] == "UsePotion")
+    explicit = potions
+    try:
+        acts = convert_actions(planned)
+    except ValueError as e:
+        return {"ok": False, "outcome": "ConvertError", "won": None, "finalHp": None,
+                "potionsUsed": potions, "issues": [str(e)]}
+    resp = run_step(sts2, root, acts, tmp_dir)
+    outcome = resp.get("outcome")
+    res = {"ok": False, "outcome": outcome, "won": resp.get("won"), "finalHp": None,
+           "maxHp": None, "hpLostReplay": None, "potionsUsed": potions,
+           "potionSlotsConsumed": None, "issues": issues}
+    if outcome in ("Error", "Unsupported") or not resp.get("state"):
+        issues.append(f"回放失败: {resp.get('errorCode')} {resp.get('error')}")
+        return res
+    p = resp["state"]["player"]
+    rp = root["player"]
+    res["finalHp"] = p["currentHp"]
+    res["maxHp"] = p["maxHp"]
+    res["hpLostReplay"] = p["cumulativeHpLost"] - rp["cumulativeHpLost"]
+    res["potionSlotsConsumed"] = filled_slots(rp) - filled_slots(p)
+    res["usePotionActions"] = explicit
+    res["potionsUsed"] = potions = max(explicit, res["potionSlotsConsumed"])
+    if outcome == "NeedsChoice":
+        issues.append("回放停在待决选择上（动作序列里的 choices 不够用）")
+    if outcome == "CombatEnded" and planned:
+        pre = run_step(sts2, root, convert_actions(planned[:-1]), tmp_dir)
+        if pre.get("outcome") == "CombatEnded":
+            issues.append("战斗在最后一个动作之前就结束了，后面的动作被忽略")
+        elif pre.get("outcome") in ("Error", "Unsupported"):
+            issues.append(f"去掉最后一个动作的回放失败: {pre.get('error')}")
+    replay_won = outcome == "CombatEnded" and bool(resp.get("won"))
+    if claimed is not None:
+        if bool(claimed["won"]) != replay_won:
+            issues.append(f"胜负不一致: 搜索 {'胜' if claimed['won'] else '负'}，回放 "
+                          f"{outcome}{'/胜' if replay_won else ''}")
+        if claimed["won"] and res["hpLostReplay"] != claimed["hpLost"]:
+            issues.append(f"hpLost 不一致: 搜索 {claimed['hpLost']}，回放累计掉血 {res['hpLostReplay']}")
+    if res["potionSlotsConsumed"] != explicit:
+        # 不算失败：战斗中生成药水、自动触发的药水（如瓶装妖精）都会让两者不同
+        res["potionNote"] = f"UsePotion {explicit} 条，药水栏实际少了 {res['potionSlotsConsumed']} 瓶"
+    res["ok"] = not issues
+    res["won"] = replay_won
+    return res
+
+
+def evaluate_record(sts2, roots_cache, scen_path, rec, tmp_dir):
+    """bench 的一根记录 → 回放 + 指标。"""
+    root = roots_cache[scen_path]
+    start_potions = filled_slots(root["player"])
+    rp = replay(sts2, root, rec["actions"], tmp_dir, claimed=rec)
+    if rp["finalHp"] is not None and rp["outcome"] not in ("Error", "Unsupported"):
+        won = rp["won"]
+        final_hp_src = rp["finalHp"]
+        source = "replay"
+    else:
+        # 回放走不通：退回搜索统计。startHp − hpLost 是终局生命的下界（战斗中回血只会更高），
+        # 打赢时至少 1；用药按 UsePotion 条数。都标成估计值。
+        won = rec["won"]
+        final_hp_src = max(rec["startHp"] - rec["hpLost"], 1)
+        source = "lowerBoundFromHpLost"
+    final_hp, adj = metric(won, final_hp_src, rp["potionsUsed"], start_potions)
+    return {
+        "startPotions": start_potions,
+        "won": won,
+        "finalHp": final_hp,
+        "potionsUsed": rp["potionsUsed"],
+        "adjustedFinalHp": adj,
+        "nodesExpanded": rec["nodesExpanded"],
+        "termination": rec["termination"],
+        "searchWon": rec["won"],
+        "hpLost": rec["hpLost"],
+        "finalHpSource": source,
+        "replay": {k: v for k, v in rp.items() if k not in ("won", "potionsUsed")},
+    }
+
+
+def load_roots_parallel(sts2, scen_paths, roots_dir, jobs):
+    with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
+        futs = {p: ex.submit(ensure_root, sts2, p, roots_dir) for p in scen_paths}
+        return {p: f.result() for p, f in futs.items()}
+
+
+def evaluate_bench(sts2, bench, scen_dir, roots_dir, tmp_dir, jobs):
+    """返回 {根名: 评估结果}。scen_dir 给出时按根名找场景，否则用 bench 记录的 path。"""
+    recs = [r for r in bench["roots"] if not r.get("error")]
+    paths = {}
+    for r in recs:
+        paths[r["name"]] = os.path.join(scen_dir, r["name"] + ".json") if scen_dir else r["path"]
+    roots = load_roots_parallel(sts2, sorted(set(paths.values())), roots_dir, jobs)
+    out = {}
+    with concurrent.futures.ThreadPoolExecutor(jobs) as ex:
+        futs = {r["name"]: ex.submit(evaluate_record, sts2, roots, paths[r["name"]], r, tmp_dir) for r in recs}
+        for n, f in futs.items():
+            out[n] = f.result()
+    errors = [r["name"] for r in bench["roots"] if r.get("error")]
+    return out, errors
+
+
+# ---------------------------------------------------------------- build
+
+
+def run_bench(sts2, scen_dir, beam, nodes, dop, out_path):
+    t0 = time.time()
+    p = subprocess.run(
+        [sts2, "bench", scen_dir, "--beam", str(beam), "--nodes", str(nodes), "--dop", str(dop), "-o", out_path],
+        capture_output=True, text=True,
+    )
+    wall = time.time() - t0
+    with open(out_path + ".txt", "w", encoding="utf-8") as f:
+        f.write(p.stdout)
+        f.write(p.stderr)
+    if p.returncode != 0 and not os.path.exists(out_path):
+        raise RuntimeError(f"bench --beam {beam} 失败: {p.stderr.strip()}")
+    return wall
+
+
+def cmd_build(a):
+    work = a.work_dir
+    os.makedirs(work, exist_ok=True)
+    tmp_dir = os.path.join(work, "tmp")
+    os.makedirs(tmp_dir, exist_ok=True)
+    roots_dir = os.path.join(work, "roots")
+    beams = [int(x) for x in a.beams.split(",")]
+    per_beam = {}
+    beam_meta = {}
+    for w in beams:
+        path = os.path.join(work, f"bench-b{w}.json")
+        wall = None
+        reuse = False
+        if a.reuse and os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                b = json.load(f)
+            s = b["search"]
+            reuse = (s["beamWidth"], s["maxNodes"], s["timeBudgetMs"]) == (w, a.nodes, 0)
+        if not reuse:
+            print(f"bench 束宽 {w} ...", flush=True)
+            wall = run_bench(a.sts2, a.scenarios, w, a.nodes, a.dop, path)
+            with open(path, encoding="utf-8") as f:
+                b = json.load(f)
+        lim = [(r["name"], r["termination"]) for r in b["roots"]
+               if not r.get("error") and r["termination"] not in ("None", "HpTarget")]
+        beam_meta[w] = {
+            "benchFile": os.path.relpath(path),
+            "wallSeconds": round(wall, 2) if wall is not None else None,
+            "elapsedMsTotal": b["summary"]["elapsedMsTotal"],
+            "nodesTotal": b["summary"]["nodesTotal"],
+            "limitTerminations": lim,
+            "terminations": sorted({r["termination"] for r in b["roots"] if not r.get("error")}),
+        }
+        print(f"  回放验证束宽 {w} ...", flush=True)
+        ev, errs = evaluate_bench(a.sts2, b, a.scenarios, roots_dir, tmp_dir, a.jobs)
+        beam_meta[w]["errors"] = errs
+        per_beam[w] = (b, ev)
+        if wall is not None and wall > a.stop_after_seconds and w != beams[-1]:
+            print(f"束宽 {w} 墙钟 {wall:.0f}s 超过 {a.stop_after_seconds}s，后面的束宽不再跑", flush=True)
+            beams = beams[: beams.index(w) + 1]
+            break
+
+    names = sorted({n for _, (b, ev) in per_beam.items() for n in ev})
+    roots_out = []
+    for n in names:
+        rows = []
+        start = None
+        for w in beams:
+            b, ev = per_beam[w]
+            if n not in ev:
+                continue
+            rec = next(r for r in b["roots"] if r["name"] == n)
+            start = (rec["startHp"], rec["startMaxHp"])
+            e = dict(ev[n])
+            e["beam"] = w
+            e["actions"] = rec["actions"]
+            rows.append(e)
+        best = min(rows, key=rank_key)
+        roots_out.append({
+            "name": n,
+            "scenario": os.path.relpath(os.path.join(a.scenarios, n + ".json")),
+            "startHp": start[0],
+            "startMaxHp": start[1],
+            "startPotions": rows[0]["startPotions"],
+            "best": {
+                "won": best["won"],
+                "finalHp": best["finalHp"],
+                "potionsUsed": best["potionsUsed"],
+                "adjustedFinalHp": best["adjustedFinalHp"],
+                "beam": best["beam"],
+                "beamsAchievingBest": [r["beam"] for r in rows
+                                       if rank_key(r)[:3] == rank_key(best)[:3]],
+                "nodesExpanded": best["nodesExpanded"],
+                "replayVerified": best["replay"]["ok"],
+                "finalHpSource": best["finalHpSource"],
+                "actions": best["actions"],
+            },
+            "perBeam": {
+                str(r["beam"]): {
+                    "won": r["won"],
+                    "finalHp": r["finalHp"],
+                    "potionsUsed": r["potionsUsed"],
+                    "adjustedFinalHp": r["adjustedFinalHp"],
+                    "nodesExpanded": r["nodesExpanded"],
+                    "termination": r["termination"],
+                    "hpLost": r["hpLost"],
+                    "replayVerified": r["replay"]["ok"],
+                    "finalHpSource": r["finalHpSource"],
+                    **({"replayIssues": r["replay"]["issues"]} if r["replay"]["issues"] else {}),
+                    **({"potionNote": r["replay"]["potionNote"]} if r["replay"].get("potionNote") else {}),
+                }
+                for r in rows
+            },
+            "replayVerifiedAllBeams": all(r["replay"]["ok"] for r in rows),
+        })
+
+    ref = {
+        "formatVersion": 1,
+        "generatedBy": "python3 -I tools/reference.py build",
+        "generatedOn": datetime.date.today().isoformat(),
+        "search": {"beams": beams, "maxNodes": a.nodes, "dop": a.dop, "timeBudgetMs": 0,
+                   "command": "sts2 bench <scenarios> --beam W --nodes %d --dop %d" % (a.nodes, a.dop)},
+        "scenarioDir": os.path.relpath(a.scenarios),
+        "metric": {
+            "version": METRIC_VERSION,
+            "finalHp": "打赢时为 sts2 step 回放到战斗结束瞬间玩家的 currentHp；没打赢记 0",
+            "potionsUsed": "max(UsePotion 条数, 开战与终局药水栏净减少数)；含自动触发（瓶装妖精）与战斗中生成又喝掉的药",
+            "potionHpCost": POTION_HP_COST,
+            "adjustedFinalHp": "打赢时 finalHp − potionHpCost × potionsUsed；没打赢为 −potionHpCost × startPotions（口径选择，见 docs/REFERENCE-2026-11-30.md）",
+            "finalHpSource": "replay = 回放实测；lowerBoundFromHpLost = 回放走不通，用 max(startHp − hpLost, 1) 作下界估计",
+            "ranking": "胜在前 → adjustedFinalHp 高 → finalHp 高 → nodesExpanded 少 → 束宽小",
+            "regret": "参照的 adjustedFinalHp − 本次的 adjustedFinalHp",
+        },
+        "beams": {str(w): beam_meta[w] for w in beams},
+        "roots": roots_out,
+    }
+    with open(a.output, "w", encoding="utf-8") as f:
+        json.dump(ref, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    nv = sum(len(r["perBeam"]) for r in roots_out)
+    bad = sum(1 for r in roots_out for v in r["perBeam"].values() if not v["replayVerified"])
+    print(f"参照表已写入 {a.output}：{len(roots_out)} 根 × {len(beams)} 档，回放 {nv} 条，未通过 {bad} 条")
+    for w in beams:
+        m = beam_meta[w]
+        if m["limitTerminations"]:
+            print(f"  束宽 {w} 有根以上限终止: {m['limitTerminations']}")
+
+
+# ---------------------------------------------------------------- regret
+
+
+def cmd_regret(a):
+    with open(a.reference, encoding="utf-8") as f:
+        ref = json.load(f)
+    with open(a.bench, encoding="utf-8") as f:
+        bench = json.load(f)
+    os.makedirs(a.work_dir, exist_ok=True)
+    tmp_dir = os.path.join(a.work_dir, "tmp")
+    os.makedirs(tmp_dir, exist_ok=True)
+    ev, errors = evaluate_bench(a.sts2, bench, a.scenarios, os.path.join(a.work_dir, "roots"), tmp_dir, a.jobs)
+    refs = {r["name"]: r for r in ref["roots"]}
+    rows = []
+    missing = []
+    for n, e in sorted(ev.items()):
+        r = refs.get(n)
+        if r is None:
+            missing.append(n)
+            continue
+        b = r["best"]
+        rows.append({
+            "name": n,
+            "regret": b["adjustedFinalHp"] - e["adjustedFinalHp"],
+            "won": e["won"], "refWon": b["won"],
+            "adjustedFinalHp": e["adjustedFinalHp"], "refAdjustedFinalHp": b["adjustedFinalHp"],
+            "finalHp": e["finalHp"], "potionsUsed": e["potionsUsed"],
+            "refFinalHp": b["finalHp"], "refPotionsUsed": b["potionsUsed"], "refBeam": b["beam"],
+            "nodesExpanded": e["nodesExpanded"],
+            "beatsReference": rank_key({**e, "beam": 0})[:3] < rank_key({**b, "beam": 0})[:3],
+            "replayVerified": e["replay"]["ok"],
+            "replayIssues": e["replay"]["issues"],
+            "finalHpSource": e["finalHpSource"],
+        })
+    s = bench.get("search", {})
+    if s.get("timeBudgetMs"):
+        print(f"警告: 这次批跑设了时间预算 {s['timeBudgetMs']} ms，结果随机器负载变化")
+    total = sum(r["regret"] for r in rows)
+    print(f"批跑: {a.bench}  束宽 {s.get('beamWidth')}  节点上限 {s.get('maxNodes')}")
+    print(f"参照: {a.reference}（{ref['generatedOn']}，束宽 {ref['search']['beams']}）")
+    print(f"根数 {len(rows)}  遗憾合计 {total}  平均 {total / len(rows):.2f}" if rows else "没有可比的根")
+    won = sum(r["won"] for r in rows)
+    rwon = sum(r["refWon"] for r in rows)
+    print(f"胜 {won} / 参照胜 {rwon}；参照胜而本次负 {sum(r['refWon'] and not r['won'] for r in rows)} 根，"
+          f"本次胜而参照负 {sum(r['won'] and not r['refWon'] for r in rows)} 根")
+    print(f"零遗憾 {sum(r['regret'] == 0 for r in rows)} 根，节点合计 {sum(r['nodesExpanded'] for r in rows)}")
+    beat = [r for r in rows if r["beatsReference"]]
+    if beat:
+        print(f"\n!!! {len(beat)} 根超过了参照（参照该更新了）:")
+        for r in beat:
+            print(f"  {r['name']}: 本次 {'胜' if r['won'] else '负'} 终局 {r['finalHp']} 药 {r['potionsUsed']} "
+                  f"折算 {r['adjustedFinalHp']}  参照 {'胜' if r['refWon'] else '负'} 终局 {r['refFinalHp']} "
+                  f"药 {r['refPotionsUsed']} 折算 {r['refAdjustedFinalHp']}（束宽 {r['refBeam']}）")
+    print(f"\n遗憾最大的 {a.top} 根:")
+    for r in sorted(rows, key=lambda r: (-r["regret"], r["name"]))[: a.top]:
+        if r["regret"] <= 0:
+            break
+        print(f"  {r['regret']:>4}  {r['name']}: 本次 {'胜' if r['won'] else '负'} 终局 {r['finalHp']} "
+              f"药 {r['potionsUsed']}  参照 {'胜' if r['refWon'] else '负'} 终局 {r['refFinalHp']} "
+              f"药 {r['refPotionsUsed']}（束宽 {r['refBeam']}）")
+    bad = [r for r in rows if not r["replayVerified"]]
+    if bad:
+        print(f"\n回放未通过 {len(bad)} 根（终局生命来源见 finalHpSource）:")
+        for r in bad:
+            print(f"  {r['name']}: {'; '.join(r['replayIssues'])}（{r['finalHpSource']}）")
+    if missing:
+        print(f"\n参照表里没有的根 {len(missing)}: {', '.join(missing)}")
+    if errors:
+        print(f"\n批跑出错的根 {len(errors)}: {', '.join(errors)}")
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as f:
+            json.dump({"bench": a.bench, "reference": a.reference, "regretTotal": total,
+                       "roots": rows, "missing": missing, "errors": errors}, f, ensure_ascii=False, indent=1)
+            f.write("\n")
+        print(f"\n逐根结果已写入 {a.json}")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--sts2", default="target/queen-rel/release/sts2", help="sts2 二进制路径")
+    common.add_argument("--scenarios", default="corpus/community/scenarios", help="场景目录")
+    common.add_argument("--work-dir", default="target/reference", help="临时文件目录")
+    common.add_argument("--jobs", type=int, default=4, help="回放并发数")
+
+    b = sub.add_parser("build", parents=[common], help="批跑各束宽、回放验证、写参照表")
+    b.add_argument("-o", "--output", default="corpus/community/reference.json")
+    b.add_argument("--beams", default=",".join(map(str, DEFAULT_BEAMS)))
+    b.add_argument("--nodes", type=int, default=DEFAULT_NODES)
+    b.add_argument("--dop", type=int, default=DEFAULT_DOP)
+    b.add_argument("--reuse", action="store_true", help="工作目录里已有参数相同的 bench 结果就不重跑")
+    b.add_argument("--stop-after-seconds", type=float, default=300.0,
+                   help="某档墙钟超过这个秒数就不再跑更大的束宽")
+
+    r = sub.add_parser("regret", parents=[common], help="算一次 bench 结果相对参照表的遗憾值")
+    r.add_argument("bench", help="sts2 bench 输出的结果 JSON")
+    r.add_argument("--reference", default="corpus/community/reference.json")
+    r.add_argument("--top", type=int, default=10)
+    r.add_argument("--json", help="逐根结果另存为 JSON")
+
+    a = ap.parse_args()
+    if a.cmd == "build":
+        cmd_build(a)
+    else:
+        sys.exit(cmd_regret(a))
+
+
+if __name__ == "__main__":
+    main()
