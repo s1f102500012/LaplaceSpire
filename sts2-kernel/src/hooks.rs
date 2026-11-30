@@ -5574,6 +5574,10 @@ pub fn modify_star_cost_in_combat_unchecked_active(
     card: CardHandle,
     original_cost: Dec,
 ) -> Result<(Dec, bool), KernelError> {
+    // 原版 Hook.ModifyStarCost：没有星费（原始值 < 0）的牌不交给监听者
+    if original_cost < Dec::ZERO {
+        return Ok((original_cost, false));
+    }
     let mut cost = original_cost;
     let mut modified = false;
     dispatch_cached_query_listeners_slot(

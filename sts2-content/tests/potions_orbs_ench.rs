@@ -745,6 +745,15 @@ fn enchantments_and_afflictions_kernel_wired_end_to_end() {
     CombatEngine::play_card(&mut state, &content, hand_bash, Some(e0), &mut choices).unwrap();
     assert_eq!(state.creature(e0).unwrap().current_hp, enemy_before - 12);
     assert_eq!(state.player.current_hp, hp_before - 2);
+    // 原版 Corrupted.OnPlay 的自伤来源是玩家（CreatureCmd.Damage 的 cardSource 重载）
+    let pc_h = state.player.creature_handle;
+    let self_hit = state
+        .damage_history
+        .iter()
+        .rev()
+        .find(|e| e.receiver_creature_handle == pc_h)
+        .unwrap();
+    assert_eq!(self_hit.dealer_creature_handle, Some(pc_h));
 
     // Direct helper tests for Sown, Swift, Inky, Momentum, Adroit, Spiral, Sharp, Instinct, TezcatarasEmber
     state.card_ext_mut(s0).unwrap().enchantment = Some(EnchantmentInst {

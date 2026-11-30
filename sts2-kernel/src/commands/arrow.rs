@@ -12,6 +12,27 @@ pub fn gain_arrow_slot(state: &mut BattleState) {
     });
 }
 
+/// 原版 `CardPile.AddInternal`：战斗进行中射击牌加入战斗牌堆，角色基础箭位为 0 且当前一个箭位都没有时补一个。
+/// 调用方负责只在目标是战斗牌堆时调用。
+#[inline]
+pub fn gain_arrow_slot_if_shoot_card_entered(state: &mut BattleState, card: CardHandle) {
+    if !state.player.arrows.is_empty()
+        || !state.is_in_progress
+        || state.static_ctx.character_id.base_arrow_slot_count() != 0
+    {
+        return;
+    }
+    let Some(c) = state.card(card) else {
+        return;
+    };
+    if sts2_types::generated_card_meta(c.id)
+        .base_tags
+        .contains(sts2_types::CardTags::SHOOT)
+    {
+        gain_arrow_slot(state);
+    }
+}
+
 pub fn player_has_any_arrows(state: &BattleState) -> bool {
     try_get_next_arrow_to_shoot(state).is_some()
 }

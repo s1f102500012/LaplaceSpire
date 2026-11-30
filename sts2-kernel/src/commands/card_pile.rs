@@ -45,6 +45,7 @@ fn move_card_in_combat_piles_sync(
     let rem_pos = state.remove_card_from_pile_vec_only(card, old_pile);
     let idx = get_insertion_index(state, dest_pile, pos);
     let (insert_idx, old_len) = state.insert_card_into_pile_vec_only(card, dest_pile, Some(idx));
+    crate::commands::arrow::gain_arrow_slot_if_shoot_card_entered(state, card);
     if card_idx < state.static_ctx.root_deck_prefix_len {
         state.deck_dirty.0 = true;
     }
@@ -105,6 +106,7 @@ pub fn add_sync(
                 let idx = get_insertion_index(state, pile, pos);
                 let (insert_idx, old_len) =
                     state.insert_card_into_pile_vec_only(card, pile, Some(idx));
+                crate::commands::arrow::gain_arrow_slot_if_shoot_card_entered(state, card);
                 if card_idx < state.static_ctx.root_deck_prefix_len {
                     state.deck_dirty.0 = true;
                 }
@@ -548,6 +550,7 @@ pub fn shuffle(
     state.player.draw.clear();
     for &c in &combined {
         state.player.draw.push(c);
+        crate::commands::arrow::gain_arrow_slot_if_shoot_card_entered(state, c);
         if let Some(idx) = state.card_index(c) {
             if idx < state.static_ctx.root_deck_prefix_len || state.cards[idx].pile == PileType::Deck {
                 state.deck_dirty.0 = true;
@@ -667,6 +670,7 @@ pub fn draw(
             while d_i < drawn_end {
                 let card = drawn[d_i];
                 d_i += 1;
+                crate::commands::arrow::gain_arrow_slot_if_shoot_card_entered(state, card);
                 let card_idx_opt = state.card_index(card);
                 if let Some(ci_idx) = card_idx_opt {
                     let (card_id, has_ext, has_aff) = {
@@ -752,6 +756,7 @@ pub fn draw(
         let card_idx_opt = state.card_index(card);
         state.player.draw.remove(0);
         state.player.hand.push(card);
+        crate::commands::arrow::gain_arrow_slot_if_shoot_card_entered(state, card);
         let card_id_opt = if let Some(ci_idx) = card_idx_opt {
             let (card_id, has_ext, has_aff) = {
                 let ci = &mut state.cards[ci_idx];

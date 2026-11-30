@@ -1,0 +1,111 @@
+{
+ "id": "Bash",
+ "pool": "Ironclad",
+ "meta": {
+  "cost": 2,
+  "type": "Attack",
+  "rarity": "Basic",
+  "target": "AnyEnemy",
+  "keywords": [],
+  "tags": []
+ },
+ "vars": [
+  {
+   "name": "Damage",
+   "kind": "DamageVar",
+   "base": "8",
+   "props": "Move"
+  },
+  {
+   "name": "VulnerablePower",
+   "kind": "PowerVar",
+   "base": "2",
+   "power": "VulnerablePower"
+  }
+ ],
+ "upgrade": [
+  {
+   "op": "var",
+   "name": "Damage",
+   "delta": "2"
+  },
+  {
+   "op": "var",
+   "name": "VulnerablePower",
+   "delta": "1"
+  }
+ ],
+ "on_play": [
+  {
+   "s": "require_target",
+   "e": {
+    "ctx": "target"
+   }
+  },
+  {
+   "s": "attack",
+   "dmg": {
+    "var": "Damage"
+   },
+   "hits": {
+    "num": "1"
+   },
+   "target": {
+    "single": {
+     "ctx": "target"
+    }
+   },
+   "src": {
+    "card": true
+   }
+  },
+  {
+   "s": "do",
+   "e": {
+    "api": "PowerCmd.Apply",
+    "args": [
+     {
+      "e": {
+       "ctx": "choice"
+      }
+     },
+     {
+      "e": {
+       "ctx": "target"
+      }
+     },
+     {
+      "e": {
+       "var": "VulnerablePower"
+      }
+     },
+     {
+      "e": {
+       "ctx": "owner"
+      }
+     },
+     {
+      "e": {
+       "ctx": "self"
+      }
+     }
+    ],
+    "targs": [
+     "VulnerablePower"
+    ]
+   }
+  }
+ ],
+ "other_methods": [],
+ "issues": [],
+ "vocab": [
+  "api:AttackCommand.Execute",
+  "api:AttackCommand.FromCard",
+  "api:AttackCommand.Targeting",
+  "api:DamageCmd.Attack",
+  "api:PowerCmd.Apply"
+ ],
+ "ignored": [
+  "AttackCommand.WithHitFx"
+ ]
+}

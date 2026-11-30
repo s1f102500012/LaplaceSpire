@@ -801,7 +801,12 @@ fn damage_single(
         results.push((original, false));
     }
 
-    for (r, _) in &results[start_len..] {
+    // 原版按 DamageResults.AllResults() 追加：原目标、（blockRedirect）、preBlockRedirect、unblockedRedirect。
+    // 上面压入的顺序是 preBlock、（转移承伤）、原目标，原目标总在最后，所以先记它，其余保持原序。
+    let end = results.len();
+    let history_order = std::iter::once(end - 1).chain(start_len..end - 1);
+    for i in history_order {
+        let r = &results[i].0;
         state.damage_history.push(DamageHistoryEntry {
             receiver_creature_handle: r.receiver,
             dealer_creature_handle: dealer,

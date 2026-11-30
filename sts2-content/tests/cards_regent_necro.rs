@@ -1306,3 +1306,112 @@ fn snap_auto_selects_sole_non_retain_card_and_skips_choice_when_osty_kills_last_
         .local_keywords
         .contains(CardKeywords::RETAIN));
 }
+
+// 原版 CreatureCmd.Damage 按 DamageResults.AllResults() 追加伤害记录：原目标、blockRedirect、
+// preBlockRedirect、unblockedRedirect。Osty 替玩家承伤时先记玩家、后记 Osty。
+#[test]
+fn damage_history_records_original_target_before_osty_redirect() {
+    let content = Sts2Content;
+    let (mut s, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    osty::summon(&mut s, &content, Dec::from_i32(10)).unwrap();
+    let pc = s.player.creature_handle;
+    let osty_h = s.osty_handle().unwrap();
+    s.invalidate_hook_cache();
+    let before = s.damage_history.len();
+    sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[pc],
+        Dec::from_i32(6),
+        sts2_types::ValueProp::MOVE,
+        Some(enemies[0]),
+        None,
+        None,
+    )
+    .unwrap();
+    let recv: Vec<_> = s.damage_history[before..]
+        .iter()
+        .map(|e| e.receiver_creature_handle)
+        .collect();
+    assert_eq!(recv, vec![pc, osty_h]);
+    assert!(s.damage_history[before..]
+        .iter()
+        .all(|e| e.original_target_creature_handle == pc));
+
+    // 边界：没有转移时只记一条
+    let before = s.damage_history.len();
+    sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[enemies[0]],
+        Dec::from_i32(3),
+        sts2_types::ValueProp::MOVE,
+        Some(pc),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(s.damage_history.len(), before + 1);
+    assert_eq!(s.damage_history[before].receiver_creature_handle, enemies[0]);
+}
+
+// 原版 SeekingEdge.OnPlay 固定施加 1 层 SeekingEdgePower（StackType Single），升级只把铸造 7 加到 11。
+#[test]
+fn seeking_edge_upgraded_applies_one_stack_and_forges_eleven() {
+    let content = Sts2Content;
+    let (mut state, _) = build_battle(
+        CharacterId::Regent,
+        &[CardId::SeekingEdge, CardId::SeekingEdge],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let pc = state.player.creature_handle;
+    let edge = state.player.hand[0];
+    sts2_kernel::commands::card::upgrade(&mut state, &content, edge).unwrap();
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, edge, None, &mut choices).unwrap();
+    let amt = |s: &BattleState| {
+        s.creature(pc)
+            .unwrap()
+            .powers
+            .iter()
+            .find(|p| p.id == PowerId::SeekingEdgePower)
+            .map(|p| p.amount)
+    };
+    assert_eq!(amt(&state), Some(1));
+    let blade_h = *state
+        .player
+        .hand
+        .iter()
+        .find(|&&h| state.card(h).unwrap().id == CardId::SovereignBlade)
+        .unwrap();
+    // 铸造 11：SovereignBlade 基础 10 + 11
+    assert_eq!(
+        state
+            .card_ext(state.card(blade_h).unwrap().ext_index)
+            .unwrap()
+            .private_fields
+            .get("SovereignBlade._damage"),
+        Some(&FieldValue::Decimal(Dec::from_i32(21)))
+    );
+    // 边界：未升级版同样施加 1 层；已有时原版 PowerCmd.Apply 走 ModifyAmount 叠加（Single 只影响显示），共 2 层
+    let edge2 = *state
+        .player
+        .hand
+        .iter()
+        .find(|&&h| state.card(h).unwrap().id == CardId::SeekingEdge)
+        .unwrap();
+    CombatEngine::play_card(&mut state, &content, edge2, None, &mut choices).unwrap();
+    assert_eq!(amt(&state), Some(2));
+}

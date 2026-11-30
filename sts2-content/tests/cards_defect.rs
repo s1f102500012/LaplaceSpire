@@ -965,3 +965,63 @@ fn defect_powers_and_remaining_cards_smoke() {
         .iter()
         .any(|p| p.id == PowerId::ImitationLearningPower && p.amount == 2));
 }
+
+// 原版 Compact.OnPlay 一次批量 CardCmd.Transform：逐张取当前下标后立即移除，再按（牌堆、下标）升序插回，
+// 所以第二张起的新牌位置前移。
+#[test]
+fn compact_batch_transform_reinserts_at_post_removal_indices() {
+    let content = Sts2Content;
+    let ids = |s: &BattleState| -> Vec<CardId> {
+        s.player.hand.iter().map(|&h| s.card(h).unwrap().id).collect()
+    };
+    let (mut state, _) = build_defect_battle_with(
+        &content,
+        &[
+            CardId::Wound,
+            CardId::StrikeDefect,
+            CardId::Compact,
+            CardId::DefendDefect,
+            CardId::Zap,
+            CardId::Wound,
+            CardId::Dualcast,
+            CardId::Dazed,
+        ],
+        &[],
+        MonsterId::FuzzyWurmCrawler,
+        200,
+    );
+    let compact_h = state.player.hand[2];
+    upgrade_card(&mut state, &content, compact_h);
+    play_hand_idx(&mut state, &content, 2, None);
+    // 打出后手牌 [伤口, 打击, 防御, 电击, 伤口, 双重释放, 晕眩]，状态牌下标 0、4、6；
+    // 逐张移除时记下的下标依次为 0、3、4，插回得 [燃料, 打击, 防御, 燃料, 燃料, 电击, 双重释放]
+    assert_eq!(
+        ids(&state),
+        vec![
+            CardId::Fuel,
+            CardId::StrikeDefect,
+            CardId::DefendDefect,
+            CardId::Fuel,
+            CardId::Fuel,
+            CardId::Zap,
+            CardId::Dualcast,
+        ]
+    );
+    for &h in &state.player.hand {
+        let c = state.card(h).unwrap();
+        if c.id == CardId::Fuel {
+            assert_eq!(c.upgrade_level, 1);
+        }
+    }
+
+    // 边界：只有一张状态牌时原位替换
+    let (mut state, _) = build_defect_battle_with(
+        &content,
+        &[CardId::StrikeDefect, CardId::Compact, CardId::Dazed, CardId::Zap],
+        &[],
+        MonsterId::FuzzyWurmCrawler,
+        200,
+    );
+    play_hand_idx(&mut state, &content, 1, None);
+    assert_eq!(ids(&state), vec![CardId::StrikeDefect, CardId::Fuel, CardId::Zap]);
+}

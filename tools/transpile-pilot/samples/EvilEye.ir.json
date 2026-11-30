@@ -1,0 +1,152 @@
+{
+ "id": "EvilEye",
+ "pool": "Ironclad",
+ "meta": {
+  "cost": 1,
+  "type": "Skill",
+  "rarity": "Uncommon",
+  "target": "Self",
+  "keywords": [],
+  "tags": []
+ },
+ "vars": [
+  {
+   "name": "Block",
+   "kind": "BlockVar",
+   "base": "8",
+   "props": "Move"
+  }
+ ],
+ "upgrade": [
+  {
+   "op": "var",
+   "name": "Block",
+   "delta": "3"
+  }
+ ],
+ "on_play": [
+  {
+   "s": "let",
+   "n": "blockGains",
+   "e": {
+    "cond": {
+     "not": {
+      "linq": "Any",
+      "src": {
+       "linq": "OfType",
+       "src": {
+        "read": "Entries",
+        "of": {
+         "read": "History",
+         "of": {
+          "static": "CombatManager.Instance"
+         },
+         "on": "CombatManager"
+        },
+        "on": "History"
+       },
+       "targs": [
+        "CardExhaustedEntry"
+       ]
+      },
+      "args": [
+       {
+        "e": {
+         "lambda": [
+          "e"
+         ],
+         "body": {
+          "bin": "&&",
+          "l": {
+           "api": "Entry.HappenedThisTurn",
+           "recv": {
+            "local": "e"
+           },
+           "args": [
+            {
+             "e": {
+              "ctx": "combat"
+             }
+            }
+           ]
+          },
+          "r": {
+           "bin": "==",
+           "l": {
+            "read": "Actor",
+            "of": {
+             "local": "e"
+            },
+            "on": "Entry"
+           },
+           "r": {
+            "ctx": "owner"
+           }
+          }
+         }
+        }
+       }
+      ]
+     }
+    },
+    "t": {
+     "num": "1"
+    },
+    "f": {
+     "num": "2"
+    }
+   }
+  },
+  {
+   "s": "repeat",
+   "v": "i",
+   "from": {
+    "num": "0"
+   },
+   "to": {
+    "local": "blockGains"
+   },
+   "body": [
+    {
+     "s": "do",
+     "e": {
+      "api": "CreatureCmd.GainBlock",
+      "args": [
+       {
+        "e": {
+         "ctx": "owner"
+        }
+       },
+       {
+        "e": {
+         "varref": "Block"
+        }
+       },
+       {
+        "e": {
+         "ctx": "card_play"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "other_methods": [],
+ "issues": [],
+ "vocab": [
+  "api:CreatureCmd.GainBlock",
+  "api:Entry.HappenedThisTurn",
+  "linq:Any",
+  "linq:OfType",
+  "read:CombatManager.History",
+  "read:CombatManager.Instance",
+  "read:Entry.Actor",
+  "read:History.Entries"
+ ],
+ "ignored": [
+  "CreatureCmd.TriggerAnim",
+  "VfxCmd.PlayOnCreatureCenter"
+ ]
+}

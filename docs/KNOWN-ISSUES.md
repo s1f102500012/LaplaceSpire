@@ -8,79 +8,47 @@
 
 ---
 
-### 追命之刃 SeekingEdge（卡牌）
+### 伤害结算后钩子的遍历顺序 CreatureCmd.Damage（机制）
 
-- **Rust 位置**：`sts2-content/src/cards/regent.rs:1459`，`CardId::SeekingEdge` 臂里 `apply_self_power(..., PowerId::SeekingEdgePower, if upg { 5 } else { 1 })`
-- **Rust 值**：未升级施加 1 层 `SeekingEdgePower`，升级后 5 层
-- **原版值**：`SeekingEdge.OnPlay` 固定施加 1 层（`PowerCmd.Apply<SeekingEdgePower>(..., 1m, ...)`），`OnUpgrade` 只把 `ForgeVar` 从 7 加到 11；Rust 的铸造值 7→11 正确
-- **影响判断**：大概率无影响。`SeekingEdgePower` 自身没有任何钩子，`StackType` 为 Single，原版注释写明它只供 SovereignBlade 检查「有没有」（`SovereignBlade` 里 `HasPower<SeekingEdgePower>()` 决定单体还是全体）；Rust 里读它的两处都在 SovereignBlade（`sts2-content/src/cards/colorless_special.rs:2240` 判存在、`:4044` 判 `amount > 0`），也只看有无。差别只体现在层数显示、状态快照和以层数为键的去重上；若有别的效果按 buff 层数通算（本次没发现），才会改变结果
-- **来源**：`tools/check_card_numbers.py` 升级数对检查，2026-11-30 人工复核；见 `docs/NUMBERS-AUDIT-2026-11-30.md`
+- **Rust 位置**：`sts2-kernel/src/commands/damage.rs` 的 `damage_single` 压入结果的顺序（preBlock 转移、Osty 等承伤、原目标），`damage_targets_with_hook_mode_into` 随后按这个顺序依次调 `after_block_broken` / `after_current_hp_changed` / `after_damage_given` / `after_damage_received`，结果也按这个顺序返回给调用方
+- **Rust 值**：有转移时先对转移承伤者、后对原目标触发结算后钩子
+- **原版值**：`CreatureCmd.Damage` 把 `DamageResults.AllResults()`（原目标、blockRedirect、preBlockRedirect、unblockedRedirect）依次加入 `results`，结算后钩子按这个顺序遍历，即先原目标
+- **影响判断**：不确定。只在一次伤害被 Osty 等转移、且结算后钩子之间有顺序依赖时才会不同；没有逐个核对监听者。修伤害记录顺序（88932ab）时只改了历史、没动这里，因为结果顺序还被调用方使用
+- **来源**：修复「伤害记录的追加顺序」时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
 
-### 护臂（官方中文名未核对） Vambrace（遗物）
+### 宠物承伤时缺少格挡转移条目 DamageResults.blockRedirect（机制）
 
-- **Rust 位置**：`sts2-content/src/relics/batch_n_z.rs:503` 的 `get_card_handle`（同文件 `:3423` Vambrace 的 `ModifyBlockMultiplicative` 读它）；空柄来源是 `sts2-kernel/src/snapshot.rs:623` 的 `"CardHandle" => FieldValue::CardHandle(dto.int_value.unwrap_or(0))`
-- **Rust 值**：从抓取状态导入时，`Vambrace._triggeringCard` 为空（抓取器写 `{"kind":"CardHandle"}`，没有 intValue），被导入成柄 0；`get_card_handle` 不检查 `> 0`，于是返回 `Some(CardHandle(0))`，`triggering.is_none() || triggering == card_source` 不成立，倍率为 1，本场第一次用牌获得的格挡没有翻倍。同一个 getter 还被 `UnsettlingLamp._triggeringCard` 使用（`:3320` 起，读码，未实测）。`relics/batch_a_m.rs:460` 和 `powers/batch_n_z.rs:1386` 的同类 getter 都带 `if *h > 0` 守卫，没有这个问题
-- **原版值**：`Vambrace.ModifyBlockMultiplicative` 在 `TriggeringCard == null` 时返回 2（`BeforeCombatStart` 会把它置为 null）
-- **影响判断**：会改变战斗结果。锁步对拍实测（`sweep_010_necrobinder_standard_louse_progenitor_normal` 第 5 步，打出 WahCho+）：原版玩家格挡为 8，Rust 为 4。只要求解根是从游戏中途抓取的状态导入的就会触发，模组的游戏内 Rust 求解路径就是这样；Rust 自己从开战推进时，字段是缺失的，不受影响
-- **来源**：`tools/lockstep-host` 锁步对拍 2026-11-30，复现包 `target/lockstep/m3-20/repro/player.block/`；见 `docs/LOCKSTEP-2026-11-30.md` J 类
+- **Rust 位置**：`sts2-kernel/src/commands/damage.rs` 的 `damage_single`：目标是宠物（Osty）时用主人的格挡（`block_owner`），但只压入一条以宠物为承伤者的结果
+- **Rust 值**：一条结果、一条伤害记录；`AfterBlockBroken` 等钩子只对宠物触发
+- **原版值**：`CreatureCmd.GetDamageResults` 在 `target == creature3` 且承伤者不是格挡所有者（`target.PetOwner.Creature`）时另建 `blockRedirect`（承伤者为主人，`BlockedDamage`、`WasBlockBroken` 与原条目相同），随后写进伤害记录并参与结算后钩子
+- **影响判断**：不确定。打 Osty 而格挡在玩家身上时，原版多一条玩家的记录、多对玩家触发一次结算后钩子（如 `AfterBlockBroken(玩家)`）；读码，未实测
+- **来源**：修复「伤害记录的追加顺序」时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
 
-### 幽灵种子（官方中文名未核对） GhostSeed（遗物）
+### 虱群之母（官方中文名未核对） LouseProgenitor 的 Curled（怪物）
 
-- **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs:2471`，`RelicId::GhostSeed` 臂只处理 `HookSlot::AfterRoomEntered`；掩码（生成表）含 `AfterCardEnteredCombat`，但没有对应处理代码
-- **Rust 值**：只在开战时给手牌、抽牌堆、弃牌堆、消耗堆、打出区里的基础打击 / 防御加虚无；战斗中途进入战斗的牌不处理
-- **原版值**：`GhostSeed.AfterRoomEntered` 处理开战时的全部牌，另外 `GhostSeed.AfterCardEnteredCombat` 让战斗中途进入战斗、本地关键词里没有虚无的基础打击 / 防御获得虚无
-- **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
-- **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` `PowerId::CurlUpPower` 的 `AfterCardPlayed` 臂；`sts2-content/src/monsters/act2.rs:56` 的 `set_monster_bool` 写在 `private_fields`
+- **Rust 值**：CurlUpPower 触发（加格挡并移除）时不设 `LouseProgenitor._curled`；只有 CURL_AND_GROW_MOVE 会设，且写在私有字段
+- **原版值**：`CurlUpPower.AfterCardPlayed` 加格挡后 `louseProgenitor.Curled = true`；抓取器把它导出在 `setupFields`
+- **影响判断**：大概率无影响。原版 `Curled` 只决定 WebMove / PounceMove 开头是否播放展开动画与音效（`LouseProgenitor.cs` 89-93、113-117 行），不影响数值。锁步连走里表现为 `setupFields/privateFields.LouseProgenitor._curled` 未分层差异（f10，最终 50 场 24+17 步），从未伴随实质发散
+- **来源**：本轮锁步终态复核（`target/lockstep/fork-final-fight-50/repro/other/creatures._.monster.setupFields.LouseProgenitor._curled/f10-s005/`），2026-11-30
 
-### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
+### 命令行场景建局没有愚者的基础箭位 sts2 new / bench（命令行）
 
-- **Rust 位置**：`sts2-kernel/src/commands/arrow.rs:9` 的 `gain_arrow_slot` 是唯一的加箭位入口，唯一调用者是 Quiver（`sts2-content/src/cards/fool.rs:1048`）；牌入堆的路径里没有对应逻辑
-- **Rust 值**：非愚者角色（`BaseArrowSlotCount == 0`）牌组里有射击牌时，`player.arrows` 始终为空，之后打出的射击牌没有箭可射
-- **原版值**：`CardPile.AddInternal`（`MegaCrit.Sts2.Core.Entities.Cards/CardPile.cs:106-111`）在战斗进行中，一张带 `CardTag.Shoot` 的牌加入任一战斗牌堆、角色基础箭位为 0 且当前没有箭位时，调用 `ArrowCmd.GainArrowSlot` 补一个 Retrieved 箭位。回合结束弃手牌、Reboot 洗回手牌等逐张入堆都会触发
-- **影响判断**：会改变战斗结果。锁步对拍连走模式实测 3 次实质发散都由它引起：Defect 打 Reboot 后打出 Trick Shot（`f02-s008`）、Regent 结束回合后打出 Blossom Shot（`f09-s015`）、Necrobinder 打出 Scourge 后打出 Foolish Shot（`f10-s014`）；原版射出箭、怪物掉血并获得 ImpaledPower，Rust 都没有。逐步对齐模式看不到，因为每步都把真游戏的箭位导入了
-- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-20/repro/subst/creatures._.currentHp/f02-s008/`；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
-
-### 压缩 Compact（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/defect.rs:613` 的 `CardId::Compact` 臂，对每张状态牌单独调 `card_cmd::transform`（原位替换）
-- **Rust 值**：手牌 [伤口, 打击, 压缩, …, 伤口] 变成 [燃料, 打击, …, 燃料]，新牌留在各自原位
-- **原版值**：`Compact.OnPlay` 收集全部状态牌后一次调用批量 `CardCmd.Transform(list, null)`（`Compact.cs:46`）。批量版（`CardCmd.cs` 约 406-430 行）逐张取下标后立即移除原牌，后面的牌取到的是移除之后的下标，再按（牌堆、下标）升序插回，所以第二张以后的新牌位置前移
-- **影响判断**：不确定。实测（50 场连走 `f17-s038`，愚者，压缩+）：原版手牌 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, FUEL+, DEFEND_FOOL, …]`，Rust 为 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, DEFEND_FOOL, FUEL+, …]`。牌的集合相同，只是手牌顺序不同；之后按手牌位置取牌的效果与对拍的手牌下标会受影响，这一场后续结局一致
-- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-50/repro/subst/player.hand___.cardId/f17-s038/`；读码见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
-
-### 星费修正钩子 ModifyStarCost（钩子）
-
-- **Rust 位置**：`sts2-kernel/src/hooks.rs:5571` `modify_star_cost_in_combat_unchecked_active`（以及 `:5603` 的外层）
-- **Rust 值**：没有星费的牌（原始星费 -1）也会交给监听者修改，辉煌围巾（BrilliantScarf，`relics/batch_a_m.rs:1494`）、虚空形态之力把它改成 0
-- **原版值**：`Hook.ModifyStarCost`（`Hook.cs:2117-2122`）在 `originalCost < 0` 时直接返回原值，不调用监听者
-- **影响判断**：大概率无影响。Rust 读 `resolve_star_cost` 的 5 处（`engine.rs:886`、`commands/autoplay.rs:42`、`relics/batch_a_m.rs:919`、`potions/mod.rs:644`、`sts2-search/src/por.rs:290`）都取 `max(0)` 或判断 `> 0`，-1 与 0 结果相同。实测（`f09-s010`，辉煌围巾第 5 张）：手牌 8 张星费 Rust 为 0，原版为 -1，能量费两边都是 0
-- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30 的实际费用比较，复现包 `target/lockstep/fr-fight-20/repro/subst/player.hand___._实际费用_/f09-s010/`
-
-### 自伤牌的伤害来源 Wither / Toxic / Burn / Decay / Regret（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` 约 520-570 行，这几张牌回合末伤害自己时调 `damage::damage_targets(.., dealer=None, card=Some(card), ..)`
-- **Rust 值**：伤害来源为空，`damageHistory` 里这条的 `dealerCreatureHandle` 为 null
-- **原版值**：这几张牌都调 `CreatureCmd.Damage(ctx, Owner.Creature, DamageVar, this, null)`，该重载（`CreatureCmd.cs:100-102` → `:121`）把来源设为 `cardSource.Owner.Creature`，即玩家自己
-- **影响判断**：不确定。`damageHistory` 里读 dealer 的两处（`cards/colorless_special.rs:1231`、`cards/regent.rs:577`）都要求承伤者是敌人，玩家自伤条目本来不会被选中，所以历史这一层无影响（读码）；伤害结算过程中按来源分发的钩子（如 `AfterDamageGiven(dealer)`）拿到的来源也不同，没有逐个核对。连走对拍里有这一处差异的步：20 场 21 步、50 场 56 步，均未引起实质发散
-- **来源**：锁步对拍 2026-11-30（复现 `target/lockstep/m3-20/repro/damageHistory___.dealerCreatureHandle/f04-s007/`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
-
-### 伤害记录的追加顺序 damageHistory（机制）
-
-- **Rust 位置**：`sts2-kernel/src/commands/damage.rs`，转移部分先推入结果（`:684` 格挡前转移、`:770` Osty 等承伤），原目标最后推入（`:801`），再统一写进历史（`:804-822`）
-- **Rust 值**：怪物攻击同时打到玩家和 Osty 时，历史里先记 Osty、后记玩家
-- **原版值**：`CreatureCmd.Damage` 按 `DamageResults.AllResults()`（`DamageResults.cs:24-39`）的顺序追加：原目标、blockRedirect、preBlockRedirect、unblockedRedirect，即先记玩家
-- **影响判断**：大概率无影响。Rust 里读 `damage_history` 的地方都只查存在或计数（`cards/ironclad.rs:292/304`、`relics/batch_a_m.rs:2064`、`cards/colorless_special.rs:1231`、`cards/regent.rs:577`、`state.rs:6003`），没有按顺序取值；只有搜索的打包/哈希（`sts2-search/src/packer.rs:3171`）按序序列化。连走对拍里这一类从未引起实质发散，对拍器已把 `damageHistory` 按多重集比较（`sts2-cli/src/canonical.rs`）
-- **来源**：锁步对拍 2026-11-30（`m3-20` 的 `f04-s007`、`f04-s017`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
-
-### 启迪 Enlightenment（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:1030-1041`
-- **Rust 值**：只对 `resolve_energy_cost`（含全局钩子）大于 1 的手牌设覆盖值 1，修正不是 reduceOnly
-- **原版值**：`Enlightenment.OnPlay`（`Enlightenment.cs:16-25`）对全部手牌加 `SetThisTurnOrUntilPlayed(1, reduceOnly: true)`（升级版 `SetThisCombat(1, reduceOnly: true)`），不看当前费用
-- **影响判断**：不确定。当前费用相同（锁步实测 `f03-s015` Patter 两边都是 1，只是 Rust 少一条修正），以下情形会分叉（读码推演，未实测）：升级版打出时某牌本回合被临时降到 1，下回合原版仍为 1、Rust 回到原价；本地费用 2、全局钩子 -1 的牌被 Rust 跳过；之后基础费用被抬高时原版仍封顶 1
-- **来源**：锁步对拍 2026-11-30 C 类复现（`m3-20` 的 `player.hand___.localEnergyModifiers` 包）读码复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` C 类
+- **Rust 位置**：`sts2-cli/src/scenario.rs:277` `arrows: Vec::new()`；内核 `CombatEngine::start_combat` 也不按 `base_arrow_slot_count` 建箭位（内核自带测试都是手工补的）
+- **Rust 值**：从场景文件建局的愚者开战时 0 个箭位
+- **原版值**：`PlayerCombatState` 构造时按 `Character.BaseArrowSlotCount` 调 `GainArrow`，愚者为 1
+- **影响判断**：会改变战斗结果（读码推断，未实测），但只影响命令行场景建局的愚者：开局没箭可射。射击牌入堆补位（c59abe3）照原版只对基础箭位为 0 的角色生效，补不上愚者。社区语料 64 根与 3 个合成场景里没有愚者，所以本轮语料不受影响；从抓取状态导入（模组与锁步）时箭位照抄，不受影响
+- **来源**：修复射击牌补箭位时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
 
 ---
+
+### 自动出牌 / 自动用药时遇到选择直接报不支持 CardAutoplayChoice / PotionAutoplayChoice（机制）
+
+- **Rust 位置**：报错文本 `unsupported CardAutoplayChoice: <牌 ID>`、`projection_unsupported`（PotionAutoplayChoice）；具体抛出点未定位
+- **Rust 值**：被自动打出的牌或自动使用的药水需要玩家做选择时，内核返回「不支持」，整次求解失败
+- **原版值**：原版会弹出选择（或按规则自动选），战斗照常进行；原版的确切行为尚未对照源码核实
+- **影响判断**：会改变战斗结果（求解直接失败）。实测：社区语料 `q011-o046-regent-test-subject-boss` 在自适应分级策略下报 `unsupported CardAutoplayChoice: CARD.GLIMMER`（默认单束宽策略不触发）；求解器对比的 50 场随机阵容里有 2 场因 PotionAutoplayChoice 不支持，Rust 没给出路线，游戏内会回退到 C# 求解
+- **来源**：`docs/POLICY-LAB-2026-11-30.md`、`docs/VERSUS-2026-11-30.md`，2026-11-30 实测；尚未读源码归因
 
 ## 抓取器与内核的接口约定问题
 
@@ -94,3 +62,90 @@
 - **读取方**：`sts2-content/src/powers/batch_n_z.rs:5830`（SongPath/Cho）、`:6780`（Tune/Ki）、`:6907`（ViolentChord/Wah）作相等比较；`:6855-6867`（Unmovable）按序号排除与去重
 - **影响判断**：会改变战斗结果，但只在「第 2 回合起、本回合已打出首张旋律牌之后、从抓取状态导入」时：整场序号可能与之后某张牌的回合内序号相撞。合成实测（`target/lockstep/fr-a-synth/`，基于真实抓取 `f17-s016` 加一层 ViolentChordPower 5）：`firstWah` 取整场写法的 2 时，再打一张哇（Wah）触发 5 点伤害（恐怖鳗 52→47）；取回合内写法的 1 时不触发（52）。Rust 从开战自己推进、或在回合开始导入时都不会错（连走对拍 70 场实测记账层有差异、实质层从未因此发散）
 - **来源**：连走对拍 2026-11-30；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` A 类
+
+---
+
+## 已修复
+
+分叉（标签 `upstream-pristine`）之后在 `fork/known-issues` 分支上修复的条目，原文保留，末尾补「修复」一行。
+
+### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/arrow.rs:9` 的 `gain_arrow_slot` 是唯一的加箭位入口，唯一调用者是 Quiver（`sts2-content/src/cards/fool.rs:1048`）；牌入堆的路径里没有对应逻辑
+- **Rust 值**：非愚者角色（`BaseArrowSlotCount == 0`）牌组里有射击牌时，`player.arrows` 始终为空，之后打出的射击牌没有箭可射
+- **原版值**：`CardPile.AddInternal`（`MegaCrit.Sts2.Core.Entities.Cards/CardPile.cs:106-111`）在战斗进行中，一张带 `CardTag.Shoot` 的牌加入任一战斗牌堆、角色基础箭位为 0 且当前没有箭位时，调用 `ArrowCmd.GainArrowSlot` 补一个 Retrieved 箭位。回合结束弃手牌、Reboot 洗回手牌等逐张入堆都会触发
+- **影响判断**：会改变战斗结果。锁步对拍连走模式实测 3 次实质发散都由它引起：Defect 打 Reboot 后打出 Trick Shot（`f02-s008`）、Regent 结束回合后打出 Blossom Shot（`f09-s015`）、Necrobinder 打出 Scourge 后打出 Foolish Shot（`f10-s014`）；原版射出箭、怪物掉血并获得 ImpaledPower，Rust 都没有。逐步对齐模式看不到，因为每步都把真游戏的箭位导入了
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-20/repro/subst/creatures._.currentHp/f02-s008/`；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
+- **修复**：c59abe3，`commands/arrow.rs` 新增 `gain_arrow_slot_if_shoot_card_entered`，在 `add_card_to_pile_at_with_tables`、`card_pile.rs` 的同步移动、洗牌、抽牌各入堆点调用
+
+### 护臂（官方中文名未核对） Vambrace（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/batch_n_z.rs:503` 的 `get_card_handle`（同文件 `:3423` Vambrace 的 `ModifyBlockMultiplicative` 读它）；空柄来源是 `sts2-kernel/src/snapshot.rs:623` 的 `"CardHandle" => FieldValue::CardHandle(dto.int_value.unwrap_or(0))`
+- **Rust 值**：从抓取状态导入时，`Vambrace._triggeringCard` 为空（抓取器写 `{"kind":"CardHandle"}`，没有 intValue），被导入成柄 0；`get_card_handle` 不检查 `> 0`，于是返回 `Some(CardHandle(0))`，`triggering.is_none() || triggering == card_source` 不成立，倍率为 1，本场第一次用牌获得的格挡没有翻倍。同一个 getter 还被 `UnsettlingLamp._triggeringCard` 使用（`:3320` 起，读码，未实测）。`relics/batch_a_m.rs:460` 和 `powers/batch_n_z.rs:1386` 的同类 getter 都带 `if *h > 0` 守卫，没有这个问题
+- **原版值**：`Vambrace.ModifyBlockMultiplicative` 在 `TriggeringCard == null` 时返回 2（`BeforeCombatStart` 会把它置为 null）
+- **影响判断**：会改变战斗结果。锁步对拍实测（`sweep_010_necrobinder_standard_louse_progenitor_normal` 第 5 步，打出 WahCho+）：原版玩家格挡为 8，Rust 为 4。只要求解根是从游戏中途抓取的状态导入的就会触发，模组的游戏内 Rust 求解路径就是这样；Rust 自己从开战推进时，字段是缺失的，不受影响
+- **来源**：`tools/lockstep-host` 锁步对拍 2026-11-30，复现包 `target/lockstep/m3-20/repro/player.block/`；见 `docs/LOCKSTEP-2026-11-30.md` J 类
+- **修复**：a17480b，导入时把没有 intValue 的 `CardHandle` 私有字段（C# 的 null）当作字段缺失，与内核里 `remove_field` 表示空引用一致；`get_card_handle` 的另一个使用者 UnsettlingLamp 随之修正
+
+### 压缩 Compact（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/defect.rs:613` 的 `CardId::Compact` 臂，对每张状态牌单独调 `card_cmd::transform`（原位替换）
+- **Rust 值**：手牌 [伤口, 打击, 压缩, …, 伤口] 变成 [燃料, 打击, …, 燃料]，新牌留在各自原位
+- **原版值**：`Compact.OnPlay` 收集全部状态牌后一次调用批量 `CardCmd.Transform(list, null)`（`Compact.cs:46`）。批量版（`CardCmd.cs` 约 406-430 行）逐张取下标后立即移除原牌，后面的牌取到的是移除之后的下标，再按（牌堆、下标）升序插回，所以第二张以后的新牌位置前移
+- **影响判断**：不确定。实测（50 场连走 `f17-s038`，愚者，压缩+）：原版手牌 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, FUEL+, DEFEND_FOOL, …]`，Rust 为 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, DEFEND_FOOL, FUEL+, …]`。牌的集合相同，只是手牌顺序不同；之后按手牌位置取牌的效果与对拍的手牌下标会受影响，这一场后续结局一致
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-50/repro/subst/player.hand___.cardId/f17-s038/`；读码见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
+- **修复**：ab3ed18，`commands/card.rs` 新增 `transform_batch_with_upgrade`，照原版批量 `CardCmd.Transform` 先逐张记下标并移除、再按（牌堆、下标）升序插回；Compact 改用它，燃料+ 在入堆前升级
+
+### 星费修正钩子 ModifyStarCost（钩子）
+
+- **Rust 位置**：`sts2-kernel/src/hooks.rs:5571` `modify_star_cost_in_combat_unchecked_active`（以及 `:5603` 的外层）
+- **Rust 值**：没有星费的牌（原始星费 -1）也会交给监听者修改，辉煌围巾（BrilliantScarf，`relics/batch_a_m.rs:1494`）、虚空形态之力把它改成 0
+- **原版值**：`Hook.ModifyStarCost`（`Hook.cs:2117-2122`）在 `originalCost < 0` 时直接返回原值，不调用监听者
+- **影响判断**：大概率无影响。Rust 读 `resolve_star_cost` 的 5 处（`engine.rs:886`、`commands/autoplay.rs:42`、`relics/batch_a_m.rs:919`、`potions/mod.rs:644`、`sts2-search/src/por.rs:290`）都取 `max(0)` 或判断 `> 0`，-1 与 0 结果相同。实测（`f09-s010`，辉煌围巾第 5 张）：手牌 8 张星费 Rust 为 0，原版为 -1，能量费两边都是 0
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30 的实际费用比较，复现包 `target/lockstep/fr-fight-20/repro/subst/player.hand___._实际费用_/f09-s010/`
+- **修复**：060d376，`modify_star_cost_in_combat_unchecked_active` 开头加 `original_cost < 0` 时原样返回、不算修改；两个入口（`ordering::resolve_star_cost` 与 `engine.rs` 出牌判定）都经过它
+
+### 自伤牌的伤害来源 Wither / Toxic / Burn / Decay / Regret（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` 约 520-570 行，这几张牌回合末伤害自己时调 `damage::damage_targets(.., dealer=None, card=Some(card), ..)`
+- **Rust 值**：伤害来源为空，`damageHistory` 里这条的 `dealerCreatureHandle` 为 null
+- **原版值**：这几张牌都调 `CreatureCmd.Damage(ctx, Owner.Creature, DamageVar, this, null)`，该重载（`CreatureCmd.cs:100-102` → `:121`）把来源设为 `cardSource.Owner.Creature`，即玩家自己
+- **影响判断**：不确定。`damageHistory` 里读 dealer 的两处（`cards/colorless_special.rs:1231`、`cards/regent.rs:577`）都要求承伤者是敌人，玩家自伤条目本来不会被选中，所以历史这一层无影响（读码）；伤害结算过程中按来源分发的钩子（如 `AfterDamageGiven(dealer)`）拿到的来源也不同，没有逐个核对。连走对拍里有这一处差异的步：20 场 21 步、50 场 56 步，均未引起实质发散
+- **来源**：锁步对拍 2026-11-30（复现 `target/lockstep/m3-20/repro/damageHistory___.dealerCreatureHandle/f04-s007/`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
+- **修复**：45432e4，`colorless_special::on_turn_end_in_hand` 里 7 处自伤（BadLuck、Beckon、Burn/Decay 共用一臂、Infection、Regret、Toxic、Wither）与附魔 Corrupted 的 OnPlay 自伤，来源都改成玩家；原版这 9 处都走 `CreatureCmd.Damage` 的 cardSource 重载。RoyalPoison 原版显式传 null，保持为空
+
+### 伤害记录的追加顺序 damageHistory（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/damage.rs`，转移部分先推入结果（`:684` 格挡前转移、`:770` Osty 等承伤），原目标最后推入（`:801`），再统一写进历史（`:804-822`）
+- **Rust 值**：怪物攻击同时打到玩家和 Osty 时，历史里先记 Osty、后记玩家
+- **原版值**：`CreatureCmd.Damage` 按 `DamageResults.AllResults()`（`DamageResults.cs:24-39`）的顺序追加：原目标、blockRedirect、preBlockRedirect、unblockedRedirect，即先记玩家
+- **影响判断**：大概率无影响。Rust 里读 `damage_history` 的地方都只查存在或计数（`cards/ironclad.rs:292/304`、`relics/batch_a_m.rs:2064`、`cards/colorless_special.rs:1231`、`cards/regent.rs:577`、`state.rs:6003`），没有按顺序取值；只有搜索的打包/哈希（`sts2-search/src/packer.rs:3171`）按序序列化。连走对拍里这一类从未引起实质发散，对拍器已把 `damageHistory` 按多重集比较（`sts2-cli/src/canonical.rs`）
+- **来源**：锁步对拍 2026-11-30（`m3-20` 的 `f04-s007`、`f04-s017`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
+- **修复**：88932ab，`damage_single` 写历史时先记原目标（压入顺序里总在最后），其余转移条目保持原序；返回给调用方与后续钩子的结果顺序未改
+
+### 启迪 Enlightenment（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:1030-1041`
+- **Rust 值**：只对 `resolve_energy_cost`（含全局钩子）大于 1 的手牌设覆盖值 1，修正不是 reduceOnly
+- **原版值**：`Enlightenment.OnPlay`（`Enlightenment.cs:16-25`）对全部手牌加 `SetThisTurnOrUntilPlayed(1, reduceOnly: true)`（升级版 `SetThisCombat(1, reduceOnly: true)`），不看当前费用
+- **影响判断**：不确定。当前费用相同（锁步实测 `f03-s015` Patter 两边都是 1，只是 Rust 少一条修正），以下情形会分叉（读码推演，未实测）：升级版打出时某牌本回合被临时降到 1，下回合原版仍为 1、Rust 回到原价；本地费用 2、全局钩子 -1 的牌被 Rust 跳过；之后基础费用被抬高时原版仍封顶 1
+- **来源**：锁步对拍 2026-11-30 C 类复现（`m3-20` 的 `player.hand___.localEnergyModifiers` 包）读码复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` C 类
+- **修复**：bb2dfcc，对全部手牌压入 reduceOnly 的绝对修正 1（升级 `SetThisCombat`，否则 `SetThisTurnOrUntilPlayed`），不再按当前费用筛选，也不写覆盖值字段；不再使用的两个覆盖辅助函数在 c89e929 删除
+
+### 追命之刃 SeekingEdge（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/regent.rs:1459`，`CardId::SeekingEdge` 臂里 `apply_self_power(..., PowerId::SeekingEdgePower, if upg { 5 } else { 1 })`
+- **Rust 值**：未升级施加 1 层 `SeekingEdgePower`，升级后 5 层
+- **原版值**：`SeekingEdge.OnPlay` 固定施加 1 层（`PowerCmd.Apply<SeekingEdgePower>(..., 1m, ...)`），`OnUpgrade` 只把 `ForgeVar` 从 7 加到 11；Rust 的铸造值 7→11 正确
+- **影响判断**：大概率无影响。`SeekingEdgePower` 自身没有任何钩子，`StackType` 为 Single，原版注释写明它只供 SovereignBlade 检查「有没有」（`SovereignBlade` 里 `HasPower<SeekingEdgePower>()` 决定单体还是全体）；Rust 里读它的两处都在 SovereignBlade（`sts2-content/src/cards/colorless_special.rs:2240` 判存在、`:4044` 判 `amount > 0`），也只看有无。差别只体现在层数显示、状态快照和以层数为键的去重上；若有别的效果按 buff 层数通算（本次没发现），才会改变结果
+- **来源**：`tools/check_card_numbers.py` 升级数对检查，2026-11-30 人工复核；见 `docs/NUMBERS-AUDIT-2026-11-30.md`
+- **修复**：f86fc2f，施加层数固定为 1，铸造 7/11 不变。数值审计脚本 `tools/check_card_numbers.py` 对这张牌的输出会随之变化，属预期
+
+### 幽灵种子（官方中文名未核对） GhostSeed（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs:2471`，`RelicId::GhostSeed` 臂只处理 `HookSlot::AfterRoomEntered`；掩码（生成表）含 `AfterCardEnteredCombat`，但没有对应处理代码
+- **Rust 值**：只在开战时给手牌、抽牌堆、弃牌堆、消耗堆、打出区里的基础打击 / 防御加虚无；战斗中途进入战斗的牌不处理
+- **原版值**：`GhostSeed.AfterRoomEntered` 处理开战时的全部牌，另外 `GhostSeed.AfterCardEnteredCombat` 让战斗中途进入战斗、本地关键词里没有虚无的基础打击 / 防御获得虚无
+- **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
+- **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
+- **修复**：d38c71a，GhostSeed 臂补上 `AfterCardEnteredCombat`：本地关键词没有虚无的基础打击/防御照原版 `AddKeyword` 加虚无（本地、外加集合加入，外部移除集合去掉）。开战时的 `AfterRoomEntered` 分支未改

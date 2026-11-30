@@ -2496,6 +2496,28 @@ pub(crate) fn dispatch_hook_at(
                     }
                 }
             }
+            if slot == HookSlot::AfterCardEnteredCombat {
+                if let HookArgs::CardOnly(h) = args {
+                    if let Some(c) = state.card(*h) {
+                        let meta = content
+                            .card_meta(c.id)
+                            .unwrap_or_else(|_| generated_card_meta(c.id));
+                        // 原版 CanAffect 看的是本地关键词；Rust 的本地关键词 = 本地 | 外加 - 外部移除
+                        if meta.rarity == CardRarity::Basic
+                            && (meta.base_tags.contains(CardTags::STRIKE)
+                                || meta.base_tags.contains(CardTags::DEFEND))
+                            && !c.has_local_keyword(CardKeywords::ETHEREAL)
+                        {
+                            // 照原版 CardModel.AddKeyword：同时记入外加集合并从外部移除集合中去掉
+                            if let Some(cm) = state.card_mut(*h) {
+                                cm.local_keywords.insert(CardKeywords::ETHEREAL);
+                                cm.keywords_added_from_outside.insert(CardKeywords::ETHEREAL);
+                                cm.keywords_removed_from_outside.remove(CardKeywords::ETHEREAL);
+                            }
+                        }
+                    }
+                }
+            }
             Ok(HookResult::default())
         }
 
