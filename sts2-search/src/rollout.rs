@@ -343,7 +343,8 @@ impl CachedProbeEntry {
                 root_baseline,
             );
             let act_coeff = if self.is_victory { 10.0 } else { 5.0 };
-            base - (net_potion_cost_centi as f64) * 300.0 - (parent_action_count as f64) * act_coeff
+            let pw = crate::eval::potion_cost_weight(root_baseline, eval_mode, self.is_victory);
+            base - (net_potion_cost_centi as f64) * pw - (parent_action_count as f64) * act_coeff
         } else {
             base
         };
@@ -917,7 +918,8 @@ impl TurnRolloutPilotEntry {
                 root_baseline,
             );
             let act_coeff = if self.won() { 10.0 } else { 5.0 };
-            base - (net_c as f64) * 300.0 - (parent_action_count as f64) * act_coeff
+            let pw = crate::eval::potion_cost_weight(root_baseline, eval_mode, self.won());
+            base - (net_c as f64) * pw - (parent_action_count as f64) * act_coeff
         } else {
             base
         }

@@ -155,6 +155,11 @@ pub struct SearchPolicy {
     /// 当前最好还没达标（零掉血、零付费药、生命项无法再改进）就继续加宽。
     #[serde(default)]
     pub adaptive_extra_tiers_until_target: bool,
+    /// 节点分里生命 / 未挡来伤 / 格挡等权重用哪一组（单点对照实验，见 `docs/EVAL-SINGLE-POINT-2026-12-01.md`）。
+    /// `legacy`（默认）＝移植时的旧值；`csharp`＝上游现行 C# 的整组值（各评估模式连生命权重一起换）；
+    /// `csharpThreatBlock`＝只把未挡来伤与格挡对齐 C#。
+    #[serde(default)]
+    pub eval_weight_set: eval::EvalWeightSet,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -337,6 +342,7 @@ impl Default for SearchPolicy {
             defeat_rescue: true,
             post_victory_extra_turns: default_post_victory_extra_turns(),
             adaptive_extra_tiers_until_target: false,
+            eval_weight_set: eval::EvalWeightSet::Legacy,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),

@@ -1934,6 +1934,8 @@ pub struct RootEvalBaseline {
     pub min_paid_potion_cost: i32,
     pub has_paid_heal_or_growth_potion: bool,
     pub root_card_choice_quality: Vec<i16>,
+    /// 节点分权重组（策略键 `evalWeightSet`）。
+    pub eval_weight_set: EvalWeightSet,
 }
 
 impl Default for RootEvalBaseline {
@@ -1994,6 +1996,7 @@ impl Default for RootEvalBaseline {
             min_paid_potion_cost: 0,
             has_paid_heal_or_growth_potion: false,
             root_card_choice_quality: Vec::new(),
+            eval_weight_set: EvalWeightSet::Legacy,
         }
     }
 }
@@ -2417,6 +2420,7 @@ impl RootEvalBaseline {
             min_paid_potion_cost,
             has_paid_heal_or_growth_potion,
             root_card_choice_quality,
+            eval_weight_set: policy.eval_weight_set,
         };
         let fast = evaluate_fast(state, content, &baseline, None);
         let full = evaluate_full(state, content, &fast, &baseline);
@@ -4005,6 +4009,126 @@ pub enum EvalMode {
     Offense,
 }
 
+/// 节点分权重组（策略键 `evalWeightSet`）。只影响束排名分（含推演叶子与推演的线性药价修正），
+/// 不影响终选比较器与评测口径。
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EvalWeightSet {
+    /// 移植时的旧值：每点生命 3 万（各模式不变）、未挡来伤 2.4 万、格挡 1.4 万、击杀 8.5 万、铺垫 1.4 万；
+    /// 模式只缩放铺垫 / 来伤 / 敌血三项（SetupAndSurvival 1.55 / 1.20 / 0.92，Offense 0.85 / 0.85 / 1.40）。
+    #[default]
+    Legacy,
+    /// 上游现行 C#（`HotEvaluator`）的整组值：Balanced 生命 3.9 万、来伤 3.4 万、格挡（多余可保留 / 下回合）2 万、
+    /// 击杀 11 万、铺垫 1.65 万、下回合星 2 万、当前星前 6 个 2.6 万后 6 个 1.4 万；各模式连生命一起换
+    /// （SetupAndSurvival 生命 4.2 万 / 敌血 0.95 万 / 来伤 3.6 万 / 铺垫 2.15 万 / 下回合资源 ×1.25，
+    /// Offense 3 万 / 1.35 万 / 2.5 万 / 1.5 万）；药价按本模式生命权重扣，胜利 V 按 3.9 万。
+    Csharp,
+    /// 只把未挡来伤（Balanced 3.4 万，模式缩放沿用旧值）与格挡（多余可保留 / 下回合 2 万）对齐 C#，其余旧值。
+    CsharpThreatBlock,
+    /// 在 `CsharpThreatBlock` 之上再把生命（含药价与胜利 V）改成 3.9 万（各模式不变），其余旧值。
+    CsharpHpThreatBlock,
+}
+
+/// 一种权重组在某个评估模式下的全部系数。`Legacy` 的各项与原式逐位相同（乘 1.0 在浮点下精确）。
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct NodeWeights {
+    /// 每 centi 生命（生命项与药价）。
+    pub hp: f64,
+    /// 胜利分支 V 的每 centi 权重，以及事件判负里的药价权重。
+    pub victory_hp: f64,
+    pub threat: f64,
+    pub defense_scale: f64,
+    pub setup: f64,
+    pub setup_scale: f64,
+    pub offense_scale: f64,
+    pub carry_scale: f64,
+    pub carried_block: f64,
+    pub next_block: f64,
+    pub next_stars: f64,
+    pub next_stars_scaled: bool,
+    pub kill: f64,
+    pub csharp_stars: bool,
+}
+
+impl EvalWeightSet {
+    pub(crate) fn weights(self, mode: EvalMode) -> NodeWeights {
+        let (legacy_setup, legacy_defense, legacy_offense) = match mode {
+            EvalMode::Balanced => (1.0, 1.0, 1.0),
+            EvalMode::SetupAndSurvival => (1.55, 1.20, 0.92),
+            EvalMode::Offense => (0.85, 0.85, 1.40),
+        };
+        let legacy_carry = if mode == EvalMode::SetupAndSurvival { 1.25 } else { 1.0 };
+        let legacy = NodeWeights {
+            hp: 300.0,
+            victory_hp: 300.0,
+            threat: 24_000.0,
+            defense_scale: legacy_defense,
+            setup: 14_000.0,
+            setup_scale: legacy_setup,
+            offense_scale: legacy_offense,
+            carry_scale: legacy_carry,
+            carried_block: 14_000.0,
+            next_block: 14_000.0,
+            next_stars: 14_000.0,
+            next_stars_scaled: false,
+            kill: 85_000.0,
+            csharp_stars: false,
+        };
+        match self {
+            EvalWeightSet::Legacy => legacy,
+            EvalWeightSet::CsharpThreatBlock => NodeWeights {
+                threat: 34_000.0,
+                carried_block: 20_000.0,
+                next_block: 20_000.0,
+                ..legacy
+            },
+            EvalWeightSet::CsharpHpThreatBlock => NodeWeights {
+                hp: 390.0,
+                victory_hp: 390.0,
+                threat: 34_000.0,
+                carried_block: 20_000.0,
+                next_block: 20_000.0,
+                ..legacy
+            },
+            EvalWeightSet::Csharp => {
+                // HotEvaluator.cs 的模式表：(生命/centi, 敌血, 来伤, 铺垫, 下回合资源倍数)
+                let (hp, enemy_hp, threat, setup, carry) = match mode {
+                    EvalMode::Balanced => (390.0, 10_000.0, 34_000.0, 16_500.0, 1.0),
+                    EvalMode::SetupAndSurvival => (420.0, 9_500.0, 36_000.0, 21_500.0, 1.25),
+                    EvalMode::Offense => (300.0, 13_500.0, 25_000.0, 15_000.0, 1.0),
+                };
+                NodeWeights {
+                    hp,
+                    victory_hp: 390.0,
+                    threat,
+                    defense_scale: 1.0,
+                    setup,
+                    setup_scale: 1.0,
+                    offense_scale: enemy_hp / 10_000.0,
+                    carry_scale: carry,
+                    carried_block: 20_000.0,
+                    next_block: 20_000.0,
+                    next_stars: 20_000.0,
+                    next_stars_scaled: true,
+                    kill: 110_000.0,
+                    csharp_stars: true,
+                }
+            }
+        }
+    }
+}
+
+/// 推演的线性药价修正用的每 centi 权重（与节点分里药价的权重一致）。
+#[inline]
+pub(crate) fn potion_cost_weight(root: &RootEvalBaseline, mode: EvalMode, victory: bool) -> f64 {
+    let w = root.eval_weight_set.weights(mode);
+    if victory {
+        w.victory_hp
+    } else {
+        w.hp
+    }
+}
+
 pub fn compute_beam_rank_score(
     fast: &FastEvalSummary,
     full: &FullEvalDetails,
@@ -4136,12 +4260,13 @@ fn beam_rank_score_impl(
     if base_score_only || fast.player_dead || fast.projected_player_hp <= 0 {
         return fast.base_score;
     }
+    let w = root.eval_weight_set.weights(eval_mode);
     if fast.is_event_defeat {
         return -500_000_000_000.0
             - fast.death_save_use_count as f64 * 500_000_000.0
             - fast.enemy_hp as f64 * 10_000.0
             - fast.cumulative_hp_lost as f64 * 50_000.0
-            - net_potion_cost_centi as f64 * 300.0;
+            - net_potion_cost_centi as f64 * w.victory_hp;
     }
     if fast.won {
         let relic_heal = ActEndingBossPolicy::ranked_post_combat_relic_heal(
@@ -4165,7 +4290,7 @@ fn beam_rank_score_impl(
         let v_centi = (net_hp_delta_centi as i64) - (net_potion_cost_centi as i64);
         let mut s = weights::VICTORY_BONUS
             - fast.death_save_use_count as f64 * 500_000_000.0
-            + v_centi as f64 * 300.0
+            + v_centi as f64 * w.victory_hp
             + net_hp_delta_centi as f64 * 2.0
             - fast.combat_ended_turn.unwrap_or(root.start_turn_number) as f64 * 5_000.0
             - action_count as f64 * 10.0
@@ -4190,11 +4315,7 @@ fn beam_rank_score_impl(
         root.initial_enemy_weak_turns,
     );
 
-    let (setup_scale, defense_scale, offense_scale) = match eval_mode {
-        EvalMode::Balanced => (1.0, 1.0, 1.0),
-        EvalMode::SetupAndSurvival => (1.55, 1.20, 0.92),
-        EvalMode::Offense => (0.85, 0.85, 1.40),
-    };
+    let (setup_scale, defense_scale, offense_scale) = (w.setup_scale, w.defense_scale, w.offense_scale);
 
     let ongoing_net_hp_delta_centi = ActEndingBossPolicy::compute_net_persistent_hp_delta_centi(
         fast.player_hp,
@@ -4208,8 +4329,8 @@ fn beam_rank_score_impl(
         root.ignore_long_term_rewards,
         i32::from(fast.feed_count) * root.feed_max_hp_per_kill,
     );
-    let ongoing_hp_score = (ongoing_net_hp_delta_centi as f64) * 300.0
-        - (net_potion_cost_centi as f64) * 300.0
+    let ongoing_hp_score = (ongoing_net_hp_delta_centi as f64) * w.hp
+        - (net_potion_cost_centi as f64) * w.hp
         - fast.death_save_use_count as f64 * 500_000_000.0
         + fast.relic_eval.satisfied_priority as f64 * 0.1
         - fast.relic_eval.distance as f64 * 0.001
@@ -4241,29 +4362,26 @@ fn beam_rank_score_impl(
                 800_000.0
             };
         }
-        threat_score_delta -= scaled_threat as f64 * 24_000.0 * defense_scale;
+        threat_score_delta -= scaled_threat as f64 * w.threat * defense_scale;
     } else if full.preserves_excess_block && full.end_turn_block > full.incoming_damage {
         let carried = (full.end_turn_block - full.incoming_damage).min(60);
-        threat_score_delta += carried as f64 * 14_000.0;
+        threat_score_delta += carried as f64 * w.carried_block;
     }
 
-    let carryover_scale = if eval_mode == EvalMode::SetupAndSurvival {
-        1.25
-    } else {
-        1.0
-    };
-    let carryover_bonus = (full.next_turn_block.clamp(0, 60) as f64 * 14_000.0
+    let carryover_scale = w.carry_scale;
+    let next_stars_scale = if w.next_stars_scaled { carryover_scale } else { 1.0 };
+    let carryover_bonus = (full.next_turn_block.clamp(0, 60) as f64 * w.next_block
         + full.next_turn_energy.clamp(0, 6) as f64 * 34_000.0
         + full.next_turn_draw.clamp(0, 6) as f64 * 18_000.0)
         * carryover_scale
-        + full.next_turn_stars.clamp(0, 8) as f64 * 14_000.0
+        + full.next_turn_stars.clamp(0, 8) as f64 * w.next_stars * next_stars_scale
         + full.next_turn_summon.clamp(0, 20) as f64 * 6_000.0;
 
     let permanent_kills = (root.initial_enemy_count as i32
         - (fast.alive_enemy_count + fast.reviving_enemy_count))
         .max(0)
         + full.doom_lethal_count;
-    let enemy_kill_bonus = permanent_kills as f64 * 85_000.0;
+    let enemy_kill_bonus = permanent_kills as f64 * w.kill;
     let reviving_penalty = full.reviving_hp_penalty.max(0) as f64 * 9_200.0 * offense_scale;
 
     let total_setup =
@@ -4274,7 +4392,7 @@ fn beam_rank_score_impl(
     } else {
         total_setup.max(-64)
     };
-    let buff_term = eff_setup as f64 * 14_000.0;
+    let buff_term = eff_setup as f64 * w.setup;
 
     let orb_and_osty_bonus = full.orb_capacity as f64 * 18_000.0
         + if full.orb_score > 0 {
@@ -4331,7 +4449,15 @@ fn beam_rank_score_impl(
         ("threat", threat_score_delta),
         ("carryover", carryover_bonus),
         ("energy", fast.energy.clamp(0, 6) as f64 * 55_000.0),
-        ("stars", fast.stars.clamp(0, 8) as f64 * 18_000.0),
+        (
+            "stars",
+            if w.csharp_stars {
+                let stars = fast.stars.max(0);
+                stars.min(6) as f64 * 26_000.0 + (stars - 6).clamp(0, 6) as f64 * 14_000.0
+            } else {
+                fast.stars.clamp(0, 8) as f64 * 18_000.0
+            },
+        ),
         ("setup", buff_term * setup_scale),
         ("enemyKill", enemy_kill_bonus),
         ("enemyBlock", -(fast.enemy_block.max(0) as f64 * 2_000.0)),
@@ -4348,8 +4474,8 @@ fn beam_rank_score_impl(
     ];
     if let Some(sink) = breakdown {
         sink.extend_from_slice(&terms);
-        sink.push(("ongoingHp.hpDelta", (ongoing_net_hp_delta_centi as f64) * 300.0));
-        sink.push(("ongoingHp.potionCost", -(net_potion_cost_centi as f64) * 300.0));
+        sink.push(("ongoingHp.hpDelta", (ongoing_net_hp_delta_centi as f64) * w.hp));
+        sink.push(("ongoingHp.potionCost", -(net_potion_cost_centi as f64) * w.hp));
         sink.push(("ongoingHp.enemyHp", fast.enemy_hp as f64 * weights::ENEMY_HP));
     }
     let mut score = terms[0].1;
@@ -5069,5 +5195,113 @@ mod hp_target_heal_ok_tests {
         assert!(!root.hp_target_heal_ok(75, 75));
         // 最大生命未知（0）按开战值
         assert!(root.hp_target_heal_ok(60, 0));
+    }
+}
+
+#[cfg(test)]
+mod eval_weight_set_tests {
+    use super::{
+        compute_beam_rank_score_with_centi, EvalMode, EvalWeightSet, FastEvalSummary,
+        FullEvalDetails, RootEvalBaseline,
+    };
+
+    fn sample() -> (FastEvalSummary, FullEvalDetails, RootEvalBaseline) {
+        let mut root = RootEvalBaseline::default();
+        root.initial_player_hp = 60;
+        root.initial_player_max_hp = 80;
+        root.initial_enemy_count = 2;
+        let fast = FastEvalSummary {
+            player_hp: 50,
+            player_max_hp: 80,
+            projected_player_hp: 50,
+            enemy_hp: 40,
+            alive_enemy_count: 1,
+            energy: 1,
+            stars: 7,
+            ..Default::default()
+        };
+        let full = FullEvalDetails {
+            unblocked_incoming: 6,
+            incoming_damage: 10,
+            next_turn_block: 4,
+            next_turn_stars: 2,
+            persistent_buff_value: 20,
+            playable_card_count: 2,
+            ..Default::default()
+        };
+        (fast, full, root)
+    }
+
+    #[test]
+    fn default_is_legacy_and_parses_camel_case() {
+        assert_eq!(crate::SearchPolicy::default().eval_weight_set, EvalWeightSet::Legacy);
+        let p: crate::SearchPolicy = serde_json::from_value(serde_json::json!({
+            "beamWidth": 8, "maxNodes": 100, "timeBudgetMs": 0, "allowPotions": true,
+            "allowRandomCards": false, "evalWeightSet": "csharpThreatBlock"
+        }))
+        .unwrap();
+        assert_eq!(p.eval_weight_set, EvalWeightSet::CsharpThreatBlock);
+        let p: crate::SearchPolicy = serde_json::from_value(serde_json::json!({
+            "beamWidth": 8, "maxNodes": 100, "timeBudgetMs": 0, "allowPotions": true,
+            "allowRandomCards": false
+        }))
+        .unwrap();
+        assert_eq!(p.eval_weight_set, EvalWeightSet::Legacy);
+    }
+
+    /// 旧值的逐项手算（与改成权重表之前的字面量写法相同的运算次序），三种模式都逐位相等。
+    #[test]
+    fn legacy_matches_hand_computed_literals() {
+        let (fast, full, root) = sample();
+        for (mode, (setup_s, def_s, off_s), carry) in [
+            (EvalMode::Balanced, (1.0, 1.0, 1.0), 1.0),
+            (EvalMode::SetupAndSurvival, (1.55, 1.20, 0.92), 1.25),
+            (EvalMode::Offense, (0.85, 0.85, 1.40), 1.0),
+        ] {
+            let got = compute_beam_rank_score_with_centi(&fast, &full, &root, false, false, None, mode, 150, 3);
+            let hp_delta_centi = (50 - 60) * 100;
+            let ongoing = (hp_delta_centi as f64) * 300.0 - (150_f64) * 300.0 + 40.0 * -10_000.0;
+            let threat = -(6.0 * 24_000.0 * def_s);
+            let carry_b = (4.0 * 14_000.0 + 0.0 + 0.0) * carry + 2.0 * 14_000.0 + 0.0;
+            let terms = [
+                ongoing,
+                threat,
+                carry_b,
+                55_000.0,
+                7.0 * 18_000.0,
+                20.0 * 14_000.0 * setup_s,
+                1.0 * 85_000.0,
+                -0.0,
+                -0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                0.0,
+                2.0 * 18_000.0,
+                0.0,
+                -(3.0 * 5.0),
+                (off_s - 1.0) * (40.0 * -10_000.0),
+            ];
+            let mut want = terms[0];
+            for t in &terms[1..] {
+                want += t;
+            }
+            assert_eq!(got.to_bits(), want.to_bits(), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn csharp_sets_raise_threat_and_hp_weights() {
+        let (fast, full, mut root) = sample();
+        let legacy = compute_beam_rank_score_with_centi(&fast, &full, &root, false, false, None, EvalMode::Balanced, 0, 0);
+        root.eval_weight_set = EvalWeightSet::CsharpThreatBlock;
+        let tb = compute_beam_rank_score_with_centi(&fast, &full, &root, false, false, None, EvalMode::Balanced, 0, 0);
+        // 来伤 6 × (3.4 万 − 2.4 万) 更低、下回合格挡 4 × (2 万 − 1.4 万) 更高
+        assert_eq!(tb - legacy, -6.0 * 10_000.0 + 4.0 * 6_000.0);
+        root.eval_weight_set = EvalWeightSet::Csharp;
+        let w = EvalWeightSet::Csharp.weights(EvalMode::SetupAndSurvival);
+        assert_eq!((w.hp, w.threat, w.setup, w.carry_scale), (420.0, 36_000.0, 21_500.0, 1.25));
+        assert!((w.offense_scale - 0.95).abs() < 1e-12);
     }
 }
