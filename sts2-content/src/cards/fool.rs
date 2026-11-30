@@ -1862,13 +1862,40 @@ pub fn resolved_target_type(
     Ok(card_meta(id)?.target_type)
 }
 
-pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Dec, KernelError> {
-    let id = state
+/// Thrash 读被消耗牌的 CalculatedDamage（原版 `CalculatedDamageVar.Calculate(null)`，目标为空）。
+/// 只处理本分区里用 CalculatedDamage 的攻击牌；其余由 `cards::card_thrash_damage_variable`
+/// 按「当前 Damage 比较值 → 静态表」处理，返回 None。
+pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Option<Dec>, KernelError> {
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    let _ = card_meta(id)?;
-    Ok(Dec::ZERO)
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let _ = card_meta(c.id)?;
+    let upg = c.upgrade_level > 0;
+    Ok(match c.id {
+        CardId::Anguish => {
+            let per = if upg { 7 } else { 6 };
+            Some(Dec::from_i32(per + per * state.player.counters.sadness_generated_this_combat))
+        }
+        CardId::WahSymphony => {
+            let n = [
+        &state.player.hand[..],
+        &state.player.draw[..],
+        &state.player.discard[..],
+        &state.player.exhaust[..],
+        &state.player.play[..],
+    ]
+    .into_iter()
+    .flatten()
+            .filter(|&&h| {
+                state.card(h).is_some_and(|c| {
+                    generated_card_meta(c.id).base_tags.intersects(CardTags::CHO | CardTags::KI)
+                })
+            })
+            .count() as i32;
+            Some(Dec::from_i32(6 + (if upg { 6 } else { 4 }) * n))
+        }
+        _ => None,
+    })
 }
 
 pub fn default_result_location(

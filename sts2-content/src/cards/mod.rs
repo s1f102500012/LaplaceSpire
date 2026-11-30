@@ -5,6 +5,7 @@ pub mod ironclad;
 pub mod necrobinder;
 pub mod regent;
 pub mod silent;
+pub mod thrash_vars;
 
 use smallvec::SmallVec;
 use std::sync::LazyLock;
@@ -215,23 +216,37 @@ pub fn card_resolved_target_type(
     }
 }
 
+/// 原版 Thrash.OnPlay：被消耗牌有 CalculatedDamage 时取 `Calculate(null)`，否则取 Damage、
+/// 再否则取 OstyDamage 的当前基础值（不分角色）。铁甲战士分区自带完整表；其余分区只手写
+/// CalculatedDamage 的牌，战斗中会改写 Damage 的牌（Claw、KinglyPunch、Maul 等）取比较值里的
+/// 当前 Damage，剩下的查 `thrash_vars` 静态表（由 tools/gen_thrash_vars.py 生成）。
 pub fn card_thrash_damage_variable(
     state: &BattleState,
     card: CardHandle,
 ) -> Result<Dec, KernelError> {
-    let id = state
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    match card_partition(id) {
-        CardPartition::Ironclad => ironclad::thrash_damage_variable(state, card),
-        CardPartition::Silent => silent::thrash_damage_variable(state, card),
-        CardPartition::Defect => defect::thrash_damage_variable(state, card),
-        CardPartition::Regent => regent::thrash_damage_variable(state, card),
-        CardPartition::Necrobinder => necrobinder::thrash_damage_variable(state, card),
-        CardPartition::Fool => fool::thrash_damage_variable(state, card),
-        CardPartition::ColorlessSpecial => colorless_special::thrash_damage_variable(state, card),
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let (id, upgrade_level) = (c.id, c.upgrade_level);
+    let calculated = match card_partition(id) {
+        CardPartition::Ironclad => return ironclad::thrash_damage_variable(state, card),
+        CardPartition::Silent => silent::thrash_damage_variable(state, card)?,
+        CardPartition::Defect => defect::thrash_damage_variable(state, card)?,
+        CardPartition::Regent => regent::thrash_damage_variable(state, card)?,
+        CardPartition::Necrobinder => necrobinder::thrash_damage_variable(state, card)?,
+        CardPartition::Fool => fool::thrash_damage_variable(state, card)?,
+        CardPartition::ColorlessSpecial => colorless_special::thrash_damage_variable(state, card)?,
+    };
+    if let Some(v) = calculated {
+        return Ok(v);
     }
+    if let Some(&(_, v)) = card_comparison_base_values(state, card)?
+        .iter()
+        .find(|(k, _)| *k == "Damage" || *k == "OstyDamage")
+    {
+        return Ok(v);
+    }
+    Ok(thrash_vars::static_damage_var(id, upgrade_level).unwrap_or(Dec::ZERO))
 }
 
 #[inline]

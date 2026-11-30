@@ -1303,13 +1303,29 @@ pub fn resolved_target_type(
     Ok(card_meta(id)?.target_type)
 }
 
-pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Dec, KernelError> {
-    let id = state
+/// Thrash 读被消耗牌的 CalculatedDamage（原版 `CalculatedDamageVar.Calculate(null)`，目标为空）。
+/// 只处理本分区里用 CalculatedDamage 的攻击牌；其余由 `cards::card_thrash_damage_variable`
+/// 按「当前 Damage 比较值 → 静态表」处理，返回 None。
+pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Option<Dec>, KernelError> {
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    let _ = card_meta(id)?;
-    Ok(Dec::ZERO)
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let _ = card_meta(c.id)?;
+    let upg = c.upgrade_level > 0;
+    let _ = upg;
+    Ok(match c.id {
+        // 1 + 本场抽过的牌数
+        CardId::Murder => Some(Dec::from_i32(1 + state.player.counters.cards_drawn_this_combat)),
+        // 13(+3) - 2 × 除自己以外的手牌数
+        CardId::PreciseCut => {
+            let mut n = state.player.hand.len() as i32;
+            if c.pile == sts2_types::PileType::Hand {
+                n -= 1;
+            }
+            Some(Dec::from_i32((if upg { 16 } else { 13 }) - 2 * n))
+        }
+        _ => None,
+    })
 }
 
 pub fn default_result_location(

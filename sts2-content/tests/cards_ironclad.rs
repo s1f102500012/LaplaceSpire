@@ -520,7 +520,7 @@ fn ironclad_feed_fatal_vs_minion_and_rampage_thrash_comparison() {
     assert_eq!(state.player.exhaust.len(), 1);
     assert_eq!(ironclad::comparison_base_values(&state, thrash_h).unwrap()[0].1, Dec::from_i32(36));
 
-    // Thrash handles non-Ironclad attacks cleanly through ContentDispatcher::card_thrash_damage_variable (returns 0 unless implemented)
+    // 原版 Thrash 读被消耗牌的 Damage 不分角色：静默的打击（6）也加到自身伤害上
     let (mut state, enemy) = build_ironclad_battle(
         &[(CardId::Thrash, 0), (CardId::StrikeSilent, 0)],
         &[],
@@ -532,6 +532,50 @@ fn ironclad_feed_fatal_vs_minion_and_rampage_thrash_comparison() {
     CombatEngine::play_card(&mut state, &Sts2Content, thrash_non_ic, Some(enemy), &mut choices).unwrap();
     assert_eq!(state.creature(enemy).unwrap().current_hp, 92);
     assert_eq!(state.player.exhaust.len(), 1);
+    assert_eq!(
+        ironclad::comparison_base_values(&state, thrash_non_ic).unwrap()[0].1,
+        Dec::from_i32(10)
+    );
+}
+
+// 原版 Thrash.OnPlay：CalculatedDamage（Calculate(null)）> Damage > OstyDamage，各角色的攻击牌都算。
+#[test]
+fn thrash_damage_variable_covers_all_characters() {
+    let content = Sts2Content;
+    let (mut state, _enemy) = build_ironclad_battle(
+        &[(CardId::Thrash, 0), (CardId::DefendIronclad, 0)],
+        &[],
+        &[],
+        100,
+    );
+    let mut add = |state: &mut BattleState, id: CardId, upg: i32| -> CardHandle {
+        let h = card_pile::create_card_in_combat(state, &content, id, upg).unwrap();
+        card_pile::add_sync(state, h, PileType::Hand, sts2_types::CardPilePosition::Bottom);
+        h
+    };
+    let cases = [
+        (CardId::FallingStar, 0, 8),  // 储君 Damage
+        (CardId::FallingStar, 1, 12),
+        (CardId::DaggerThrow, 1, 12), // 静默 Damage 9 + 3
+        (CardId::Rattle, 0, 7),       // 亡灵契约师 OstyDamage
+        (CardId::Rattle, 1, 9),
+        (CardId::Rend, 0, 10),        // CalculatedDamage，目标为空时倍数 0
+    ];
+    for (id, upg, expected) in cases {
+        let h = add(&mut state, id, upg);
+        assert_eq!(
+            content.card_thrash_damage_variable(&state, h).unwrap(),
+            Dec::from_i32(expected),
+            "{id:?}+{upg}"
+        );
+    }
+    // PreciseCut：13 - 2 × 除自己以外的手牌数（此时手里另有 8 张）
+    let pc = add(&mut state, CardId::PreciseCut, 0);
+    let others = state.player.hand.len() as i32 - 1;
+    assert_eq!(
+        content.card_thrash_damage_variable(&state, pc).unwrap(),
+        Dec::from_i32(13 - 2 * others)
+    );
 }
 
 #[test]
