@@ -24,16 +24,34 @@
     "TrueGrit+",
     "DefendIronclad",
     "FiendFire",
-    "Bully",
+    {
+      "id": "Bully",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "DefendIronclad",
     "FlameBarrier",
     "FeelNoPain+",
     "DarkEmbrace+",
     "Cruelty+",
-    "MadScience",
+    {
+      "id": "MadScience",
+      "privateFields": {
+        "MadScience.<Rider>k__BackingField": "Energized",
+        "MadScience._type": "Skill"
+      }
+    },
     "AscendersBane",
     "Armaments+",
-    "FiendFire+",
+    {
+      "id": "FiendFire+",
+      "enchantment": {
+        "id": "Corrupted",
+        "amount": 1
+      }
+    },
     "StrikeIronclad",
     "StrikeIronclad"
   ],
@@ -47,7 +65,12 @@
     "OrnamentalFan",
     "RegalPillow",
     "PaelsEye",
-    "Pendulum",
+    {
+      "id": "Pendulum",
+      "privateFields": {
+        "Pendulum._turnCounter": 2
+      }
+    },
     "LizardTail",
     "RedSkull",
     "TinyMailbox",

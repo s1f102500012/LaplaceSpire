@@ -17,10 +17,22 @@
     "HowlFromBeyond",
     "DarkEmbrace+",
     "Bloodletting+",
-    "Bully",
+    {
+      "id": "Bully",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "DefendIronclad",
     "Armaments+",
-    "FiendFire+",
+    {
+      "id": "FiendFire+",
+      "enchantment": {
+        "id": "Corrupted",
+        "amount": 1
+      }
+    },
     "StrikeIronclad",
     "Uppercut",
     "TrueGrit+",
@@ -29,7 +41,13 @@
     "SecondWind",
     "FeelNoPain+",
     "DefendIronclad",
-    "MadScience",
+    {
+      "id": "MadScience",
+      "privateFields": {
+        "MadScience.<Rider>k__BackingField": "Energized",
+        "MadScience._type": "Skill"
+      }
+    },
     "FiendFire",
     "DefendIronclad",
     "Bash",
@@ -47,7 +65,12 @@
     "OrnamentalFan",
     "RegalPillow",
     "PaelsEye",
-    "Pendulum",
+    {
+      "id": "Pendulum",
+      "privateFields": {
+        "Pendulum._turnCounter": 1
+      }
+    },
     "LizardTail",
     "RedSkull",
     "TinyMailbox",
@@ -56,7 +79,12 @@
     "BloodSoakedRose",
     "Gorget",
     "BloodVial",
-    "HappyFlower",
+    {
+      "id": "HappyFlower",
+      "privateFields": {
+        "HappyFlower._turnCounter": 2
+      }
+    },
     "BagOfMarbles"
   ],
   "potions": [

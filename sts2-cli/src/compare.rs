@@ -8,11 +8,17 @@ pub const USAGE: &str = "\
 用法:
   sts2 compare <base.json> <cand.json> [--exact]
 
-  默认    质量对比：胜负翻转、掉血净值（cand − base，负数为变好）、改善/退化根数、节点变化
+  默认    质量对比：胜负翻转、净差、改善/退化根数、节点变化
   --exact 提速验收：每一对的动作序列和展开节点数必须完全相同，否则退出码非 0
 
-  掉血口径：没打赢的根按损失开战时全部当前生命计（上游对死亡根的 hpLost 不统一）。
-  参数一致性只看束宽和节点上限；并行度、时间预算不计入（时间预算非 0 时另行警告）。
+  质量口径（两边结果都带终局字段时）：折算终局生命 = 终局生命 − 9 × 用药瓶数，没打赢 = −9 × 开战持有瓶数
+    （与 tools/reference.py 相同）。净差 = Σ(base 折算 − cand 折算)，负数为变好（与旧口径的掉血净值同向）。
+    胜负按进程内回放的结果算；任何胜利都不低于失败。
+  旧口径（任一边是没有终局字段的旧格式结果时自动退回，并醒目提示）：可比掉血，没打赢的根按损失
+    开战时全部当前生命计（上游对死亡根的 hpLost 不统一）；净值 = Σ(cand − base)，负数为变好。
+    缺陷：战斗中回过血的根掉血可能大于开战生命，「负→胜」会被算成退化。
+  参数一致性看完整生效策略（结果里的 policy；旧格式按默认策略 + 束宽/节点上限推定）：
+  束宽、节点上限和其它策略键不同都算；并行度、时间预算不计入（时间预算非 0 时另行警告）。
 ";
 
 pub struct Pairing<'a> {
@@ -40,6 +46,35 @@ pub fn effective_loss(o: &RootOutcome) -> (i32, bool) {
     if o.won { (o.hp_lost, false) } else { (o.start_hp, true) }
 }
 
+/// 质量对比用哪种口径。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Metric {
+    /// 折算终局生命（两边都有终局字段）。
+    AdjustedFinalHp,
+    /// 旧的可比掉血。
+    LegacyHpLost,
+}
+
+/// 所有成功配对的根两边都带终局字段时用新口径，否则退回旧口径。
+pub fn choose_metric(p: &Pairing) -> Metric {
+    let all_new = p.pairs.iter().all(|(b, c)| match (&b.outcome, &c.outcome) {
+        (Some(bo), Some(co)) => bo.final_outcome.is_some() && co.final_outcome.is_some(),
+        _ => true,
+    });
+    if all_new { Metric::AdjustedFinalHp } else { Metric::LegacyHpLost }
+}
+
+/// 一根在某口径下的 (胜负, 损失值)：损失越小越好。新口径损失 = −折算终局生命。
+fn loss_of(o: &RootOutcome, m: Metric) -> (bool, i32, bool) {
+    match (m, &o.final_outcome) {
+        (Metric::AdjustedFinalHp, Some(f)) => (f.metric_won, -f.adjusted_final_hp, false),
+        _ => {
+            let (l, conv) = effective_loss(o);
+            (o.won, l, conv)
+        }
+    }
+}
+
 /// 影响结果的参数差异（束宽、节点上限）。
 pub fn result_param_diffs(b: &SearchParams, c: &SearchParams) -> Vec<String> {
     let mut d = Vec::new();
@@ -50,6 +85,31 @@ pub fn result_param_diffs(b: &SearchParams, c: &SearchParams) -> Vec<String> {
         d.push(format!("节点上限 {} → {}", b.max_nodes, c.max_nodes));
     }
     d
+}
+
+/// 结果文件的完整生效策略；旧格式没有记录时按 bench 的基准策略 + 束宽/节点上限/并行度/时间预算推定
+/// （第二项为 true）。
+pub fn effective_policy(r: &BenchResults) -> (serde_json::Value, bool) {
+    if let Some(p) = &r.policy {
+        return (p.clone(), false);
+    }
+    let p = sts2_search::SearchPolicy {
+        beam_width: r.search.beam_width,
+        max_nodes: r.search.max_nodes,
+        max_degree_of_parallelism: r.search.dop,
+        time_budget_ms: r.search.time_budget_ms,
+        ..crate::bench::bench_base_policy()
+    };
+    (serde_json::to_value(p).unwrap_or_default(), true)
+}
+
+/// 束宽、节点上限之外影响结果的策略差异（并行度、时间预算不计入）。
+pub fn policy_only_diffs(b: &serde_json::Value, c: &serde_json::Value) -> Vec<String> {
+    crate::policy::result_diffs(b, c)
+        .into_iter()
+        .filter(|d| !d.starts_with("beamWidth:") && !d.starts_with("maxNodes:"))
+        .map(|d| format!("策略 {d}"))
+        .collect()
 }
 
 /// 不计入一致性判定的参数差异（并行度、时间预算）。
@@ -104,12 +164,17 @@ pub fn exact_mismatch(b: &RootRecord, c: &RootRecord) -> Option<Vec<String>> {
     (!d.is_empty()).then_some(d)
 }
 
-#[derive(Debug, Default, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct QualityStats {
+    pub metric: Metric,
     pub paired: usize,
     pub lost_to_won: Vec<String>,
     pub won_to_lost: Vec<String>,
+    /// 新口径：Σ(base 折算 − cand 折算)；旧口径：Σ(cand 可比掉血 − base 可比掉血)。都是负数为变好。
     pub net_hp: i64,
+    /// 新口径下两边的折算终局生命合计。
+    pub base_total: i64,
+    pub cand_total: i64,
     pub improved: usize,
     pub regressed: usize,
     pub unchanged: usize,
@@ -127,25 +192,45 @@ pub struct ChangedRoot {
     pub name: String,
     pub base: RootOutcome,
     pub cand: RootOutcome,
+    /// 损失值（越小越好）：新口径为 −折算终局生命，旧口径为可比掉血。
     pub base_loss: i32,
     pub cand_loss: i32,
 }
 
 pub fn quality(p: &Pairing) -> QualityStats {
-    let mut s = QualityStats::default();
+    let metric = choose_metric(p);
+    let mut s = QualityStats {
+        metric,
+        paired: 0,
+        lost_to_won: Vec::new(),
+        won_to_lost: Vec::new(),
+        net_hp: 0,
+        base_total: 0,
+        cand_total: 0,
+        improved: 0,
+        regressed: 0,
+        unchanged: 0,
+        base_converted: 0,
+        cand_converted: 0,
+        nodes_delta: 0,
+        errored: Vec::new(),
+        changed: Vec::new(),
+    };
     for (b, c) in &p.pairs {
         let (Some(bo), Some(co)) = (&b.outcome, &c.outcome) else {
             s.errored.push(b.name.clone());
             continue;
         };
         s.paired += 1;
-        match (bo.won, co.won) {
+        let (bw, bl, bconv) = loss_of(bo, metric);
+        let (cw, cl, cconv) = loss_of(co, metric);
+        match (bw, cw) {
             (false, true) => s.lost_to_won.push(b.name.clone()),
             (true, false) => s.won_to_lost.push(b.name.clone()),
             _ => {}
         }
-        let (bl, bconv) = effective_loss(bo);
-        let (cl, cconv) = effective_loss(co);
+        s.base_total -= i64::from(bl);
+        s.cand_total -= i64::from(cl);
         s.base_converted += usize::from(bconv);
         s.cand_converted += usize::from(cconv);
         s.net_hp += i64::from(cl - bl);
@@ -155,7 +240,7 @@ pub fn quality(p: &Pairing) -> QualityStats {
             std::cmp::Ordering::Equal => s.unchanged += 1,
         }
         s.nodes_delta += co.nodes_expanded as i64 - bo.nodes_expanded as i64;
-        if bo.won != co.won || bl != cl || bo.hp_lost != co.hp_lost || bo.nodes_expanded != co.nodes_expanded {
+        if bw != cw || bl != cl || bo.hp_lost != co.hp_lost || bo.nodes_expanded != co.nodes_expanded {
             s.changed.push(ChangedRoot {
                 name: b.name.clone(),
                 base: bo.clone(),
@@ -190,7 +275,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     println!("base: {base_path}");
     println!("cand: {cand_path}");
-    let param_diffs = result_param_diffs(&base.search, &cand.search);
+    let mut param_diffs = result_param_diffs(&base.search, &cand.search);
+    let (bp, b_inferred) = effective_policy(&base);
+    let (cp, c_inferred) = effective_policy(&cand);
+    for (side, inferred) in [("base", b_inferred), ("cand", c_inferred)] {
+        if inferred {
+            println!("提示: {side} 没有记录完整策略（旧格式），按当前程序的默认策略 + 束宽/节点上限推定");
+        }
+    }
+    param_diffs.extend(policy_only_diffs(&bp, &cp));
     for d in &param_diffs {
         println!("!!! 搜索参数不同: {d}");
     }
@@ -246,16 +339,31 @@ fn run_quality(p: &Pairing) -> Result<(), String> {
     for r in &p.only_cand {
         println!("只在 cand 中: {}", r.name);
     }
+    let new_metric = s.metric == Metric::AdjustedFinalHp;
+    if new_metric {
+        println!("口径: 折算终局生命（终局生命 − 9 × 用药瓶数；没打赢 = −9 × 开战持有瓶数），胜负按进程内回放");
+    } else {
+        println!("!!! 有一边是旧格式结果（没有 finalHp 等终局字段），退回旧的掉血口径");
+        println!("!!! 旧口径的缺陷：战斗中回过血的根掉血可大于开战生命，「负→胜」可能被记成退化；用新版 sts2 bench 重跑两边可避免");
+    }
     println!("负→胜 {} 根{}", s.lost_to_won.len(), list_names(&s.lost_to_won));
     println!("胜→负 {} 根{}", s.won_to_lost.len(), list_names(&s.won_to_lost));
-    println!(
-        "掉血净值 {:+}（cand − base，负数为变好）  改善 {}  退化 {}  不变 {}",
-        s.net_hp, s.improved, s.regressed, s.unchanged
-    );
-    println!(
-        "  其中未取胜按开战时全部当前生命折算: base {} 根，cand {} 根",
-        s.base_converted, s.cand_converted
-    );
+    if new_metric {
+        println!(
+            "折算终局生命净差 {:+}（Σ base − cand，负数为变好，与旧口径掉血净值同向）  改善 {}  退化 {}  不变 {}",
+            s.net_hp, s.improved, s.regressed, s.unchanged
+        );
+        println!("  折算终局生命合计: base {}，cand {}", s.base_total, s.cand_total);
+    } else {
+        println!(
+            "掉血净值 {:+}（cand − base，负数为变好）  改善 {}  退化 {}  不变 {}",
+            s.net_hp, s.improved, s.regressed, s.unchanged
+        );
+        println!(
+            "  其中未取胜按开战时全部当前生命折算: base {} 根，cand {} 根",
+            s.base_converted, s.cand_converted
+        );
+    }
     println!("节点合计变化 {:+}", s.nodes_delta);
     if s.changed.is_empty() {
         println!("没有根发生变化");
@@ -274,17 +382,24 @@ fn run_quality(p: &Pairing) -> Result<(), String> {
         "  {}  {}  {}  {}  {}  展开节点",
         pad("名字", name_w),
         pad("胜负", 6),
-        pad("可比掉血", 10),
+        pad(if new_metric { "折算终局" } else { "可比掉血" }, 10),
         pad("差", 5),
         pad("原始掉血", 10)
     );
     for c in &s.changed {
         let wl = |w: bool| if w { "胜" } else { "负" };
+        let (bw, cw) = if new_metric {
+            (c.base.final_outcome.as_ref().is_some_and(|f| f.metric_won), c.cand.final_outcome.as_ref().is_some_and(|f| f.metric_won))
+        } else {
+            (c.base.won, c.cand.won)
+        };
+        // 新口径显示折算终局生命本身（越高越好），差仍按「负数为变好」= base − cand。
+        let (bv, cv) = if new_metric { (-c.base_loss, -c.cand_loss) } else { (c.base_loss, c.cand_loss) };
         println!(
             "  {}  {}  {}  {}  {}  {}→{} ({:+})",
             pad(&c.name, name_w),
-            pad(&format!("{}→{}", wl(c.base.won), wl(c.cand.won)), 6),
-            pad(&format!("{}→{}", c.base_loss, c.cand_loss), 10),
+            pad(&format!("{}→{}", wl(bw), wl(cw)), 6),
+            pad(&format!("{bv}→{cv}"), 10),
             pad(&format!("{:+}", c.cand_loss - c.base_loss), 5),
             pad(&format!("{}→{}", c.base.hp_lost, c.cand.hp_lost), 10),
             c.base.nodes_expanded,
@@ -335,6 +450,7 @@ mod tests {
             termination: "OpenExhausted".to_owned(),
             score: 0,
             actions,
+            final_outcome: None,
         }
     }
 
@@ -394,6 +510,70 @@ mod tests {
         assert_eq!(s.changed.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["flip_up", "better", "flip_down"]);
     }
 
+    fn with_final(mut o: RootOutcome, won: bool, final_hp: i32, potions: i32, held: i32) -> RootOutcome {
+        let (fh, adj) = crate::outcome::metric(won, final_hp, potions, held);
+        o.final_outcome = Some(crate::outcome::FinalOutcome {
+            metric_won: won,
+            final_hp: fh,
+            potions_used: potions,
+            potions_held_at_start: held,
+            adjusted_final_hp: adj,
+            final_hp_source: "replay".to_owned(),
+            replay: crate::outcome::ReplayInfo {
+                ok: true,
+                matches_search: true,
+                outcome: "CombatEnded".to_owned(),
+                use_potion_actions: potions,
+                potion_slots_consumed: potions,
+                hp_lost: o.hp_lost,
+                issues: Vec::new(),
+            },
+        });
+        o
+    }
+
+    #[test]
+    fn quality_uses_adjusted_final_hp_when_both_sides_have_it() {
+        // 开战 40 血、战斗中回过血：旧口径「负 40 → 胜 85」记成退化，新口径是改善。
+        let base = vec![
+            rec("healed", with_final(outcome(false, 2, 40, 100, vec![]), false, 0, 0, 2)),
+            rec("potion", with_final(outcome(true, 10, 80, 100, vec![]), true, 70, 0, 2)),
+        ];
+        let cand = vec![
+            rec("healed", with_final(outcome(true, 85, 40, 100, vec![]), true, 30, 1, 2)),
+            rec("potion", with_final(outcome(true, 5, 80, 100, vec![]), true, 75, 1, 2)),
+        ];
+        let s = quality(&pair(&base, &cand));
+        assert_eq!(s.metric, Metric::AdjustedFinalHp);
+        assert_eq!(s.lost_to_won, ["healed"]);
+        // healed: −18 → 21（改善 39）；potion: 70 → 66（退化 4）；净差 = Σ(base − cand) = −39 + 4
+        assert_eq!(s.net_hp, -35);
+        assert_eq!((s.base_total, s.cand_total), (52, 87));
+        assert_eq!((s.improved, s.regressed, s.unchanged), (1, 1, 0));
+
+        // 任一边是旧格式：整体退回旧口径
+        let old = vec![rec("healed", outcome(false, 2, 40, 100, vec![])), rec("potion", outcome(true, 10, 80, 100, vec![]))];
+        let s = quality(&pair(&old, &cand));
+        assert_eq!(s.metric, Metric::LegacyHpLost);
+        assert_eq!(s.regressed, 1); // 负 40 → 胜 85 被记成退化（旧口径的已知缺陷）
+    }
+
+    #[test]
+    fn final_fields_roundtrip_flat_and_old_format_reads_as_none() {
+        let o = with_final(outcome(true, 3, 80, 10, vec![end()]), true, 77, 1, 3);
+        let r = rec("a", o);
+        let v = serde_json::to_value(&r).unwrap();
+        assert_eq!(v["finalHp"], 77);
+        assert_eq!(v["adjustedFinalHp"], 68);
+        assert_eq!(v["potionsHeldAtStart"], 3);
+        let back: RootRecord = serde_json::from_value(v).unwrap();
+        assert_eq!(back, r);
+        let old = serde_json::to_value(rec("b", outcome(true, 1, 80, 10, vec![]))).unwrap();
+        assert!(old.get("finalHp").is_none());
+        let back: RootRecord = serde_json::from_value(old).unwrap();
+        assert!(back.outcome.unwrap().final_outcome.is_none());
+    }
+
     #[test]
     fn exact_detects_divergence_length_and_nodes() {
         let a = rec("x", outcome(true, 1, 80, 100, vec![play(1), play(2), end()]));
@@ -422,6 +602,31 @@ mod tests {
         assert_eq!(ignored_param_diffs(&b, &c).len(), 2);
         let w = SearchParams { beam_width: 30, ..b.clone() };
         assert_eq!(result_param_diffs(&b, &w), ["束宽 60 → 30"]);
+    }
+
+    #[test]
+    fn full_policy_counts_for_param_consistency() {
+        let search = SearchParams { beam_width: 90, max_nodes: 2_000_000, dop: 4, time_budget_ms: 0 };
+        let old = BenchResults {
+            format_version: 1,
+            search: search.clone(),
+            roots: vec![],
+            summary: Default::default(),
+            policy: None,
+            policy_file: None,
+        };
+        let (op, inferred) = effective_policy(&old);
+        assert!(inferred);
+        assert_eq!(op["beamWidth"], 90);
+        let mut newer = old.clone();
+        let mut p = op.clone();
+        p["maxDegreeOfParallelism"] = json!(1);
+        newer.policy = Some(p.clone());
+        let (np, inferred) = effective_policy(&newer);
+        assert!(!inferred);
+        assert!(policy_only_diffs(&op, &np).is_empty());
+        p["useBeamWidthPortfolio"] = json!(true);
+        assert_eq!(policy_only_diffs(&op, &p), ["策略 useBeamWidthPortfolio: false → true"]);
     }
 
     #[test]

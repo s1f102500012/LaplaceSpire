@@ -14,7 +14,13 @@
     "Fetch",
     "Delay+",
     "Fetch",
-    "Dirge+",
+    {
+      "id": "Dirge+",
+      "enchantment": {
+        "id": "SoulsPower",
+        "amount": 1
+      }
+    },
     "Misery",
     "Wish",
     "Graveblast+",
@@ -29,7 +35,13 @@
     "DefendNecrobinder",
     "Wish",
     "Wish",
-    "Reap+",
+    {
+      "id": "Reap+",
+      "enchantment": {
+        "id": "Slither",
+        "amount": 1
+      }
+    },
     "Parse+",
     "StrikeNecrobinder+",
     "Decay",
@@ -51,10 +63,20 @@
     "ScrollBoxes",
     "Whetstone",
     "MealTicket",
-    "VenerableTeaSet",
+    {
+      "id": "VenerableTeaSet",
+      "privateFields": {
+        "VenerableTeaSet._isArmed": true
+      }
+    },
     "LuckyFysh",
     "ToastyMittens",
-    "HappyFlower",
+    {
+      "id": "HappyFlower",
+      "privateFields": {
+        "HappyFlower._turnCounter": 2
+      }
+    },
     "BloodVial",
     "SereTalon",
     "RegalPillow"

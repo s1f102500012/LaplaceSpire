@@ -53,6 +53,28 @@ UI_FIELD_SUFFIXES = ("._isActivating", "._vfxTint")
 
 RANKING_NOTE = "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较"
 
+# 私有字段换名：快照（游戏反射出的字段名）→ 内核读的字段名。只收录核对过内核实现的条目：
+#   Pendulum / HappyFlower：内核按 (计数 + 1) % 3 在回合开始推进，快照值都在 0..2，含义相同（推断）
+#   VenerableTeaSet：快照「下一场战斗加能量」= 内核 _isArmed（第 1 回合能量重置时兑现并清掉）
+#   MadScience：快照 TinkerTime 类型/附加效果 = 内核 _type / <Rider>（快照 props 里的整数编码与内核一致）
+FIELD_ALIASES = {
+    "Pendulum._turnsSeen": "Pendulum._turnCounter",
+    "HappyFlower._turnsSeen": "HappyFlower._turnCounter",
+    "VenerableTeaSet._gainEnergyInNextCombat": "VenerableTeaSet._isArmed",
+    "MadScience._tinkerTimeType": "MadScience._type",
+    "MadScience._tinkerTimeRider": "MadScience.<Rider>k__BackingField",
+}
+# 内核会读、但快照里的值是本场开战效果或上一回合留下的瞬时值，转过去会和内核开战时自己做的事重复：
+#   RedSkull._strengthApplied：快照已经在开战时按生命给了力量并置 true；预置 true 会让内核不再给力量
+#   PaelsEye._wasOwnerPartOfLastPlayerTurn、*._attacksPlayedThisTurn：回合内计数，内核回合开始自己重置
+TRANSIENT_FIELDS = {
+    "RedSkull._strengthApplied",
+    "PaelsEye._wasOwnerPartOfLastPlayerTurn",
+    "Kusarigama._attacksPlayedThisTurn",
+    "OrnamentalFan._attacksPlayedThisTurn",
+}
+KERNEL_SRC_DIRS = ("sts2-content/src", "sts2-kernel/src", "sts2-search/src")
+
 
 # ---------------------------------------------------------------- ID 映射
 
@@ -81,6 +103,45 @@ def parse_generated_ids(path: str) -> dict[str, dict[str, str]]:
                 elif line.strip() == "}":
                     in_model_entry = False
     return maps
+
+
+def load_kernel_field_keys(project_root: str) -> set[str]:
+    """内核源码里出现过的私有字段名（形如 "Xxx._yyy" 或 "Xxx.<Yyy>k__BackingField" 的字符串字面量）。"""
+    keys: set[str] = set()
+    pat = re.compile(r'"([A-Z][A-Za-z0-9]*\.(?:_[A-Za-z0-9]+|<[A-Za-z0-9]+>k__BackingField))"')
+    for d in KERNEL_SRC_DIRS:
+        for dp, _, fs in os.walk(os.path.join(project_root, d)):
+            for fn in fs:
+                if fn.endswith(".rs"):
+                    with open(os.path.join(dp, fn), encoding="utf-8") as f:
+                        keys.update(pat.findall(f.read()))
+    return keys
+
+
+def plain_field_value(v):
+    """快照字段值 → 场景 privateFields 的值；场景表达不了的返回 None。"""
+    if isinstance(v, bool) or isinstance(v, str):
+        return v
+    if isinstance(v, int) and -2**31 <= v < 2**31:
+        return v
+    if isinstance(v, list) and all(isinstance(x, int) and not isinstance(x, bool) for x in v):
+        return v
+    return None
+
+
+def map_private_fields(fields: dict, framework_prefixes, kernel_keys: set[str]):
+    """返回 (转进场景的 {内核键: 值}, 有意不转的瞬时字段 {键: 值}, 内核不读的 {键: 值})。"""
+    moved, transient, not_read = {}, {}, {}
+    for k, v in private_fields(fields, framework_prefixes).items():
+        target = FIELD_ALIASES.get(k, k)
+        pv = plain_field_value(v)
+        if k in TRANSIENT_FIELDS:
+            transient[k] = v
+        elif target in kernel_keys and pv is not None:
+            moved[target] = pv
+        else:
+            not_read[k] = v if pv is not None else "（结构化值）"
+    return moved, transient, not_read
 
 
 # ---------------------------------------------------------------- 安全读 zip
@@ -171,7 +232,7 @@ def slug(s: str) -> str:
     return s or "x"
 
 
-def convert_snapshot(snap: dict, idmaps: dict, seed_fallback: str):
+def convert_snapshot(snap: dict, idmaps: dict, seed_fallback: str, kernel_keys: set[str]):
     """返回 (scenario dict 或 None, 失真列表, 未映射 ID 列表, 附加信息)。"""
     distortions: list[dict] = []
     unmapped: list[str] = []
@@ -191,8 +252,9 @@ def convert_snapshot(snap: dict, idmaps: dict, seed_fallback: str):
     p = players[0]
     character = m("CharacterId", p["characterId"], "character")
 
-    deck: list[str] = []
+    deck: list = []
     snap_cards: list[dict] = []  # 与 deck 同序，供建局后对比
+    stars = p.get("stars") or 0
     for pile in p.get("piles", []):
         cards = pile.get("cards") or []
         if pile.get("pile") != "Draw" and cards:
@@ -200,64 +262,87 @@ def convert_snapshot(snap: dict, idmaps: dict, seed_fallback: str):
         for c in cards:
             cid = m("CardId", c["id"], "card")
             lvl = c.get("currentUpgradeLevel") or 0
+            obj = OrderedDict([("id", cid + ("+" if lvl == 1 else ""))])
             if lvl > 1:
-                add("cardUpgradeLevel", f"{c['id']} 升级 {lvl} 次，场景只能表达 1 次")
-            if cid is not None:
-                deck.append(cid + ("+" if lvl >= 1 else ""))
+                obj["upgrades"] = lvl
             snap_cards.append(c)
             ench = c.get("enchantment")
             if ench:
-                add("cardEnchantment", {"card": c["id"], "enchantment": ench.get("id"),
-                                        "amount": ench.get("amount"), "status": ench.get("status")})
-            if c.get("affliction"):
-                aff = c["affliction"]
-                add("cardAffliction", {"card": c["id"],
-                                       "affliction": aff.get("id") if isinstance(aff, dict) else aff})
-            priv = private_fields(c.get("fields"), CARD_FRAMEWORK_PREFIXES)
-            if priv:
-                add("cardPrivateState", {"card": c["id"], "fields": sorted(priv)})
+                eid = m("EnchantmentId", ench.get("id"), "enchantment")
+                e = OrderedDict([("id", eid), ("amount", ench.get("amount"))])
+                if ench.get("status") not in (None, "Normal"):
+                    e["status"] = ench.get("status")
+                emoved, _, enot = map_private_fields(ench.get("fields"), ("AbstractModel.", "EnchantmentModel."),
+                                                     kernel_keys)
+                if emoved:
+                    e["privateFields"] = emoved
+                if enot:
+                    add("enchantmentPrivateStateNotRead", {"card": c["id"], "enchantment": ench.get("id"),
+                                                           "fields": enot,
+                                                           "note": "内核不读这些附魔字段，没有转"})
+                obj["enchantment"] = e
+            aff = c.get("affliction")
+            if aff:
+                aid = aff.get("id") if isinstance(aff, dict) else aff
+                amap = m("AfflictionId", aid, "affliction")
+                obj["affliction"] = OrderedDict([("id", amap),
+                                                 ("amount", aff.get("amount", 1) if isinstance(aff, dict) else 1)])
+            moved, transient, not_read = map_private_fields(c.get("fields"), CARD_FRAMEWORK_PREFIXES, kernel_keys)
+            if moved:
+                obj["privateFields"] = moved
+            if not_read or transient:
+                add("cardPrivateStateNotRead", {"card": c["id"], "fields": {**not_read, **transient},
+                                                "note": "内核不读这些牌字段（多为战斗外效果），没有转"})
             ser = c.get("serialized") or {}
-            props = ser.get("props")
-            if props and truthy_state(props):
-                add("cardSavedProps", {"card": c["id"], "props": props})
             for k, v in ser.items():
                 if k.startswith("save_dict") and truthy_state(v) and any(truthy_state(x) for x in v.values()):
                     add("cardExternalModifiers", {"card": c["id"], "key": k})
             if c.get("canonicalStarCost") != c.get("starCostWithModifiers"):
-                add("cardStarCostModified", {"card": c["id"], "canonical": c.get("canonicalStarCost"),
-                                             "withModifiers": c.get("starCostWithModifiers")})
+                if c.get("canonicalStarCost") == -1 and c.get("starCostWithModifiers") == stars:
+                    pass  # X 星耗：快照里的值就是当前星数，不是改动
+                else:
+                    add("cardStarCostModified", {"card": c["id"], "canonical": c.get("canonicalStarCost"),
+                                                 "withModifiers": c.get("starCostWithModifiers"),
+                                                 "note": "内核没有持久的单牌星耗字段，场景表达不了"})
+            if cid is not None:
+                deck.append(obj["id"] if len(obj) == 1 else obj)
 
     relics = []
     for r in p.get("relics", []):
         rid = m("RelicId", r["id"], "relic")
-        if rid is not None:
-            relics.append(rid)
-        if r.get("isMelted"):
-            add("relicMelted", r["id"])
         f = r.get("fields") or {}
+        obj = OrderedDict([("id", rid)])
+        if r.get("isMelted"):
+            obj["isMelted"] = True
         if f.get("RelicModel._isWax"):
-            add("relicWax", r["id"])
+            obj["isWax"] = True
         sc = f.get("RelicModel.<StackCount>k__BackingField", 1)
         if sc not in (None, 1):
-            add("relicStackCount", {"relic": r["id"], "stackCount": sc})
-        priv = private_fields(f, RELIC_FRAMEWORK_PREFIXES)
-        if priv:
-            add("relicPrivateState", {"relic": r["id"], "fields": priv})
+            obj["stackCount"] = sc
+        moved, transient, not_read = map_private_fields(f, RELIC_FRAMEWORK_PREFIXES, kernel_keys)
+        if moved:
+            obj["privateFields"] = moved
+        if transient:
+            add("relicPrivateStateTransient", {"relic": r["id"], "fields": transient,
+                                               "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"})
+        if not_read:
+            add("relicPrivateStateNotRead", {"relic": r["id"], "fields": not_read,
+                                             "note": "内核不读这些遗物字段（多为战斗外计数），没有转"})
+        if rid is not None:
+            relics.append(rid if len(obj) == 1 else obj)
 
     potions = []
     slots = p.get("potions") or []
-    seen_empty = False
-    for s in sorted(slots, key=lambda s: s.get("slot", 0)):
-        if s.get("id"):
-            pid = m("PotionId", s["id"], "potion")
-            if pid is not None:
-                potions.append(pid)
-            if seen_empty:
-                add("potionSlotOrder", "有空栏位排在药水前面，场景把药水依次放进前几个栏位")
-                seen_empty = False
-        else:
-            seen_empty = True
     potion_slots = p.get("maxPotionCount") or len(slots)
+    by_slot = {s.get("slot", i): s for i, s in enumerate(slots)}
+    for i in range(max([potion_slots] + [k + 1 for k in by_slot])):
+        sl = by_slot.get(i)
+        if sl and sl.get("id"):
+            potions.append(m("PotionId", sl["id"], "potion"))
+        else:
+            potions.append(None)
+    while potions and potions[-1] is None:
+        potions.pop()
     if len(slots) != potion_slots:
         add("potionSlotCount", f"maxPotionCount={p.get('maxPotionCount')}，栏位列表 {len(slots)} 个")
 
@@ -275,14 +360,13 @@ def convert_snapshot(snap: dict, idmaps: dict, seed_fallback: str):
             add("enemyDeadAtStart", cr.get("monsterId"))
             continue
         mid = m("MonsterId", cr["monsterId"], "monster")
-        if cr.get("currentHp") != cr.get("maxHp"):
-            add("enemyHpNotFull", {"monster": cr["monsterId"], "currentHp": cr.get("currentHp"),
-                                   "maxHp": cr.get("maxHp")})
         if cr.get("block"):
             add("enemyBlockAtStart", {"monster": cr["monsterId"], "block": cr["block"]})
         if cr.get("petOwnerNetId") is not None:
             add("enemyIsPet", cr["monsterId"])
         e = {"id": mid, "hp": cr.get("currentHp")}
+        if cr.get("currentHp") != cr.get("maxHp"):
+            e["maxHp"] = cr.get("maxHp")
         if cr.get("slotName"):
             e["slot"] = cr["slotName"]
         enemies.append(e)
@@ -292,8 +376,6 @@ def convert_snapshot(snap: dict, idmaps: dict, seed_fallback: str):
     if room is None:
         add("roomType", f"encounterType={snap.get('encounterType')} 不认识，按 Monster")
         room = "Monster"
-    if enc.endswith("_WEAK"):
-        add("weakEncounterFlag", "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）")
     if snap.get("roundNumber") != 1:
         add("notRoundOne", f"roundNumber={snap.get('roundNumber')}")
 
@@ -323,6 +405,8 @@ def convert_snapshot(snap: dict, idmaps: dict, seed_fallback: str):
         "snapEnemies": [cr for cr in snap.get("creatures", [])
                         if cr.get("side") != "Player" and cr.get("isAlive", True)],
         "snapStars": p.get("stars") or 0,
+        "snapRelics": p.get("relics") or [],
+        "snapPotionEntries": [(by_slot.get(i) or {}).get("id") for i in range(potion_slots)],
     }
     return scenario, distortions, sorted(set(unmapped)), extra
 
@@ -422,6 +506,54 @@ def compare_root(root: dict, scenario: dict, extra: dict, add) -> None:
     if cost_diffs:
         add("cardCostDiffer", cost_diffs)
 
+    # 核对场景里转过去的东西确实进了根状态（不一致说明转换或建局有问题，写进 rootMismatch）。
+    bad = []
+    for i, sc_ in enumerate(extra["snapCards"]):
+        kc = by_handle.get(i + 1)
+        if kc is None:
+            continue
+        se = sc_.get("enchantment")
+        ke = kc.get("enchantment")
+        rec = (se.get("id"), se.get("amount"), se.get("status") or "Normal") if se else None
+        ker = (strip_prefix(ke.get("enchantmentId")), ke.get("amount"), ke.get("status")) if ke else None
+        if rec != ker:
+            bad.append({"card": sc_["id"], "what": "enchantment", "recorded": rec, "kernel": ker})
+    root_relics = root.get("relics") or []
+    for i, sr in enumerate(extra["snapRelics"]):
+        kr = root_relics[i] if i < len(root_relics) else None
+        if kr is None or strip_prefix(kr.get("relicId")) != sr["id"]:
+            bad.append({"relic": sr["id"], "what": "relicOrder", "kernel": kr and kr.get("relicId")})
+            continue
+        f = sr.get("fields") or {}
+        rec = (bool(sr.get("isMelted")), bool(f.get("RelicModel._isWax")), f.get("RelicModel.<StackCount>k__BackingField", 1))
+        ker = (kr.get("isMelted"), kr.get("isWax"), kr.get("stackCount"))
+        if rec != ker:
+            bad.append({"relic": sr["id"], "what": "relicFlags", "recorded": rec, "kernel": ker})
+    root_potions = [strip_prefix(x) if x else None for x in ((root.get("player") or {}).get("potionSlots") or [])]
+    want = list(extra["snapPotionEntries"])
+    want += [None] * (len(root_potions) - len(want))
+    if root_potions != want:
+        bad.append({"what": "potionSlots", "recorded": want, "kernel": root_potions})
+    if bad:
+        add("rootMismatch", bad)
+
+
+def keyword_additions(root: dict, extra: dict) -> dict[int, list[str]]:
+    """快照里有、内核根状态牌组牌上没有的关键词 → {牌组下标: [关键词]}（第二轮写进 keywordsAdded）。"""
+    by_handle = {c.get("handle"): c for c in root.get("cards", [])}
+    out = {}
+    for i, sc in enumerate(extra["snapCards"]):
+        kc = by_handle.get(i + 1)
+        if kc is None or strip_prefix(kc.get("cardId")) != sc["id"]:
+            continue
+        kws = set(kc.get("localKeywords") or []) | set(kc.get("keywordsAddedFromOutside") or [])
+        kws -= set(kc.get("keywordsRemovedFromOutside") or [])
+        have = {k.lower() for k in kws}
+        add = [k[:1].upper() + k[1:].lower() for k in sc.get("keywords") or [] if k.lower() not in have]
+        if add:
+            out[i] = add
+    return out
+
 
 def classify_new_error(msg: str) -> str:
     if "不认识" in msg or "unknown variant" in msg:
@@ -484,6 +616,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     idmaps = parse_generated_ids(os.path.join(a.project_root, "sts2-types/src/generated_ids.rs"))
+    kernel_keys = load_kernel_field_keys(a.project_root)
     idx, report_meta, batch_issue, task_to_batch, theme_issue, theme_hploss = load_index(
         os.path.join(a.download_dir, "community-task-index.json"))
     ranking = load_ranking(os.path.join(a.download_dir, "optimization-ranking.csv"))
@@ -608,7 +741,7 @@ def main(argv=None) -> int:
         except Exception as e:
             entry_rec["skipped"], entry_rec["skipReason"] = True, f"开战快照读不了: {e}"
             continue
-        scenario, distortions, unmapped, extra = convert_snapshot(snap, idmaps, rid)
+        scenario, distortions, unmapped, extra = convert_snapshot(snap, idmaps, rid, kernel_keys)
         entry_rec["character"] = snap["players"][0].get("characterId")
         entry_rec["encounterId"] = snap.get("encounterId")
         entry_rec["roomType"] = scenario["roomType"]
@@ -645,6 +778,24 @@ def main(argv=None) -> int:
             root_path = os.path.join(work, os.path.basename(path))
             proc = subprocess.run([a.sts2, "new", path, "-o", root_path],
                                   capture_output=True, text=True, timeout=300)
+            if proc.returncode == 0:
+                # 第二轮：快照里有而内核牌上没有的关键词写进 keywordsAdded，重写场景再建一次。
+                with open(root_path, encoding="utf-8") as f:
+                    adds = keyword_additions(json.load(f), extra)
+                if adds:
+                    for i, kws in adds.items():
+                        c = scenario["deck"][i]
+                        c = OrderedDict([("id", c)]) if isinstance(c, str) else c
+                        c["keywordsAdded"] = kws
+                        scenario["deck"][i] = c
+                    entry_rec["distortions"].append({"kind": "cardKeywordsFromSnapshot", "detail": {
+                        "cards": {extra["snapCards"][i]["id"]: kws for i, kws in adds.items()},
+                        "note": "快照里有、内核牌没有的关键词，已写进 keywordsAdded（来源可能是事件，也可能是版本差异）"}})
+                    with open(path, "w", encoding="utf-8") as f:
+                        json.dump(scenario, f, ensure_ascii=True, indent=2)
+                        f.write("\n")
+                    proc = subprocess.run([a.sts2, "new", path, "-o", root_path],
+                                          capture_output=True, text=True, timeout=300)
             if proc.returncode != 0:
                 msg = (proc.stderr or proc.stdout).strip()
                 entry_rec["build"] = OrderedDict([("ok", False), ("category", classify_new_error(msg)),
@@ -670,7 +821,7 @@ def main(argv=None) -> int:
         e["distortionKinds"] = sorted({d["kind"] for d in e.get("distortions", [])})
 
     manifest = OrderedDict([
-        ("schemaVersion", 1),
+        ("schemaVersion", 2),
         ("source", OrderedDict([
             ("repository", "https://github.com/Torch1230/CombatSolver"),
             ("license", "MIT（上游仓库）"),
@@ -681,7 +832,8 @@ def main(argv=None) -> int:
         ("notes", [
             "每个场景是「同阵容的新局面」：开战快照没有随机数流状态，内核按场景种子重新洗牌、重新决定敌人首招，不是原局逐位复现。",
             "originalProjection 是 CombatSolver 在原游戏原局上的预测战损，仅供参考，不可与本内核结果直接比较。",
-            "场景格式不能表达：附魔、苦痛、卡牌私有状态、遗物中途计数、开战时已有的能力与星数、敌人指定首招、牌的入组层数；这些按条目列在 distortions 里。",
+            "场景已表达：附魔（含数值）、苦痛、多次升级、快照多出的关键词、内核会读的牌与遗物私有字段（含换名）、遗物熔化/蜡制/层数、药水栏位（含空位）、敌人最大生命、*_WEAK 遭遇标志。",
+            "场景仍不能表达：开战时已有的能力、星数与充能球、敌人开战能力/格挡/指定首招、单牌星耗改动、内核不读的私有字段、随机数流状态；这些按条目列在 distortions 里。牌与遗物的入组层数内核不读，不转。",
             "带 *KernelOnly / kernel 字样的差异来自内核根状态（已过第 1 回合开始）与开战快照（回合开始前）的时点差，未必是失真。",
         ]),
         ("funnel", funnel),

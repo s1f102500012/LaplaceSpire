@@ -21,7 +21,13 @@
     "DeadlyPoison",
     "StrikeSilent+",
     "Adrenaline",
-    "Footwork",
+    {
+      "id": "Footwork",
+      "enchantment": {
+        "id": "Sown",
+        "amount": 1
+      }
+    },
     "StrikeSilent",
     "Survivor",
     "WraithForm+",

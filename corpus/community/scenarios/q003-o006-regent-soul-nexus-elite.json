@@ -16,7 +16,13 @@
     "SpectrumShift+",
     "Regret",
     "BrightestFlame+",
-    "PillarOfCreation+",
+    {
+      "id": "PillarOfCreation+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "Terraforming",
     "CelestialMight+",
     "BlackHole+",
@@ -29,7 +35,13 @@
     "DefendRegent",
     "Hegemony+",
     "Clumsy",
-    "Reflect",
+    {
+      "id": "Reflect",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "BundleOfJoy+",
     "Venerate",
     "RoyalGamble",
@@ -42,7 +54,12 @@
   "relics": [
     "DivineRight",
     "SilkenTress",
-    "VenerableTeaSet",
+    {
+      "id": "VenerableTeaSet",
+      "privateFields": {
+        "VenerableTeaSet._isArmed": true
+      }
+    },
     "JuzuBracelet",
     "Strawberry",
     "LuckyFysh",
@@ -54,7 +71,12 @@
     "LostWisp",
     "PenNib",
     "FrozenEgg",
-    "FakeHappyFlower",
+    {
+      "id": "FakeHappyFlower",
+      "privateFields": {
+        "FakeHappyFlower._turnsSeen": 4
+      }
+    },
     "FakeOrichalcum",
     "FakeMango",
     "FakeBloodVial",

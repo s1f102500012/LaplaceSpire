@@ -48,7 +48,9 @@
 
 只有「录制版本」一种失真的场景有 6 个。
 
-### 若要支持，场景格式需要加的字段（建议，未实现）
+### 若要支持，场景格式需要加的字段（建议）
+
+> 后续：第 1、2、3、6 条与敌人 `maxHp` 已在场景格式里实现，语料已重新生成（失真统计的新口径见 [`corpus/community/README.md`](../corpus/community/README.md)）；第 4 条、第 5 条其余部分与第 7 条仍未做，原因见那份 README 的失真清单。本节以下保留当时的原文。
 
 1. 牌改成可选对象写法：`{"id", "upgrades", "enchantment": {"id", "amount"}, "affliction", "keywordsAdded", "keywordsRemoved", "energyCost", "starCost", "props", "floorAddedToDeck"}`，字符串写法保留。
 2. 遗物对象写法：`{"id", "isMelted", "isWax", "stackCount", "privateFields"}`。

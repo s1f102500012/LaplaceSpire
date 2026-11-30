@@ -28,7 +28,13 @@
     "EnfeeblingTouch",
     "DanseMacabre",
     "DefendNecrobinder",
-    "DefendNecrobinder",
+    {
+      "id": "DefendNecrobinder",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "StrikeNecrobinder",
     "Snap+",
     "Sacrifice",
@@ -52,7 +58,12 @@
     "BagOfMarbles",
     "PotionBelt",
     "Gorget",
-    "BookOfFiveRings",
+    {
+      "id": "BookOfFiveRings",
+      "privateFields": {
+        "BookOfFiveRings._cardsAdded": 16
+      }
+    },
     "PaelsFlesh",
     "OddlySmoothStone",
     "Whetstone",

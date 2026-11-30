@@ -19,7 +19,13 @@
     "DefendRegent",
     "Glow+",
     "Parry+",
-    "Resonance+",
+    {
+      "id": "Resonance+",
+      "enchantment": {
+        "id": "Imbued",
+        "amount": 1
+      }
+    },
     "Orbit+",
     "ParticleWall",
     "Genesis+",

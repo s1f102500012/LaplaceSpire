@@ -15,14 +15,32 @@
     "Zap+",
     "ThinkingAhead+",
     "Dualcast+",
-    "Orbit+",
+    {
+      "id": "Orbit+",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "Apparition+",
-    "Hologram+",
+    {
+      "id": "Hologram+",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "Apparition+",
     "DefendDefect+",
     "UltimateStrike+",
     "DefendDefect",
-    "Orbit+",
+    {
+      "id": "Orbit+",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "Stoke+",
     "Clumsy",
     "Coolheaded+",

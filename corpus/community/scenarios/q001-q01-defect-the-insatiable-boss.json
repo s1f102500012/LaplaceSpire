@@ -28,7 +28,13 @@
     "Turbo+",
     "StrikeDefect",
     "FightThrough+",
-    "FlakCannon+",
+    {
+      "id": "FlakCannon+",
+      "enchantment": {
+        "id": "PerfectFit",
+        "amount": 1
+      }
+    },
     "Leap+",
     "DefendDefect",
     "Iteration",
@@ -55,13 +61,23 @@
     "Pantograph",
     "Gorget",
     "LastingCandy",
-    "JossPaper",
+    {
+      "id": "JossPaper",
+      "privateFields": {
+        "JossPaper._cardsExhausted": 2
+      }
+    },
     "TheCourier",
     "Pear",
     "PaelsFlesh",
     "ToxicEgg",
     "WarPaint",
-    "VenerableTeaSet"
+    {
+      "id": "VenerableTeaSet",
+      "privateFields": {
+        "VenerableTeaSet._isArmed": true
+      }
+    }
   ],
   "potions": [
     "FirePotion",

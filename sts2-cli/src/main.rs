@@ -2,7 +2,10 @@ mod bench;
 mod canonical;
 mod compare;
 mod diff_state;
+mod outcome;
+mod policy;
 mod scenario;
+mod solve_host;
 mod step_host;
 
 use std::process::ExitCode;
@@ -16,15 +19,17 @@ const USAGE: &str = "\
 用法:
   sts2 info
   sts2 new <scenario.json> [-o <root.json>]
-  sts2 solve <scenario.json|root.json> [--beam N] [--nodes N] [--dop N] [--time-ms N] [--json]
+  sts2 solve <scenario.json|root.json> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--json]
   sts2 step <request.json>
   sts2 step-host <request.json>
-  sts2 bench <路径...> [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
+  sts2 bench <路径...> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
   sts2 compare <base.json> <cand.json> [--exact]
   sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
 
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
+           --policy 是对 SearchPolicy::default() 的部分覆盖（JSON 对象，不认识的键报错），
+           命令行显式给的 --beam/--nodes/--dop/--time-ms 再覆盖文件里的值
   step     请求为 {\"state\": <LiveStateJson>, \"actions\": [...]}，输出响应 JSON
   step-host  同 step，请求可另带 actIndex/mapCol/mapRow 写进静态上下文；响应另带 hostContext 与 derived.costs（各牌实际费用）
   bench    批跑一组场景/根状态；--time-ms 默认 0 = 不限时（sts2 bench --help）
@@ -44,6 +49,7 @@ fn main() -> ExitCode {
         Some("solve") => cmd_solve(&args[1..]),
         Some("step") => cmd_step(&args[1..]),
         Some("step-host") => step_host::cmd_step_host(&args[1..]),
+        Some("solve-host") => solve_host::cmd_solve_host(&args[1..]),
         Some("bench") => bench::run(&args[1..]),
         Some("compare") => compare::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
@@ -100,15 +106,16 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
 
 fn cmd_solve(args: &[String]) -> Result<(), String> {
     let mut input = None;
-    let mut policy = SearchPolicy::default();
+    let mut cli = policy::CliOverrides::default();
+    let mut policy_file = None;
     let mut as_json = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if cli.take(a, &mut it)? {
+            continue;
+        }
         match a.as_str() {
-            "--beam" => policy.beam_width = parse_num(a, it.next())?,
-            "--nodes" => policy.max_nodes = parse_num(a, it.next())?,
-            "--dop" => policy.max_degree_of_parallelism = parse_num(a, it.next())?,
-            "--time-ms" => policy.time_budget_ms = parse_num(a, it.next())?,
+            "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "--json" => as_json = true,
             s if s.starts_with('-') => return Err(format!("solve 不认识的参数: {s}")),
             s if input.is_none() => input = Some(s.to_owned()),
@@ -116,15 +123,23 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
         }
     }
     let input = input.ok_or("solve 需要场景或根状态文件路径")?;
+    let (policy, _) = policy::resolve(SearchPolicy::default(), policy_file.as_deref(), &cli)?;
     let state = load_root(&input)?;
     let resp = SearchEngine
         .solve_state(&state, &policy, &Sts2Content)
         .map_err(|e| format!("求解失败: {e}"))?;
+    let fin = outcome::evaluate(&state, &resp.actions, resp.stats.won, resp.stats.hp_lost);
     if as_json {
-        let text = serde_json::to_string_pretty(&resp).map_err(|e| format!("序列化失败: {e}"))?;
+        // 上游响应原样输出，另加 finalOutcome（进程内回放得到的终局结果，口径同 bench）。
+        let mut v = serde_json::to_value(&resp).map_err(|e| format!("序列化失败: {e}"))?;
+        let fv = serde_json::to_value(&fin).map_err(|e| format!("序列化失败: {e}"))?;
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert("finalOutcome".to_owned(), fv);
+        }
+        let text = serde_json::to_string_pretty(&v).map_err(|e| format!("序列化失败: {e}"))?;
         println!("{text}");
     } else {
-        print_summary(&state, &resp);
+        print_summary(&state, &resp, &fin);
     }
     Ok(())
 }
@@ -171,7 +186,7 @@ fn load_root(path: &str) -> Result<BattleState, String> {
     }
 }
 
-fn print_summary(root: &BattleState, resp: &InCombatSolveResponse) {
+fn print_summary(root: &BattleState, resp: &InCombatSolveResponse, fin: &outcome::FinalOutcome) {
     let s = &resp.stats;
     let per_sec = if s.elapsed_ms > 0 {
         s.transition_count as f64 * 1000.0 / s.elapsed_ms as f64
@@ -180,6 +195,17 @@ fn print_summary(root: &BattleState, resp: &InCombatSolveResponse) {
     };
     println!("结果:     {}", if s.won { "胜利" } else { "未取胜" });
     println!("掉血:     {}", s.hp_lost);
+    println!(
+        "终局:     生命 {}  用药 {}（开战持有 {}）  折算终局生命 {}（每瓶折 {} 点）",
+        fin.final_hp,
+        fin.potions_used,
+        fin.potions_held_at_start,
+        fin.adjusted_final_hp,
+        outcome::POTION_HP_COST
+    );
+    if !fin.replay.ok {
+        println!("!!! 进程内回放未通过: {}", fin.replay.issues.join("; "));
+    }
     println!("展开节点: {}", resp.nodes_expanded);
     println!("转移数:   {}", s.transition_count);
     println!("耗时:     {} ms（{per_sec:.0} 转移/秒）", s.elapsed_ms);

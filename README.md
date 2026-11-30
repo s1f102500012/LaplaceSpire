@@ -12,8 +12,9 @@
 | `sts2-search` | 战斗搜索（`SearchEngine` / `SearchPolicy`） |
 | `sts2-ffi` | C ABI 与 JSON 接口（库名 `sts2_combat_rs`） |
 | `tools/gen_metadata` | 上游的元数据生成工具 |
-| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、单步入口（`src/step_host.rs`，`step-host`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`）、状态规范化（`src/canonical.rs`，供 `diff-state --canonical`） |
+| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、终局回放与指标（`src/outcome.rs`）、策略文件（`src/policy.rs`）、单步入口（`src/step_host.rs`，`step-host`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`）、状态规范化（`src/canonical.rs`，供 `diff-state --canonical`） |
 | `scenarios/` | 示例场景与上游基准战斗转写的合成场景，说明见 `scenarios/README.md` |
+| `corpus/community/` | 社区真实阵容语料（64 场景）与参照表 `reference.json`，说明见其 `README.md`。**参照表待重建**：场景已按新格式重新生成，`reference.json` 是旧语料上的结果，已过时 |
 | `tools/lockstep-host` | 本工程新增：Rust 内核 vs 真游戏锁步对拍宿主（C#，链接上游离线宿主源码），忽略名单 `ignore.txt`，运行脚本 `run.sh`，说明见其 `README.md` |
 | `docs/` | 上游宿主在本机的跑法、数值审计、性能剖析、锁步对拍结果、已知问题 |
 
@@ -57,9 +58,16 @@ target/debug/sts2 solve scenarios/silent-two-enemies.json --nodes 20000
 | `--nodes N` | 120000 | 最多展开节点数 |
 | `--dop N` | 1 | 并行度 |
 | `--time-ms N` | 120000 | 时间预算（毫秒） |
-| `--json` | 关 | 输出 `InCombatSolveResponse` JSON，代替文字摘要 |
+| `--policy F` | 无 | 策略文件，见下 |
+| `--json` | 关 | 输出 `InCombatSolveResponse` JSON（另加顶层 `finalOutcome`，见下面 bench 的终局字段），代替文字摘要 |
 
-文字摘要中，出牌按根状态里的牌柄查牌名；战斗中才生成的牌查不到，显示为 `牌#柄号`。
+**策略文件**（`--policy`，`solve` 与 `bench` 都支持）：JSON 对象，对基准策略的部分覆盖，键名是 `SearchPolicy` 的 serde 名字（camelCase），对象逐键递归合并、其它值整体替换，不认识的键（包括嵌在整体替换的值里的）报错；做法与 `tools/policy-lab` 相同，`tools/policy-lab/policies/` 里的文件可以直接用。基准在 `solve` 里是 `SearchPolicy::default()`，在 `bench` 里另把 `timeBudgetMs` 设为 0。命令行上显式给的 `--beam/--nodes/--dop/--time-ms` 覆盖文件里的值。例：
+
+```bash
+target/release/sts2 bench corpus/community/scenarios --policy tools/policy-lab/policies/pf-adaptive.json --beam 90 --nodes 2000000 --dop 4 -o target/bench-adaptive90.json
+```
+
+求解后在进程内从同一个根状态把动作序列走一遍，摘要里给出终局生命、用药瓶数与折算终局生命。文字摘要中，出牌按根状态里的牌柄查牌名；战斗中才生成的牌查不到，显示为 `牌#柄号`。
 
 ### step：按动作推进状态
 
@@ -89,17 +97,31 @@ target/debug/sts2 bench scenarios --nodes 20000 -o target/bench-a.json
 
 结果 JSON 含搜索参数、每根的记录（`won` `hpLost` `startHp` `startMaxHp` `nodesExpanded` `transitionCount` `elapsedMs` `termination` `score` 和完整 `actions`）与汇总。某一根读取或求解失败不会中断整批，该根记为 `error`，最后退出码为 1。表里的掉血是原始 `hpLost`。
 
+**终局字段**：每根求解后在进程内从同一个根状态（不经过导出/导入，开局带待选项的根也能走通）把动作序列走一遍，记录（与上面的字段平铺在同一层）：
+
+| 字段 | 含义 |
+|---|---|
+| `finalHp` | 打赢时为战斗结束瞬间玩家当前生命；没打赢为 0 |
+| `potionsUsed` | max(`UsePotion` 条数, 开战与终局药水栏净减少数) |
+| `potionsHeldAtStart` | 开战时持有的药水瓶数 |
+| `adjustedFinalHp` | 折算终局生命：打赢 = `finalHp` − 9 × `potionsUsed`；没打赢 = −9 × `potionsHeldAtStart` |
+| `metricWon` | 指标用的胜负（回放结果） |
+| `finalHpSource` | `replay`；回放走不通时为 `lowerBoundFromHpLost`（与 `tools/reference.py` 的退路相同） |
+| `replay` | `ok`、`matchesSearch`（胜负与打赢时的 `hpLost` 与搜索声称一致）、`outcome`、`usePotionActions`、`potionSlotsConsumed`、`hpLost`、`issues` |
+
+口径与 `tools/reference.py` 开头的常量和 `metric()` 完全一致，Rust 侧集中在 `sts2-cli/src/outcome.rs`（`POTION_HP_COST = 9`）。汇总另有 `adjustedFinalHpTotal` 与 `replayIssues`。顶层另有 `policy`（完整生效策略）与 `policyFile`（给了 `--policy` 时）。旧版结果没有这些字段，`compare` 与 `reference.py` 仍能读。
+
 ### compare：两次结果对比
 
 ```bash
 target/debug/sts2 compare target/bench-a.json target/bench-b.json --exact
 ```
 
-按名字配对。默认模式看搜索质量：胜负翻转、掉血净值（cand − base，负数为变好）、改善/退化/不变根数、节点合计变化，并逐根列出有变化的根。`--exact` 用于纯提速改动的验收：每一对的动作序列和展开节点数必须完全相同，否则列出分叉的步数或节点差并以退出码 1 结束；只在一边出现的根也算不通过。
+按名字配对。默认模式看搜索质量：胜负翻转、净差、改善/退化/不变根数、节点合计变化，并逐根列出有变化的根。`--exact` 用于纯提速改动的验收：每一对的动作序列和展开节点数必须完全相同，否则列出分叉的步数或节点差并以退出码 1 结束；只在一边出现的根也算不通过。
 
-**掉血口径**：没打赢的根，上游的 `hpLost` 不统一（有的记全血，有的记 1–2），对比时一律按「损失了开战时的全部当前生命」（`startHp`）计入，输出里注明两边各有几根是这样折算的。
+**质量口径**：两边结果都带终局字段时，按折算终局生命比（胜负按回放结果），净差 = Σ(base 折算 − cand 折算)，**负数为变好**（与旧口径的掉血净值同向），另列两边合计。任一边是旧格式时退回旧的掉血口径并以 `!!!` 提示：没打赢的根，上游的 `hpLost` 不统一（有的记全血，有的记 1–2），一律按「损失了开战时的全部当前生命」（`startHp`）计入，净值 = Σ(cand − base)；这个口径对战斗中回过血的根有漏洞（掉血可大于开战生命，「负→胜」会被记成退化）。
 
-**参数一致性**只看束宽和节点上限，不同时醒目提示，`--exact` 下算不通过；并行度和时间预算不计入（实测 `--dop 1` 与 `--dop 4` 结果逐字相同），时间预算非 0 时另行警告。
+**参数一致性**看完整生效策略（结果里的 `policy`；旧格式结果没有，按当前程序的默认策略 + 束宽/节点上限推定并提示）：束宽、节点上限与其它策略键不同都醒目提示，`--exact` 下算不通过；并行度和时间预算不计入（实测 `--dop 1` 与 `--dop 4` 结果逐字相同），时间预算非 0 时另行警告。
 
 ### diff-state：两份状态按字段比较
 
@@ -123,7 +145,7 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 
 ## 场景 JSON
 
-字段名为 camelCase，不认识的字段会报错。ID 用内核枚举名（如 `Neutralize`、`RingOfTheSnake`、`Nibbit`），牌名后加一个 `+` 表示升级。
+字段名为 camelCase，不认识的字段会报错。ID 用内核枚举名（如 `Neutralize`、`RingOfTheSnake`、`Nibbit`），牌名后加一个 `+` 表示升级。牌和遗物除了字符串写法，还可以写成对象（见下）；旧写法照样能读，结果不变。
 
 | 字段 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
@@ -132,15 +154,16 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 | `ascension` | 整数 | | 0 | 进阶等级 |
 | `roomType` | 房间类型 | | `Monster` | 如 `Monster` `Elite` `Boss` |
 | `encounterId` | 字符串 | | `SCENARIO_<seed>` | 遭遇 ID |
+| `encounterIsWeak` | 布尔 | | false | 弱遭遇标志；遭遇 ID 以 `_WEAK` 结尾时总是 true（与内核导入规则一致） |
 | `actIndex` | 整数 | | 0 | 幕序号 |
 | `totalFloor` | 整数 | | 1 | 总层数 |
 | `currentHp` | 整数 | | 同 `maxHp` | 当前生命，须在 1..=maxHp |
 | `maxHp` | 整数 | | 角色初始生命 | 最大生命 |
 | `maxEnergy` | 整数 | | 角色默认能量 | 每回合能量 |
 | `gold` | 整数 | | 0 | 金币 |
-| `deck` | 字符串数组 | 是 | | 牌组，如 `"Neutralize+"` |
-| `relics` | 遗物 ID 数组 | | 空 | |
-| `potions` | 药水 ID 数组 | | 空 | 不能超过栏位数 |
+| `deck` | 数组 | 是 | | 牌组：字符串如 `"Neutralize+"`，或牌对象（见下） |
+| `relics` | 数组 | | 空 | 遗物 ID 字符串，或遗物对象（见下） |
+| `potions` | 数组 | | 空 | 按栏位写药水 ID，`null` 为空栏位（可以排在药水前面）；长度不能超过栏位数 |
 | `potionSlots` | 整数 | | 3 | 药水栏位数 |
 | `enemies` | 数组 | 是 | | 每项见下表，不能为空 |
 
@@ -149,13 +172,41 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | 怪物 ID | 是 | |
-| `hp` | 整数 | 是 | 生命（同时作为最大生命），须大于 0 |
+| `hp` | 整数 | 是 | 当前生命，须大于 0 |
+| `maxHp` | 整数 | | 最大生命，默认同 `hp`；`hp` 不能超过它 |
 | `slot` | 字符串 | | 站位名，默认 `slot_<序号>` |
+
+牌对象（除 `id` 外都可省略）。这些都是「进入本场战斗前」的牌组牌状态，写在牌组牌上，开战时由内核复制进战斗牌，表示方式与 `import_live_state` 设置同样字段一致：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | 字符串 | 卡牌 ID，可带一个 `+`（等于 `upgrades: 1`） |
+| `upgrades` | 整数 | 升级次数（走内核升级命令；牌升不到这么多级报错）；与 `+` 不能同时写 |
+| `enchantment` | 对象 | 附魔：`id`（如 `Sharp` `Nimble` `PerfectFit`）、`amount`（必填）、`status`（`Normal`/`Disabled`，默认 `Normal`）、`privateFields` |
+| `affliction` | 对象 | 苦痛：`id`（如 `Hexed`）、`amount` |
+| `keywordsAdded` / `keywordsRemoved` | 字符串数组 | 额外加上 / 去掉的关键词（`Exhaust` `Ethereal` `Innate` `Retain` `Sly` `Unplayable` `Eternal`），同一个不能既加又去 |
+| `energyCost` | 整数 | 升级之后的基础能量费用；X 费牌和不能打出的牌不能写 |
+| `floorAddedToDeck` | 整数 | 入组层数，默认 1（内核的结算不读它） |
+| `privateFields` | 对象 | 牌的私有字段，键名用内核写法 `<卡牌ID>.<字段>`（如 `GeneticAlgorithm._currentBlock`） |
+
+遗物对象：
+
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `id` | 遗物 ID | | |
+| `isMelted` / `isWax` | 布尔 | false | 熔化 / 蜡制 |
+| `stackCount` | 整数 | 1 | 层数，须 ≥ 1 |
+| `floorAddedToDeck` | 整数 | 无 | 入手层数 |
+| `privateFields` | 对象 | 空 | 进入本场战斗前的私有计数/状态，键名用内核写法 `<遗物ID>.<字段>`（如 `Nunchaku._attacksPlayed`、`VenerableTeaSet._isArmed`）。开战时遗物的开战效果照常触发：写的是战斗前的值，不要写本场开战效果产生的值 |
+
+私有字段的值：整数 → `Int`，布尔 → `Bool`，字符串 → `String`，`null` → 空的可空整数，整数数组 → `IntArray`，`{"nullableInt": n}`、`{"decimal": "1.5"}` 分别为可空整数与十进制数；牌柄、生物柄类字段不支持。键名前缀必须是这张牌 / 这件遗物 / 这个附魔自己的 ID；内核里没有一张已知字段表，键名拼错不会报错，只是不起作用。
+
+场景格式**没有**的：玩家开战已有的能力、星数、充能球；敌人开战已有的能力、格挡、指定首招；单牌星耗改动。前几项都和内核开战时自己会做的事（遗物开战效果、怪物登场时自带的能力、首招选择）重叠，没有一个不重复也不冲突的定义；内核也没有持久的单牌星耗字段（只有本回合覆盖）。
 
 ## 已知限制
 
 - 数值硬编码对应游戏 v0.114.0，游戏更新后不会自动跟上。
 - 怪物血量不会按游戏规则随机或按进阶调整，必须在场景里手填。
 - 场景建局时，随机生成牌、药水、变化用的卡池（`card_generation_pools` 等）都是空的；`solve` 默认也不搜索随机出牌（`allow_random_cards` 为 false）。依赖这些卡池的效果在场景建局下不能如实模拟。
-- 遗物只按场景列出的 ID 建立初始实例（层数 1、无私有计数），不能设置遗物计数等中途状态；要从中途状态开始，需要自备 `LiveStateJson`。
+- 场景只能表达「进入本场战斗前」的牌组与遗物状态；要从战斗中途开始，需要自备 `LiveStateJson`。
 - 与真游戏的逐步对拍只做过一批（种子 4026，50 场），已确认的内核错误见 `docs/KNOWN-ISSUES.md`，其余差异的归类见 `docs/LOCKSTEP-2026-11-30.md` 与 `docs/LOCKSTEP-FREERUN-2026-11-30.md`；对拍覆盖之外的机制仍只代表内核自身的模拟。

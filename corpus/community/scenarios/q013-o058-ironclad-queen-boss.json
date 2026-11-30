@@ -15,7 +15,13 @@
     "CrimsonMantle+",
     "SecondWind+",
     "PommelStrike",
-    "PerfectedStrike+",
+    {
+      "id": "PerfectedStrike+",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "Cascade+",
     "Juggling",
     "AshenStrike+",
@@ -41,7 +47,13 @@
     "ForgottenRitual+",
     "Stomp",
     "DefendIronclad+",
-    "Abundance+"
+    {
+      "id": "Abundance+",
+      "enchantment": {
+        "id": "SoulsPower",
+        "amount": 1
+      }
+    }
   ],
   "relics": [
     "BurningBlood",
@@ -60,9 +72,19 @@
     "LoomingFruit",
     "FakeStrikeDummy",
     "StoneCracker",
-    "TuningFork",
+    {
+      "id": "TuningFork",
+      "privateFields": {
+        "TuningFork._skillsPlayed": 5
+      }
+    },
     "RegalPillow",
-    "Nunchaku",
+    {
+      "id": "Nunchaku",
+      "privateFields": {
+        "Nunchaku._attacksPlayed": 21
+      }
+    },
     "MercuryHourglass"
   ],
   "potions": [

@@ -16,7 +16,13 @@
     "Uppercut+",
     "StrikeIronclad",
     "SecondWind",
-    "InfernalBlade+",
+    {
+      "id": "InfernalBlade+",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "DefendIronclad",
     "ShrugItOff",
     "Bash",
@@ -37,7 +43,12 @@
   "relics": [
     "BurningBlood",
     "SilkenTress",
-    "LizardTail",
+    {
+      "id": "LizardTail",
+      "privateFields": {
+        "LizardTail._wasUsed": true
+      }
+    },
     "GremlinHorn",
     "OrnamentalFan",
     "AmethystAubergine",

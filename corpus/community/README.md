@@ -1,6 +1,8 @@
 # 社区真实阵容语料
 
-`scenarios/` 下的 64 个场景取自玩家真实对局的开战快照：角色、牌组（含升级）、遗物、药水、当前/最大生命、能量、金币、进阶、幕与层数、遭遇与敌人站位、生命都照录。用途是给搜索质量对比提供「有区分度」的局面；原有 `scenarios/` 里的 3 个合成场景分不出搜索好坏。
+> **参照表待重建**：2026-11-30 起场景改用新格式重新生成（补上了附魔、遗物中途状态等，见下），局面变了，`reference.json` 仍是旧语料上的结果，**已经过时**，不要再拿它算遗憾值；内核修复合入后统一用 `tools/reference.py build` 重建。
+
+`scenarios/` 下的 64 个场景取自玩家真实对局的开战快照：角色、牌组（含升级、附魔、苦痛、快照多出的关键词、内核会读的牌私有字段）、遗物（含熔化/蜡制/层数、内核会读的中途计数）、药水（按栏位，保留空位）、当前/最大生命、能量、金币、进阶、幕与层数、遭遇（含弱遭遇标志）与敌人站位、生命/最大生命都照录。用途是给搜索质量对比提供「有区分度」的局面；原有 `scenarios/` 里的 3 个合成场景分不出搜索好坏。
 
 本次转换与批跑的实测结果见 [`docs/CORPUS-COMMUNITY-2026-11-30.md`](../../docs/CORPUS-COMMUNITY-2026-11-30.md)。
 
@@ -23,26 +25,44 @@
 
 ## 失真清单
 
-场景格式只能表达「牌 ID + 是否升级」「遗物 ID」「药水 ID」「敌人 ID + 生命 + 站位」，表达不了的东西不会悄悄丢掉，而是逐场记在 `manifest.json` 的 `entries[].distortions` 里（`distortionKinds` 是种类汇总）。主要种类：
+场景格式（字段表见根 `README.md` 的「场景 JSON」）表达不了的东西不会悄悄丢掉，而是逐场记在 `manifest.json` 的 `entries[].distortions` 里（`distortionKinds` 是种类汇总，清单 `schemaVersion` 2）。
+
+**转进场景的**（建局后与快照逐项核对，64 场附魔 id/数值/状态、遗物熔化/蜡制/层数、药水栏位全部一致，不一致会记成 `rootMismatch`，本次 0 场）：
+
+- 附魔 68 张（35 场）、苦痛（本批 0）、多次升级（本批 0）。
+- 快照多出的关键词（`keywordsAdded`）：2 场的起始打击/防御带虚无。
+- 私有字段：只转**内核会读**的键（脚本扫描内核源码里的字段名字面量）。快照字段名与内核不同的按表换名：`Pendulum._turnsSeen`→`_turnCounter`、`HappyFlower._turnsSeen`→`_turnCounter`、`VenerableTeaSet._gainEnergyInNextCombat`→`_isArmed`、`MadScience._tinkerTimeType`/`_tinkerTimeRider`→`_type`/`<Rider>k__BackingField`。遗物 24 场、牌 5 场（`MAD_SCIENCE` 4、`GENETIC_ALGORITHM` 1）。
+- 药水按栏位保留空位（4 场有空位排在药水前面）；敌人 `maxHp`；`*_WEAK` 遭遇的 `encounterIsWeak`（建局按后缀自动置真）。
+
+**仍然列在清单里的**：
 
 | 种类 | 含义 |
 |---|---|
 | `gameVersion` | 录制版本不是 v0.114.0（全部场景都有） |
-| `cardEnchantment` / `cardAffliction` | 牌上的附魔 / 苦痛，场景里丢掉 |
-| `cardPrivateState` / `cardSavedProps` / `cardExternalModifiers` | 牌的私有状态（如 `MAD_SCIENCE` 的配置、`GENETIC_ALGORITHM` 累积的格挡）、存档里的附加属性、其它模组挂的修饰 |
-| `cardKeywordsDiffer` / `cardCostDiffer` | 建局后内核牌组卡的关键词 / 费用与快照不一致 |
-| `cardStarCostModified` | 快照里星耗经过修改 |
-| `relicPrivateState` / `relicMelted` / `relicWax` / `relicStackCount` | 遗物的中途计数或状态（私有字段里非 false/0/null/空 的值；启发式判断）、熔化、蜡制、层数 |
-| `playerPowersLost` / `playerPowersAmount` | 快照里玩家开战已有、内核根状态没有或层数不同的能力 |
-| `playerPowersKernelOnly` | 内核根状态有、快照没有的玩家能力；根状态已过第 1 回合开始，多半是回合开始效果，仅提示 |
-| `enemyPowersDiffer` | 敌人开战能力与内核根状态不一致（`recordedOnly` / `kernelOnly` / 层数） |
-| `enemyNextMoveDiffers` | 敌人首招与原局不同 |
-| `enemyHpNotFull` / `enemyBlockAtStart` | 敌人开战不满血 / 有格挡（场景里生命同时当最大生命） |
-| `potionSlotOrder` / `potionSlotCount` | 空药水栏位排在药水前面（场景会把药水往前挪）/ 栏位数对不上 |
-| `weakEncounterFlag` | `*_WEAK` 遭遇：场景建局把 `encounterIsWeak` 固定为 false，搜索评估会用到这个标志 |
-| `playerOrbsAtStart` / `nonDrawPileAtStart` / `playerSidePet` 等 | 本批未出现，但脚本会检查 |
+| `relicPrivateStateNotRead` / `cardPrivateStateNotRead` / `enchantmentPrivateStateNotRead` | 快照里非默认、但内核不读的私有字段（如 `SilkenTress._isUsed`、`LastingCandy._combatRewardsSeen`、`SpoilsMap`、`Slither._testEnergyCostOverride`），多为战斗外计数；没有转。其中若有内核本该实现而没实现的机制，属于内核问题 |
+| `relicPrivateStateTransient` | 内核会读、但快照值是本场开战效果或回合内的瞬时值（`RedSkull._strengthApplied`、`PaelsEye._wasOwnerPartOfLastPlayerTurn`、`*._attacksPlayedThisTurn`），转过去会和内核开战时自己做的事重复，有意不转 |
+| `cardKeywordsFromSnapshot` | 提示：哪些关键词是按快照补进 `keywordsAdded` 的（来源可能是事件，也可能是版本差异） |
+| `cardKeywordsDiffer` / `cardCostDiffer` | 内核牌比快照**多**的关键词、费用不同（`DIRGE`/`ABUNDANCE` 的消耗、`MEMENTO_MORI` 的奇巧与费用）；疑似版本差异，不转 |
+| `cardStarCostModified` | 单牌星耗改动：内核没有持久的单牌星耗字段，表达不了（本批 0；`STARDUST` 的 X 星耗等于当前星数，不算改动） |
+| `cardExternalModifiers` | 其它模组挂在牌上的修饰（本批 0） |
+| `playerPowersLost` / `playerPowersAmount` | 快照里玩家开战已有、内核根状态没有或层数不同的能力（本批 0）。场景格式没有玩家开战能力：它们大多来自遗物开战效果，内核会自己复现，再写一份就重复 |
+| `playerPowersKernelOnly` | 内核根状态有、快照没有的玩家能力；根状态已过第 1 回合开始，多是回合开始效果（如 `IMBUED` 附魔在开局自动打出 `RESONANCE`），仅提示 |
+| `enemyPowersDiffer` | 敌人开战能力与内核根状态不一致；场景格式没有敌人开战能力（与怪物登场自带的能力重叠，语义不清） |
+| `enemyNextMoveDiffers` | 敌人首招与原局不同；场景格式没有指定首招（首招由内核按种子和招式状态机决定，单改 `nextMoveId` 不改状态机会自相矛盾） |
+| `enemyBlockAtStart` / `potionSlotCount` / `playerOrbsAtStart` / `nonDrawPileAtStart` / `playerSidePet` 等 | 本批未出现，但脚本会检查 |
 
-所有场景还共同丢了：卡牌入组层数（场景一律记第 1 层）、随机数流状态、遗物的入手层数。
+牌与遗物的入组层数内核的结算不读，不转；随机数流状态快照里没有。
+
+## 新旧语料的批跑对比（2026-11-30）
+
+同一发布版、`--dop 4`、不限时；旧语料 = 上一版场景文件，新语料 = 本版。质量按 `sts2 compare` 的折算终局生命口径（净差 = Σ 旧 − 新，负数为新语料上结果更好）。
+
+| 配置 | 结果变化的根（动作或节点数） | 胜负/折算变化的根 | 负→胜 | 胜→负 | 折算终局生命合计 旧 → 新 |
+|---|---|---|---|---|---|
+| 默认束宽 60、节点 2 万 | 48 | 25 | 2 | 1 | 1344 → 1530（净差 −186） |
+| `pf-adaptive.json` 束宽 90、节点 200 万 | 47（另 1 根求解失败） | 29 | 3 | 0 | 1810 → 2190（63 根，净差 −380） |
+
+补上附魔和遗物状态后整体变容易了（附魔多是增益，茶具等遗物开局多给能量）。`q011-o046-regent-test-subject-boss` 在自适应策略下报 `unsupported CardAutoplayChoice: CARD.GLIMMER`（内核不支持自动打出的 `GLIMMER` 要选择，见 `sts2-content/src/cards/regent.rs`），默认策略能解。
 
 ## 重新生成
 

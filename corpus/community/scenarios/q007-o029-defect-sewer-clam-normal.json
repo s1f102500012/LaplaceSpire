@@ -21,7 +21,13 @@
     "BoostAway",
     "DefendDefect",
     "StrikeDefect",
-    "SweepingBeam",
+    {
+      "id": "SweepingBeam",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "Zap",
     "DefendDefect",
     "StrikeDefect",

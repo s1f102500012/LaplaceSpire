@@ -24,7 +24,13 @@
     "DefendRegent",
     "FallingStar",
     "DefendRegent",
-    "CollisionCourse",
+    {
+      "id": "CollisionCourse",
+      "enchantment": {
+        "id": "Sharp",
+        "amount": 2
+      }
+    },
     "StrikeRegent",
     "DefendRegent",
     "AscendersBane"

@@ -36,7 +36,13 @@
     "DefendRegent",
     "DefendRegent",
     "FallingStar",
-    "DefendRegent",
+    {
+      "id": "DefendRegent",
+      "enchantment": {
+        "id": "Spiral",
+        "amount": 1
+      }
+    },
     "Glow+",
     "SwordSage",
     "Arsenal"

@@ -19,17 +19,43 @@
     "SpectrumShift+",
     "Production",
     "BeatIntoShape",
-    "DefendRegent",
-    "Patter",
+    {
+      "id": "DefendRegent",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
+    {
+      "id": "Patter",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "RefineBlade",
     "HiddenCache+",
     "Bulwark+",
-    "DefendRegent",
+    {
+      "id": "DefendRegent",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
     "ForegoneConclusion+",
     "SpectrumShift+",
     "FallingStar",
-    "StrikeRegent",
-    "DefendRegent",
+    {
+      "id": "StrikeRegent",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
+    {
+      "id": "DefendRegent",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
     "Venerate+",
     "PillarOfCreation+",
     "Orbit+",

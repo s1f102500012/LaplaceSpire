@@ -16,7 +16,13 @@
     "StrikeIronclad",
     "Feed",
     "DefendIronclad",
-    "Inflame+",
+    {
+      "id": "Inflame+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "ShrugItOff",
     "Stomp",
     "FanOfKnives",
@@ -29,10 +35,22 @@
     "CosmicIndifference",
     "Break",
     "DefendIronclad",
-    "Bludgeon+",
+    {
+      "id": "Bludgeon+",
+      "enchantment": {
+        "id": "Slither",
+        "amount": 1
+      }
+    },
     "BurningPact",
     "StrikeIronclad",
-    "Armaments+",
+    {
+      "id": "Armaments+",
+      "enchantment": {
+        "id": "Sown",
+        "amount": 1
+      }
+    },
     "Juggling"
   ],
   "relics": [

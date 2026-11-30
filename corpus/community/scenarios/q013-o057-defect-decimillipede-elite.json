@@ -41,9 +41,19 @@
   "relics": [
     "CrackedCore",
     "GoldenPearl",
-    "HappyFlower",
+    {
+      "id": "HappyFlower",
+      "privateFields": {
+        "HappyFlower._turnCounter": 1
+      }
+    },
     "ReptileTrinket",
-    "JossPaper",
+    {
+      "id": "JossPaper",
+      "privateFields": {
+        "JossPaper._cardsExhausted": 4
+      }
+    },
     "RedMask",
     "YummyCookie",
     "BingBong",

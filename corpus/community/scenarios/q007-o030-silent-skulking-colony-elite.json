@@ -17,7 +17,13 @@
     "StrikeSilent+",
     "StrikeSilent",
     "DefendSilent",
-    "Ricochet+",
+    {
+      "id": "Ricochet+",
+      "enchantment": {
+        "id": "Sharp",
+        "amount": 2
+      }
+    },
     "DaggerThrow",
     "DefendSilent",
     "DefendSilent",
