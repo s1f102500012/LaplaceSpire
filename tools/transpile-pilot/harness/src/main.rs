@@ -193,7 +193,15 @@ fn run_case(mut state: BattleState, content: &Routed, card: CardHandle, pick: us
         if state.is_in_progress && state.pending.is_none() && state.player.hand.contains(&card) {
             state.player.energy = 20;
             let target = target_for(&state, content, card, pick + 1);
+            let trace = std::env::var("TP_TRACE").is_ok();
+            let ids = |s: &BattleState| s.player.hand.iter().map(|&h| format!("{}:{:?}", h.0, s.card(h).map(|c| c.id))).collect::<Vec<_>>().join(" ");
+            if trace {
+                eprintln!("[{}] before replay hand: {}", if content.noop { "noop" } else if content.gen_for.is_some() { "gen" } else { "hw" }, ids(&state));
+            }
             let r = play_once(&mut state, content, card, target, mode);
+            if trace {
+                eprintln!("[{}] after replay hand: {} | r={:?} exhaust={}", if content.noop { "noop" } else if content.gen_for.is_some() { "gen" } else { "hw" }, ids(&state), r, state.player.exhaust.len());
+            }
             states.push(("replay".to_owned(), r.and_then(|_| export(&state))));
             raw.push(state.clone());
         }

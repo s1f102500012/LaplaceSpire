@@ -435,6 +435,28 @@ pub fn random_state(card: CardId, upgraded: bool, seed: u64) -> Result<(BattleSt
             }
         }
     }
+    // 本回合先打过 0–2 张别的牌（让「本回合打过的牌」「旋律」这类条件有机会成立）：
+    // 用手写实现打，选牌一律选第 0 张；打出报错、停在选择上或战斗结束就退回打之前的状态
+    state.player.energy = 20;
+    for _ in 0..ri(&mut rng, 0, 3) {
+        let others: Vec<CardHandle> = state.player.hand.iter().copied().filter(|&h| h != combat_h).collect();
+        if others.is_empty() {
+            break;
+        }
+        let h = others[ri(&mut rng, 0, others.len() as i32) as usize];
+        let target = state.enemy_handles.iter().copied().find(|&e| state.creature(e).is_some_and(|c| c.is_alive()));
+        let backup = state.clone();
+        let mut q: SmallVec<[Vec<usize>; 2]> = SmallVec::new();
+        q.push(vec![0]);
+        q.push(vec![0]);
+        let ok = matches!(CombatEngine::play_card(&mut state, &content, h, target, &mut q), Ok(sts2_kernel::StepOutcome::Completed))
+            && state.is_in_progress
+            && state.pending.is_none()
+            && state.player.hand.contains(&combat_h);
+        if !ok {
+            state = backup;
+        }
+    }
     if let Some(c) = state.creature_mut(pc_handle) {
         c.block = ri(&mut rng, -5, 12).max(0);
     }

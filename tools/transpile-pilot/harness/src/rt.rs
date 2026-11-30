@@ -424,6 +424,9 @@ pub fn factory_for_combat(
     } else {
         card_factory::get_for_combat_filtered(state, &pool, n, stream, pred)
     };
+    if std::env::var("TP_TRACE").is_ok() {
+        eprintln!("  factory n={n} -> {:?} in_progress={}", ids, state.is_in_progress);
+    }
     let mut out = Cards::new();
     for id in ids {
         out.push(card_pile::create_card_in_combat(state, content, id, 0)?);

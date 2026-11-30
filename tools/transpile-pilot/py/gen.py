@@ -421,6 +421,16 @@ class CardGen:
                 pred = self.lambda_pred(fn, "card", "c")
                 return f"{{ let mut o = rt::Cards::new(); for c in {s} {{ if {pred} {{ o.push(c); }} }} o }}", "cards"
             raise GenUnsup("Where 的集合类型", st)
+        if op == "Count" and e.get("src", {}).get("read") == "CardPlaysFinished":
+            # 模式级适配：内核在出牌结束、AfterCardPlayed 之前计数（engine.rs record_card_played）
+            if not e.get("args"):
+                return "rt::d(state.player.counters.cards_played_this_combat)", "dec"
+            body = json.dumps(e["args"][0]["e"].get("body"))
+            if "HappenedThisTurn" in body and '"Player"' in body:
+                for ty, fld in (("CardType.Attack", "attack_cards_played_this_turn"), ("CardType.Skill", "skill_cards_played_this_turn")):
+                    if ty in body and body.count("CardType.") == 1:
+                        return f"rt::d(state.player.counters.{fld})", "dec"
+            raise GenUnsup("战斗历史查询", "CardPlaysFinished")
         if e.get("src", {}).get("read") in ("CardPlaysFinished", "Entries"):
             raise GenUnsup("战斗历史查询", e["src"]["read"])
         if op in ("Count", "Any") and e.get("src", {}).get("read") != "AllCards" and not (op == "Any" and e["src"].get("linq")):
