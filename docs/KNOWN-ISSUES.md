@@ -101,6 +101,14 @@
 - **影响判断**：会改变战斗结果（抽到哪一张不同；两张若关键词、附魔外的状态不同，打出效果也不同）。只在同时有两张以上 PerfectFit 牌参与洗牌时出现
 - **来源**：选牌按身份映射后的重跑（`docs/LOCKSTEP-PICK-MAPPING-2026-12-01.md`），`pm-hr-4026-b f147 s11`：弃牌堆里两张 PerfectFit 的 SolarStrike（一张是复制出的、带外加 Ethereal），回合结束洗牌，真游戏抽到带 Ethereal 的那张，Rust 抽到另一张（实测，复现包 `target/lockstep/pm-hr-4026-b/repro/other/player.hand___.localKeywords/f147-s011`）。此前这类互换只表现为未分层的 `localKeywords` 差异，连走不重新对齐；新的出牌身份检查在第 13 步把它报成映射发散
 
+### 实际费用先把本地修正截到 0、再加全局修正 ordering.rs resolve_local_energy_cost_card（机制）
+
+- **Rust 位置**：`sts2-kernel/src/ordering.rs` `resolve_local_energy_cost_card` 末尾 `cost.max(0)`，之后 `resolve_energy_cost` 才调 `hooks::modify_energy_cost_in_combat` 并再截一次
+- **Rust 值**：本地修正把费用压到 0 以下时先截成 0，再加全局修正。例：基础 3 费、4 条 `AddThisCombat −1`、有 `BorrowedTimePower`（+1）→ max(0, −1) + 1 = **1**
+- **原版值**：`CardEnergyCost.GetWithModifiers` 依次套本地修正（中间值可为负）、再套 `Hook.ModifyEnergyCostInCombat`，最后才 `Math.Max(0, …)` → max(0, −1 + 1) = **0**（读码）
+- **影响判断**：会改变战斗结果（这张牌在这一回合能不能打、打完剩多少能量）。方向是 Rust 把牌算贵，对玩家不利，搜索不会因此高估自己。只在「本地修正压到 0 以下 + 有加费的全局修正（如借来的时间 BorrowedTime 的 BorrowedTimePower）」时出现
+- **来源**：把 Rust 路线放回真游戏回放（`docs/REPLAY-IN-GAME-2026-12-01.md` 第 2.1 节），`q015-o069-necrobinder-soul-nexus-elite` 生产配置路线第 33 步打出升级的借来的时间后，抽牌堆里「忧郁」Melancholy（死过 4 个生物，4 条 −1）Rust 实际费用 1、真游戏 0（实测，复现包 `target/replay/all/routes/q015-o069-necrobinder-soul-nexus-elite--prod-r0/first-div-s033/`）；参照表路线第 44、45 步同样。两条路线都没在那一回合打这张牌，结局一致
+
 ---
 
 ### 永噬者的流沙估值与上游 C# 不同 sandpit_bonus（搜索）

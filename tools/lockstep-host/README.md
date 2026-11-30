@@ -231,6 +231,41 @@ python3 -I tools/restore_bundles.py manifest target/restore/all-report.json targ
 - 第 1 回合可操作时手牌/各牌堆仍与包里第 1 回合检查点不一致才做第二级：跨堆挪牌、替换战斗中生成的牌、按第 1 回合 run-state 覆盖随机数流、按录制恢复费用修正。每一项都记在 `result.json`，汇总进 `manifest.json` 的 `corrections`。
 - v0.111.0 的自定义模式存档（`game_mode=custom`，无修饰）在 v0.114.0 反序列化不了：改成 `standard` 写一份副本到 `--out/<场>/` 再恢复（原包不动），记为存档迁移。
 
+## 回放给定路线（`--replay-routes`）
+
+把 Rust 求解器给出的整条路线放回真游戏里走一遍，确认路线在真游戏里成立。真游戏一侧用上一节的恢复流程把原局带到第 1 回合可操作；Rust 一侧从路线求解时的同一份根（`tools/batch_bench.py prepare-host` 平铺的宿主请求）出发，每步以「根 + 已走过的全部动作 + 本步」一次 `sts2 step-host` 连走，**从不按真游戏重新对齐**。每步用 `--lockstep` 的同一套比较（`diff-state --canonical`、实际费用、实质 / 记账 / 未分层三层）比较 R_{k+1} 与 S_{k+1}，最后比结局。设计与结果见 `docs/REPLAY-IN-GAME-2026-12-01.md`。
+
+```bash
+# 1) 根与路线：生产配置现解（并行度 1、不限时），再加参照表
+python3 -I tools/batch_bench.py prepare-host -o target/replay/hostroots
+python3 -I tools/batch_bench.py run --host-roots target/replay/hostroots --out-dir target/replay/solve --jobs 2 --timeout 600 --config 'prod-r0=PROD --dop 1' --config 'prod-r3=PROD --dop 1 --refine-turns 3'
+python3 -I tools/lockstep-host/replay_routes.py build --source prod-r0=target/replay/solve/prod-r0.json --source prod-r3=target/replay/solve/prod-r3.json --source ref=corpus/restored/reference.json --hostroots target/replay/hostroots -o target/replay/routes.json
+# 2) 回放（逐条写 results.jsonl，已有的（根，来源）跳过，可续跑）
+tools/lockstep-host/run.sh replay-all --replay-routes --routes $PWD/target/replay/routes.json --bundles $PWD/target/restore/bundles --sts2 $PWD/target/release/sts2 --ignore-file $PWD/tools/lockstep-host/ignore.txt --out $PWD/target/replay/all
+# 3) 汇总
+python3 -I tools/lockstep-host/replay_routes.py report target/replay/all/results.jsonl --json target/replay/summary.json --md target/replay/table.md
+```
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| `--routes FILE` | 必填 | 路线文件（`replay_routes.py build` 生成）：每条 `name`、`source`、`bundle`（对局包目录名）、`root`（求解用的根）、`actions`（Rust 动作，牌柄对应 `root` 导入后的状态）、`claim`（Rust 自称的胜负 / 终局生命 / 最大生命 / 用药） |
+| `--bundles DIR` | 必填 | 已解开的对局包目录（同 `--restore-bundle`） |
+| `--sts2 PATH` / `--ignore-file PATH` | 必填 / 无 | 同 `--lockstep` |
+| `--only NAME,...` / `--sources LABEL,...` | 全部 | 只跑这些根 / 这些来源 |
+| `--max-steps N` | 600 | 每条路线最多步数 |
+| `--out DIR` | `replay-out` | 产物目录 |
+
+映射（柄号取 Rust 当前状态 R_k；任何一处映射不上都报出原因并停在那一步，不猜）：
+
+- 出牌：R_k 手牌里该牌柄的位置，真游戏同位置的牌身份键（`PickMapping.cs` 的键，不含费用）必须相同；不同（手牌已分歧）时按「同键名次」找第几张同样的牌，记一条 `notes`；仍找不到 → `live_map_fail`。
+- 目标：R_k 里该生物的 `combatId`；玩家目标传无目标（同上游 `BindToLiveAction`）；真游戏里找不到或已死 → `live_map_fail`。药水：槽位 + 药水 ID。
+- 选牌：本步有 n 个选择时，先用前 0…n−1 个选择各请求 Rust 一次，拿到每个 `NeedsChoice` 窗口，把路线选中的候选记成（牌堆、身份键、同键名次 / 生成候选下标）；真游戏每次调选择器时按同一身份在候选里找（`RouteCardSelector`）。Rust 强制窗口（候选 ≤ 最少选数）真游戏没问时跳过；真游戏强制窗口 Rust 没有对应时按原版全选；其余对不上 → `pick_map_fail`。
+- 结局：胜利时原版在回到宿主之前已做完 `Hook.AfterCombatEnd`（燃烧之血回血等）和 `AfterCombatVictory`，Rust 的 `CombatEnded` 状态与求解器口径都不含这些。宿主用 Harmony 前缀在 `Hook.AfterCombatEnd` 入口记下玩家生命、最大生命、金币、药水作为「战斗结束时」的结局，与 Rust 比；战后的值另记 `afterHp` 等。
+
+每条路线的状态：`completed`（走完，战斗结束）、`rust_route_broken`（路线在当前内核上就走不通：动作非法、要的选择与路线不符，多见于旧内核建的参照表路线）、`live_map_fail`、`pick_map_fail`、`live_rejected`（真游戏拒绝执行，如 `TryManualPlay` 返回 false）、`route_unfinished`（路线走完战斗没结束）、`error`。
+
+产物：`results.jsonl` 每条路线一行（恢复忠实度 `rootDiffSubst/rootDiffOther`、状态与停下的步、第一处实质分歧的步 / 回合 / 动作 / 差异类、有实质差异的步数、真游戏结局 `live`、Rust 现走结局 `rust`、自称 `claim`、`notes`）；`steps.jsonl` 每步一行；`routes/<根>--<来源>/` 下有开局根与 S_0 的差异 `root-diff.json` 和第一处实质分歧的包 `first-div-sNNN/`（`step-request.json` 可直接 `sts2 step-host`，另有 `s_k.json`、`r_k1.json`、`s_k1.json`、`diff.json`）。
+
 ## 动作与选牌怎么映射
 
 - 出牌：牌柄取 R_k（逐步模式下就是 S_k）的 `player.handHandles[手牌下标]`。抓取器按 `pcs.Hand.Cards` 的顺序列手牌，和真游戏执行时用的下标同源；映射后核对牌 ID、升级，以及附魔、苦痛、有效关键词等身份字段（`PickMapping.cs` 的身份键，不含费用）。同位置身份不同按连走已发散处理（`map_fail`，记一次「映射」发散并用 S_k 重新对齐），不改用别的位置。目标柄按 `combatId` 在 S_k 的 `creatures` 里查。
