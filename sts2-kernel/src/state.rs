@@ -1263,6 +1263,17 @@ pub struct PlayerCounters {
     pub melody_cards_finished_this_turn: i32,
 }
 
+impl PlayerCounters {
+    /// 最近一次开始的出牌在本场战斗里的序号（从 1 起，按本玩家的 CardPlayStarted 计）。
+    /// 原版只按 CardPlay 对象引用比较「是不是同一次出牌」，序号只是它的替身；抓取器按整场编号，
+    /// 这里也按整场编号，从抓取状态中途导入时两边才一致。之前各回合的出牌都已结束，
+    /// 所以「整场已结束 − 本回合已结束」就是本回合之前开始过的出牌数。
+    #[inline]
+    pub fn last_started_play_ordinal(&self) -> i32 {
+        self.cards_played_this_combat - self.cards_played_this_turn + self.card_plays_started_this_turn
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OrbInst {
     pub id: OrbId,
