@@ -163,7 +163,11 @@ fn first_cut<'a>(evs: &[&'a RefEvent], k: u32) -> Option<&'a RefEvent> {
 fn point_fate(evs: &[&RefEvent], k: u32) -> (bool, bool, Option<String>) {
     let mine: Vec<&&RefEvent> = evs.iter().filter(|e| e.k == k).collect();
     let generated = mine.iter().any(|e| matches!(e.stage, "gen" | "genTerminal" | "expand"));
-    let kept = mine.iter().any(|e| e.kept == Some(true)) || mine.iter().any(|e| e.stage == "expand");
+    // 保住 = 作为父节点展开过；没展开时看最后一次截断是否保留（本趟在它之后结束）
+    let last_prune = mine.iter().rev().find(|e| e.kept.is_some());
+    let kept = mine.iter().any(|e| e.stage == "expand")
+        || (last_prune.is_some_and(|e| e.kept == Some(true))
+            && !mine.iter().any(|e| matches!(e.stage, "ttDominated" | "ttReject" | "incumbentPruned")));
     let loss = mine
         .iter()
         .filter(|e| e.kept == Some(false) || matches!(e.stage, "ttDominated" | "ttReject" | "incumbentPruned" | "localChoiceDup" | "notExpandedBudget"))

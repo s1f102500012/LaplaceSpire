@@ -14,16 +14,21 @@
 //! - `terminal`：参照的终局状态作为终局候选出现。
 //!
 //! 每条事件带当前的「趟」（[`begin_pass`] 设的标签，如 `stage1/A`）、回合层与动作深度。
-//! 只为诊断用：用全局锁，开着时请用并行度 1。
+//! 只为诊断用：记录挂在调用 [`install`] 的线程上（并行度 1 时搜索全在这个线程里跑；
+//! 并行度大于 1 时工作线程上的事件不记），别的线程上同时跑的求解不受影响。
 
 use crate::hash::StateHash;
 use serde::Serialize;
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-static ENABLED: AtomicBool = AtomicBool::new(false);
-static STATE: Mutex<Option<TraceState>> = Mutex::new(None);
+/// 当前装着诊断的线程数（关着时钩子只读这一个原子数）。
+static INSTALLED: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    static STATE: RefCell<Option<TraceState>> = const { RefCell::new(None) };
+}
 
 /// 参照路线上的一个状态：前缀长度 k（执行了前 k 个动作），所在回合（0 起，已结束的回合数），
 /// 是否回合边界（k = 0 或第 k 个动作是结束回合）。
@@ -109,7 +114,7 @@ pub fn install(points: &[(StateHash, RefPoint)]) {
             })
             .or_insert(p);
     }
-    *STATE.lock().unwrap_or_else(|e| e.into_inner()) = Some(TraceState {
+    let fresh = TraceState {
         points: map,
         prefix: String::new(),
         passes: vec!["(未标注)".to_owned()],
@@ -118,28 +123,34 @@ pub fn install(points: &[(StateHash, RefPoint)]) {
         events: Vec::new(),
         max_events: 2_000_000,
         dropped: 0,
-    });
-    ENABLED.store(true, Ordering::Release);
+    };
+    let was = STATE.with(|c| c.borrow_mut().replace(fresh));
+    if was.is_none() {
+        INSTALLED.fetch_add(1, Ordering::AcqRel);
+    }
 }
 
 /// 关掉诊断并取出记录。
 pub fn take() -> Option<RefTraceReport> {
-    ENABLED.store(false, Ordering::Release);
-    STATE.lock().unwrap_or_else(|e| e.into_inner()).take().map(|s| RefTraceReport {
+    let s = STATE.with(|c| c.borrow_mut().take());
+    if s.is_some() {
+        INSTALLED.fetch_sub(1, Ordering::AcqRel);
+    }
+    s.map(|s| RefTraceReport {
         passes: s.passes,
         events: s.events,
         dropped_events: s.dropped,
     })
 }
 
+/// 本线程是否装着诊断（别的线程都没装时只读一个原子数）。
 #[inline(always)]
 pub fn enabled() -> bool {
-    ENABLED.load(Ordering::Relaxed)
+    INSTALLED.load(Ordering::Relaxed) != 0 && STATE.with(|c| c.borrow().is_some())
 }
 
 fn with_state<R>(f: impl FnOnce(&mut TraceState) -> R) -> Option<R> {
-    let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    g.as_mut().map(f)
+    STATE.with(|c| c.borrow_mut().as_mut().map(f))
 }
 
 /// 之后各趟标签的前缀（命令行用，如精修的第几步）。
@@ -220,7 +231,6 @@ pub fn record_stage(hash: StateHash, stage: &'static str) {
 mod tests {
     use super::*;
 
-    // 全局状态：这个模块只有这一个测试会 install，避免并行测试互相干扰。
     #[test]
     fn install_record_take_roundtrip() {
         assert!(!enabled());
@@ -243,5 +253,15 @@ mod tests {
         let e = &r.events[0];
         assert_eq!((e.pass, e.turn_layer, e.depth, e.k, e.stage), (1, 2, 5, 3, "gen"));
         assert!(take().is_none());
+        // 记录挂在线程上：别的线程装着时，本线程看不到
+        let h = std::thread::spawn(|| {
+            install(&[(StateHash(5), RefPoint { k: 1, turn: 0, boundary: false })]);
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            take().map(|r| r.events.len())
+        });
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(!enabled());
+        assert_eq!(lookup(StateHash(5)), None);
+        assert_eq!(h.join().unwrap(), Some(0));
     }
 }
