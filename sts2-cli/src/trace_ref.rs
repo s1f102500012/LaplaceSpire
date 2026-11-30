@@ -517,6 +517,64 @@ pub fn run(args: &[String]) -> Result<(), String> {
 }
 
 
+pub const SCORE_PARTS_USAGE: &str = "\
+用法:
+  sts2 score-parts <scenario.json|root.json> --a <动作.json> --ka K --b <动作.json> --kb K
+                   [--mode Balanced|SetupAndSurvival|Offense] [--policy <策略.json>]
+
+  两条路线（PlannedAction 数组）各走到第 K 个动作后的局面，按搜索用的准备后根与束排名分逐项拆开
+  （同 trace-ref 的分项，药水机会成本按 0 计），输出 JSON：两边的总分、各分项、生命 / 格挡 / 能量 / 敌总血。
+  诊断用：回合内截断没有入围线节点的动作序列，可拿另一条在同一回合同一深度的路线来比。
+";
+
+/// `sts2 score-parts`：两条路线各自某一前缀局面的束排名分分项（诊断用）。
+pub fn score_parts(args: &[String]) -> Result<(), String> {
+    let mut input = None;
+    let (mut a, mut b, mut ka, mut kb) = (None, None, None, None);
+    let mut mode = EvalMode::Balanced;
+    let mut policy_file = None;
+    let mut it = args.iter();
+    while let Some(x) = it.next() {
+        match x.as_str() {
+            "-h" | "--help" => {
+                print!("{SCORE_PARTS_USAGE}");
+                return Ok(());
+            }
+            "--a" => a = Some(it.next().ok_or("--a 后面缺少文件")?.clone()),
+            "--b" => b = Some(it.next().ok_or("--b 后面缺少文件")?.clone()),
+            "--ka" => ka = Some(crate::parse_num::<usize>(x, it.next())?),
+            "--kb" => kb = Some(crate::parse_num::<usize>(x, it.next())?),
+            "--mode" => mode = mode_of(it.next().ok_or("--mode 后面缺少模式")?),
+            "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
+            s if s.starts_with('-') => return Err(format!("score-parts 不认识的参数: {s}\n\n{SCORE_PARTS_USAGE}")),
+            s if input.is_none() => input = Some(s.to_owned()),
+            s => return Err(format!("多余的参数: {s}")),
+        }
+    }
+    let input = input.ok_or_else(|| format!("需要场景或根状态文件\n\n{SCORE_PARTS_USAGE}"))?;
+    let (policy, _) = crate::policy::resolve(crate::bench::bench_base_policy(), policy_file.as_deref(), &crate::policy::CliOverrides::default())?;
+    let root = crate::load_root(&input)?;
+    let prepared = sts2_search::coordinator::prepare_root_for_search(&root, &sts2_content::Sts2Content).unwrap_or_else(|| root.clone());
+    let base = RootEvalBaseline::from_state_with_policy(&prepared, &sts2_content::Sts2Content, &policy);
+    let mut sides = Vec::new();
+    for (path, k) in [(a.ok_or("缺 --a")?, ka.ok_or("缺 --ka")?), (b.ok_or("缺 --b")?, kb.ok_or("缺 --kb")?)] {
+        let acts = crate::load_actions(&path, "")?;
+        if k > acts.len() {
+            return Err(format!("{path}: 只有 {} 个动作，--k {k} 越界", acts.len()));
+        }
+        let st = crate::audit::walk(&prepared, &acts[..k])?.pop().ok_or("回放失败")?;
+        let (total, parts) = breakdown(&st, &base, mode, k);
+        let enemies: i32 = st.creatures.iter().filter(|c| c.monster_id.is_some() && c.current_hp > 0).map(|c| c.current_hp).sum();
+        let parts: serde_json::Map<String, serde_json::Value> = parts.iter().map(|(n, v)| ((*n).to_owned(), serde_json::json!(v))).collect();
+        sides.push(serde_json::json!({
+            "k": k, "total": total, "parts": parts, "hp": st.player.current_hp, "block": st.player.block,
+            "energy": st.player.energy, "hand": st.player.hand.len(), "enemyHp": enemies,
+        }));
+    }
+    println!("{}", serde_json::json!({ "a": sides[0], "b": sides[1] }));
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
