@@ -177,6 +177,13 @@ pub struct TurnSummary {
 }
 
 pub fn classify(r: &ActionFacts, s: &ActionFacts, rt: &TurnSummary, st: &TurnSummary) -> &'static str {
+    if r.kind == s.kind && r.text == s.text && r.choice_effect == s.choice_effect {
+        // 描述（牌名含升级与附魔、目标、选择及其效果）完全相同：分歧来自后续求解，不是这一步的决策
+        return "等价动作：后续求解不稳定";
+    }
+    if r.kind == "EndTurn" && s.kind == "EndTurn" {
+        return "选牌类决策";
+    }
     let rp = r.kind == "UsePotion";
     let sp = s.kind == "UsePotion";
     if rp && !sp {
@@ -186,7 +193,16 @@ pub fn classify(r: &ActionFacts, s: &ActionFacts, rt: &TurnSummary, st: &TurnSum
         return "用药时机：搜索此时用药";
     }
     if rp && sp {
-        return if r.item == s.item { "目标选择" } else { "用药时机：用哪瓶" };
+        if r.item != s.item {
+            return "用药时机：用哪瓶";
+        }
+        if r.target != s.target {
+            return "目标选择";
+        }
+        if r.choices != s.choices {
+            return "选牌类决策";
+        }
+        return "等价动作：后续求解不稳定";
     }
     if r.kind == "PlayCard" && s.kind == "PlayCard" && r.item == s.item {
         if r.target != s.target {
@@ -195,10 +211,17 @@ pub fn classify(r: &ActionFacts, s: &ActionFacts, rt: &TurnSummary, st: &TurnSum
         if r.choices != s.choices {
             return "选牌类决策";
         }
-        return "同名牌不同张";
+        // 牌名含升级与附魔，仍相同即视为等价的另一张：分歧来自后续求解，不是这一步的决策
+        return "等价动作：后续求解不稳定";
     }
     if r.kind == "TurnSetup" || s.kind == "TurnSetup" {
         return "选牌类决策";
+    }
+    if rt.potions.len() > st.potions.len() {
+        return "用药时机：参照此时用药";
+    }
+    if rt.potions.len() < st.potions.len() {
+        return "用药时机：搜索此时用药";
     }
     let mut rc = rt.cards.clone();
     let mut sc = st.cards.clone();
@@ -245,11 +268,22 @@ pub fn walk(root: &BattleState, actions: &[PlannedAction]) -> Result<Vec<BattleS
     Ok(states)
 }
 
+/// 牌名：ID、升级 +、附魔（`[附魔×层数]`）。同名不同附魔的牌能区分开。
+fn card_label(state: &BattleState, c: &sts2_kernel::CardInst) -> String {
+    let ench = c
+        .ext_index
+        .and_then(|i| state.card_extensions.get(i as usize))
+        .and_then(|e| e.enchantment.as_ref())
+        .map(|e| format!("[{:?}×{}]", e.id, e.amount))
+        .unwrap_or_default();
+    format!("{:?}{}{ench}", c.id, if c.upgrade_level > 0 { "+" } else { "" })
+}
+
 fn card_name(state: &BattleState, h: i32) -> String {
     u32::try_from(h)
         .ok()
         .and_then(|h| state.card(CardHandle(h)))
-        .map(|c| format!("{:?}{}", c.id, if c.upgrade_level > 0 { "+" } else { "" }))
+        .map(|c| card_label(state, c))
         .unwrap_or_else(|| format!("牌#{h}"))
 }
 
@@ -354,7 +388,7 @@ fn facts(before: &BattleState, after: Option<&BattleState>, a: &PlannedAction) -
             if Some(c.handle.0) == played || c.removed_from_state {
                 continue;
             }
-            let name = format!("{:?}{}", c.id, if c.upgrade_level > 0 { "+" } else { "" });
+            let name = card_label(after, c);
             match before.card(c.handle) {
                 Some(b) if b.pile != c.pile || b.upgrade_level != c.upgrade_level => {
                     f.choice_effect.push(format!("{name}: {:?}→{:?}", b.pile, c.pile));
@@ -433,6 +467,8 @@ pub struct Point {
     pub nodes_expanded: usize,
     pub elapsed_ms: u64,
     pub replay_ok: bool,
+    /// 搜索的终止原因（k = n 时为空）
+    pub termination: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// 求解出的后缀（k = n 时为空）
@@ -455,6 +491,7 @@ fn eval_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction], k: u
         nodes_expanded: 0,
         elapsed_ms: 0,
         replay_ok: false,
+        termination: String::new(),
         error: None,
         suffix: Vec::new(),
     };
@@ -468,6 +505,7 @@ fn eval_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction], k: u
             Ok(resp) => {
                 p.nodes_expanded = resp.nodes_expanded;
                 p.elapsed_ms = resp.stats.elapsed_ms;
+                p.termination = resp.stats.termination.clone();
                 p.suffix = resp.actions;
                 // stats.hp_lost 是终局时玩家的累计掉血（绝对值），与回放口径（相对根）差一个根的累计值
                 (resp.stats.won, resp.stats.hp_lost - root.player.cumulative_hp_lost)
@@ -510,10 +548,71 @@ pub struct Divergence {
     pub reference_turn: TurnSummary,
     pub search_turn: TurnSummary,
     pub category: String,
-    /// 参照在该回合「短期更亏」：敌人回合后（折算）生命更低，或敌人剩余生命更高
+    /// 搜索第一个动作与参照等价（文字描述相同）时：搜索从 S_{k−1} 出发的整条路线与参照第一次分开的位置
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure: Option<Departure>,
+    /// 参照在该回合（第一步等价时取整条路线分开的回合）「短期更亏」：敌人回合后（折算）生命更低，
+    /// 或折算生命相同而敌人剩余生命更高
     pub short_term_cost: bool,
     pub short_term_hp_delta: i32,
     pub short_term_enemy_hp_delta: i32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Departure {
+    /// 第几个动作（1 起）
+    pub k: usize,
+    pub turn: i32,
+    pub action_in_turn: usize,
+    pub reference_action: Option<ActionFacts>,
+    pub search_action: Option<ActionFacts>,
+    pub reference_turn: TurnSummary,
+    pub search_turn: TurnSummary,
+    pub category: String,
+}
+
+fn turn_start_index(states: &[BattleState], j: usize) -> usize {
+    let turn = states[j].player.turn_number;
+    (0..=j).find(|&i| states[i].player.turn_number == turn).unwrap_or(j)
+}
+
+/// 两条路线（都从根开始）第一次在文字描述上不同的位置，从下标 `from` 开始找。
+fn departure(root: &BattleState, ref_states: &[BattleState], a: &[PlannedAction], route: &[PlannedAction], from: usize) -> Option<Departure> {
+    let rs = walk(root, route).ok()?;
+    let mut j = from;
+    loop {
+        let ra = a.get(j);
+        let sa = route.get(j);
+        let rf = ra.map(|x| facts(&ref_states[j], ref_states.get(j + 1), x));
+        let sf = sa.map(|x| facts(&rs[j], rs.get(j + 1), x));
+        let same = match (&rf, &sf) {
+            (Some(x), Some(y)) => x.text == y.text && x.choice_effect == y.choice_effect,
+            (None, None) => return None,
+            _ => false,
+        };
+        if !same {
+            let st_idx = if ra.is_some() { j } else { j.min(ref_states.len() - 1) };
+            let turn = ref_states[st_idx].player.turn_number;
+            let rt = turn_summary(root, a, turn);
+            let stt = turn_summary(root, route, turn);
+            let category = match (&rf, &sf) {
+                (Some(x), Some(y)) => classify(x, y, &rt, &stt).to_owned(),
+                _ => "路线长度不同".to_owned(),
+            };
+            return Some(Departure {
+                k: j + 1,
+                turn,
+                action_in_turn: j + 1 - turn_start_index(ref_states, st_idx),
+                reference_action: rf,
+                search_action: sf,
+                reference_turn: rt,
+                search_turn: stt,
+                category,
+            });
+        }
+        j += 1;
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -536,6 +635,12 @@ pub struct AuditResult {
     pub stay_divergence: Option<Divergence>,
     pub solves: usize,
     pub nodes_total: u64,
+    /// 曲线上的最高点（可能高于参照：参照前缀 + 搜索后缀拼出了更好的路线）
+    pub best_k: usize,
+    pub best_f: i32,
+    /// 最高点那条完整路线（高于参照时可用来改进参照）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best_route: Option<Vec<PlannedAction>>,
 }
 
 fn divergence_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction], pts: &BTreeMap<usize, Point>, k: usize) -> Option<Divergence> {
@@ -557,12 +662,24 @@ fn divergence_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction]
     let search_route: Vec<PlannedAction> = a[..k - 1].iter().chain(prev.suffix.iter()).cloned().collect();
     let rt = turn_summary(root, a, turn);
     let st = turn_summary(root, &search_route, turn);
-    let category = match &search_action {
+    let mut category = match &search_action {
         Some(s) => classify(&ref_action, s, &rt, &st).to_owned(),
         None => "搜索无动作".to_owned(),
     };
-    let hp_delta = rt.adjusted_after - st.adjusted_after;
-    let enemy_delta = rt.enemy_hp_after - st.enemy_hp_after;
+    let dep = if category.starts_with("等价动作") {
+        let d = departure(root, states, a, &search_route, k);
+        if let Some(d) = &d {
+            category = format!("等价首步→{}", d.category);
+        }
+        d
+    } else {
+        None
+    };
+    // 短期比较：第一步等价时看整条路线真正分开的那个回合
+    let (hp_delta, enemy_delta) = match &dep {
+        Some(d) => (d.reference_turn.adjusted_after - d.search_turn.adjusted_after, d.reference_turn.enemy_hp_after - d.search_turn.enemy_hp_after),
+        None => (rt.adjusted_after - st.adjusted_after, rt.enemy_hp_after - st.enemy_hp_after),
+    };
     Some(Divergence {
         k,
         turn,
@@ -578,6 +695,7 @@ fn divergence_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction]
         reference_turn: rt,
         search_turn: st,
         category,
+        departure: dep,
     })
 }
 
@@ -628,6 +746,9 @@ pub fn audit(name: &str, root: &BattleState, a: &[PlannedAction], policy: &Searc
         None
     };
     let own = pts[&0].adjusted_final_hp;
+    let best = pts.values().filter(|p| p.replay_ok).max_by_key(|p| (p.adjusted_final_hp, std::cmp::Reverse(p.k))).unwrap_or(&pts[&n]);
+    let (best_k, best_f) = (best.k, best.adjusted_final_hp);
+    let best_route = (best_f > ref_f).then(|| a[..best_k].iter().chain(best.suffix.iter()).cloned().collect());
     Ok(AuditResult {
         name: name.to_owned(),
         policy: policy_value,
@@ -640,6 +761,9 @@ pub fn audit(name: &str, root: &BattleState, a: &[PlannedAction], policy: &Searc
         solves: pts.values().filter(|p| p.k < n).count(),
         nodes_total: pts.values().map(|p| p.nodes_expanded as u64).sum(),
         shape: analysis.shape,
+        best_k,
+        best_f,
+        best_route,
         analysis,
         points: pts.into_values().collect(),
         divergence,
@@ -758,6 +882,13 @@ fn print_divergence(label: &str, d: &Divergence) {
     println!("  搜索: {}", d.search_action.as_ref().map(fx).unwrap_or_else(|| "（无）".to_owned()));
     print_turn("参照本回合", &d.reference_turn);
     print_turn("搜索本回合", &d.search_turn);
+    if let Some(p) = &d.departure {
+        println!("  搜索第一步与参照等价；它的整条路线在第 {} 个动作（第 {} 回合第 {} 个动作）才分开，类别: {}", p.k, p.turn, p.action_in_turn, p.category);
+        println!("    参照: {}", p.reference_action.as_ref().map(fx).unwrap_or_else(|| "（路线已结束）".to_owned()));
+        println!("    搜索: {}", p.search_action.as_ref().map(fx).unwrap_or_else(|| "（路线已结束）".to_owned()));
+        print_turn("参照该回合", &p.reference_turn);
+        print_turn("搜索该回合", &p.search_turn);
+    }
     println!(
         "  短期: 参照{}（敌人回合后折算生命差 {:+}，敌总血差 {:+}）",
         if d.short_term_cost { "更亏" } else { "不亏" },
@@ -801,6 +932,9 @@ fn print_report(r: &AuditResult) {
     }
     if let Some(d) = &r.stay_divergence {
         print_divergence("关键分歧步（此后始终保持）", d);
+    }
+    if r.best_f > r.reference_adjusted_final_hp {
+        println!("曲线最高点 k={} f={}，高于参照 {}（参照前缀 + 搜索后缀拼出了更好的路线）", r.best_k, r.best_f, r.reference_adjusted_final_hp);
     }
     println!("求解 {} 次，节点合计 {}", r.solves, r.nodes_total);
 }
@@ -874,13 +1008,15 @@ mod tests {
     fn classify_rules() {
         let pc = |item: &str, ty: &str, target: Option<i32>| ActionFacts {
             kind: "PlayCard".into(),
+            text: format!("出牌 {item} {target:?}"),
             item: Some(item.into()),
             card_type: Some(ty.into()),
             target,
             ..Default::default()
         };
-        let pot = ActionFacts { kind: "UsePotion".into(), item: Some("FirePotion".into()), ..Default::default() };
-        let end = ActionFacts { kind: "EndTurn".into(), ..Default::default() };
+        let pot = ActionFacts { kind: "UsePotion".into(), text: "药水 FirePotion".into(), item: Some("FirePotion".into()), ..Default::default() };
+        let end = ActionFacts { kind: "EndTurn".into(), text: "结束回合".into(), ..Default::default() };
+        let end_pick = ActionFacts { kind: "EndTurn".into(), text: "结束回合 选择 [[1]]".into(), choices: Some(vec![vec![1]]), ..Default::default() };
         let t = |cards: &[&str]| TurnSummary { cards: cards.iter().map(|s| s.to_string()).collect(), ..Default::default() };
         let x = t(&["A"]);
         assert_eq!(classify(&pot, &pc("A", "Attack", None), &x, &x), "用药时机：参照此时用药");
@@ -890,6 +1026,10 @@ mod tests {
         assert_eq!(classify(&pc("P", "Power", None), &pc("B", "Attack", None), &t(&["P"]), &t(&["B"])), "先铺能力：参照先出能力");
         assert_eq!(classify(&end, &pc("B", "Attack", None), &t(&["A"]), &t(&["A", "B"])), "结束回合时机：参照先收手");
         assert_eq!(classify(&pc("D", "Skill", None), &pc("S", "Attack", None), &t(&["D"]), &t(&["S"])), "攻防取舍：参照先出技能");
+        // 描述完全相同 = 等价动作；结束回合只差选择 = 选牌类决策
+        assert_eq!(classify(&pc("A", "Attack", Some(2)), &pc("A", "Attack", Some(2)), &x, &x), "等价动作：后续求解不稳定");
+        assert_eq!(classify(&end, &end.clone(), &x, &x), "等价动作：后续求解不稳定");
+        assert_eq!(classify(&end, &end_pick, &x, &x), "选牌类决策");
     }
 
     #[test]
