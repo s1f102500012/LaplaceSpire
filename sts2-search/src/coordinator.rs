@@ -8816,6 +8816,103 @@ fn adaptive_tier_plan(beam_width: usize, max_nodes: usize) -> Vec<AdaptiveTier> 
     plan
 }
 
+#[cfg(test)]
+mod adaptive_tier_plan_tests {
+    use super::{adaptive_tier_plan, adaptive_total_budget, AdaptiveTier};
+
+    fn t(width: usize, ceiling: usize) -> AdaptiveTier {
+        AdaptiveTier { width, ceiling }
+    }
+
+    #[test]
+    fn default_profile_three_tiers_unchanged() {
+        assert_eq!(
+            adaptive_tier_plan(96, 150_000),
+            vec![t(96, 150_000), t(240, 320_000), t(320, 500_000)]
+        );
+        assert_eq!(adaptive_total_budget(150_000), 500_000);
+    }
+
+    #[test]
+    fn larger_budget_keeps_first_three_and_appends() {
+        let base = adaptive_tier_plan(96, 150_000);
+        assert_eq!(adaptive_tier_plan(96, 150_001), base);
+        assert_eq!(adaptive_tier_plan(96, 299_999), base);
+        let mut p300 = base.clone();
+        p300.push(t(480, 1_000_000));
+        assert_eq!(adaptive_tier_plan(96, 300_000), p300);
+        let mut p600 = p300.clone();
+        p600.push(t(720, 2_000_000));
+        assert_eq!(adaptive_tier_plan(96, 600_000), p600);
+        let mut p2m = p600.clone();
+        p2m.push(t(1080, 4_000_000));
+        assert_eq!(adaptive_tier_plan(96, 2_000_000), p2m);
+    }
+
+    #[test]
+    fn plans_are_prefixes_as_budget_grows() {
+        let ns = [1, 5_000, 20_000, 149_999, 150_000, 300_000, 600_000, 2_000_000, 50_000_000];
+        for w in [4, 60, 90, 96, 120, 160, 400, 700] {
+            for pair in ns.windows(2) {
+                let (a, b) = (adaptive_tier_plan(w, pair[0]), adaptive_tier_plan(w, pair[1]));
+                // 上限 ≥ 15 万后前缀逐字不变；小于 15 万时按比例缩放，只要求级数不减、宽度相同。
+                if pair[0] >= 150_000 {
+                    assert_eq!(&b[..a.len()], &a[..], "w={w} {pair:?}");
+                } else {
+                    assert!(b.len() >= a.len());
+                    for (x, y) in a.iter().zip(&b) {
+                        assert_eq!(x.width, y.width);
+                        assert!(y.ceiling >= x.ceiling);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn non_default_widths_scale_with_beam() {
+        assert_eq!(
+            adaptive_tier_plan(90, 150_000),
+            vec![t(90, 150_000), t(225, 320_000), t(300, 500_000)]
+        );
+        assert_eq!(
+            adaptive_tier_plan(120, 150_000),
+            vec![t(120, 150_000), t(300, 320_000), t(400, 500_000)]
+        );
+        // 前三级宽度夹在 512；追加级从第 3 级宽度起 ×3/2。
+        let p = adaptive_tier_plan(200, 600_000);
+        assert_eq!(&p[..3], &[t(200, 150_000), t(500, 320_000), t(512, 500_000)]);
+        assert_eq!(&p[3..], &[t(768, 1_000_000), t(1152, 2_000_000)]);
+        let p = adaptive_tier_plan(700, 150_000);
+        assert_eq!(p, vec![t(512, 150_000), t(512, 320_000), t(512, 500_000)]);
+        let p = adaptive_tier_plan(1, 150_000);
+        assert_eq!(p[0].width, 4);
+        assert!(p.windows(2).all(|x| x[1].width >= x[0].width));
+    }
+
+    #[test]
+    fn small_budgets_scale_proportionally() {
+        assert_eq!(
+            adaptive_tier_plan(96, 149_999),
+            vec![t(96, 149_999), t(240, 319_997), t(320, 499_996)]
+        );
+        assert_eq!(
+            adaptive_tier_plan(96, 20_000),
+            vec![t(96, 20_000), t(240, 42_666), t(320, 66_666)]
+        );
+        assert_eq!(adaptive_tier_plan(96, 1), vec![t(96, 1), t(240, 2), t(320, 3)]);
+        assert_eq!(adaptive_tier_plan(96, 0), vec![t(96, 1), t(240, 2), t(320, 3)]);
+    }
+
+    #[test]
+    fn extra_tier_width_is_capped() {
+        let p = adaptive_tier_plan(96, usize::MAX / 4);
+        let widths: Vec<usize> = p.iter().map(|x| x.width).collect();
+        assert_eq!(widths, vec![96, 240, 320, 480, 720, 1080, 1620, 2048]);
+        assert!(p.windows(2).all(|x| x[1].ceiling > x[0].ceiling));
+    }
+}
+
 /// 「还需要加宽」：未达标，且未胜 / 不干净 / 战损大 / 精英首领战损或用药多。
 /// 与第 3 级的触发条件相同（不含预算、时间、取消这几项）。
 fn adaptive_needs_widening(
