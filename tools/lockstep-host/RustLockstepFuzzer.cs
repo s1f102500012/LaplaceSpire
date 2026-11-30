@@ -30,7 +30,7 @@ namespace OfflineSearchHarness;
 /// 真游戏执行后再抓 S_{k+1}，用 `sts2 diff-state --canonical --json` 比较 R_{k+1} 与 S_{k+1}。
 /// Rust 的结果不回灌主线，主线只认真游戏。
 /// </summary>
-internal static class RustLockstepFuzzer
+internal static partial class RustLockstepFuzzer
 {
     // ---------------- 选项与统计 ----------------
 
@@ -100,6 +100,11 @@ internal static class RustLockstepFuzzer
         public Dictionary<string, int> OtherClassSteps = new(StringComparer.Ordinal);
         public Dictionary<string, int> Anchors = new(StringComparer.Ordinal); // 对齐原因 → 次数
         public Dictionary<string, int> MapFailures = new(StringComparer.Ordinal);
+        // ---- 选牌按身份映射（PickMapping.cs） ----
+        public Dictionary<string, int> PickMapFailures = new(StringComparer.Ordinal);   // 类别 + 来源 → 次数
+        public List<string> PickMapFailureDetails = [];                                  // 前 200 条明细
+        public Dictionary<string, int> PickExtraRustWindows = new(StringComparer.Ordinal); // Rust 多问、真游戏没有的窗口
+        public Dictionary<string, int> PickNotes = new(StringComparer.Ordinal);          // 不跳过的情形计数
         public long CostCompared;
         public long CostStepsWithDiff;
         public List<DivergenceEvent> Divergences = [];
@@ -401,23 +406,25 @@ internal static class RustLockstepFuzzer
                             rec.Status = "skipped";
                             rec.Reason = whyNot;
                         }
-                        else
-                        {
-                            rustResp = RunRustWithChoices(o, hctx, chain, actionJson, chosenSpecs, stats, work, rec);
-                        }
                     }
                 }
 
                 // ---- 主线：真游戏执行同一动作 ----
+                // 选法仍是 HotKernel 的选牌（LockstepCardSelector），外面包一层只记下真游戏实际选中的牌，供 Rust 侧按身份映射。
                 HotCombatOutcome liveOutcome;
                 LockstepCoverage.PreStep preStep = LockstepCoverage.Snapshot(combat);
                 fightSteps++;
                 LockstepCardSelector lockstepSelector = new(chosenSpecs, autoSkippable);
-                using (RunManager.Instance.CardSelectorStack.PushSelector(player, lockstepSelector))
+                RecordingCardSelector recordingSelector = new(lockstepSelector, player);
+                using (RunManager.Instance.CardSelectorStack.PushSelector(player, recordingSelector))
                 {
                     liveOutcome = RealCombatDriver.RunRealCombatAction(
                         loop, combat, liveAction, externalErrorProbe: () => lockstepSelector.LastError);
                 }
+
+                // ---- 旁路 1（续）：真游戏走完再调 Rust，选牌按真游戏实际选中的牌映射。Rust 只读 S_k / 连走状态，不受真游戏执行影响。 ----
+                if (actionJson != null && chain != null && o.Mode != "capture")
+                    rustResp = RunRustWithChoices(o, hctx, chain, actionJson, recordingSelector.Windows, stats, work, rec);
 
                 hot = nextHot;
                 hotCold = nextCold;
@@ -536,6 +543,7 @@ internal static class RustLockstepFuzzer
         public List<string> BookClasses { get; } = [];
         public List<string> OtherClasses { get; } = [];
         public List<string> CostDetails { get; } = [];
+        public string? PickNote { get; set; }
     }
 
     private static Chain NewChain(JsonObject sk, int step, string why, Stats stats)
@@ -727,6 +735,14 @@ internal static class RustLockstepFuzzer
                     whyNot = rcCard == null ? "Rust 手牌数不足" : "Rust 手牌同位置的牌不同";
                     return null;
                 }
+                // 同 ID 同升级的副本可能附魔、苦痛、关键词不同（这些是未分层字段，不触发重新对齐）：同位置身份也要相同，
+                // 否则会打出另一张副本（例如被 Ringing 锁住的那张）。不相同按连走已发散处理，不改用别的位置。
+                if (JsonPlayIdentity(sk, idx) != JsonPlayIdentity(rc, idx))
+                {
+                    mapFail = true;
+                    whyNot = "Rust 手牌同位置的牌身份不同（附魔/苦痛/关键词等）";
+                    return null;
+                }
                 int h = rc["player"]!["handHandles"]!.AsArray()[idx]!.GetValue<int>();
                 JsonObject a = new() { ["kind"] = "PlayCard", ["cardHandle"] = h };
                 if (targetHandle != null) a["targetHandle"] = targetHandle;
@@ -766,11 +782,11 @@ internal static class RustLockstepFuzzer
     }
 
     /// <summary>
-    /// 调 Rust step。没有选牌的步直接一次调用。HotKernel 给出了选牌（chosenSpecs）的步：逐窗口试——
-    /// 每次 Rust 回 NeedsChoice，就按 HotKernel 选牌的（牌 ID、升级、同键出现次序）在 Rust 候选里找下标，
-    /// 并入 choices 重跑整步；映射不上的记为跳过「选牌未支持」。
+    /// 调 Rust step（在真游戏执行完本步之后）。没有选牌的步直接一次调用。真游戏记下了选牌窗口（<paramref name="live"/>）的步：逐窗口试——
+    /// 每次 Rust 回 NeedsChoice，就把真游戏下一个窗口实际选中的牌按身份键（见 PickMapping.cs）在 Rust 候选里找下标，
+    /// 并入 choices 重跑整步。找不到记为跳过「选牌映射失败」；Rust 多问的窗口记为跳过「真游戏没有对应的选择窗口」。
     /// </summary>
-    private static JsonObject? RunRustWithChoices(Options o, HostCtx hctx, Chain chain, JsonObject action, RecordedFuzzChoice[] specs, Stats stats, string work, StepRecord rec)
+    private static JsonObject? RunRustWithChoices(Options o, HostCtx hctx, Chain chain, JsonObject action, List<LiveChoiceWindow> live, Stats stats, string work, StepRecord rec)
     {
         bool replay = o.Chain == "replay";
         JsonObject baseState = replay ? chain.AnchorState : chain.RustCur;
@@ -825,6 +841,13 @@ internal static class RustLockstepFuzzer
                 stats.ImportOk++;
             if (outcome != "NeedsChoice")
             {
+                // 真游戏还有没被 Rust 用掉的非强制窗口：Rust 少问了选择（或窗口合并方式不同），比较照常做，只记数。
+                int unused = live.Skip(cursor).Count(static w => w.OptionCount > w.Min);
+                if (unused > 0)
+                {
+                    Inc(stats.PickNotes, "真游戏有窗口 Rust 未问（比较照常）");
+                    rec.PickNote = $"真游戏另有 {unused} 个非强制选择窗口 Rust 未问";
+                }
                 if (windows.Count > 0)
                 {
                     stats.ChoiceStepsMapped++;
@@ -833,58 +856,63 @@ internal static class RustLockstepFuzzer
                 return resp;
             }
 
-            // NeedsChoice：映射下一窗口
+            // NeedsChoice：按真游戏实际选中的牌（身份键 + 牌堆 + 同键名次）映射下一窗口
             JsonObject pc = resp!["pendingChoice"]!.AsObject();
             JsonArray cands = pc["candidates"]!.AsArray();
             int min = pc["minCount"]!.GetValue<int>();
             int max = pc["maxCount"]!.GetValue<int>();
-            Dictionary<int, (string Id, int Upg)> cardById = [];
-            foreach (JsonNode? c in resp["state"]!["cards"]!.AsArray())
-                cardById[c!["handle"]!.GetValue<int>()] = (c["cardId"]!.GetValue<string>(), c["upgradeLevel"]!.GetValue<int>());
-            List<int> sel = [];
-            while (sel.Count < max && cursor < specs.Length)
+            bool canSkip = pc["canSkip"]?.GetValue<bool>() ?? false;
+            string src = $"{pc["sourceId"]?.GetValue<string>() ?? "?"}@{pc["sourcePile"]?.GetValue<string>() ?? "?"}";
+            Dictionary<int, RustCardIdentity> ids = IndexRustCards(resp["state"]!.AsObject(), resp["derived"]?["costs"] as JsonObject);
+            bool rustForced = cands.Count <= min; // 原版此时自动全选、不调选择器
+            List<int>? sel = null;
+            string? why = null;
+            while (sel == null && cursor < live.Count)
             {
-                RecordedFuzzChoice s = specs[cursor];
-                if (s.Kind == HotChoiceKind.None)
+                LiveChoiceWindow w = live[cursor];
+                sel = MapLiveWindow(w, cands, ids, out why);
+                if (sel != null && (sel.Count < min || sel.Count > max))
+                {
+                    why = $"真游戏选了 {sel.Count} 张，Rust 窗口要求 {min}–{max} 张";
+                    sel = null;
+                }
+                if (sel != null)
                 {
                     cursor++;
                     break;
                 }
-                int found = -1;
-                int seen = 0;
-                for (int i = 0; i < cands.Count; i++)
+                // 真游戏的强制窗口（候选 ≤ 最少选数，只因要求手动确认才调了选择器）Rust 可能直接自动处理了：跳过它再试下一个。
+                if (w.OptionCount <= w.Min && !rustForced)
                 {
-                    if (sel.Contains(i))
-                        continue;
-                    if (!cardById.TryGetValue(cands[i]!.GetValue<int>(), out var card))
-                        continue;
-                    string entry = card.Id[(card.Id.LastIndexOf('.') + 1)..];
-                    if (entry != s.CardEntry || (s.Kind != HotChoiceKind.GeneratedCard && card.Upg != s.UpgradeLevel))
-                        continue;
-                    if (found < 0)
-                        found = i;
-                    if (s.Kind != HotChoiceKind.GeneratedCard && seen == s.OptionOccurrence)
-                    {
-                        found = i;
-                        break;
-                    }
-                    seen++;
+                    Inc(stats.PickNotes, "真游戏强制窗口 Rust 未问，已跳过");
+                    cursor++;
+                    continue;
                 }
-                if (found < 0)
-                    break;
-                sel.Add(found);
-                cursor++;
+                break;
             }
-            if (sel.Count < min || (sel.Count == 0 && cursor >= specs.Length && min > 0))
+            if (sel == null && rustForced)
+            {
+                // Rust 这一窗口是强制的（候选数 ≤ 最少选数）：真游戏同一处自动全选、没有记录，照原版全选，不消耗真游戏窗口。
+                sel = Enumerable.Range(0, Math.Min(cands.Count, max)).ToList();
+                Inc(stats.PickNotes, "Rust 强制窗口按原版自动全选");
+            }
+            if (sel == null)
             {
                 rec.Status = "skipped";
-                rec.Reason = specs.Length == 0 ? "选牌未支持:Rust 要求选牌但 HotKernel 未选" : "选牌未支持:候选映射失败";
-                return null;
-            }
-            if (sel.Count == 0 && !pc["canSkip"]!.GetValue<bool>() && min == 0 && cursor >= specs.Length)
-            {
-                rec.Status = "skipped";
-                rec.Reason = "选牌未支持:HotKernel 选牌已用完";
+                if (cursor >= live.Count)
+                {
+                    // 真游戏这一步再没有选择窗口，Rust 却还在问（且不是强制窗口）。
+                    rec.Reason = $"选牌未支持:真游戏没有对应的选择窗口 {src}";
+                    Inc(stats.PickExtraRustWindows, $"{src} min={min} max={max} canSkip={canSkip} cands={cands.Count} 真游戏窗口={live.Count}");
+                }
+                else
+                {
+                    rec.Reason = $"选牌映射失败:{MissCategory(why ?? "")}";
+                    Inc(stats.PickMapFailures, $"{MissCategory(why ?? "")} {src}");
+                    if (stats.PickMapFailureDetails.Count < 200)
+                        stats.PickMapFailureDetails.Add($"f{rec.Fight:D2} s{rec.Step} {rec.Entity} 窗口{windows.Count} {src}: {why}");
+                }
+                SavePickRepro(o, stats, rec, work, live, windows, why);
                 return null;
             }
             windows.Add(sel);
@@ -1243,6 +1271,11 @@ internal static class RustLockstepFuzzer
             sb.AppendLine($"layers: steps_subst_diff={s.StepsSubstDiff} steps_book_diff={s.StepsBookDiff} steps_other_diff={s.StepsOtherDiff} cost_compared={s.CostCompared} cost_steps_with_diff={s.CostStepsWithDiff}");
             sb.AppendLine($"anchors: {string.Join(", ", Top(s.Anchors).Select(static kv => $"{kv.Key}={kv.Value}"))}");
             foreach (var kv in Top(s.MapFailures)) sb.AppendLine($"  map_fail x{kv.Value} {kv.Key}");
+            sb.AppendLine($"pick_map_fail={s.PickMapFailures.Values.Sum()} pick_extra_rust_windows={s.PickExtraRustWindows.Values.Sum()}");
+            foreach (var kv in Top(s.PickMapFailures, 40)) sb.AppendLine($"  pick_map_fail x{kv.Value} {kv.Key}");
+            foreach (var kv in Top(s.PickExtraRustWindows, 40)) sb.AppendLine($"  pick_extra_rust_window x{kv.Value} {kv.Key}");
+            foreach (var kv in Top(s.PickNotes)) sb.AppendLine($"  pick_note x{kv.Value} {kv.Key}");
+            foreach (string d in s.PickMapFailureDetails) sb.AppendLine($"  pick_map_fail_detail {d}");
             int fightsDiverged = s.Fights.Count(static f => f.FirstDivergenceStep != null);
             sb.AppendLine($"divergences={s.Divergences.Count} fights_diverged={fightsDiverged}/{s.Fights.Count} fights_outcome_mismatch={s.Fights.Count(static f => !f.OutcomeMatched)}");
             sb.AppendLine("fights (first divergence step/turn, kind, classes | divergences, reanchors, compared/steps):");
@@ -1276,6 +1309,7 @@ internal static class RustLockstepFuzzer
             o.Anchor, o.Chain, o.StepCmd,
             s.StepsSubstDiff, s.StepsBookDiff, s.StepsOtherDiff, s.SubstClassSteps, s.BookClassSteps, s.OtherClassSteps,
             s.CostCompared, s.CostStepsWithDiff, s.Anchors, s.MapFailures, s.Divergences, FightResults = s.Fights,
+            s.PickMapFailures, s.PickMapFailureDetails, s.PickExtraRustWindows, s.PickNotes,
             ElapsedSeconds = Math.Round(elapsed.TotalSeconds, 1),
         }, Pretty));
     }
