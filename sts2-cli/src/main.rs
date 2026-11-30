@@ -8,6 +8,7 @@ mod policy;
 mod scenario;
 mod solve_host;
 mod step_host;
+mod teacher;
 
 use std::process::ExitCode;
 use sts2_content::Sts2Content;
@@ -56,6 +57,7 @@ fn main() -> ExitCode {
         Some("bench") => bench::run(&args[1..]),
         Some("compare") => compare::run(&args[1..]),
         Some("audit-divergence") => audit::run(&args[1..]),
+        Some("teacher-convert") => teacher::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
         Some("diff-state") => return diff_state::main(&args[1..]),
         Some(other) => Err(format!("未知子命令: {other}\n\n{USAGE}")),
