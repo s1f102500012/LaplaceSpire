@@ -381,6 +381,31 @@ internal static partial class RustLockstepFuzzer
                     stopReason = rustErr;
                     stopStep = k;
                     WriteStep(stepLog, rec, source, "rust_route_broken", rustErr, null);
+                    // 取证：到这一步为止两边状态一致时，这个动作在真游戏里能不能执行（路线的选择拿不到 Rust 候选，只能不带选择试；
+                    // 真游戏要选牌时记为选牌映射失败）。只记录，不再往下走。
+                    RealCombatAction? probe = MapRouteAction(combat, player, chain.RustCur, act, out string? probeWhy, out _);
+                    if (probe == null)
+                    {
+                        row["brokenStepLive"] = $"映射不上:{probeWhy}";
+                    }
+                    else
+                    {
+                        RouteCardSelector ps = new([], player);
+                        try
+                        {
+                            using (RunManager.Instance.CardSelectorStack.PushSelector(player, ps))
+                                RealCombatDriver.RunRealCombatAction(loop, combat, probe.Value, externalErrorProbe: () => ps.LastError);
+                            row["brokenStepLive"] = "真游戏接受";
+                        }
+                        catch (Exception ex)
+                        {
+                            Exception e2 = ex;
+                            while (e2 is TargetInvocationException or AggregateException && e2.InnerException != null)
+                                e2 = e2.InnerException;
+                            row["brokenStepLive"] = ps.LastError != null ? $"真游戏接受，停在选牌（{Trim(ps.LastError.Message, 120)}）"
+                                : $"真游戏拒绝:{e2.GetType().Name}: {Trim(e2.Message, 200)}";
+                        }
+                    }
                     break;
                 }
 
