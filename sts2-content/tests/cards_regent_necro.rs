@@ -1362,3 +1362,56 @@ fn damage_history_records_original_target_before_osty_redirect() {
     assert_eq!(s.damage_history.len(), before + 1);
     assert_eq!(s.damage_history[before].receiver_creature_handle, enemies[0]);
 }
+
+// 原版 SeekingEdge.OnPlay 固定施加 1 层 SeekingEdgePower（StackType Single），升级只把铸造 7 加到 11。
+#[test]
+fn seeking_edge_upgraded_applies_one_stack_and_forges_eleven() {
+    let content = Sts2Content;
+    let (mut state, _) = build_battle(
+        CharacterId::Regent,
+        &[CardId::SeekingEdge, CardId::SeekingEdge],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let pc = state.player.creature_handle;
+    let edge = state.player.hand[0];
+    sts2_kernel::commands::card::upgrade(&mut state, &content, edge).unwrap();
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, edge, None, &mut choices).unwrap();
+    let amt = |s: &BattleState| {
+        s.creature(pc)
+            .unwrap()
+            .powers
+            .iter()
+            .find(|p| p.id == PowerId::SeekingEdgePower)
+            .map(|p| p.amount)
+    };
+    assert_eq!(amt(&state), Some(1));
+    let blade_h = *state
+        .player
+        .hand
+        .iter()
+        .find(|&&h| state.card(h).unwrap().id == CardId::SovereignBlade)
+        .unwrap();
+    // 铸造 11：SovereignBlade 基础 10 + 11
+    assert_eq!(
+        state
+            .card_ext(state.card(blade_h).unwrap().ext_index)
+            .unwrap()
+            .private_fields
+            .get("SovereignBlade._damage"),
+        Some(&FieldValue::Decimal(Dec::from_i32(21)))
+    );
+    // 边界：未升级版同样施加 1 层；已有时原版 PowerCmd.Apply 走 ModifyAmount 叠加（Single 只影响显示），共 2 层
+    let edge2 = *state
+        .player
+        .hand
+        .iter()
+        .find(|&&h| state.card(h).unwrap().id == CardId::SeekingEdge)
+        .unwrap();
+    CombatEngine::play_card(&mut state, &content, edge2, None, &mut choices).unwrap();
+    assert_eq!(amt(&state), Some(2));
+}

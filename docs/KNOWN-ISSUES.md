@@ -8,14 +8,6 @@
 
 ---
 
-### 追命之刃 SeekingEdge（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/regent.rs:1459`，`CardId::SeekingEdge` 臂里 `apply_self_power(..., PowerId::SeekingEdgePower, if upg { 5 } else { 1 })`
-- **Rust 值**：未升级施加 1 层 `SeekingEdgePower`，升级后 5 层
-- **原版值**：`SeekingEdge.OnPlay` 固定施加 1 层（`PowerCmd.Apply<SeekingEdgePower>(..., 1m, ...)`），`OnUpgrade` 只把 `ForgeVar` 从 7 加到 11；Rust 的铸造值 7→11 正确
-- **影响判断**：大概率无影响。`SeekingEdgePower` 自身没有任何钩子，`StackType` 为 Single，原版注释写明它只供 SovereignBlade 检查「有没有」（`SovereignBlade` 里 `HasPower<SeekingEdgePower>()` 决定单体还是全体）；Rust 里读它的两处都在 SovereignBlade（`sts2-content/src/cards/colorless_special.rs:2240` 判存在、`:4044` 判 `amount > 0`），也只看有无。差别只体现在层数显示、状态快照和以层数为键的去重上；若有别的效果按 buff 层数通算（本次没发现），才会改变结果
-- **来源**：`tools/check_card_numbers.py` 升级数对检查，2026-11-30 人工复核；见 `docs/NUMBERS-AUDIT-2026-11-30.md`
-
 ### 幽灵种子（官方中文名未核对） GhostSeed（遗物）
 
 - **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs:2471`，`RelicId::GhostSeed` 臂只处理 `HookSlot::AfterRoomEntered`；掩码（生成表）含 `AfterCardEnteredCombat`，但没有对应处理代码
@@ -107,3 +99,12 @@
 - **影响判断**：不确定。当前费用相同（锁步实测 `f03-s015` Patter 两边都是 1，只是 Rust 少一条修正），以下情形会分叉（读码推演，未实测）：升级版打出时某牌本回合被临时降到 1，下回合原版仍为 1、Rust 回到原价；本地费用 2、全局钩子 -1 的牌被 Rust 跳过；之后基础费用被抬高时原版仍封顶 1
 - **来源**：锁步对拍 2026-11-30 C 类复现（`m3-20` 的 `player.hand___.localEnergyModifiers` 包）读码复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` C 类
 - **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），对全部手牌压入 reduceOnly 的绝对修正 1（升级 `SetThisCombat`，否则 `SetThisTurnOrUntilPlayed`），不再按当前费用筛选，也不写覆盖值字段
+
+### 追命之刃 SeekingEdge（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/regent.rs:1459`，`CardId::SeekingEdge` 臂里 `apply_self_power(..., PowerId::SeekingEdgePower, if upg { 5 } else { 1 })`
+- **Rust 值**：未升级施加 1 层 `SeekingEdgePower`，升级后 5 层
+- **原版值**：`SeekingEdge.OnPlay` 固定施加 1 层（`PowerCmd.Apply<SeekingEdgePower>(..., 1m, ...)`），`OnUpgrade` 只把 `ForgeVar` 从 7 加到 11；Rust 的铸造值 7→11 正确
+- **影响判断**：大概率无影响。`SeekingEdgePower` 自身没有任何钩子，`StackType` 为 Single，原版注释写明它只供 SovereignBlade 检查「有没有」（`SovereignBlade` 里 `HasPower<SeekingEdgePower>()` 决定单体还是全体）；Rust 里读它的两处都在 SovereignBlade（`sts2-content/src/cards/colorless_special.rs:2240` 判存在、`:4044` 判 `amount > 0`），也只看有无。差别只体现在层数显示、状态快照和以层数为键的去重上；若有别的效果按 buff 层数通算（本次没发现），才会改变结果
+- **来源**：`tools/check_card_numbers.py` 升级数对检查，2026-11-30 人工复核；见 `docs/NUMBERS-AUDIT-2026-11-30.md`
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），施加层数固定为 1，铸造 7/11 不变。数值审计脚本 `tools/check_card_numbers.py` 对这张牌的输出会随之变化，属预期
