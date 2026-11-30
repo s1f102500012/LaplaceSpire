@@ -1520,3 +1520,50 @@ fn star_cost_hook_skips_cards_without_star_cost() {
         0
     );
 }
+
+// 原版 GhostSeed.AfterCardEnteredCombat：战斗中途进入战斗、本地关键词里没有虚无的基础打击/防御获得虚无
+// （CardCmd.ApplyKeyword → AddKeyword：加入本地与外加集合，并从外部移除集合里去掉）。
+#[test]
+fn ghost_seed_makes_basic_strike_defend_entering_mid_combat_ethereal() {
+    use sts2_kernel::commands::card_pile;
+    use sts2_types::CardPilePosition;
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad, CardId::DefendIronclad, CardId::Bash];
+    let (mut state, pc, _enemy) =
+        build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::GhostSeed], 100);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+
+    let strike = card_pile::add_generated_card_to_combat(
+        &mut state, &content, CardId::StrikeIronclad, PileType::Hand, CardPilePosition::Bottom, 0, Some(pc),
+    )
+    .unwrap();
+    let defend = card_pile::add_generated_card_to_combat(
+        &mut state, &content, CardId::DefendIronclad, PileType::Draw, CardPilePosition::Top, 0, Some(pc),
+    )
+    .unwrap();
+    assert!(state.card(strike).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
+    assert!(state.card(defend).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
+    assert!(state
+        .card(strike)
+        .unwrap()
+        .keywords_added_from_outside
+        .contains(CardKeywords::ETHEREAL));
+
+    // 先被外部去掉虚无的打击再次进入战斗：重新获得
+    let h = card_pile::create_card_in_combat(&mut state, &content, CardId::StrikeIronclad, 0).unwrap();
+    state
+        .card_mut(h)
+        .unwrap()
+        .keywords_removed_from_outside
+        .insert(CardKeywords::ETHEREAL);
+    card_pile::enter_combat(&mut state, &content, h, PileType::Hand, CardPilePosition::Bottom, true)
+        .unwrap();
+    assert!(state.card(h).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
+
+    // 边界：基础但不是打击/防御的 Bash 不受影响
+    let bash = card_pile::add_generated_card_to_combat(
+        &mut state, &content, CardId::Bash, PileType::Hand, CardPilePosition::Bottom, 0, Some(pc),
+    )
+    .unwrap();
+    assert!(!state.card(bash).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
+}

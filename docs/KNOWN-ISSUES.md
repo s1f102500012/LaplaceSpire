@@ -8,14 +8,6 @@
 
 ---
 
-### 幽灵种子（官方中文名未核对） GhostSeed（遗物）
-
-- **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs:2471`，`RelicId::GhostSeed` 臂只处理 `HookSlot::AfterRoomEntered`；掩码（生成表）含 `AfterCardEnteredCombat`，但没有对应处理代码
-- **Rust 值**：只在开战时给手牌、抽牌堆、弃牌堆、消耗堆、打出区里的基础打击 / 防御加虚无；战斗中途进入战斗的牌不处理
-- **原版值**：`GhostSeed.AfterRoomEntered` 处理开战时的全部牌，另外 `GhostSeed.AfterCardEnteredCombat` 让战斗中途进入战斗、本地关键词里没有虚无的基础打击 / 防御获得虚无
-- **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
-- **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
-
 ---
 
 ## 抓取器与内核的接口约定问题
@@ -108,3 +100,12 @@
 - **影响判断**：大概率无影响。`SeekingEdgePower` 自身没有任何钩子，`StackType` 为 Single，原版注释写明它只供 SovereignBlade 检查「有没有」（`SovereignBlade` 里 `HasPower<SeekingEdgePower>()` 决定单体还是全体）；Rust 里读它的两处都在 SovereignBlade（`sts2-content/src/cards/colorless_special.rs:2240` 判存在、`:4044` 判 `amount > 0`），也只看有无。差别只体现在层数显示、状态快照和以层数为键的去重上；若有别的效果按 buff 层数通算（本次没发现），才会改变结果
 - **来源**：`tools/check_card_numbers.py` 升级数对检查，2026-11-30 人工复核；见 `docs/NUMBERS-AUDIT-2026-11-30.md`
 - **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），施加层数固定为 1，铸造 7/11 不变。数值审计脚本 `tools/check_card_numbers.py` 对这张牌的输出会随之变化，属预期
+
+### 幽灵种子（官方中文名未核对） GhostSeed（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs:2471`，`RelicId::GhostSeed` 臂只处理 `HookSlot::AfterRoomEntered`；掩码（生成表）含 `AfterCardEnteredCombat`，但没有对应处理代码
+- **Rust 值**：只在开战时给手牌、抽牌堆、弃牌堆、消耗堆、打出区里的基础打击 / 防御加虚无；战斗中途进入战斗的牌不处理
+- **原版值**：`GhostSeed.AfterRoomEntered` 处理开战时的全部牌，另外 `GhostSeed.AfterCardEnteredCombat` 让战斗中途进入战斗、本地关键词里没有虚无的基础打击 / 防御获得虚无
+- **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
+- **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），GhostSeed 臂补上 `AfterCardEnteredCombat`：本地关键词没有虚无的基础打击/防御照原版 `AddKeyword` 加虚无（本地、外加集合加入，外部移除集合去掉）。开战时的 `AfterRoomEntered` 分支未改
