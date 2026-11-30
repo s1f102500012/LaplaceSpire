@@ -14,7 +14,8 @@
 | `tools/gen_metadata` | 上游的元数据生成工具 |
 | `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、终局回放与指标（`src/outcome.rs`）、策略文件（`src/policy.rs`）、单步入口（`src/step_host.rs`，`step-host`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`）、状态规范化（`src/canonical.rs`，供 `diff-state --canonical`） |
 | `scenarios/` | 示例场景与上游基准战斗转写的合成场景，说明见 `scenarios/README.md` |
-| `corpus/community/` | 社区真实阵容语料（64 场景）与参照表 `reference.json`，说明见其 `README.md`。**参照表待重建**：场景已按新格式重新生成，`reference.json` 是旧语料上的结果，已过时 |
+| `corpus/community/` | 社区真实阵容语料（64 场景）与参照表 `reference.json`（2026-11-30 用第三轮修复后的内核、口径 v2 重建），说明见其 `README.md` |
+| `corpus/restored/` | 恢复出的真实原局第 1 回合根（64 场，62 场有宿主请求）与参照表 `reference.json`（含 C# 老师路线候选），说明见其 `README.md` |
 | `tools/lockstep-host` | 本工程新增：Rust 内核 vs 真游戏锁步对拍宿主（C#，链接上游离线宿主源码），忽略名单 `ignore.txt`，运行脚本 `run.sh`，说明见其 `README.md` |
 | `docs/` | 上游宿主在本机的跑法、数值审计、性能剖析、锁步对拍结果、已知问题 |
 
@@ -56,7 +57,7 @@ target/debug/sts2 solve scenarios/silent-two-enemies.json --nodes 20000
 |---|---|---|
 | `--beam N` | 60 | 束宽 |
 | `--nodes N` | 120000 | 最多展开节点数 |
-| `--dop N` | 1 | 并行度 |
+| `--dop N` | 1 | 并行度（大于 1 时结果不保证逐字可复现，见「可复现与验收」） |
 | `--time-ms N` | 120000 | 时间预算（毫秒） |
 | `--policy F` | 无 | 策略文件，见下 |
 | `--refine-turns N` | 0 | 逐回合重解精修，见下面 bench |
@@ -151,7 +152,48 @@ target/release/sts2 compare target/bench-a.json target/bench-b.json --metric v1
 
 **质量口径**：默认 v2（`--metric v2|v2-literal|v1` 切换），按所选口径的折算终局生命比（胜负按回放结果），净差 = Σ(base 折算 − cand 折算)，**负数为变好**（与旧口径的掉血净值同向），另列两边合计；v2 带小数时显示两位。有一边缺 v2 字段（v2 之前的结果）时退回 v1 并提示；任一边连终局字段都没有时退回旧的掉血口径并以 `!!!` 提示：没打赢的根，上游的 `hpLost` 不统一（有的记全血，有的记 1–2），一律按「损失了开战时的全部当前生命」（`startHp`）计入，净值 = Σ(cand − base)；这个口径对战斗中回过血的根有漏洞（掉血可大于开战生命，「负→胜」会被记成退化）。
 
-**参数一致性**看完整生效策略（结果里的 `policy`；旧格式结果没有，按当前程序的默认策略 + 束宽/节点上限推定并提示）：束宽、节点上限与其它策略键不同都醒目提示，`--exact` 下算不通过；并行度和时间预算不计入（实测 `--dop 1` 与 `--dop 4` 结果逐字相同），时间预算非 0 时另行警告。
+**参数一致性**看完整生效策略（结果里的 `policy`；旧格式结果没有，按当前程序的默认策略 + 束宽/节点上限推定并提示）：束宽、节点上限与其它策略键不同都醒目提示，`--exact` 下算不通过；并行度和时间预算不计入，时间预算非 0 时另行警告；`--exact` 下任一边并行度大于 1 会提示（开了 `useBeamWidthPortfolio` 的醒目提示），见下面「可复现与验收」。
+
+### 可复现与验收
+
+**规则**（在 `docs/KNOWN-ISSUES.md`「生产配置并行度 4 下批跑结果不完全可复现」修掉之前）：凡要求逐字可复现的批跑——`sts2 compare --exact` 的提速验收、建参照表、对拍回归、调试集 / 保留集的前后对比——一律 `--dop 1` 且不限时（`bench` 默认不限时），要提速就用 `--jobs 2` 同时跑两根（结果与逐根相同）。
+
+- 实测：生产配置（`prod.json` / `prod-boss.json`，自适应分级，束宽 96 / 节点 15 万）并行度 1 跑两遍 125 根逐字相同；并行度 4 下两份语料各有 1 根节点数随运行变（差 3–6 个节点）、并与并行度 1 不同，动作与成绩未变；关掉全部加速开关后有一根差到 5.9%。只开自适应分级、同参数（束宽 96 / 节点 15 万）的配置同样出现。原因是并行波次里两处记忆缓存（回合边界推演、选择探针）命中时拿到的值与重新计算不完全相同，缓存里先有谁由线程时序决定。
+- 受影响的配置：开了 `useBeamWidthPortfolio` 的（生产配置、自适应分级、束宽组合）实测受影响；单束宽、节点上限 200 万的自适应分级在样本里没出现，但机制相同，同样不保证。
+- 时间预算非 0 时按墙钟截断，任何并行度都不可复现。
+- 细节与数字见 [`docs/REFERENCE-V2-2026-11-30.md`](docs/REFERENCE-V2-2026-11-30.md) 第 1 节。
+
+### 参照表：重建、遗憾与调试 / 保留划分
+
+两份语料各有一张「已知最好结果」参照表：`corpus/community/reference.json`、`corpus/restored/reference.json`。每根记最好结果的来源配置（`best.sourceLabel`）、v2 默认版与字面版、v1、胜负、终局生命、用药、节点数、动作序列，`candidates` 里是各候选配置的摘要；顶层有内核提交 `kernelCommit`、口径 `metric`、生成日期与命令、各候选配置的参数与汇总 `candidateConfigs`、各来源占的根数 `bestSourceCounts`，以及调试集 / 保留集划分 `split`（按对局批次交替，两份语料批次相同、同一原局落在同一边）。**以后改搜索只在调试集上调，在保留集上验证。**
+
+批跑用 `tools/batch_bench.py`（每个（配置，根）一个 `sts2 bench` 进程、墙钟上限、逐根落盘可续跑、开跑前看内存，并发不超过 2）。恢复语料走宿主请求：`prepare-host` 把 `corpus/restored/host-requests/` 转成带 `actIndex/mapCol/mapRow` 的根文件（根状态导入会还原这三个键；入库的 `roots/` 没有它们，幕序号会当作 0），`isNonFinalAct3Boss` 为 true 的另写 `<名字>.policy.json`，批跑与回放打分时并进策略：
+
+```bash
+python3 -I tools/batch_bench.py prepare-host -o target/ref2/hostroots
+```
+
+```bash
+python3 -I tools/batch_bench.py run --corpus corpus/community/scenarios --out-dir target/ref2/t2/community --jobs 2 --timeout 300 --config 'prod-r0=PROD' --config 'prod-r3=PROD --refine-turns 3'
+```
+
+（`PROD` 展开为 `--policy tools/policy-lab/policies/prod.json --boss-policy tools/policy-lab/policies/prod-boss.json`；恢复语料把 `--corpus …` 换成 `--host-roots target/ref2/hostroots`。全部候选配置的命令见文档。）合并成参照表（`--fresh` 从空表开始并写顶层元数据；`名字=路径` 给来源命名；`--teacher` 把 C# 老师路线回放打分作为候选 `csharp-teacher`，宿主请求的根用 `--teacher-actions hostActions`；`--split batch` 写划分）：
+
+```bash
+python3 -I tools/reference.py merge --fresh --split batch --sts2 target/release/sts2 --scenarios corpus/community/scenarios --work-dir target/ref2/refwork-c -o corpus/community/reference.json prod-r0=target/ref2/t2/community/prod-r0.json prod-r3=target/ref2/t2/community/prod-r3.json
+```
+
+```bash
+python3 -I tools/reference.py merge --fresh --split batch --sts2 target/release/sts2 --scenarios target/ref2/hostroots --teacher corpus/restored/teacher-csharp.json --teacher-actions hostActions --work-dir target/ref2/refwork-r -o corpus/restored/reference.json prod-r0=target/ref2/t2/restored/prod-r0.json
+```
+
+遗憾（`regret` 另列「生命差」= 参照终局生命 − 本次、「用药差」= 本次 − 参照用药瓶数，分清是血的差距还是药的差距）：
+
+```bash
+python3 -I tools/reference.py regret --sts2 target/release/sts2 --reference corpus/community/reference.json target/ref2/t2/community/prod-r3.json
+```
+
+药水定价扫描（把搜索质量与定价分开看，报告不折算的原始结果）：`tools/potion_price_sweep.py gen` 为每根写「开战药水价格 × F」或「药水全禁用」的策略覆盖，交给 `batch_bench.py run --root-policy-dir`；`summary` 出取舍表。策略文件里的 `potionHpThresholdOverrides`（药水 ID → 价格，覆盖内核计价）整体替换，不再按对象逐键合并。
 
 ### diff-state：两份状态按字段比较
 
