@@ -1356,3 +1356,73 @@ fn abundance_offers_three_upgraded_powers_and_adds_the_chosen_one() {
     let h = *state.player.hand.last().unwrap();
     assert_eq!((state.card(h).unwrap().id, state.card(h).unwrap().upgrade_level), (CardId::Loop, 1));
 }
+
+/// 逐张自动出牌时，被打出的牌停在选择上：选完再接着打其余的牌（原版逐张 await CardCmd.AutoPlay）。
+fn drive_all_choices(state: &mut BattleState, mut out: StepOutcome, sources: &mut Vec<String>) -> StepOutcome {
+    while let StepOutcome::NeedsChoice(req) = &out {
+        sources.push(req.source_id.to_string());
+        let pick: Vec<usize> = (0..req.min_count.max(1).min(req.candidates.len())).collect();
+        out = CombatEngine::resume_choice(state, &Sts2Content, &pick).unwrap();
+    }
+    out
+}
+
+#[test]
+fn looped_autoplay_cards_resume_after_nested_choices() {
+    // 灾厄 Catastrophe：从抽牌堆随机自动打出 2 张，两张头槌 Headbutt 各要一次选择
+    let (mut s, _) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::Catastrophe],
+        &[CardId::Headbutt, CardId::Headbutt],
+        &[CardId::StrikeIronclad, CardId::DefendIronclad],
+        &[(MonsterId::FuzzyWurmCrawler, 200)],
+    );
+    let mut src = Vec::new();
+    let out = play_hand_card(&mut s, 0, None, vec![]).unwrap();
+    drive_all_choices(&mut s, out, &mut src);
+    assert_eq!(src, vec!["CARD.HEADBUTT", "CARD.HEADBUTT"], "灾厄");
+    assert!(s.pending.is_none());
+    // 两张头槌都打完落进弃牌堆，没有卡在结算牌堆
+    assert!(s.player.play.is_empty());
+    assert_eq!(s.player.discard.iter().filter(|&&h| s.card(h).unwrap().id == CardId::Headbutt).count(), 2);
+
+    // 愚者 TheFool：从手牌随机自动打出 2 张
+    let (mut s, _) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::TheFool, CardId::Headbutt, CardId::Headbutt],
+        &[],
+        &[CardId::StrikeIronclad, CardId::DefendIronclad],
+        &[(MonsterId::FuzzyWurmCrawler, 200)],
+    );
+    let mut src = Vec::new();
+    let out = play_hand_card(&mut s, 0, None, vec![]).unwrap();
+    drive_all_choices(&mut s, out, &mut src);
+    assert_eq!(src, vec!["CARD.HEADBUTT", "CARD.HEADBUTT"], "愚者");
+
+    // 痛打 BeatDown：从弃牌堆自动打出 3 张攻击牌（这里只有 2 张头槌）
+    let (mut s, _) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::BeatDown],
+        &[],
+        &[CardId::Headbutt, CardId::Headbutt, CardId::DefendIronclad],
+        &[(MonsterId::FuzzyWurmCrawler, 200)],
+    );
+    let mut src = Vec::new();
+    let out = play_hand_card(&mut s, 0, None, vec![]).unwrap();
+    drive_all_choices(&mut s, out, &mut src);
+    assert_eq!(src, vec!["CARD.HEADBUTT", "CARD.HEADBUTT"], "痛打");
+
+    // 合唱 ChoChorus：依次自动打出手牌里的哇/奇牌，两张奇之咏 KiChant 各要一次选择
+    let (mut s, _) = build_battle(
+        CharacterId::Fool,
+        &[CardId::ChoChorus, CardId::KiChant, CardId::KiChant],
+        &[CardId::StrikeIronclad, CardId::DefendIronclad, CardId::StrikeIronclad, CardId::DefendIronclad, CardId::StrikeIronclad, CardId::DefendIronclad],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 200)],
+    );
+    let mut src = Vec::new();
+    let out = play_hand_card(&mut s, 0, None, vec![]).unwrap();
+    drive_all_choices(&mut s, out, &mut src);
+    assert_eq!(src, vec!["CARD.KI_CHANT", "CARD.KI_CHANT"], "合唱");
+    assert!(!s.player.hand.iter().any(|&h| s.card(h).unwrap().id == CardId::KiChant));
+}

@@ -32,6 +32,9 @@ const STEP_THE_HERMIT_SELECT: u8 = 9;
 const STEP_THINKING_AHEAD_SELECT: u8 = 10;
 const STEP_WISH_SELECT: u8 = 11;
 const STEP_ABUNDANCE_SELECT: u8 = 12;
+// 循环自动出牌停在内层选择上后的续行步：基数 + 剩余次数
+const STEP_CATASTROPHE_CONTINUE: u8 = 20;
+const STEP_THE_FOOL_CONTINUE: u8 = 30;
 
 pub const COLORLESS_SPECIAL_IDS: &[CardId] = &[
     CardId::Abundance,
@@ -761,7 +764,8 @@ pub fn on_play(
             ordering::stable_shuffle_cards(state, content, &mut candidates, &mut sel_rng)?;
             *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
 
-            for ch in candidates.into_iter().take(count) {
+            let picked: SmallVec<[CardHandle; 4]> = candidates.into_iter().take(count).collect();
+            for (i, &ch) in picked.iter().enumerate() {
                 if hooks::is_over_or_ending_checked(state, content)? {
                     break;
                 }
@@ -790,6 +794,23 @@ pub fn on_play(
                     continue;
                 }
                 let _ = autoplay::from_cards(state, content, &[ch], explicit_target, false)?;
+                // 原版逐张 await CardCmd.AutoPlay：被打出的牌停在选择上时，选完再打其余的牌。
+                // 剩余的牌已在开头选定，交给 AutoPlayResume 续打（目标照 CardCmd.AutoPlay 在打出时随机取）
+                if let Some(pending) = state.pending.as_mut() {
+                    if i + 1 < picked.len() {
+                        pending.frames.insert(
+                            0,
+                            sts2_kernel::ContinuationFrame::AutoPlayResume {
+                                remaining_cards: picked[i + 1..].iter().copied().collect(),
+                                fixed_target: None,
+                                spend_resources: false,
+                                force_exhaust: None,
+                                move_to_play: true,
+                            },
+                        );
+                    }
+                    break;
+                }
             }
             Ok(CardPlayOutcome::default())
         }
@@ -858,39 +879,7 @@ pub fn on_play(
             )?;
             Ok(CardPlayOutcome::default())
         }
-        CardId::Catastrophe => {
-            let count = if upg { 3 } else { 2 };
-            for _ in 0..count {
-                let mut candidates: SmallVec<[CardHandle; 64]> = SmallVec::new();
-                let draw: SmallVec<[CardHandle; 64]> = SmallVec::from_slice(&state.player.draw);
-                for h in draw {
-                    if !card_pile::card_has_keyword(state, content, h, CardKeywords::UNPLAYABLE)? {
-                        candidates.push(h);
-                    }
-                }
-                let mut sel_rng = *state.run_rngs.get(RunRngType::CombatCardSelection);
-                ordering::stable_shuffle_cards(state, content, &mut candidates, &mut sel_rng)?;
-                let picked = if let Some(&first) = candidates.first() {
-                    Some(first)
-                } else {
-                    let mut fallback: SmallVec<[CardHandle; 64]> =
-                        SmallVec::from_slice(&state.player.draw);
-                    ordering::stable_shuffle_cards(state, content, &mut fallback, &mut sel_rng)?;
-                    fallback.first().copied()
-                };
-                *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
-                let Some(picked_h) = picked else {
-                    continue;
-                };
-                if hooks::is_over_or_ending_checked(state, content)?
-                    || state.player_creature().is_none_or(|c| c.is_dead())
-                {
-                    continue;
-                }
-                let _ = autoplay::from_cards(state, content, &[picked_h], None, false)?;
-            }
-            Ok(CardPlayOutcome::default())
-        }
+        CardId::Catastrophe => catastrophe_autoplay(content, state, if upg { 3 } else { 2 }),
         CardId::Clash => {
             let target = require_target(ctx, "Clash")?;
             let dmg = Dec::from_i32(if upg { 18 } else { 14 });
@@ -2498,29 +2487,7 @@ pub fn on_play(
             )?;
             Ok(CardPlayOutcome::default())
         }
-        CardId::TheFool => {
-            let count = if upg { 3 } else { 2 };
-            for _ in 0..count {
-                let mut candidates: Vec<CardHandle> = Vec::new();
-                let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
-                for h in hand {
-                    if !card_pile::card_has_keyword(state, content, h, CardKeywords::UNPLAYABLE)? {
-                        candidates.push(h);
-                    }
-                }
-                let mut sel_rng = *state.run_rngs.get(RunRngType::CombatCardSelection);
-                ordering::stable_shuffle_cards(state, content, &mut candidates, &mut sel_rng)?;
-                *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
-                if let Some(&picked_h) = candidates.first() {
-                    if !hooks::is_over_or_ending_checked(state, content)?
-                        && state.player_creature().is_some_and(|c| c.is_alive())
-                    {
-                        let _ = autoplay::from_cards(state, content, &[picked_h], None, false)?;
-                    }
-                }
-            }
-            Ok(CardPlayOutcome::default())
-        }
+        CardId::TheFool => the_fool_autoplay(content, state, if upg { 3 } else { 2 }),
         CardId::TheGambit => {
             let blk = Dec::from_i32(if upg { 75 } else { 50 });
             block::gain_block(
@@ -2945,6 +2912,12 @@ pub fn on_play_resume(
             let cands = collect_marked_offer_cards(state, CardTempFlags::DISCOVERY_OFFER);
             finish_offer_choice(content, state, &cands, selected, CardTempFlags::DISCOVERY_OFFER)?;
             Ok(CardPlayOutcome::default())
+        }
+        (CardId::Catastrophe, step) if step > STEP_CATASTROPHE_CONTINUE && step <= STEP_CATASTROPHE_CONTINUE + 3 => {
+            catastrophe_autoplay(content, state, step - STEP_CATASTROPHE_CONTINUE)
+        }
+        (CardId::TheFool, step) if step > STEP_THE_FOOL_CONTINUE && step <= STEP_THE_FOOL_CONTINUE + 3 => {
+            the_fool_autoplay(content, state, step - STEP_THE_FOOL_CONTINUE)
         }
         (CardId::Abundance, STEP_ABUNDANCE_SELECT) => {
             let cands = collect_marked_offer_cards(state, CardTempFlags::DISCOVERY_OFFER);
@@ -3438,6 +3411,82 @@ fn get_card_nullable_int_field(state: &BattleState, card: CardHandle, key: &str)
             FieldValue::Int(i) => Some(*i),
             _ => None,
         })
+}
+
+/// 原版 Catastrophe.OnPlay：每次从抽牌堆（优先可打出的）随机取 1 张 await CardCmd.AutoPlay，
+/// 下一张在上一张（含其中的选择）结算完之后才选。停在选择上时记下剩余次数，选完回到这里。
+fn catastrophe_autoplay(
+    content: &dyn ContentDispatcher,
+    state: &mut BattleState,
+    remaining: u8,
+) -> Result<CardPlayOutcome, KernelError> {
+    for i in 0..remaining {
+        let mut candidates: SmallVec<[CardHandle; 64]> = SmallVec::new();
+        let draw: SmallVec<[CardHandle; 64]> = SmallVec::from_slice(&state.player.draw);
+        for h in draw {
+            if !card_pile::card_has_keyword(state, content, h, CardKeywords::UNPLAYABLE)? {
+                candidates.push(h);
+            }
+        }
+        let mut sel_rng = *state.run_rngs.get(RunRngType::CombatCardSelection);
+        ordering::stable_shuffle_cards(state, content, &mut candidates, &mut sel_rng)?;
+        let picked = if let Some(&first) = candidates.first() {
+            Some(first)
+        } else {
+            let mut fallback: SmallVec<[CardHandle; 64]> = SmallVec::from_slice(&state.player.draw);
+            ordering::stable_shuffle_cards(state, content, &mut fallback, &mut sel_rng)?;
+            fallback.first().copied()
+        };
+        *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
+        let Some(picked_h) = picked else {
+            continue;
+        };
+        if hooks::is_over_or_ending_checked(state, content)?
+            || state.player_creature().is_none_or(|c| c.is_dead())
+        {
+            continue;
+        }
+        let _ = autoplay::from_cards(state, content, &[picked_h], None, false)?;
+        if state.pending.is_some() {
+            return Ok(nested_continue(STEP_CATASTROPHE_CONTINUE, remaining - i - 1));
+        }
+    }
+    Ok(CardPlayOutcome::default())
+}
+
+/// 原版 TheFool.OnPlay：每次从手牌（可打出的）随机取 1 张 await CardCmd.AutoPlay；续行同灾厄。
+fn the_fool_autoplay(
+    content: &dyn ContentDispatcher,
+    state: &mut BattleState,
+    remaining: u8,
+) -> Result<CardPlayOutcome, KernelError> {
+    for i in 0..remaining {
+        let mut candidates: Vec<CardHandle> = Vec::new();
+        let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
+        for h in hand {
+            if !card_pile::card_has_keyword(state, content, h, CardKeywords::UNPLAYABLE)? {
+                candidates.push(h);
+            }
+        }
+        let mut sel_rng = *state.run_rngs.get(RunRngType::CombatCardSelection);
+        ordering::stable_shuffle_cards(state, content, &mut candidates, &mut sel_rng)?;
+        *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
+        if let Some(&picked_h) = candidates.first() {
+            if !hooks::is_over_or_ending_checked(state, content)?
+                && state.player_creature().is_some_and(|c| c.is_alive())
+            {
+                let _ = autoplay::from_cards(state, content, &[picked_h], None, false)?;
+                if state.pending.is_some() {
+                    return Ok(nested_continue(STEP_THE_FOOL_CONTINUE, remaining - i - 1));
+                }
+            }
+        }
+    }
+    Ok(CardPlayOutcome::default())
+}
+
+fn nested_continue(base: u8, left: u8) -> CardPlayOutcome {
+    if left == 0 { CardPlayOutcome::default() } else { CardPlayOutcome::resume_after_nested(base + left) }
 }
 
 fn set_card_int_field(state: &mut BattleState, card: CardHandle, key: &'static str, val: i32) {

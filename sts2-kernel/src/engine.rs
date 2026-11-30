@@ -1174,7 +1174,7 @@ impl CombatEngine {
                             result_pile,
                             result_position: result_pos,
                             resources,
-                            on_play_resume_step: u8::MAX,
+                            on_play_resume_step: nested_resume_step(&play_outcome),
                         },
                     );
                     return Ok(StepOutcome::NeedsChoice(Box::new(pending.request.clone())));
@@ -1556,7 +1556,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
-                            on_play_resume_step: u8::MAX,
+                            on_play_resume_step: nested_resume_step(&outcome),
                         },
                     );
                     Self::prepend_outer_frames(&mut inner, pending.frames);
@@ -2279,6 +2279,70 @@ impl CombatEngine {
                     result_position,
                     resources,
                     on_play_resume_step,
+                } if on_play_resume_step != u8::MAX => {
+                    // 牌效果里的循环自动出牌：内层的选择处理完，回到这张牌的续行步接着打剩下的
+                    let ctx = CardPlayContext {
+                        card,
+                        target,
+                        result_pile,
+                        is_auto_play,
+                        play_index,
+                        play_count,
+                        play_ordinal: state.player.counters.last_started_play_ordinal(),
+                        energy_spent: resources.energy_spent,
+                        energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
+                        stars_spent: resources.stars_spent,
+                        star_value: resources.captured_star_x.unwrap_or(resources.star_value),
+                    };
+                    let outcome =
+                        content.card_on_play_resume_after_select(state, &ctx, &[], on_play_resume_step)?;
+                    if let Some(tid) = outcome.transform_into {
+                        if let Some(c) = state.card_mut(card) {
+                            c.transform_into_after_play = Some(tid);
+                        }
+                    }
+                    let frame = |step: u8| ContinuationFrame::CardPlayResume {
+                        card,
+                        original_owner_creature,
+                        target,
+                        play_index,
+                        play_count,
+                        is_auto_play,
+                        result_pile,
+                        result_position,
+                        resources,
+                        on_play_resume_step: step,
+                    };
+                    if let Some(next_req) = outcome.needs_choice {
+                        let mut p = PendingContinuation {
+                            request: (*next_req).clone(),
+                            frames: smallvec::smallvec![frame(outcome.needs_choice_step)],
+                        };
+                        Self::prepend_outer_frames(&mut p, outer);
+                        state.pending = Some(p);
+                        return Ok(StepOutcome::NeedsChoice(next_req));
+                    }
+                    if let Some(mut inner) = state.pending.take() {
+                        inner.frames.insert(0, frame(nested_resume_step(&outcome)));
+                        Self::prepend_outer_frames(&mut inner, outer);
+                        let req = Box::new(inner.request.clone());
+                        state.pending = Some(inner);
+                        return Ok(StepOutcome::NeedsChoice(req));
+                    }
+                    // 效果做完，照常收尾这次出牌（交给下面 u8::MAX 的分支）
+                    outer.push(frame(u8::MAX));
+                }
+                ContinuationFrame::CardPlayResume {
+                    card,
+                    original_owner_creature,
+                    target,
+                    play_index,
+                    play_count,
+                    is_auto_play,
+                    result_pile,
+                    result_position,
+                    resources,
+                    on_play_resume_step,
                 } if on_play_resume_step == u8::MAX => {
                     let ctx = CardPlayContext {
                         card,
@@ -2868,4 +2932,9 @@ impl CombatEngine {
             }
         }
     }
+}
+
+/// 内层自动出牌留下待选项时，外层出牌帧的续行步：牌给了续行步就用它，否则 u8::MAX（只收尾）。
+fn nested_resume_step(outcome: &crate::content_dispatch::CardPlayOutcome) -> u8 {
+    if outcome.resume_after_nested_step != 0 { outcome.resume_after_nested_step } else { u8::MAX }
 }

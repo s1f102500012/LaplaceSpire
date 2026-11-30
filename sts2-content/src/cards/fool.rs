@@ -561,12 +561,9 @@ pub fn on_play(
                     })
                 })
                 .collect();
-            for ch in to_play {
-                if state.pending.is_some() {
-                    break;
-                }
-                let _ = autoplay::from_cards(state, content, &[ch], None, false)?;
-            }
+            // 原版逐张 await CardCmd.AutoPlay，名单开头就定好；一次交给 from_cards，
+            // 某张停在选择上时剩余的牌记进 AutoPlayResume，选完接着打
+            let _ = autoplay::from_cards(state, content, &to_play, None, false)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::ChoFirm => {
@@ -951,6 +948,7 @@ pub fn on_play(
                     needs_choice: None,
                     needs_choice_step: 0,
                     transform_into: Some(CardId::Sadness),
+                    resume_after_nested_step: 0,
                 });
             }
             Ok(CardPlayOutcome::default())

@@ -464,6 +464,9 @@ pub struct CardPlayOutcome {
     pub needs_choice: Option<Box<ChoiceRequest>>,
     pub needs_choice_step: u8,
     pub transform_into: Option<CardId>,
+    /// 牌效果里自动打出的牌停在选择上（`state.pending` 已被内层设置）时，选完后回到这张牌的哪一步继续；
+    /// 0 表示没有后续（按 u8::MAX 收尾）。供逐张 await CardCmd.AutoPlay 的循环续行。
+    pub resume_after_nested_step: u8,
 }
 
 impl CardPlayOutcome {
@@ -473,7 +476,14 @@ impl CardPlayOutcome {
             needs_choice: Some(req),
             needs_choice_step: step,
             transform_into: None,
+            resume_after_nested_step: 0,
         }
+    }
+
+    /// 内层自动出牌停在选择上，选完后以 `step` 回到本牌继续。
+    #[inline(always)]
+    pub fn resume_after_nested(step: u8) -> Self {
+        Self { resume_after_nested_step: step, ..Self::default() }
     }
 }
 
