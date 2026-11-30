@@ -1605,3 +1605,23 @@ fn energy_cost_hook_skips_unplayable_cards() {
         -1
     );
 }
+
+// 原版 LoopPower.AfterPlayerTurnStart：OrbCmd.Passive(ctx, Orbs[0], null) 不问触发次数钩子，
+// 金镀线缆 GoldPlatedCables 不让 Loop 的额外被动多触发一次。
+#[test]
+fn loop_power_passive_ignores_gold_plated_cables() {
+    let content = Sts2Content;
+    let deck = [CardId::DefendDefect; 5];
+    let (mut state, pc, _enemy) =
+        build_test_battle(CharacterId::Defect, &deck, &[RelicId::GoldPlatedCables], 60);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    // 只留一个冰霜球
+    state.player.orbs.clear();
+    state.invalidate_orb_hooks();
+    orb::channel(&mut state, &content, OrbId::FrostOrb).unwrap();
+    power::apply(&mut state, &content, PowerId::LoopPower, pc, Dec::ONE, Some(pc), None).unwrap();
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    assert_eq!(state.player.turn_number, 2);
+    // 回合开始格挡清零后，Loop 1 层：冰霜被动 1 次 = 2 格挡（修复前金镀线缆让它触发 2 次 = 4）
+    assert_eq!(state.player.block, 2);
+}

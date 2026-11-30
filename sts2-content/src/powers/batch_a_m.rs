@@ -4461,7 +4461,9 @@ fn dispatch_hook_cold(
                     if state.player.orbs.is_empty() {
                         break;
                     }
-                    orb::passive(state, content, 0, None, true)?;
+                    // 原版 OrbCmd.Passive(ctx, Orbs[0], null)：countAffectedByHooks 默认 false，
+                    // 不问 ModifyOrbPassiveTriggerCount（对比 EmotionChip 显式传 true）
+                    orb::passive(state, content, 0, None, false)?;
                 }
             }
             Ok(HookResult::default())
