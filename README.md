@@ -12,7 +12,7 @@
 | `sts2-search` | 战斗搜索（`SearchEngine` / `SearchPolicy`） |
 | `sts2-ffi` | C ABI 与 JSON 接口（库名 `sts2_combat_rs`） |
 | `tools/gen_metadata` | 上游的元数据生成工具 |
-| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`）、状态规范化（`src/canonical.rs`，供 `diff-state --canonical`） |
+| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、单步入口（`src/step_host.rs`，`step-host`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`）、状态规范化（`src/canonical.rs`，供 `diff-state --canonical`） |
 | `scenarios/` | 示例场景与上游基准战斗转写的合成场景，说明见 `scenarios/README.md` |
 | `tools/lockstep-host` | 本工程新增：Rust 内核 vs 真游戏锁步对拍宿主（C#，链接上游离线宿主源码），忽略名单 `ignore.txt`，运行脚本 `run.sh`，说明见其 `README.md` |
 | `docs/` | 上游宿主在本机的跑法、数值审计、性能剖析、锁步对拍结果、已知问题 |
@@ -69,6 +69,14 @@ python3 -c 'import json; s=json.load(open("target/demo-root.json")); json.dump({
 
 请求为 `{"state": <LiveStateJson>, "actions": [...]}`，动作见 `sts2-ffi/src/lib.rs` 的 `OracleActionJson`（`StartCombat`、`PlayCard`、`UsePotion`、`EndTurn`、`ResumeChoice`）。`solve --json` 输出里的 `actions` 可以直接放进请求。响应 `outcome` 为 `Error` / `Unsupported` 时退出码为 1。
 
+### step-host：带宿主静态上下文的单步
+
+```bash
+target/debug/sts2 step-host target/step-request.json
+```
+
+请求是 `step` 的超集，另可带 `actIndex`、`mapCol`、`mapRow`（整数，均可省略）。`LiveStateJson` 没有这三个字段，`step` 导入后它们固定为 0；`step-host` 照求解入口（`sts2-ffi/src/host_wire.rs` 约 1622-1628 行）在导入后写进 `static_ctx`，再执行动作、导出。三个字段都省略时输出与 `step` 相同（单元测试比对）。响应在 `step` 的基础上多两个顶层键：`hostContext`（实际写入的三个值）和 `derived.costs`（hand/draw/discard/exhaust/play 每张牌的实际费用，`"E<能量>/S<星>"`，X 费写 `EX`；能量用 `ordering::resolve_energy_cost`，星用 `ordering::resolve_star_cost`）。锁步对拍器默认用它。
+
 ### bench：语料批跑
 
 ```bash
@@ -111,7 +119,7 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 
 ## 与真游戏对拍
 
-`tools/lockstep-host/` 在普通 .NET 进程里跑真游戏 `sts2.dll` 的战斗（沿用上游离线宿主，纯内存存档，不部署模组、不启动游戏），每个步边界抓真游戏状态、交给 `sts2 step` 推进一步，再与真游戏执行同一动作后的状态逐字段比较。构建、运行、参数与忽略名单维护规则见 [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md)；第一批实测结果（20 场 480 步、50 场 1085 步的差异分类与归因）见 [`docs/LOCKSTEP-2026-11-30.md`](docs/LOCKSTEP-2026-11-30.md)。
+`tools/lockstep-host/` 在普通 .NET 进程里跑真游戏 `sts2.dll` 的战斗（沿用上游离线宿主，纯内存存档，不部署模组、不启动游戏），每个步边界抓真游戏状态、交给 `sts2 step` 推进一步，再与真游戏执行同一动作后的状态逐字段比较。构建、运行、参数与忽略名单维护规则见 [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md)；第一批实测结果（20 场 480 步、50 场 1085 步的差异分类与归因）见 [`docs/LOCKSTEP-2026-11-30.md`](docs/LOCKSTEP-2026-11-30.md)；不每步重新对齐、让 Rust 从自己的状态连走的结果（`--anchor turn|fight`）见 [`docs/LOCKSTEP-FREERUN-2026-11-30.md`](docs/LOCKSTEP-FREERUN-2026-11-30.md)。
 
 ## 场景 JSON
 
@@ -150,4 +158,4 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 - 怪物血量不会按游戏规则随机或按进阶调整，必须在场景里手填。
 - 场景建局时，随机生成牌、药水、变化用的卡池（`card_generation_pools` 等）都是空的；`solve` 默认也不搜索随机出牌（`allow_random_cards` 为 false）。依赖这些卡池的效果在场景建局下不能如实模拟。
 - 遗物只按场景列出的 ID 建立初始实例（层数 1、无私有计数），不能设置遗物计数等中途状态；要从中途状态开始，需要自备 `LiveStateJson`。
-- 与真游戏的逐步对拍只做过一批（种子 4026，50 场），已确认的内核错误见 `docs/KNOWN-ISSUES.md`，其余差异的归类见 `docs/LOCKSTEP-2026-11-30.md`；对拍覆盖之外的机制仍只代表内核自身的模拟。
+- 与真游戏的逐步对拍只做过一批（种子 4026，50 场），已确认的内核错误见 `docs/KNOWN-ISSUES.md`，其余差异的归类见 `docs/LOCKSTEP-2026-11-30.md` 与 `docs/LOCKSTEP-FREERUN-2026-11-30.md`；对拍覆盖之外的机制仍只代表内核自身的模拟。

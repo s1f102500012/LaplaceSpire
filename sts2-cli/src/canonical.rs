@@ -23,6 +23,9 @@
 //! - `removedHandles` 是集合（Rust 只做 contains/push），按引用串排序。
 //! - 已死亡且已脱离战斗的生物（`isDetached` 为 true 且 `currentHp <= 0`）去掉 `monster`：抓取器在怪物
 //!   MoveStateMachine 已清空时不导出它（`InCombatLiveStateCapturer.cs` CaptureCreature），Rust 仍保留。
+//! - 牌的 `localEnergyModifiers` 换成等价的规范形（`canon_energy_modifiers`）：`Free*` 写成同过期时机、amount 0 的 `Set*`；
+//!   相邻、同 kind、非 reduceOnly 的相对修正合并求和，和为 0 的去掉。依据见该函数注释。
+//! - `damageHistory` 按条目内容排序，当多重集比较：Rust 里读它的地方都只计数或查存在（见函数注释），顺序没有战斗含义。
 //! - 解析不到的柄写作 `?card#<柄>` / `?creature#<柄>`，照常参与比较（会显示为差异，不静默吞掉）。
 //!
 //! 不改动的：`nextCreatureId`（游戏真实状态，下一只生物的 CombatId）、`combatId`、其余所有字段。
@@ -180,7 +183,7 @@ pub fn canonicalize(top: &Map<String, Value>) -> Map<String, Value> {
                 out.insert(k.clone(), Value::Array(list));
             }
             "damageHistory" => {
-                let list = v
+                let mut list: Vec<Value> = v
                     .as_array()
                     .into_iter()
                     .flatten()
@@ -198,6 +201,12 @@ pub fn canonicalize(top: &Map<String, Value>) -> Map<String, Value> {
                         Value::Object(o)
                     })
                     .collect();
+                // 多重集：见模块注释与 docs/LOCKSTEP-FREERUN-2026-11-30.md B 类。
+                // Rust 读取方：cards/ironclad.rs:292（查存在）、:304（计数）、relics/batch_a_m.rs:2064（查存在）、
+                // cards/colorless_special.rs:1231 与 cards/regent.rs:577（按条件计数）、state.rs:6003（按回合裁剪）；
+                // 原版 v0.114.0 的追加顺序是先原目标、后 Osty 等转移目标（CreatureCmd.Damage + DamageResults.AllResults），
+                // Rust（commands/damage.rs:684/770/801）先推转移部分。顺序不同但没有读取方依赖顺序。
+                list.sort_by_cached_key(|v| serde_json::to_string(v).unwrap_or_default());
                 out.insert(k.clone(), Value::Array(list));
             }
             kk if CREATURE_LISTS.contains(&kk) => {
@@ -231,6 +240,9 @@ fn canon_card(c: &Map<String, Value>, refs: &Refs) -> Value {
             *x = refs.card(x);
         }
     }
+    if let Some(Value::Array(m)) = o.get_mut("localEnergyModifiers") {
+        *m = canon_energy_modifiers(m);
+    }
     if let Some(Value::Object(pf)) = o.get_mut("privateFields") {
         canon_fields(pf, refs);
     }
@@ -240,6 +252,67 @@ fn canon_card(c: &Map<String, Value>, refs: &Refs) -> Value {
         }
     }
     Value::Object(o)
+}
+
+/// 本地费用修正的规范形。两条规则都只改写法，不改 Rust 求值结果与过期时机：
+/// 1. `FreeThisTurn/FreeUntilPlayed/FreeThisCombat`（amount 0）→ `SetThisTurn/SetUntilPlayed/SetThisCombat`（amount 0）。
+///    Rust 侧这三对 kind 在 `is_absolute`/`clears_after_play`/`clears_at_end_of_turn`（sts2-types/src/ids.rs:225-262）上
+///    取值完全相同，求值 `ordering::resolve_local_energy_cost_card` 对绝对修正只看 amount；原版没有 Free 种类，
+///    `CardModel.SetToFreeThisCombat` 就是 `EnergyCost.SetThisCombat(0)`，抓取器因此只会写 `SetThisCombat`。
+/// 2. 相邻、同 kind、都不是 reduceOnly 的相对修正（`Add*`）合并为一条（求和，和为 0 则去掉）。
+///    这正是 Rust `CardExtension::push_local_energy_modifier`（sts2-kernel/src/state.rs:1099）的合并规则；
+///    原版 `CardEnergyCost.GetWithModifiers` 逐条 `cur + amount`，相邻相对修正满足结合律，
+///    同 kind 意味着同一过期时机（打出/回合末一起清），升级压值 `UpgradeBy` 只动绝对修正。
+/// 两边都过一遍，所以比较的是等价类。
+pub fn canon_energy_modifiers(mods: &[Value]) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::with_capacity(mods.len());
+    for m in mods {
+        let Some(mo) = m.as_object() else {
+            out.push(m.clone());
+            continue;
+        };
+        let mut mo = mo.clone();
+        let kind = mo.get("kind").and_then(Value::as_str).unwrap_or("").to_owned();
+        let amount_zero = mo.get("amount").is_none_or(|a| a.is_null() || a.as_f64() == Some(0.0));
+        let mapped = match kind.as_str() {
+            "FreeThisTurn" if amount_zero => Some("SetThisTurn"),
+            "FreeUntilPlayed" if amount_zero => Some("SetUntilPlayed"),
+            "FreeThisCombat" if amount_zero => Some("SetThisCombat"),
+            _ => None,
+        };
+        if let Some(k) = mapped {
+            mo.insert("kind".to_owned(), Value::String(k.to_owned()));
+            mo.insert("amount".to_owned(), Value::from(0));
+        }
+        let kind = mo.get("kind").and_then(Value::as_str).unwrap_or("").to_owned();
+        let reduce_only = mo.get("isReduceOnly").and_then(Value::as_bool).unwrap_or(false);
+        let relative = kind.starts_with("Add");
+        if relative && !reduce_only {
+            if let Some(last) = out.last_mut().and_then(Value::as_object_mut) {
+                let same = last.get("kind").and_then(Value::as_str) == Some(kind.as_str())
+                    && !last.get("isReduceOnly").and_then(Value::as_bool).unwrap_or(false);
+                let (a, b) = (
+                    last.get("amount").and_then(Value::as_f64),
+                    mo.get("amount").and_then(Value::as_f64),
+                );
+                if let (true, Some(a), Some(b)) = (same, a, b) {
+                    let sum = a + b;
+                    if sum == 0.0 {
+                        out.pop();
+                    } else {
+                        last.insert("amount".to_owned(), num_value(sum));
+                    }
+                    continue;
+                }
+            }
+        }
+        out.push(Value::Object(mo));
+    }
+    out
+}
+
+fn num_value(x: f64) -> Value {
+    if x.fract() == 0.0 && x.abs() < 1e15 { Value::from(x as i64) } else { Value::from(x) }
 }
 
 fn canon_creature(c: &Value, refs: &Refs) -> Value {
@@ -502,6 +575,53 @@ mod tests {
         // 活着的怪物 monster 照比
         a["creatures"][1]["currentHp"] = json!(5);
         b["creatures"][1]["currentHp"] = json!(5);
+        assert!(!diff_values(&canon(&a), &canon(&b)).is_empty());
+    }
+
+    #[test]
+    fn energy_modifiers_free_equals_set_zero_and_adjacent_adds_merge() {
+        let m = |k: &str, a: i64, r: bool| json!({"kind": k, "amount": a, "isReduceOnly": r});
+        // FreeThisCombat ≡ SetThisCombat 0（实测 f05-s013 那种）
+        assert_eq!(canon_energy_modifiers(&[m("FreeThisCombat", 0, false)]), vec![m("SetThisCombat", 0, false)]);
+        // 两条 AddUntilPlayed -1 ≡ 一条 -2（Rust 合并后的写法）
+        assert_eq!(
+            canon_energy_modifiers(&[m("AddUntilPlayed", -1, false), m("AddUntilPlayed", -1, false)]),
+            canon_energy_modifiers(&[m("AddUntilPlayed", -2, false)])
+        );
+        // 和为 0 去掉
+        assert!(canon_energy_modifiers(&[m("AddThisTurn", -1, false), m("AddThisTurn", 1, false)]).is_empty());
+        // 不同 kind、reduceOnly、或中间隔着绝对修正：不合并（顺序与过期时机有含义）
+        assert_eq!(canon_energy_modifiers(&[m("AddThisTurn", -1, false), m("AddUntilPlayed", -1, false)]).len(), 2);
+        assert_eq!(canon_energy_modifiers(&[m("AddThisTurn", -1, true), m("AddThisTurn", -1, false)]).len(), 2);
+        assert_eq!(
+            canon_energy_modifiers(&[m("AddThisTurn", -1, false), m("SetThisTurn", 1, false), m("AddThisTurn", -1, false)]).len(),
+            3
+        );
+        // 绝对修正的 amount 不同仍是差异
+        assert_ne!(canon_energy_modifiers(&[m("SetThisCombat", 1, false)]), canon_energy_modifiers(&[m("FreeThisCombat", 0, false)]));
+        // 规范化挂在牌上
+        let mut a = state(1, 1, false);
+        let mut b = state(1, 1, false);
+        a["cards"][2]["localEnergyModifiers"] = json!([m("FreeThisCombat", 0, false)]);
+        b["cards"][2]["localEnergyModifiers"] = json!([m("SetThisCombat", 0, false)]);
+        assert!(diff_values(&canon(&a), &canon(&b)).is_empty());
+        b["cards"][2]["localEnergyModifiers"] = json!([m("SetThisTurn", 0, false)]);
+        assert!(!diff_values(&canon(&a), &canon(&b)).is_empty());
+    }
+
+    #[test]
+    fn damage_history_is_a_multiset_but_content_still_counts() {
+        let mut a = state(1, 1, false);
+        let e1 = json!({"receiverCreatureHandle": 1, "dealerCreatureHandle": 2, "unblockedDamage": 5});
+        let e2 = json!({"receiverCreatureHandle": 3, "dealerCreatureHandle": 2, "unblockedDamage": 0});
+        a["damageHistory"] = json!([e1.clone(), e2.clone()]);
+        let mut b = state(1, 1, false);
+        b["damageHistory"] = json!([e2.clone(), e1.clone()]);
+        assert!(diff_values(&canon(&a), &canon(&b)).is_empty());
+        // dealer 为空是内容差异，照报
+        let mut e1n = e1.clone();
+        e1n["dealerCreatureHandle"] = Value::Null;
+        b["damageHistory"] = json!([e2, e1n]);
         assert!(!diff_values(&canon(&a), &canon(&b)).is_empty());
     }
 

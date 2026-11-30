@@ -3,6 +3,7 @@ mod canonical;
 mod compare;
 mod diff_state;
 mod scenario;
+mod step_host;
 
 use std::process::ExitCode;
 use sts2_content::Sts2Content;
@@ -17,6 +18,7 @@ const USAGE: &str = "\
   sts2 new <scenario.json> [-o <root.json>]
   sts2 solve <scenario.json|root.json> [--beam N] [--nodes N] [--dop N] [--time-ms N] [--json]
   sts2 step <request.json>
+  sts2 step-host <request.json>
   sts2 bench <路径...> [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
   sts2 compare <base.json> <cand.json> [--exact]
   sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
@@ -24,6 +26,7 @@ const USAGE: &str = "\
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
   step     请求为 {\"state\": <LiveStateJson>, \"actions\": [...]}，输出响应 JSON
+  step-host  同 step，请求可另带 actIndex/mapCol/mapRow 写进静态上下文；响应另带 hostContext 与 derived.costs（各牌实际费用）
   bench    批跑一组场景/根状态；--time-ms 默认 0 = 不限时（sts2 bench --help）
   compare  对比两份 bench 结果（sts2 compare --help）
   diff-state  按字段路径比较两份状态或 step 响应；退出码 0 相同、1 有差异、2 出错（sts2 diff-state --help）
@@ -40,6 +43,7 @@ fn main() -> ExitCode {
         Some("new") => cmd_new(&args[1..]),
         Some("solve") => cmd_solve(&args[1..]),
         Some("step") => cmd_step(&args[1..]),
+        Some("step-host") => step_host::cmd_step_host(&args[1..]),
         Some("bench") => bench::run(&args[1..]),
         Some("compare") => compare::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。

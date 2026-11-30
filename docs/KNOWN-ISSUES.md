@@ -31,3 +31,66 @@
 - **原版值**：`GhostSeed.AfterRoomEntered` 处理开战时的全部牌，另外 `GhostSeed.AfterCardEnteredCombat` 让战斗中途进入战斗、本地关键词里没有虚无的基础打击 / 防御获得虚无
 - **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
 - **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
+
+### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/arrow.rs:9` 的 `gain_arrow_slot` 是唯一的加箭位入口，唯一调用者是 Quiver（`sts2-content/src/cards/fool.rs:1048`）；牌入堆的路径里没有对应逻辑
+- **Rust 值**：非愚者角色（`BaseArrowSlotCount == 0`）牌组里有射击牌时，`player.arrows` 始终为空，之后打出的射击牌没有箭可射
+- **原版值**：`CardPile.AddInternal`（`MegaCrit.Sts2.Core.Entities.Cards/CardPile.cs:106-111`）在战斗进行中，一张带 `CardTag.Shoot` 的牌加入任一战斗牌堆、角色基础箭位为 0 且当前没有箭位时，调用 `ArrowCmd.GainArrowSlot` 补一个 Retrieved 箭位。回合结束弃手牌、Reboot 洗回手牌等逐张入堆都会触发
+- **影响判断**：会改变战斗结果。锁步对拍连走模式实测 3 次实质发散都由它引起：Defect 打 Reboot 后打出 Trick Shot（`f02-s008`）、Regent 结束回合后打出 Blossom Shot（`f09-s015`）、Necrobinder 打出 Scourge 后打出 Foolish Shot（`f10-s014`）；原版射出箭、怪物掉血并获得 ImpaledPower，Rust 都没有。逐步对齐模式看不到，因为每步都把真游戏的箭位导入了
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-20/repro/subst/creatures._.currentHp/f02-s008/`；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
+
+### 压缩 Compact（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/defect.rs:613` 的 `CardId::Compact` 臂，对每张状态牌单独调 `card_cmd::transform`（原位替换）
+- **Rust 值**：手牌 [伤口, 打击, 压缩, …, 伤口] 变成 [燃料, 打击, …, 燃料]，新牌留在各自原位
+- **原版值**：`Compact.OnPlay` 收集全部状态牌后一次调用批量 `CardCmd.Transform(list, null)`（`Compact.cs:46`）。批量版（`CardCmd.cs` 约 406-430 行）逐张取下标后立即移除原牌，后面的牌取到的是移除之后的下标，再按（牌堆、下标）升序插回，所以第二张以后的新牌位置前移
+- **影响判断**：不确定。实测（50 场连走 `f17-s038`，愚者，压缩+）：原版手牌 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, FUEL+, DEFEND_FOOL, …]`，Rust 为 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, DEFEND_FOOL, FUEL+, …]`。牌的集合相同，只是手牌顺序不同；之后按手牌位置取牌的效果与对拍的手牌下标会受影响，这一场后续结局一致
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-50/repro/subst/player.hand___.cardId/f17-s038/`；读码见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
+
+### 星费修正钩子 ModifyStarCost（钩子）
+
+- **Rust 位置**：`sts2-kernel/src/hooks.rs:5571` `modify_star_cost_in_combat_unchecked_active`（以及 `:5603` 的外层）
+- **Rust 值**：没有星费的牌（原始星费 -1）也会交给监听者修改，辉煌围巾（BrilliantScarf，`relics/batch_a_m.rs:1494`）、虚空形态之力把它改成 0
+- **原版值**：`Hook.ModifyStarCost`（`Hook.cs:2117-2122`）在 `originalCost < 0` 时直接返回原值，不调用监听者
+- **影响判断**：大概率无影响。Rust 读 `resolve_star_cost` 的 5 处（`engine.rs:886`、`commands/autoplay.rs:42`、`relics/batch_a_m.rs:919`、`potions/mod.rs:644`、`sts2-search/src/por.rs:290`）都取 `max(0)` 或判断 `> 0`，-1 与 0 结果相同。实测（`f09-s010`，辉煌围巾第 5 张）：手牌 8 张星费 Rust 为 0，原版为 -1，能量费两边都是 0
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30 的实际费用比较，复现包 `target/lockstep/fr-fight-20/repro/subst/player.hand___._实际费用_/f09-s010/`
+
+### 自伤牌的伤害来源 Wither / Toxic / Burn / Decay / Regret（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` 约 520-570 行，这几张牌回合末伤害自己时调 `damage::damage_targets(.., dealer=None, card=Some(card), ..)`
+- **Rust 值**：伤害来源为空，`damageHistory` 里这条的 `dealerCreatureHandle` 为 null
+- **原版值**：这几张牌都调 `CreatureCmd.Damage(ctx, Owner.Creature, DamageVar, this, null)`，该重载（`CreatureCmd.cs:100-102` → `:121`）把来源设为 `cardSource.Owner.Creature`，即玩家自己
+- **影响判断**：不确定。`damageHistory` 里读 dealer 的两处（`cards/colorless_special.rs:1231`、`cards/regent.rs:577`）都要求承伤者是敌人，玩家自伤条目本来不会被选中，所以历史这一层无影响（读码）；伤害结算过程中按来源分发的钩子（如 `AfterDamageGiven(dealer)`）拿到的来源也不同，没有逐个核对。连走对拍里有这一处差异的步：20 场 21 步、50 场 56 步，均未引起实质发散
+- **来源**：锁步对拍 2026-11-30（复现 `target/lockstep/m3-20/repro/damageHistory___.dealerCreatureHandle/f04-s007/`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
+
+### 伤害记录的追加顺序 damageHistory（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/damage.rs`，转移部分先推入结果（`:684` 格挡前转移、`:770` Osty 等承伤），原目标最后推入（`:801`），再统一写进历史（`:804-822`）
+- **Rust 值**：怪物攻击同时打到玩家和 Osty 时，历史里先记 Osty、后记玩家
+- **原版值**：`CreatureCmd.Damage` 按 `DamageResults.AllResults()`（`DamageResults.cs:24-39`）的顺序追加：原目标、blockRedirect、preBlockRedirect、unblockedRedirect，即先记玩家
+- **影响判断**：大概率无影响。Rust 里读 `damage_history` 的地方都只查存在或计数（`cards/ironclad.rs:292/304`、`relics/batch_a_m.rs:2064`、`cards/colorless_special.rs:1231`、`cards/regent.rs:577`、`state.rs:6003`），没有按顺序取值；只有搜索的打包/哈希（`sts2-search/src/packer.rs:3171`）按序序列化。连走对拍里这一类从未引起实质发散，对拍器已把 `damageHistory` 按多重集比较（`sts2-cli/src/canonical.rs`）
+- **来源**：锁步对拍 2026-11-30（`m3-20` 的 `f04-s007`、`f04-s017`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
+
+### 启迪 Enlightenment（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:1030-1041`
+- **Rust 值**：只对 `resolve_energy_cost`（含全局钩子）大于 1 的手牌设覆盖值 1，修正不是 reduceOnly
+- **原版值**：`Enlightenment.OnPlay`（`Enlightenment.cs:16-25`）对全部手牌加 `SetThisTurnOrUntilPlayed(1, reduceOnly: true)`（升级版 `SetThisCombat(1, reduceOnly: true)`），不看当前费用
+- **影响判断**：不确定。当前费用相同（锁步实测 `f03-s015` Patter 两边都是 1，只是 Rust 少一条修正），以下情形会分叉（读码推演，未实测）：升级版打出时某牌本回合被临时降到 1，下回合原版仍为 1、Rust 回到原价；本地费用 2、全局钩子 -1 的牌被 Rust 跳过；之后基础费用被抬高时原版仍封顶 1
+- **来源**：锁步对拍 2026-11-30 C 类复现（`m3-20` 的 `player.hand___.localEnergyModifiers` 包）读码复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` C 类
+
+---
+
+## 抓取器与内核的接口约定问题
+
+两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。
+
+### 出牌序号的编号基准（`first{Wah,Cho,Ki}PlayOrdinalThisTurn`、`semanticHistory.cardBlockGains[].playOrdinal`）
+
+- **抓取器**：按整场战斗、本玩家的 CardPlayStarted 从 1 编号（`upstream/CombatSolver/src/Runtime/InCombatLiveStateCapturer.cs:675-694`、`:739-741`、`:760-766`、`:801`）
+- **Rust**：按本回合编号，`play_ordinal = card_plays_started_this_turn + 1`（`sts2-kernel/src/engine.rs:1129`），回合开始清零（`:2833`、`:2841-2843`）；导入时原样照抄抓取器的值（`snapshot.rs:1292`、`:1424-1428`）
+- **原版**：不用序号，比较 CardPlay 对象引用（`MelodyCmd.cs:48-56` 的 `IsFirstPlayThisTurn`；`UnmovablePower.cs:35-37`）
+- **读取方**：`sts2-content/src/powers/batch_n_z.rs:5830`（SongPath/Cho）、`:6780`（Tune/Ki）、`:6907`（ViolentChord/Wah）作相等比较；`:6855-6867`（Unmovable）按序号排除与去重
+- **影响判断**：会改变战斗结果，但只在「第 2 回合起、本回合已打出首张旋律牌之后、从抓取状态导入」时：整场序号可能与之后某张牌的回合内序号相撞。合成实测（`target/lockstep/fr-a-synth/`，基于真实抓取 `f17-s016` 加一层 ViolentChordPower 5）：`firstWah` 取整场写法的 2 时，再打一张哇（Wah）触发 5 点伤害（恐怖鳗 52→47）；取回合内写法的 1 时不触发（52）。Rust 从开战自己推进、或在回合开始导入时都不会错（连走对拍 70 场实测记账层有差异、实质层从未因此发散）
+- **来源**：连走对拍 2026-11-30；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` A 类

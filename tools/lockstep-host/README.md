@@ -6,11 +6,11 @@
 - **旁路**的流程：
   1. 在步边界抓真游戏状态 S_k（`InCombatLiveStateCapturer.Capture`），并入 `CaptureHostMetadata`。
   2. 把本步动作换成 `OracleActionJson`，柄号从 S_k 里取。
-  3. 用子进程调 `sts2 step`，得到 R_{k+1}。
+  3. 用子进程调 `sts2 step-host`（默认；带本场的 `actIndex/mapCol/mapRow`），得到 R_{k+1}。
   4. 真游戏执行同一动作后，再抓一次 S_{k+1}。
   5. 用 `sts2 diff-state --canonical --json --ignore-file ignore.txt R_{k+1} S_{k+1}` 比较两者。
 
-  Rust 的结果不会写回主线。每一步都从真游戏状态重新出发，所以一处差异不会累积到后面的步。
+  Rust 的结果不会写回主线。默认（`--anchor step`）每一步都从真游戏状态重新出发，一处差异不会累积到后面的步；`--anchor turn|fight` 让 Rust 从自己的状态连走，见下文「连走模式」。
 - **存档安全**：沿用上游宿主的纯内存存档（`GameBootstrap`）。不部署模组，不启动游戏本体。
 
 ## 构建
@@ -75,6 +75,10 @@ tools/lockstep-host/run.sh m0 --upstream-fuzz --fights 1 --seed 4026 --max-turns
 | `--mode capture\|diff` | diff | `capture` 只做抓取、导入与往返；`diff` 做锚定对拍 |
 | `--export-roots DIR` | 无 | 每场第 0 步的 S_0（已并入元数据）存成 `DIR/fNN-<场景>.json` |
 | `--max-repro-per-class N` | 1 | 每类差异最多保存几个复现包 |
+| `--anchor step\|turn\|fight` | step | 用真游戏状态对齐的时机：每步 / 每个玩家回合开始 / 只在开战时 |
+| `--chain replay\|reimport` | replay | 连走时 Rust 怎么继续：`replay` 每步以对齐状态 + 对齐后全部动作一次请求，Rust 在内存里连续推进；`reimport` 以 Rust 上一步导出的状态 + 本步动作请求 |
+| `--step-cmd step-host\|step` | step-host | `step` 是旧入口（act/map 固定为 0、没有实际费用），只用于复核旧数字 |
+| `--save-states DIR` | 无 | 每步的 S_k 另存为 `DIR/fNN-sNNN.json`（取证用） |
 | `--out DIR` | `./lockstep-out` | 产物目录 |
 
 ## 产物（`--out` 目录）
@@ -95,9 +99,27 @@ tools/lockstep-host/run.sh m0 --upstream-fuzz --fights 1 --seed 4026 --max-turns
 target/release/sts2 step target/lockstep/m3-20/repro/<类>/<步>/step-request.json > /tmp/r.json; target/release/sts2 diff-state /tmp/r.json target/lockstep/m3-20/repro/<类>/<步>/s_k1.json --canonical --ignore-file tools/lockstep-host/ignore.txt
 ```
 
+## 连走模式（`--anchor turn|fight`）
+
+- 对齐：`fight` 只在开战时、`turn` 在每个玩家回合的第一步，把当时的真游戏状态 S_k 作为对齐状态。之后 Rust 的「当前状态」R_k 是它自己上一步的输出，动作柄号从 R_k 里取。
+- 动作映射按规范身份：牌 = 手牌下标 + 牌 ID + 升级（真游戏执行用的下标，在 S_k 和 R_k 的同一位置取，两边必须同 ID 同升级）；目标 = combatId；药水 = 槽位 + 药水 ID。映射不上记为「映射」发散，原因计入 `map_fail`，并就地用 S_k 重新对齐后照常走这一步。
+- 每步的差异按路径分三层（`RustLockstepFuzzer.LayerOf`）：
+  - **实质**：生物与玩家的生命、最大生命、格挡、是否脱离；能量、星；各牌堆的内容与顺序（牌 ID、升级）与**实际费用**（`derived.costs` 对真游戏 `EnergyCost.GetWithModifiers(All)` / `GetStarCostWithModifiers()`，只比两边同位置同 ID 的牌，类名 `player.<牌堆>[*].(实际费用)`）；能力 ID 与层数；怪物 `nextMoveId`/`currentStateId`/RNG；药水；充能球种类与容量；随机数各流；结局。
+  - **记账**：`semanticHistory.*`、`damageHistory.*`、`player.counters.first*PlayOrdinalThisTurn`，牌上的费用表示字段（覆盖值、`localEnergyModifiers`、`temporaryFree*`、星费覆盖）、`floorAddedToDeck`、外加/移除关键词、`cloneOfHandle`/`deckCardHandle`。
+  - **未分层**：其余（私有字段、`player.arrows`、充能球原始值等），照常报出。
+- 实质层有差异即记为「实质」发散，下一步重新对齐（`对齐恢复`）；记账层、未分层的差异不触发对齐。跳过的步也会触发下一步重新对齐。
+- 复现包：`--anchor step` 沿用原来的 `repro/<类>/`；连走模式只给实质层和未分层的类存包，放在 `repro/subst/<类>/`、`repro/other/<类>/`，另带 `r_k.json`（Rust 在本步之前的状态）；`step-request.json` 是实际发出的请求（replay 时含对齐状态与对齐后的全部动作），可直接 `sts2 step-host`。
+- 汇总多出：`layers:`（各层有差异的步数、实际费用比较步数）、`anchors:`（对齐次数按原因）、`divergences=… fights_diverged=…`、每场首次发散的步/回合/类、全部发散事件。
+
+```bash
+tools/lockstep-host/run.sh fr-fight-20 --lockstep --fights 20 --seed 4026 --max-turns 30 --sts2 $PWD/target/release/sts2 --ignore-file $PWD/tools/lockstep-host/ignore.txt --anchor fight --out $PWD/target/lockstep/fr-fight-20
+```
+
+结果见 `docs/LOCKSTEP-FREERUN-2026-11-30.md`。
+
 ## 动作与选牌怎么映射
 
-- 出牌：牌柄取 S_k 的 `player.handHandles[手牌下标]`。抓取器按 `pcs.Hand.Cards` 的顺序列手牌，和真游戏执行时用的下标同源；映射后还会核对牌 ID。目标柄按 `combatId` 在 S_k 的 `creatures` 里查。
+- 出牌：牌柄取 R_k（逐步模式下就是 S_k）的 `player.handHandles[手牌下标]`。抓取器按 `pcs.Hand.Cards` 的顺序列手牌，和真游戏执行时用的下标同源；映射后还会核对牌 ID。目标柄按 `combatId` 在 S_k 的 `creatures` 里查。
 - 药水：`potionSlot` 就是槽位下标。自用药水在真游戏里是 `EnqueueManualUse(null)`，由游戏自己落到使用者身上；Rust 则要求显式给出玩家柄。所以只在 Rust 报「requires a player target」时，把目标补成 S_k 里的玩家柄重试一次，计数为 `potion_self_target_filled`。
 - 选牌：Rust 每返回一次 `NeedsChoice`，就拿 HotKernel 选中的牌（牌 ID、升级、同键出现次序）去 Rust 的候选里找下标，并进 `choices` 后把整步重跑。映射不上时跳过，原因记为「选牌未支持」。
 
@@ -111,6 +133,6 @@ target/release/sts2 step target/lockstep/m3-20/repro/<类>/<步>/step-request.js
 
 ## 已知限制
 
-- `act_index/map_col/map_row` 进不了 `sts2 step`，因为 `LiveStateJson` 没有这三个字段，导入时固定为 0。凡是依赖它们的效果都不可比，例如新生成怪物的 RNG 种子。
+- `act_index/map_col/map_row`：`sts2 step` 传不进去（`LiveStateJson` 没有这三个字段，导入时固定为 0）。现在默认改用 `sts2 step-host` 写进静态上下文，20 场逐步对拍里新生成怪物 RNG 的差异（D 类，6 步）消失。`--step-cmd step` 仍是旧行为。
 - 子进程方式每步约 20–60 ms，50 场大约 80 s。
 - 只覆盖上游模糊测试生成的单人场景，只走 HotKernel 选得出来的动作。

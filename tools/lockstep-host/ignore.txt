@@ -14,3 +14,11 @@ player.effectiveMaxEnergy
 # 抓取器把被引用到的都列出；Rust 导出过滤掉 removed_from_state 的牌（sts2-kernel/src/snapshot.rs export_live_state），
 # 两边集合天生不同。引用处已展开成「off:牌ID+升级」或「?card#柄」，仍在原位置参与比较，不会因此漏掉。
 offPileCards
+
+# 三个费用覆盖值只有 Rust 写：抓取器恒写 null（upstream InCombatLiveStateCapturer.cs 551-553 行），原版只用本地修正表达费用。
+# Rust 计费只经 ordering::resolve_local_energy_cost_card（只读 localEnergyModifiers），覆盖值的读者只做回合末清理标记、
+# 升级压值和打包哈希（docs/LOCKSTEP-FREERUN-2026-11-30.md C 类读取点清单）。实际费用由对拍器另行比较
+# （sts2 step-host 的 derived.costs 对真游戏 GetWithModifiers(All)/GetStarCostWithModifiers），连走 20 场实测费用无因此产生的差异。
+**.temporaryCostOverrideThisTurn
+**.temporaryCostOverrideThisTurnOrUntilPlayed
+**.temporaryCostOverrideThisCombat

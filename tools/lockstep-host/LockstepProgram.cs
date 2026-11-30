@@ -10,6 +10,7 @@ internal static class LockstepProgram
           dotnet OfflineSearchHarness.dll --lockstep [--fights N] [--seed S] [--phase all|sweep|synergy|high-risk]
                                           [--max-turns T] [--out DIR] [--sts2 PATH] [--ignore-file PATH]
                                           [--mode capture|diff] [--export-roots DIR] [--max-repro-per-class N]
+                                          [--anchor step|turn|fight] [--chain replay|reimport] [--step-cmd step-host|step] [--save-states DIR]
           dotnet OfflineSearchHarness.dll --upstream-fuzz <上游 --fuzz-combat 的参数...>
 
           --lockstep       真游戏为锚、Rust 内核旁路的锁步对拍（见 tools/lockstep-host/README.md）

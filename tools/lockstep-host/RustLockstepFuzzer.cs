@@ -46,6 +46,10 @@ internal static class RustLockstepFuzzer
         public string Mode = "diff"; // capture | diff
         public string? ExportRootsDir;
         public int MaxReproPerClass = 1;
+        public string Anchor = "step"; // step | turn | fight
+        public string Chain = "replay"; // replay | reimport（连走时 Rust 怎么从自己的状态继续）
+        public string StepCmd = "step-host";
+        public string? SaveStatesDir; // 每步的 S_k 另存为 DIR/fNN-sNNN.json（取证用） // step-host（带 act/map 上下文）| step（旧入口，act/map 固定为 0）
     }
 
     private sealed class Stats
@@ -79,6 +83,39 @@ internal static class RustLockstepFuzzer
         public Dictionary<string, int> ReproSaved = new(StringComparer.Ordinal);
         public int RootsExported;
         public List<string> FightMeta = [];
+
+        // ---- 分层与连走 ----
+        public long StepsSubstDiff;   // 实质层有差异的步
+        public long StepsBookDiff;    // 记账层有差异的步
+        public long StepsOtherDiff;   // 未分层字段有差异的步
+        public Dictionary<string, int> SubstClassSteps = new(StringComparer.Ordinal);
+        public Dictionary<string, int> BookClassSteps = new(StringComparer.Ordinal);
+        public Dictionary<string, int> OtherClassSteps = new(StringComparer.Ordinal);
+        public Dictionary<string, int> Anchors = new(StringComparer.Ordinal); // 对齐原因 → 次数
+        public Dictionary<string, int> MapFailures = new(StringComparer.Ordinal);
+        public long CostCompared;
+        public long CostStepsWithDiff;
+        public List<DivergenceEvent> Divergences = [];
+        public List<FightResult> Fights = [];
+    }
+
+    internal sealed record DivergenceEvent(int Fight, string Tag, int Step, int Turn, int StepsSinceAnchor, string AnchorReason,
+        string Kind, string Entity, List<string> Classes);
+
+    internal sealed class FightResult
+    {
+        public int Fight { get; init; }
+        public string Tag { get; init; } = "";
+        public int Steps { get; set; }
+        public int ComparedSteps { get; set; }
+        public int? FirstDivergenceStep { get; set; }
+        public int? FirstDivergenceTurn { get; set; }
+        public string? FirstDivergenceKind { get; set; }
+        public List<string> FirstDivergenceClasses { get; set; } = [];
+        public int Divergences { get; set; }
+        public int Reanchors { get; set; }
+        public bool OutcomeMatched { get; set; } = true;
+        public string? LiveOutcome { get; set; }
     }
 
     private static void Inc(Dictionary<string, int> d, string k, int by = 1)
@@ -105,11 +142,23 @@ internal static class RustLockstepFuzzer
                 case "--mode": o.Mode = Next(); break;
                 case "--export-roots": o.ExportRootsDir = Path.GetFullPath(Next()); break;
                 case "--max-repro-per-class": o.MaxReproPerClass = Math.Max(0, int.Parse(Next())); break;
+                case "--anchor": o.Anchor = Next().ToLowerInvariant(); break;
+                case "--chain": o.Chain = Next().ToLowerInvariant(); break;
+                case "--step-cmd": o.StepCmd = Next(); break;
+                case "--save-states": o.SaveStatesDir = Path.GetFullPath(Next()); break;
                 default: throw new ArgumentException($"--lockstep 未知选项：{key}");
             }
         }
         if (o.Mode is not ("capture" or "diff"))
             throw new ArgumentException("--mode 只支持 capture|diff");
+        if (o.Anchor is not ("step" or "turn" or "fight"))
+            throw new ArgumentException("--anchor 只支持 step|turn|fight");
+        if (o.Chain is not ("replay" or "reimport"))
+            throw new ArgumentException("--chain 只支持 replay|reimport");
+        if (o.StepCmd is not ("step" or "step-host"))
+            throw new ArgumentException("--step-cmd 只支持 step|step-host");
+        if (o.Mode == "capture" && o.Anchor != "step")
+            throw new ArgumentException("--mode capture 只能配 --anchor step");
         if (o.Sts2.Length == 0)
             throw new ArgumentException("必须用 --sts2 指定 sts2 可执行文件");
         if (!File.Exists(o.Sts2))
@@ -124,7 +173,7 @@ internal static class RustLockstepFuzzer
             Directory.CreateDirectory(o.ExportRootsDir);
 
         Stopwatch sw = Stopwatch.StartNew();
-        Console.WriteLine($"=== --lockstep (mode={o.Mode}, fights={o.Fights}, seed={o.Seed}, phase={o.Phase}, maxTurns={o.MaxTurns}) ===");
+        Console.WriteLine($"=== --lockstep (mode={o.Mode}, anchor={o.Anchor}, chain={o.Chain}, stepCmd={o.StepCmd}, fights={o.Fights}, seed={o.Seed}, phase={o.Phase}, maxTurns={o.MaxTurns}) ===");
         Console.WriteLine($"sts2={o.Sts2} ignore={o.IgnoreFile ?? "(无)"} out={o.OutDir}");
 
         HarnessLog.TraceInit = false;
@@ -150,7 +199,7 @@ internal static class RustLockstepFuzzer
                 RunFight(o, loop, scenarios[f], f, coverage, stats, scratch, legalBuf, choiceOptBuf, work, stepLog);
                 Console.WriteLine(
                     $"[lockstep] {f + 1}/{scenarios.Count} {scenarios[f].Tag} | steps={stats.TotalSteps} compared={stats.Compared} " +
-                    $"outcomeOnly={stats.OutcomeOnlyCompared} withDiff={stats.StepsWithDiff} skipped={stats.Skipped.Values.Sum()} | {sw.Elapsed.TotalSeconds:F1}s");
+                    $"outcomeOnly={stats.OutcomeOnlyCompared} withDiff={stats.StepsWithDiff} subst={stats.StepsSubstDiff} div={stats.Divergences.Count} skipped={stats.Skipped.Values.Sum()} | {sw.Elapsed.TotalSeconds:F1}s");
             }
         }
         finally
@@ -165,6 +214,25 @@ internal static class RustLockstepFuzzer
     // ---------------- 单场 ----------------
 
     private sealed record StepEnv(string SkPath, JsonObject Sk, int InitialMonsterCount);
+
+    /// <summary>宿主静态上下文：sts2 step-host 的 actIndex/mapCol/mapRow。</summary>
+    private sealed record HostCtx(int ActIndex, int MapCol, int MapRow);
+
+    /// <summary>
+    /// 连走链：最近一次对齐时的真游戏状态、对齐后已走过的动作（Rust 柄号，含已解析的 choices）、Rust 当前状态 R_k。
+    /// replay：每步以 AnchorState + Prefix + 本步动作 一次请求，Rust 在内存里连续推进；
+    /// reimport：每步以 RustCur（Rust 上一步导出的状态）+ 本步动作 请求。
+    /// </summary>
+    private sealed class Chain
+    {
+        public required JsonObject AnchorState;
+        public required JsonObject RustCur;
+        public List<JsonObject> Prefix = [];
+        public int AnchorStep;
+        public string AnchorReason = "";
+        public bool NeedReanchor;
+        public int LastTurn;
+    }
 
     private static void RunFight(
         Options o,
@@ -197,6 +265,10 @@ internal static class RustLockstepFuzzer
             stats.FightMeta.Add($"{fightTag} {spec.Tag} actIndex={meta0.ActIndex} mapCol={meta0.MapCol} mapRow={meta0.MapRow} " +
                 $"char={meta0.CharacterId} asc={meta0.Ascension} mode={meta0.GameMode} dominion={meta0.DominionId ?? "-"} " +
                 $"runModels=[{string.Join(",", meta0.RunModelIds)}] weak={meta0.EncounterIsWeak} monsters={meta0.InitialEncounterMonsterCount} floor={meta0.TotalFloor}");
+            HostCtx hctx = new(meta0.ActIndex, meta0.MapCol, meta0.MapRow);
+            FightResult fr = new() { Fight = fightIdx, Tag = spec.Tag };
+            stats.Fights.Add(fr);
+            Chain? chain = null;
 
             HotRootBundle bundle = HotRootBuilder.BuildFromLive(combat);
             CombatHotState hot = bundle.RootState;
@@ -240,6 +312,11 @@ internal static class RustLockstepFuzzer
                 // ---- 旁路 1：抓 S_k，喂 Rust ----
                 StepRecord rec = new(fightIdx, spec.Tag, step, hot.PlayerTurnNumber, chosen.Kind.ToString(), entityId, chosenSpecs.Length);
                 StepEnv? env = TryCaptureState(o, combat, initialMonsterCount, stats, Path.Combine(work, "sk.json"), rec);
+                if (env != null && o.SaveStatesDir != null)
+                {
+                    Directory.CreateDirectory(o.SaveStatesDir);
+                    File.Copy(env.SkPath, Path.Combine(o.SaveStatesDir, $"{stepTag}.json"), overwrite: true);
+                }
                 if (env != null && step == 0 && o.ExportRootsDir != null)
                 {
                     File.Copy(env.SkPath, Path.Combine(o.ExportRootsDir, $"{fightTag}-{Sanitize(spec.Tag)}.json"), overwrite: true);
@@ -248,15 +325,41 @@ internal static class RustLockstepFuzzer
 
                 JsonObject? rustResp = null;
                 JsonObject? actionJson = null;
+                fr.Steps++;
                 if (env != null)
                 {
                     if (o.Mode == "capture")
                     {
-                        RunCaptureModeChecks(o, env, stats, work, rec);
+                        RunCaptureModeChecks(o, hctx, env, stats, work, rec);
                     }
                     else
                     {
-                        actionJson = BuildRustAction(env.Sk, chosen, liveAction, player, out string? whyNot);
+                        string? anchorWhy = chain == null ? "开战"
+                            : chain.NeedReanchor ? "对齐恢复"
+                            : o.Anchor == "step" ? "每步"
+                            : o.Anchor == "turn" && rec.Turn != chain.LastTurn ? "回合开始"
+                            : null;
+                        if (anchorWhy != null)
+                        {
+                            chain = NewChain(env.Sk, step, anchorWhy, stats);
+                            if (anchorWhy == "对齐恢复") fr.Reanchors++;
+                        }
+                        chain!.LastTurn = rec.Turn;
+                        rec.Anchor = anchorWhy;
+                        rec.StepsSinceAnchor = step - chain.AnchorStep;
+                        actionJson = BuildRustAction(env.Sk, chain.RustCur, chosen, liveAction, out string? whyNot, out bool mapFail);
+                        if (actionJson == null && mapFail && anchorWhy == null)
+                        {
+                            // 连走中映射不上：两边牌堆/生物/药水已不一致。记为发散，就地用 S_k 重新对齐后照常走这一步。
+                            Inc(stats.MapFailures, whyNot ?? "?");
+                            RecordDivergence(stats, fr, rec, chain, "映射", [$"(映射) {whyNot}"]);
+                            chain = NewChain(env.Sk, step, "对齐恢复", stats);
+                            fr.Reanchors++;
+                            chain.LastTurn = rec.Turn;
+                            rec.Anchor = "对齐恢复";
+                            rec.StepsSinceAnchor = 0;
+                            actionJson = BuildRustAction(env.Sk, chain.RustCur, chosen, liveAction, out whyNot, out _);
+                        }
                         if (actionJson == null)
                         {
                             rec.Status = "skipped";
@@ -264,7 +367,7 @@ internal static class RustLockstepFuzzer
                         }
                         else
                         {
-                            rustResp = RunRustWithChoices(o, env, actionJson, chosenSpecs, stats, work, rec);
+                            rustResp = RunRustWithChoices(o, hctx, chain, actionJson, chosenSpecs, stats, work, rec);
                         }
                     }
                 }
@@ -288,10 +391,34 @@ internal static class RustLockstepFuzzer
                 coverage.ObserveCombat(combat);
 
                 // ---- 旁路 2：抓 S_{k+1}，与 R_{k+1} 比 ----
+                List<string>? subst = null;
                 if (rustResp != null && env != null && actionJson != null)
-                    CompareStep(o, combat, initialMonsterCount, liveOutcome, env, actionJson, rustResp, stats, work, rec, stepTag);
+                    subst = CompareStep(o, combat, player, initialMonsterCount, liveOutcome, env, chain!, actionJson, rustResp, stats, work, rec, stepTag);
+                if (o.Mode == "diff" && chain != null)
+                {
+                    if (rec.Status is "compared" or "outcomeOnly")
+                        fr.ComparedSteps++;
+                    if (subst == null)
+                    {
+                        // 没比成（跳过）：Rust 这一步的结果不可信，下一步重新对齐。
+                        chain.NeedReanchor = true;
+                    }
+                    else if (subst.Count > 0)
+                    {
+                        RecordDivergence(stats, fr, rec, chain, "实质", subst);
+                        chain.NeedReanchor = true;
+                    }
+                    else if (rustResp?["state"] is JsonObject rk1)
+                    {
+                        chain.Prefix.Add((JsonObject)actionJson!.DeepClone());
+                        chain.RustCur = (JsonObject)rk1.DeepClone();
+                    }
+                }
 
                 rec.LiveOutcome = liveOutcome.ToString();
+                fr.LiveOutcome = rec.LiveOutcome;
+                if (rec.Classes.Any(static c => c.StartsWith("(结局)", StringComparison.Ordinal)) && liveOutcome != HotCombatOutcome.Ongoing)
+                    fr.OutcomeMatched = false;
                 if (rec.Status == "pending")
                 {
                     rec.Status = "skipped";
@@ -352,6 +479,31 @@ internal static class RustLockstepFuzzer
         public int Diffs { get; set; }
         public int Ignored { get; set; }
         public List<string> Classes { get; } = [];
+        public string? Anchor { get; set; }
+        public int StepsSinceAnchor { get; set; }
+        public List<string> SubstClasses { get; } = [];
+        public List<string> BookClasses { get; } = [];
+        public List<string> OtherClasses { get; } = [];
+        public List<string> CostDetails { get; } = [];
+    }
+
+    private static Chain NewChain(JsonObject sk, int step, string why, Stats stats)
+    {
+        Inc(stats.Anchors, why);
+        return new Chain { AnchorState = sk, RustCur = sk, AnchorStep = step, AnchorReason = why };
+    }
+
+    private static void RecordDivergence(Stats stats, FightResult fr, StepRecord rec, Chain chain, string kind, List<string> classes)
+    {
+        stats.Divergences.Add(new DivergenceEvent(rec.Fight, rec.Tag, rec.Step, rec.Turn, rec.Step - chain.AnchorStep, chain.AnchorReason, kind, rec.Entity, classes));
+        fr.Divergences++;
+        if (fr.FirstDivergenceStep == null)
+        {
+            fr.FirstDivergenceStep = rec.Step;
+            fr.FirstDivergenceTurn = rec.Turn;
+            fr.FirstDivergenceKind = kind;
+            fr.FirstDivergenceClasses = classes;
+        }
     }
 
     // ---------------- 抓取 ----------------
@@ -426,10 +578,10 @@ internal static class RustLockstepFuzzer
 
     // ---------------- M1：只抓取 + 导入 + 往返 ----------------
 
-    private static void RunCaptureModeChecks(Options o, StepEnv env, Stats stats, string work, StepRecord rec)
+    private static void RunCaptureModeChecks(Options o, HostCtx hctx, StepEnv env, Stats stats, string work, StepRecord rec)
     {
         JsonObject req = new() { ["state"] = env.Sk.DeepClone(), ["actions"] = new JsonArray() };
-        JsonObject? resp = CallStep(o, req, Path.Combine(work, "req.json"), Path.Combine(work, "resp.json"), stats);
+        JsonObject? resp = CallStep(o, hctx, req, Path.Combine(work, "req.json"), Path.Combine(work, "resp.json"), stats);
         string outcome = resp?["outcome"]?.GetValue<string>() ?? "NoResponse";
         rec.RustOutcome = outcome;
         rec.Status = "capture";
@@ -459,12 +611,15 @@ internal static class RustLockstepFuzzer
     // ---------------- M2：动作映射 ----------------
 
     /// <summary>
-    /// 本步动作 → OracleActionJson。牌柄取自 S_k 的 player.handHandles[手牌下标]（抓取器按 pcs.Hand.Cards 顺序列出，
-    /// 与 BindToLiveAction 用的下标同源）；目标柄按 combatId 在 S_k 的 creatures 里查。
+    /// 本步动作 → OracleActionJson，柄号取自 Rust 当前状态 <paramref name="rc"/>（锚定步里 rc 就是 S_k）。
+    /// 按规范身份映射：牌 = 手牌位置 + 牌 ID + 升级（真游戏执行用的下标，在 S_k 与 rc 的 handHandles 同位置取）；
+    /// 目标 = combatId；药水 = 槽位 + 药水 ID。S_k 自身与真游戏不符时 mapFail=false（抓取问题，跳过）；
+    /// S_k 与 rc 不符时 mapFail=true（连走已发散）。
     /// </summary>
-    private static JsonObject? BuildRustAction(JsonObject sk, HotAction chosen, RealCombatAction live, Player player, out string? whyNot)
+    private static JsonObject? BuildRustAction(JsonObject sk, JsonObject rc, HotAction chosen, RealCombatAction live, out string? whyNot, out bool mapFail)
     {
         whyNot = null;
+        mapFail = false;
         int? targetHandle = null;
         if (live.Target is { } target)
         {
@@ -473,17 +628,11 @@ internal static class RustLockstepFuzzer
                 whyNot = "目标无 CombatId";
                 return null;
             }
-            foreach (JsonNode? c in sk["creatures"]!.AsArray())
-            {
-                if (c?["combatId"] is JsonNode n && n.GetValue<uint>() == cid)
-                {
-                    targetHandle = c["handle"]!.GetValue<int>();
-                    break;
-                }
-            }
+            targetHandle = FindCreatureHandle(rc, cid);
             if (targetHandle == null)
             {
-                whyNot = "S_k 中找不到目标生物";
+                mapFail = FindCreatureHandle(sk, cid) != null;
+                whyNot = mapFail ? "Rust 状态中找不到目标生物" : "S_k 中找不到目标生物";
                 return null;
             }
         }
@@ -494,26 +643,40 @@ internal static class RustLockstepFuzzer
                 return new JsonObject { ["kind"] = "EndTurn" };
             case RealCombatActionKind.UsePotion:
             {
-                JsonObject a = new() { ["kind"] = "UsePotion", ["potionSlot"] = (int)chosen.SlotOrHandIdx };
+                int slot = chosen.SlotOrHandIdx;
+                string? skP = PotionAt(sk, slot), rcP = PotionAt(rc, slot);
+                if (skP != rcP)
+                {
+                    mapFail = true;
+                    whyNot = "药水槽不一致";
+                    return null;
+                }
+                JsonObject a = new() { ["kind"] = "UsePotion", ["potionSlot"] = slot };
                 if (targetHandle != null) a["targetHandle"] = targetHandle;
                 return a;
             }
             case RealCombatActionKind.PlayCard:
             {
-                JsonArray hand = sk["player"]!["handHandles"]!.AsArray();
                 int idx = chosen.SlotOrHandIdx;
-                if (idx >= hand.Count)
+                (string Id, int Upg)? skCard = HandCardAt(sk, idx);
+                if (skCard == null)
                 {
                     whyNot = "S_k 手牌数不足";
                     return null;
                 }
-                int h = hand[idx]!.GetValue<int>();
-                string? capturedId = sk["cards"]!.AsArray().FirstOrDefault(c => c!["handle"]!.GetValue<int>() == h)?["cardId"]?.GetValue<string>();
-                if (capturedId != live.Card!.Id.ToString())
+                if (skCard.Value.Id != live.Card!.Id.ToString())
                 {
                     whyNot = "S_k 手牌与真游戏手牌不一致";
                     return null;
                 }
+                (string Id, int Upg)? rcCard = HandCardAt(rc, idx);
+                if (rcCard == null || rcCard.Value != skCard.Value)
+                {
+                    mapFail = true;
+                    whyNot = rcCard == null ? "Rust 手牌数不足" : "Rust 手牌同位置的牌不同";
+                    return null;
+                }
+                int h = rc["player"]!["handHandles"]!.AsArray()[idx]!.GetValue<int>();
                 JsonObject a = new() { ["kind"] = "PlayCard", ["cardHandle"] = h };
                 if (targetHandle != null) a["targetHandle"] = targetHandle;
                 return a;
@@ -523,13 +686,43 @@ internal static class RustLockstepFuzzer
         return null;
     }
 
+    private static int? FindCreatureHandle(JsonObject st, uint cid)
+    {
+        foreach (JsonNode? c in st["creatures"]!.AsArray())
+        {
+            if (c?["combatId"] is JsonNode n && n.GetValue<uint>() == cid)
+                return c["handle"]!.GetValue<int>();
+        }
+        return null;
+    }
+
+    private static string? PotionAt(JsonObject st, int slot)
+    {
+        JsonArray? slots = st["player"]?["potionSlots"]?.AsArray();
+        return slots != null && slot < slots.Count ? slots[slot]?.ToJsonString() : null;
+    }
+
+    private static (string Id, int Upg)? HandCardAt(JsonObject st, int idx)
+    {
+        JsonArray hand = st["player"]!["handHandles"]!.AsArray();
+        if (idx >= hand.Count)
+            return null;
+        int h = hand[idx]!.GetValue<int>();
+        JsonNode? c = st["cards"]!.AsArray().FirstOrDefault(c => c!["handle"]!.GetValue<int>() == h);
+        if (c == null)
+            return null;
+        return (c["cardId"]!.GetValue<string>(), c["upgradeLevel"]!.GetValue<int>());
+    }
+
     /// <summary>
     /// 调 Rust step。没有选牌的步直接一次调用。HotKernel 给出了选牌（chosenSpecs）的步：逐窗口试——
     /// 每次 Rust 回 NeedsChoice，就按 HotKernel 选牌的（牌 ID、升级、同键出现次序）在 Rust 候选里找下标，
     /// 并入 choices 重跑整步；映射不上的记为跳过「选牌未支持」。
     /// </summary>
-    private static JsonObject? RunRustWithChoices(Options o, StepEnv env, JsonObject action, RecordedFuzzChoice[] specs, Stats stats, string work, StepRecord rec)
+    private static JsonObject? RunRustWithChoices(Options o, HostCtx hctx, Chain chain, JsonObject action, RecordedFuzzChoice[] specs, Stats stats, string work, StepRecord rec)
     {
+        bool replay = o.Chain == "replay";
+        JsonObject baseState = replay ? chain.AnchorState : chain.RustCur;
         List<List<int>> windows = [];
         int cursor = 0;
         for (int attempt = 0; attempt < 12; attempt++)
@@ -542,8 +735,12 @@ internal static class RustLockstepFuzzer
                     ch.Add(new JsonArray(w.Select(static i => (JsonNode?)JsonValue.Create(i)).ToArray()));
                 a["choices"] = ch;
             }
-            JsonObject req = new() { ["state"] = env.Sk.DeepClone(), ["actions"] = new JsonArray(a) };
-            JsonObject? resp = CallStep(o, req, Path.Combine(work, "req.json"), Path.Combine(work, "rk1.json"), stats);
+            JsonArray acts = [];
+            if (replay)
+                foreach (JsonObject p in chain.Prefix) acts.Add(p.DeepClone());
+            acts.Add(a);
+            JsonObject req = new() { ["state"] = baseState.DeepClone(), ["actions"] = acts };
+            JsonObject? resp = CallStep(o, hctx, req, Path.Combine(work, "req.json"), Path.Combine(work, "rk1.json"), stats);
             string outcome = resp?["outcome"]?.GetValue<string>() ?? "NoResponse";
             rec.RustOutcome = outcome;
             if (outcome is "Error" or "Unsupported" or "NoResponse")
@@ -555,7 +752,7 @@ internal static class RustLockstepFuzzer
                 if (msg.Contains("requires a player target", StringComparison.Ordinal)
                     && action["kind"]?.GetValue<string>() == "UsePotion" && action["targetHandle"] is null)
                 {
-                    JsonNode? pl = env.Sk["creatures"]!.AsArray().FirstOrDefault(c => c?["isPlayer"]?.GetValue<bool>() == true);
+                    JsonNode? pl = chain.RustCur["creatures"]!.AsArray().FirstOrDefault(c => c?["isPlayer"]?.GetValue<bool>() == true);
                     if (pl != null)
                     {
                         action["targetHandle"] = pl["handle"]!.GetValue<int>();
@@ -648,12 +845,17 @@ internal static class RustLockstepFuzzer
 
     // ---------------- M2：比较 ----------------
 
-    private static void CompareStep(
+    /// <summary>
+    /// 比较 R_{k+1} 与 S_{k+1}，按层统计。返回实质层差异类（未比成返回 null）。
+    /// </summary>
+    private static List<string>? CompareStep(
         Options o,
         CombatState combat,
+        Player player,
         int initialMonsterCount,
         HotCombatOutcome liveOutcome,
         StepEnv env,
+        Chain chain,
         JsonObject action,
         JsonObject rustResp,
         Stats stats,
@@ -675,13 +877,17 @@ internal static class RustLockstepFuzzer
             {
                 string cls = $"(结局) live={liveOutcome} rust={rOutcome}/{won?.ToString() ?? "-"}";
                 stats.StepsWithDiff++;
+                stats.StepsSubstDiff++;
                 Inc(stats.DiffClasses, cls);
                 Inc(stats.DiffClassSteps, cls);
+                Inc(stats.SubstClassSteps, cls);
                 rec.Classes.Add(cls);
+                rec.SubstClasses.Add(cls);
                 rec.Diffs = 1;
-                SaveRepro(o, stats, cls, stepTag, env, action, rPath, null, null, rec);
+                SaveRepro(o, stats, "subst/" + cls, stepTag, env, chain, action, rPath, null, null, rec);
+                return [cls];
             }
-            return;
+            return [];
         }
 
         JsonObject? sk1 = TryCaptureJson(combat, initialMonsterCount, stats, out string? fail);
@@ -689,7 +895,7 @@ internal static class RustLockstepFuzzer
         {
             rec.Status = "skipped";
             rec.Reason = $"S_k+1 抓取失败:{fail}";
-            return;
+            return null;
         }
         string sk1Path = Path.Combine(work, "sk1.json");
         File.WriteAllText(sk1Path, sk1.ToJsonString());
@@ -711,7 +917,7 @@ internal static class RustLockstepFuzzer
             rec.Status = "skipped";
             rec.Reason = "diff-state 调用失败";
             stats.Compared--;
-            return;
+            return null;
         }
         rec.Ignored = d.Ignored;
         diffCount += d.Diffs.Count;
@@ -722,33 +928,144 @@ internal static class RustLockstepFuzzer
             if (!classes.Contains(cls))
                 classes.Add(cls);
         }
+
+        // 实际费用：Rust 侧取 step-host 的 derived.costs，真游戏侧现算 GetWithModifiers(All) / GetStarCostWithModifiers()。
+        // 只比两边同位置牌 ID 相同的牌（牌不同已由牌堆差异报出）。
+        if (rustResp["derived"]?["costs"] is JsonObject rcosts)
+        {
+            stats.CostCompared++;
+            List<string> costCls = CompareCosts(player, rcosts, rustResp["state"] as JsonObject, rec.CostDetails);
+            if (costCls.Count > 0)
+                stats.CostStepsWithDiff++;
+            foreach (string cls in costCls)
+            {
+                Inc(stats.DiffClasses, cls);
+                diffCount++;
+                if (!classes.Contains(cls))
+                    classes.Add(cls);
+            }
+        }
+
         foreach (string cls in classes)
         {
             Inc(stats.DiffClassSteps, cls);
             rec.Classes.Add(cls);
+            switch (LayerOf(cls))
+            {
+                case Layer.Subst: rec.SubstClasses.Add(cls); Inc(stats.SubstClassSteps, cls); break;
+                case Layer.Book: rec.BookClasses.Add(cls); Inc(stats.BookClassSteps, cls); break;
+                default: rec.OtherClasses.Add(cls); Inc(stats.OtherClassSteps, cls); break;
+            }
         }
         rec.Diffs = diffCount;
+        if (rec.SubstClasses.Count > 0) stats.StepsSubstDiff++;
+        if (rec.BookClasses.Count > 0) stats.StepsBookDiff++;
+        if (rec.OtherClasses.Count > 0) stats.StepsOtherDiff++;
         if (diffCount > 0)
         {
             stats.StepsWithDiff++;
             foreach (string cls in classes)
-                SaveRepro(o, stats, cls, stepTag, env, action, rPath, sk1Path, d.RawJson, rec);
+            {
+                // 锚定模式沿用旧的复现包目录；连走模式只为实质层与未分层的差异存包（记账层每步都有，存了也没信息量）。
+                Layer layer = LayerOf(cls);
+                if (o.Anchor == "step")
+                    SaveRepro(o, stats, cls, stepTag, env, chain, action, rPath, sk1Path, d.RawJson, rec);
+                else if (layer == Layer.Subst)
+                    SaveRepro(o, stats, "subst/" + cls, stepTag, env, chain, action, rPath, sk1Path, d.RawJson, rec);
+                else if (layer == Layer.Other)
+                    SaveRepro(o, stats, "other/" + cls, stepTag, env, chain, action, rPath, sk1Path, d.RawJson, rec);
+            }
         }
+        return rec.SubstClasses.ToList();
     }
 
-    private static void SaveRepro(Options o, Stats stats, string cls, string stepTag, StepEnv env, JsonObject action,
+    private static readonly (string Name, Func<PlayerCombatState, CardPile> Pile)[] CostPiles =
+    [
+        ("hand", static p => p.Hand), ("draw", static p => p.DrawPile), ("discard", static p => p.DiscardPile),
+        ("exhaust", static p => p.ExhaustPile), ("play", static p => p.PlayPile),
+    ];
+
+    private static string LiveCost(CardModel c)
+    {
+        string e = c.EnergyCost.CostsX ? "EX" : $"E{c.EnergyCost.GetWithModifiers(CostModifiers.All)}";
+        return $"{e}/S{c.GetStarCostWithModifiers()}";
+    }
+
+    private static List<string> CompareCosts(Player player, JsonObject rcosts, JsonObject? rState, List<string> details)
+    {
+        List<string> outCls = [];
+        PlayerCombatState pcs = player.PlayerCombatState!;
+        foreach ((string name, Func<PlayerCombatState, CardPile> pileOf) in CostPiles)
+        {
+            IReadOnlyList<CardModel> live = pileOf(pcs).Cards;
+            JsonArray? rc = rcosts[name] as JsonArray;
+            JsonArray? rh = rState?["player"]?[$"{name}Handles"] as JsonArray;
+            if (rc == null || rh == null)
+                continue;
+            int n = Math.Min(live.Count, Math.Min(rc.Count, rh.Count));
+            for (int i = 0; i < n; i++)
+            {
+                int h = rh[i]!.GetValue<int>();
+                string? rid = rState!["cards"]!.AsArray().FirstOrDefault(c => c!["handle"]!.GetValue<int>() == h)?["cardId"]?.GetValue<string>();
+                if (rid != live[i].Id.ToString())
+                    continue;
+                string lc = LiveCost(live[i]);
+                if (rc[i]!.GetValue<string>() != lc)
+                {
+                    details.Add($"{name}[{i}] {rid}+{live[i].CurrentUpgradeLevel} rust={rc[i]!.GetValue<string>()} live={lc}");
+                    string cls = $"player.{name}[*].(实际费用)";
+                    if (!outCls.Contains(cls))
+                        outCls.Add(cls);
+                }
+            }
+        }
+        return outCls;
+    }
+
+    // ---------------- 分层 ----------------
+
+    internal enum Layer { Subst, Book, Other }
+
+    private static readonly Regex SubstRe = new(
+        @"^(\(结局\).*" +
+        @"|creatures\.(\*|player)(\.(currentHp|maxHp|block|isDetached))?" +
+        @"|creatures\.(\*|player)\.powers(\[\*\](\.(powerId|amount))?)?" +
+        @"|creatures\.\*\.monster(\.(nextMoveId|currentStateId|rng(\..*)?))?" +
+        @"|player\.(currentHp|maxHp|block|energy|stars|maxEnergy)" +
+        @"|player\.potionSlots(\[\*\])?" +
+        @"|player\.orbs(\[\*\](\.orbId)?)?|player\.orbCapacity" +
+        @"|player\.(hand|draw|discard|exhaust|play|deck)(\[\*\](\.(cardId|upgradeLevel|\(实际费用\)))?)?" +
+        @"|(rngStreams|runRngs|playerRngs)(\..*)?|outcome|won)$",
+        RegexOptions.Compiled);
+
+    private static readonly Regex BookRe = new(
+        @"^(semanticHistory(\..*)?|damageHistory(\[\*\].*)?" +
+        @"|player\.counters\.first\w*PlayOrdinalThisTurn" +
+        @"|player\.(hand|draw|discard|exhaust|play|deck)\[\*\]\.(temporaryCostOverride\w*|localEnergyModifiers(\[\*\].*)?|temporaryFree\w*|temporaryStarCostOverrideThisTurn" +
+        @"|floorAddedToDeck|keywordsAddedFromOutside(\[\*\])?|keywordsRemovedFromOutside(\[\*\])?|cloneOfHandle|deckCardHandle))$",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// 实质层：生命/最大生命/格挡、能量/星、牌堆内容与顺序（牌 ID、升级、实际费用）、能力及层数、怪物下一招与 RNG、
+    /// 药水、充能球、随机数各流、结局。记账层：A/B/C 及同类历史/序号/费用表示字段。其余为未分层，单独报。
+    /// </summary>
+    internal static Layer LayerOf(string cls)
+        => SubstRe.IsMatch(cls) ? Layer.Subst : BookRe.IsMatch(cls) ? Layer.Book : Layer.Other;
+
+    private static void SaveRepro(Options o, Stats stats, string cls, string stepTag, StepEnv env, Chain chain, JsonObject action,
         string rPath, string? sk1Path, string? diffJson, StepRecord rec)
     {
         stats.ReproSaved.TryGetValue(cls, out int n);
         if (n >= o.MaxReproPerClass)
             return;
         stats.ReproSaved[cls] = n + 1;
-        string dir = Path.Combine(o.OutDir, "repro", Sanitize(cls), stepTag);
+        string dir = Path.Combine(o.OutDir, "repro", string.Join("/", cls.Split('/').Select(Sanitize)), stepTag);
         Directory.CreateDirectory(dir);
         File.Copy(env.SkPath, Path.Combine(dir, "s_k.json"), true);
         File.WriteAllText(Path.Combine(dir, "action.json"), action.ToJsonString(Pretty));
-        JsonObject req = new() { ["state"] = env.Sk.DeepClone(), ["actions"] = new JsonArray(action.DeepClone()) };
-        File.WriteAllText(Path.Combine(dir, "step-request.json"), req.ToJsonString());
+        // 实际发给 Rust 的请求（work/req.json 是最后一次调用，即本步）；连走时它含对齐状态与对齐后的全部动作。
+        File.Copy(Path.Combine(Path.GetDirectoryName(rPath)!, "req.json"), Path.Combine(dir, "step-request.json"), true);
+        File.WriteAllText(Path.Combine(dir, "r_k.json"), chain.RustCur.ToJsonString());
         File.Copy(rPath, Path.Combine(dir, "r_k1.json"), true);
         if (sk1Path != null)
             File.Copy(sk1Path, Path.Combine(dir, "s_k1.json"), true);
@@ -759,10 +1076,16 @@ internal static class RustLockstepFuzzer
 
     // ---------------- 子进程 ----------------
 
-    private static JsonObject? CallStep(Options o, JsonObject req, string reqPath, string respPath, Stats stats)
+    private static JsonObject? CallStep(Options o, HostCtx hctx, JsonObject req, string reqPath, string respPath, Stats stats)
     {
+        if (o.StepCmd == "step-host")
+        {
+            req["actIndex"] = hctx.ActIndex;
+            req["mapCol"] = hctx.MapCol;
+            req["mapRow"] = hctx.MapRow;
+        }
         File.WriteAllText(reqPath, req.ToJsonString());
-        (int rc, string stdout, string stderr) = Exec(o.Sts2, ["step", reqPath], stats);
+        (int rc, string stdout, string stderr) = Exec(o.Sts2, [o.StepCmd, reqPath], stats);
         if (stdout.Length == 0)
         {
             File.WriteAllText(respPath, "{}");
@@ -845,7 +1168,7 @@ internal static class RustLockstepFuzzer
         StringBuilder sb = new();
         sb.AppendLine();
         sb.AppendLine("=== --lockstep SUMMARY ===");
-        sb.AppendLine($"mode={o.Mode} fights_run={s.FightsRun} fights_ended_early={s.FightsEndedEarly} total_steps={s.TotalSteps} elapsed={elapsed.TotalSeconds:F1}s rust_calls={s.RustCalls} rust_ms={s.RustMs:F0}");
+        sb.AppendLine($"mode={o.Mode} anchor={o.Anchor} chain={o.Chain} step_cmd={o.StepCmd} fights_run={s.FightsRun} fights_ended_early={s.FightsEndedEarly} total_steps={s.TotalSteps} elapsed={elapsed.TotalSeconds:F1}s rust_calls={s.RustCalls} rust_ms={s.RustMs:F0}");
         sb.AppendLine($"steps_by_kind: {string.Join(", ", Top(s.StepsByKind).Select(static kv => $"{kv.Key}={kv.Value}"))}");
         sb.AppendLine($"capture_ok={s.CaptureOk} capture_fail={s.CaptureFail}");
         foreach (var kv in Top(s.CaptureFailByType)) sb.AppendLine($"  capture_fail x{kv.Value} {kv.Key}");
@@ -864,8 +1187,24 @@ internal static class RustLockstepFuzzer
             sb.AppendLine($"ignored_total={s.IgnoredTotal}");
             foreach (var kv in Top(s.IgnoredByPattern)) sb.AppendLine($"  ignored x{kv.Value} {kv.Key}");
             sb.AppendLine("diff_classes (steps / occurrences):");
-            foreach (var kv in Top(s.DiffClassSteps, 40))
-                sb.AppendLine($"  {kv.Value,5} / {s.DiffClasses[kv.Key],5}  {kv.Key}");
+            foreach (var kv in Top(s.DiffClassSteps, 60))
+                sb.AppendLine($"  {kv.Value,5} / {s.DiffClasses[kv.Key],5}  [{LayerOf(kv.Key)}] {kv.Key}");
+            sb.AppendLine($"layers: steps_subst_diff={s.StepsSubstDiff} steps_book_diff={s.StepsBookDiff} steps_other_diff={s.StepsOtherDiff} cost_compared={s.CostCompared} cost_steps_with_diff={s.CostStepsWithDiff}");
+            sb.AppendLine($"anchors: {string.Join(", ", Top(s.Anchors).Select(static kv => $"{kv.Key}={kv.Value}"))}");
+            foreach (var kv in Top(s.MapFailures)) sb.AppendLine($"  map_fail x{kv.Value} {kv.Key}");
+            int fightsDiverged = s.Fights.Count(static f => f.FirstDivergenceStep != null);
+            sb.AppendLine($"divergences={s.Divergences.Count} fights_diverged={fightsDiverged}/{s.Fights.Count} fights_outcome_mismatch={s.Fights.Count(static f => !f.OutcomeMatched)}");
+            sb.AppendLine("fights (first divergence step/turn, kind, classes | divergences, reanchors, compared/steps):");
+            foreach (FightResult f in s.Fights)
+                sb.AppendLine($"  f{f.Fight:D2} {f.Tag}: " + (f.FirstDivergenceStep is int fs
+                    ? $"s{fs} t{f.FirstDivergenceTurn} {f.FirstDivergenceKind} [{string.Join("; ", f.FirstDivergenceClasses.Take(4))}]"
+                    : "全程一致") + $" | div={f.Divergences} reanchor={f.Reanchors} {f.ComparedSteps}/{f.Steps} live={f.LiveOutcome}");
+            if (o.Anchor != "step")
+            {
+                sb.AppendLine("divergence_events (fight step turn sinceAnchor anchorReason kind entity classes):");
+                foreach (DivergenceEvent e in s.Divergences)
+                    sb.AppendLine($"  f{e.Fight:D2} s{e.Step} t{e.Turn} +{e.StepsSinceAnchor} {e.AnchorReason} {e.Kind} {e.Entity} [{string.Join("; ", e.Classes)}]");
+            }
         }
         foreach (var kv in Top(s.EarlyEndReasons)) sb.AppendLine($"  fight_end x{kv.Value} {kv.Key}");
         sb.AppendLine("fight_meta:");
@@ -883,6 +1222,9 @@ internal static class RustLockstepFuzzer
             s.Compared, s.OutcomeOnlyCompared, Skipped = s.Skipped, s.StepsWithDiff, s.ChoiceStepsMapped, s.PotionSelfTargetFilled,
             s.IgnoredTotal, s.IgnoredByPattern, s.DiffClassSteps, s.DiffClasses, s.EarlyEndReasons,
             s.RootsExported, s.FightMeta, s.RustCalls, RustMs = Math.Round(s.RustMs),
+            o.Anchor, o.Chain, o.StepCmd,
+            s.StepsSubstDiff, s.StepsBookDiff, s.StepsOtherDiff, s.SubstClassSteps, s.BookClassSteps, s.OtherClassSteps,
+            s.CostCompared, s.CostStepsWithDiff, s.Anchors, s.MapFailures, s.Divergences, FightResults = s.Fights,
             ElapsedSeconds = Math.Round(elapsed.TotalSeconds, 1),
         }, Pretty));
     }
