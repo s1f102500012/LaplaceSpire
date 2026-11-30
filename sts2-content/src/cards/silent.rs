@@ -381,7 +381,14 @@ pub fn on_play(
             create_shivs_in_hand(state, content, owner, count, false, false)?;
             Ok(CardPlayOutcome::default())
         }
-        CardId::BladeSymphony => Ok(CardPlayOutcome::default()),
+        CardId::BladeSymphony => {
+            // 原版：给同侧每个活着的玩家（GetTeammatesOf 含自己）各生成 Cards(2) 张 Shiv 进手牌；
+            // 内核只有单个玩家
+            if state.creature(owner).is_some_and(|c| c.is_alive()) {
+                create_shivs_in_hand(state, content, owner, 2, false, false)?;
+            }
+            Ok(CardPlayOutcome::default())
+        }
         CardId::Blur => {
             let blk = Dec::from_i32(if upg { 8 } else { 5 });
             block::gain_block(state, content, owner, blk, ValueProp::MOVE, src, Some(*ctx))?;

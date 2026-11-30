@@ -694,3 +694,17 @@ fn echoing_slash_the_hunt_bullet_time_expose_burst_memento_precise_cut_finisher_
     play(&mut ms, mh[6], Some(men[0]), &[]);
     assert_eq!(ms.creature(men[0]).unwrap().current_hp, 80 - 6 - 10 - 7 - 24);
 }
+
+// 原版 BladeSymphony（多人专属）：给同侧每个活着的玩家各生成 2 张 Shiv；单人时给自己 2 张。
+#[test]
+fn blade_symphony_gives_each_living_player_two_shivs() {
+    let (mut state, hand, _enemies) = build_combat(&[CardId::BladeSymphony], &[], &[100], 5);
+    play(&mut state, hand[0], None, &[]);
+    let shivs = state
+        .player
+        .hand
+        .iter()
+        .filter(|&&h| state.card(h).is_some_and(|c| c.id == CardId::Shiv))
+        .count();
+    assert_eq!(shivs, 2);
+}
