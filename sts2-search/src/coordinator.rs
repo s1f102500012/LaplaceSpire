@@ -8775,6 +8775,47 @@ fn adaptive_extra_tiers(
     out
 }
 
+/// 自适应分级的一级：宽度与累计节点上限。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct AdaptiveTier {
+    width: usize,
+    ceiling: usize,
+}
+
+/// 默认档的束宽与第 1 级上限（调好的三级档 96 / 240 / 320、15 万 / 32 万 / 50 万由此按比例得出）。
+const ADAPTIVE_DEFAULT_WIDTH: usize = 96;
+const ADAPTIVE_DEFAULT_STAGE1_NODES: usize = 150_000;
+/// 前三级的宽度上限（沿用原来的 512）。
+const ADAPTIVE_BASE_MAX_WIDTH: usize = 512;
+
+/// 自适应分级的全部级（纯函数）。第 1 级总是运行，第 2 级看第 1 级是否收工，
+/// 第 3 级及以后看「还需要加宽」与累计上限。
+///
+/// - 宽度：W、W×5/2、W×10/3（夹在 4–512、且不小于上一级）；W=96 时为 96 / 240 / 320。
+/// - 累计上限：取 n = min(maxNodes, 15 万)，三级为 n、n×32/15、n×10/3；上限 ≥ 15 万时
+///   固定为 15 万 / 32 万 / 50 万，所以束宽 96 且上限 ≥ 15 万时前三级与原默认档逐字相同。
+/// - 追加级：总预算 maxNodes×10/3 超出第 3 级上限的部分，按 `adaptive_extra_tiers` 追加。
+fn adaptive_tier_plan(beam_width: usize, max_nodes: usize) -> Vec<AdaptiveTier> {
+    let w1 = beam_width.clamp(4, ADAPTIVE_BASE_MAX_WIDTH);
+    let w2 = (beam_width.saturating_mul(5) / 2).clamp(w1, ADAPTIVE_BASE_MAX_WIDTH);
+    let w3 = (beam_width.saturating_mul(10) / 3).clamp(w2, ADAPTIVE_BASE_MAX_WIDTH);
+    let n = max_nodes.clamp(1, ADAPTIVE_DEFAULT_STAGE1_NODES);
+    let c1 = n;
+    let c2 = (n * 32 / 15).max(c1);
+    let c3 = (n * 10 / 3).max(c2);
+    let mut plan = vec![
+        AdaptiveTier { width: w1, ceiling: c1 },
+        AdaptiveTier { width: w2, ceiling: c2 },
+        AdaptiveTier { width: w3, ceiling: c3 },
+    ];
+    plan.extend(
+        adaptive_extra_tiers(w3, c3, adaptive_total_budget(max_nodes))
+            .into_iter()
+            .map(|(width, ceiling)| AdaptiveTier { width, ceiling }),
+    );
+    plan
+}
+
 /// 「还需要加宽」：未达标，且未胜 / 不干净 / 战损大 / 精英首领战损或用药多。
 /// 与第 3 级的触发条件相同（不含预算、时间、取消这几项）。
 fn adaptive_needs_widening(
@@ -8875,42 +8916,21 @@ fn solve_beam_or_portfolio(
     if use_adaptive_stages {
         let started = Instant::now();
         let root_baseline_info = RootEvalBaseline::from_state_with_policy(root, content, policy);
-        // 束宽 96 且上限 ≥ 15 万都走默认三级档（前三级参数与 96 / 150000 逐字相同），
-        // 避免「只认恰好 150000」的断崖：多给预算至少不比 15 万差。
-        let is_default_adaptive_profile =
-            profile.beam_width == 96 && profile.max_expanded_nodes >= 150_000;
+        // 各级宽度与累计上限由 adaptive_tier_plan 按束宽 / 上限按比例算出：束宽 96 且上限 ≥ 15 万时
+        // 前三级与原默认档（96 / 240 / 320，15 万 / 32 万 / 50 万）逐字相同，其它配置按比例缩放，
+        // 不再有「只认恰好 96 / 150000」的断崖。is_default_adaptive_profile 只用于诊断输出。
+        let is_default_adaptive_profile = profile.beam_width == ADAPTIVE_DEFAULT_WIDTH
+            && profile.max_expanded_nodes >= ADAPTIVE_DEFAULT_STAGE1_NODES;
         let is_elite_or_boss =
             matches!(root.static_ctx.room_type, RoomType::Elite | RoomType::Boss);
         let smart_mode =
             root_baseline_info.effective_potion_policy == SolverPotionPolicy::Smart;
         let check_theft = policy.theft_policy == SolverTheftPolicy::PreserveResources;
 
-        let stage1_width = if is_default_adaptive_profile {
-            96
-        } else {
-            profile.beam_width.clamp(4, 512)
-        };
-        let stage1_ceiling = if is_default_adaptive_profile {
-            150_000
-        } else {
-            profile.max_expanded_nodes
-        };
-        let stage2_width = if is_default_adaptive_profile {
-            240
-        } else {
-            (profile.beam_width * 2).clamp(stage1_width, 512)
-        };
-        let stage2_ceiling = if is_default_adaptive_profile {
-            320_000
-        } else {
-            profile.max_expanded_nodes
-        };
-        let stage3_width = 320.max(stage2_width).min(512);
-        let stage3_ceiling = if is_default_adaptive_profile {
-            500_000
-        } else {
-            profile.max_expanded_nodes
-        };
+        let tier_plan = adaptive_tier_plan(profile.beam_width, profile.max_expanded_nodes);
+        let AdaptiveTier { width: stage1_width, ceiling: stage1_ceiling } = tier_plan[0];
+        let AdaptiveTier { width: stage2_width, ceiling: stage2_ceiling } = tier_plan[1];
+        let AdaptiveTier { width: stage3_width, ceiling: stage3_ceiling } = tier_plan[2];
 
         let mut shared_incumbent = FrozenIncumbentBound::default();
         if cancel.load(Ordering::Relaxed) {
@@ -9044,7 +9064,6 @@ fn solve_beam_or_portfolio(
             && !cancel.load(Ordering::Relaxed)
             && has_time_left
             && *total_expanded < stage2_ceiling
-            && (is_default_adaptive_profile || profile.max_expanded_nodes >= 20_000)
         {
             // Stage 2: W=240 / 320k cumulative SetupAndSurvival, rolloutHorizon=6
             run_adaptive_stage(
@@ -9102,8 +9121,7 @@ fn solve_beam_or_portfolio(
             let root_hp = root_baseline_info.initial_player_hp.max(1);
             let has_time_for_3 = profile.soft_time_budget_ms == 0
                 || (started.elapsed().as_millis() as u64) < profile.soft_time_budget_ms;
-            let need_stage3 = is_default_adaptive_profile
-                && !stage2_meets_target
+            let need_stage3 = !stage2_meets_target
                 && !cancel.load(Ordering::Relaxed)
                 && has_time_for_3
                 && *total_expanded < stage3_ceiling
@@ -9123,13 +9141,8 @@ fn solve_beam_or_portfolio(
                     stage2_paid,
                     stage2_meets_target,
                     need_stage3,
-                    !is_default_adaptive_profile
-                        && !stage2_meets_target
-                        && (!stage2_out.won
-                            || !stage2_clean
-                            || stage2_eff_loss >= 18
-                            || stage2_eff_loss * 4 >= root_hp
-                            || (is_elite_or_boss && (stage2_eff_loss >= 12 || stage2_paid >= 2))),
+                    // 第 3 级不再受「是否默认档」开关限制，这一项恒为 false（保留字段便于对比旧日志）。
+                    false,
                 );
             }
             if need_stage3 {
@@ -9169,16 +9182,9 @@ fn solve_beam_or_portfolio(
 
                 // 第 4 级起：预算有剩、仍满足「还需要加宽」时追加更宽的级（见 adaptive_extra_tiers）。
                 // 与前面各级共用现任解，selected_best 只在更好时替换。
-                let extra_tiers = if is_default_adaptive_profile {
-                    adaptive_extra_tiers(
-                        stage3_width,
-                        stage3_ceiling,
-                        adaptive_total_budget(profile.max_expanded_nodes),
-                    )
-                } else {
-                    Vec::new()
-                };
-                for (tier_idx, &(tier_width, tier_ceiling)) in extra_tiers.iter().enumerate() {
+                for (tier_idx, &AdaptiveTier { width: tier_width, ceiling: tier_ceiling }) in
+                    tier_plan[3..].iter().enumerate()
+                {
                     let cur = selected_best.as_ref().expect("adaptive stages produced no output");
                     let has_time = profile.soft_time_budget_ms == 0
                         || (started.elapsed().as_millis() as u64) < profile.soft_time_budget_ms;
