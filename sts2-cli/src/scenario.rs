@@ -632,6 +632,20 @@ pub fn build(sc: &Scenario) -> Result<BattleState, String> {
 }
 
 
+/// 开局停在待选项上（如回合开始的遗物要选牌）的状态不能导出：`LiveStateJson` 没有待选项，
+/// 导入时写死为空，导出的会是「回合开始做到一半、选择与其后效果永远不再执行」的另一场战斗。
+/// 上游也只在出牌阶段、没有待选项时抓状态，所以这里直接拒绝，而不是悄悄导出错的状态。
+pub fn ensure_exportable(state: &BattleState) -> Result<(), String> {
+    match &state.pending {
+        None => Ok(()),
+        Some(p) => Err(format!(
+            "开局停在待选项上（来源 {}，{} 个候选），根状态格式不能保存待选项，导出会变成另一场战斗；请直接用场景文件求解（solve / bench 接受场景文件）",
+            p.request.source_id,
+            p.request.candidates.len()
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -731,6 +745,20 @@ mod tests {
         v["character"] = json!("Ironclad");
         let s = build_json(v).unwrap();
         assert!(copies(&s, 1).iter().all(|c| s.card_ext(c.ext_index).is_some_and(|e| e.enchantment.is_some())));
+    }
+
+    // 开局停在待选项上的状态拒绝导出（烤手套 ToastyMittens 回合开始要选牌）。
+    #[test]
+    fn pending_choice_at_start_is_not_exportable() {
+        let mut v = base(json!(["StrikeNecrobinder", "StrikeNecrobinder", "StrikeNecrobinder", "DefendNecrobinder", "DefendNecrobinder", "DefendNecrobinder", "StrikeNecrobinder", "DefendNecrobinder"]));
+        v["character"] = json!("Necrobinder");
+        v["relics"] = json!(["ToastyMittens"]);
+        let s = build_json(v).unwrap();
+        assert!(s.pending.is_some(), "场景应停在烤手套的选择上");
+        let err = ensure_exportable(&s).unwrap_err();
+        assert!(err.contains("待选项"), "{err}");
+        // 边界：没有待选项时照常
+        assert!(ensure_exportable(&build_json(base(json!(FILLER))).unwrap()).is_ok());
     }
 
     #[test]
