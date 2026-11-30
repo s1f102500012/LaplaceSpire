@@ -93,6 +93,14 @@
 - **影响判断**：大概率无影响，差在 `cardsGeneratedThisCombat` 计数与生成钩子（战斗已在结束）
 - **来源**：第四轮修转译审计第 3 条（Stoke），2026-11-30
 
+### 洗牌时多张「完美契合」PerfectFit 置顶的先后次序 card_pile 洗牌（附魔）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card_pile.rs` 洗牌（约 548–562 行）：按**洗好之后**的 `combined` 次序逐张调 `enchantment_modify_shuffle_order`
+- **Rust 值**：有两张以上带 PerfectFit 的牌时，洗好后次序靠后的那张最后被插到顶上
+- **原版值**：`Hook.ModifyShuffleOrder` 按 `CombatState.IterateHookListeners` 遍历，牌按各牌堆**当前**次序（洗牌时牌还在原牌堆里，弃牌堆按弃牌次序）列出；`PerfectFit.ModifyShuffleOrder` 每次把自己的牌移到列表首位，所以原牌堆里靠后的那张最终在顶上（读码）
+- **影响判断**：会改变战斗结果（抽到哪一张不同；两张若关键词、附魔外的状态不同，打出效果也不同）。只在同时有两张以上 PerfectFit 牌参与洗牌时出现
+- **来源**：选牌按身份映射后的重跑（`docs/LOCKSTEP-PICK-MAPPING-2026-12-01.md`），`pm-hr-4026-b f147 s11`：弃牌堆里两张 PerfectFit 的 SolarStrike（一张是复制出的、带外加 Ethereal），回合结束洗牌，真游戏抽到带 Ethereal 的那张，Rust 抽到另一张（实测，复现包 `target/lockstep/pm-hr-4026-b/repro/other/player.hand___.localKeywords/f147-s011`）。此前这类互换只表现为未分层的 `localKeywords` 差异，连走不重新对齐；新的出牌身份检查在第 13 步把它报成映射发散
+
 ---
 
 ## 抓取器与内核的接口约定问题
