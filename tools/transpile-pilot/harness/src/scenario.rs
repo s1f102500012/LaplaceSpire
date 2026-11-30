@@ -402,9 +402,9 @@ pub fn random_state(card: CardId, upgraded: bool, seed: u64) -> Result<(BattleSt
         }
     }
     if ri(&mut rng, 0, 3) != 0 {
-        gold::gain_stars(&mut state, &content, Dec::from_i32(ri(&mut rng, 1, 8))).map_err(|e| e.to_string())?;
+        gold::gain_stars(&mut state, &content, Dec::from_i32(ri(&mut rng, 1, 11))).map_err(|e| e.to_string())?;
     }
-    if (character == CharacterId::Necrobinder || ri(&mut rng, 0, 4) == 0) && ri(&mut rng, 0, 3) != 0 && !state.is_osty_alive() {
+    if (character == CharacterId::Necrobinder || ri(&mut rng, 0, 2) == 0) && ri(&mut rng, 0, 3) != 0 && !state.is_osty_alive() {
         osty::summon(&mut state, &content, Dec::from_i32(ri(&mut rng, 1, 12))).map_err(|e| e.to_string())?;
     }
     if state.player.arrows.is_empty() && ri(&mut rng, 0, 3) == 0 {

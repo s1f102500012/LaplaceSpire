@@ -134,6 +134,8 @@ fn target_for(state: &BattleState, content: &dyn ContentDispatcher, card: CardHa
                 .collect();
             if alive.is_empty() { None } else { Some(alive[pick % alive.len()]) }
         }
+        // AnyAlly：游戏要求存活的「玩家」生物 ≥ 2（CardModel.CanPlay 的 NoLivingAllies），单人战斗永远打不出；
+        // 给玩家自己做目标，用例记为未测到。（内核引擎把召唤物也算作队友，见文档「待并入已知问题」）
         TargetType::AnyAlly | TargetType::AnyPlayer => Some(state.player.creature_handle),
         _ => None,
     }
@@ -234,6 +236,20 @@ fn main() {
     let seeds: u64 = get("--seeds").and_then(|s| s.parse().ok()).unwrap_or(30);
     let only = get("--card");
     let verbose = args.iter().any(|a| a == "--verbose");
+    // 调试：打印某张牌某个局面的牌堆（--show 牌名 种子 升级0/1）
+    if let Some(i) = args.iter().position(|a| a == "--show") {
+        let name = &args[i + 1];
+        let seed: u64 = args[i + 2].parse().unwrap();
+        let upg = args[i + 3] == "1";
+        let id = generated::GENERATED.iter().copied().find(|c| &format!("{c:?}") == name).expect("card");
+        let (st, card) = scenario::random_state(id, upg, seed).unwrap();
+        println!("card {card:?} char {:?} stars {} orbs {:?} osty {:?}", st.static_ctx.character_id, st.player.stars, st.player.orbs.iter().map(|o| o.id).collect::<Vec<_>>(), st.osty_handle());
+        for (pile, v) in [("hand", &st.player.hand), ("draw", &st.player.draw), ("discard", &st.player.discard), ("exhaust", &st.player.exhaust)] {
+            let xs: Vec<String> = v.iter().map(|&h| { let c = st.card(h).unwrap(); format!("{}:{:?}+{}({:?},e{},s{:?})", h.0, c.id, c.upgrade_level, sts2_types::generated_card_meta(c.id).rarity, c.base_energy_cost, sts2_types::generated_card_meta(c.id).canonical_star_cost) }).collect();
+            println!("{pile}: {}", xs.join(" "));
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--mutate") {
         mutation_run(seeds, only.as_deref(), get("--json"));
         return;

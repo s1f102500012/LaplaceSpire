@@ -223,6 +223,10 @@ class CardGen:
                 g = l["of"]
                 who = self.creature(g["recv"])
                 return f"rt::power_amount(state, {who}, PowerId::{g['targs'][0]})", "dec"
+            if e["r"].get("num") == "0" and l.get("nullsafe"):
+                # target?.X ?? 0：生成代码里目标总是确定的（计算变量的目标为 None 时上面就拒绝了）
+                c, t = self.ex(dict(l, nullsafe=False))
+                return c, t
             raise GenUnsup("?? 运算", "")
         l, lt = self.ex(e["l"])
         r, rt_ = self.ex(e["r"])
@@ -262,6 +266,9 @@ class CardGen:
             if ot in ("card", "cardid", "ocard"):
                 on = "Card"
         if n == "Cards" and "pile" in of:
+            ow = of.get("owner")
+            if ow is not None and ow.get("ctx") != "player" and not (ow.get("read") == "Owner" and ow["of"].get("local") and self.locals.get(ow["of"]["local"], ("",))[0] == "self_card") and not (ow.get("read") == "Owner" and ow["of"].get("ctx") == "self"):
+                raise GenUnsup("别人的牌堆", json.dumps(ow)[:60])
             return f"rt::pile_cards(state, PileType::{of['pile']})", "cards"
         if n == "Cards" and of.get("local"):
             c, t = self.ex(of)
@@ -358,6 +365,22 @@ class CardGen:
                 pred = self.lambda_pred(fn, "card", "c")
                 return f"{{ let mut o = rt::Cards::new(); for c in {s} {{ if {pred} {{ o.push(c); }} }} o }}", "cards"
             raise GenUnsup("Where 的集合类型", st)
+        if e.get("src", {}).get("read") in ("CardPlaysFinished", "Entries"):
+            raise GenUnsup("战斗历史查询", e["src"]["read"])
+        if op in ("Count", "Any") and e.get("src", {}).get("read") != "AllCards" and not (op == "Any" and e["src"].get("linq")):
+            try:
+                cs_, cst = self.ex(e["src"])
+            except GenUnsup:
+                cst = None
+            if cst == "cards":
+                if e.get("args"):
+                    pred = self.lambda_pred(e["args"][0]["e"], "card", "c")
+                    if op == "Count":
+                        return f"{{ let mut n = 0; for c in {cs_}.clone() {{ if {pred} {{ n += 1; }} }} rt::d(n) }}", "dec"
+                    return f"{{ let mut any = false; for c in {cs_}.clone() {{ if {pred} {{ any = true; }} }} any }}", "bool"
+                if op == "Count":
+                    return f"rt::len({cs_}.len())", "dec"
+                return f"!{cs_}.is_empty()", "bool"
         if op == "Count" and e.get("args") and e["src"].get("read") == "AllCards":
             fn = e["args"][0]["e"]
             pred = self.lambda_pred(fn, "card", "c")
@@ -617,6 +640,29 @@ class CardGen:
             else:
                 raise GenUnsup("Discard 的参数类型", t)
             return
+        if api in ("OrbCmd.EvokeNext", "OrbCmd.EvokeLast"):
+            dq = self.named(e, "dequeue")
+            if dq is None and len(a) > 2:
+                dq = a[2]
+            if dq is None:
+                dqc = "true"
+            else:
+                dqc, dt = self.ex(dq)
+                self.need(dt, "bool")
+            fn = "evoke_next" if api.endswith("Next") else "evoke_last"
+            out.append(f"{p}rt::{fn}(state, content, {dqc})?;")
+            return
+        if api == "CardCmd.TransformTo":
+            c, t = self.ex(a[0])
+            self.need(t, "card")
+            out.append(f"{p}let _ = rt::transform_to(state, content, {c}, CardId::{e['targs'][0]}, 0)?;")
+            return
+        if api == "_TransformNew":
+            c, t = self.ex(e["item"])
+            self.need(t, "card")
+            lv = "if upg { 1 } else { 0 }" if e["upg"] else "0"
+            out.append(f"{p}let _ = rt::transform_to(state, content, {c}, CardId::{e['id']}, {lv})?;")
+            return
         if api == "CardCmd.Transform":
             raise GenUnsup("内核 API 语义不同", "CardCmd.Transform 传入已建好的新牌；内核 transform 自己建牌")
         raise GenUnsup("语句 API", api or next(iter(e)))
@@ -703,8 +749,10 @@ class CardGen:
             # 选牌点
             sel = e.get("linq") == "FirstOrDefault" and str(e["src"].get("api", "")).startswith("CardSelectCmd.") \
                 or str(e.get("api", "")).startswith("CardSelectCmd.FromHandForUpgrade")
-            if sel:
-                self.selection(n, e, out, ind, rest_stack)
+            msel = (e.get("linq") in ("ToList", "ToArray") and e["src"].get("api") in self.SEL_ORDER) \
+                or e.get("api") in self.SEL_ORDER
+            if sel or msel:
+                self.selection(n, e, out, ind, rest_stack, multi=bool(msel and not sel))
                 return
             if "pile" in e:
                 self.locals[n] = ("pile", f"PileType::{e['pile']}")
@@ -798,10 +846,15 @@ class CardGen:
         if k == "repeat":
             to, tt = self.ex(s["to"])
             frm, ft = self.ex(s["from"])
-            out.append(f"{p}for _ in {self.as_i32(frm, ft)}..{self.as_i32(to, tt)} {{")
+            v = s.get("v") or "_i"
+            out.append(f"{p}for {v}_n in {self.as_i32(frm, ft)}..{self.as_i32(to, tt)} {{")
+            out.append(f"{p}    let {v} = rt::d({v}_n);")
+            saved = dict(self.locals)
+            self.locals[v] = ("dec", v)
             self.in_loop += 1
             self.block(s["body"], out, ind + 1, [])
             self.in_loop -= 1
+            self.locals = saved
             out.append(f"{p}}}")
             return
         if k == "while":
@@ -823,58 +876,112 @@ class CardGen:
             return
         raise GenUnsup("IR 语句", k)
 
-    def selection(self, n, e, out, ind, rest_stack):
+    SEL_ORDER = {
+        "CardSelectCmd.FromHand": ["context", "player", "prefs", "filter", "source"],
+        "CardSelectCmd.FromCombatPile": ["context", "pile", "player", "prefs", "filter"],
+    }
+
+    def sel_args(self, api, src):
+        pos = self.pos_args(src)
+        d = dict(zip(self.SEL_ORDER.get(api, []), pos))
+        for a in src["args"]:
+            if a.get("name"):
+                d[a["name"]] = a["e"]
+        return d
+
+    def sel_filter(self, filt):
+        if filt is None or filt.get("null"):
+            return "|_: &BattleState, _: CardHandle| -> Result<bool, KernelError> { Ok(true) }"
+        if "lambda" not in filt:
+            raise GenUnsup("选牌过滤器", "非 lambda")
+        saved = dict(self.locals)
+        self.locals[filt["lambda"][0]] = ("card", "c")
+        try:
+            body, bt = self.ex(filt["body"])
+        finally:
+            self.locals = saved
+        self.need(bt, "bool")
+        return f"|state: &BattleState, c: CardHandle| -> Result<bool, KernelError> {{ Ok({body}) }}"
+
+    def selection(self, n, e, out, ind, rest_stack, multi):
         if self.in_loop:
             raise GenUnsup("循环里的选牌", "")
         p = "    " * ind
         step = len(self.sel_points) + 1
-        src = e["src"] if e.get("linq") == "FirstOrDefault" else e
+        src = e["src"] if e.get("linq") in ("FirstOrDefault", "ToList", "ToArray") else e
         api = src["api"]
         source = f"CardId::{self.card['id']}.model_id_str()"
         if api == "CardSelectCmd.FromHandForUpgrade":
             call = f"rt::select_from_hand_for_upgrade(state, content, {source}, choice_queue)?"
-        elif api == "CardSelectCmd.FromHand":
-            prefs = self.named(src, "prefs")
-            filt = self.named(src, "filter")
-            if filt is not None and not filt.get("null"):
-                raise GenUnsup("选牌过滤器", "")
-            cnt, ct = self.ex(prefs["count"])
-            mn = mx = f"{self.as_i32(cnt, ct)} as usize"
-            call = f"rt::select_from_hand(state, {mn}, {mx}, |_, _| true, {source}, choice_queue)?"
-        elif api == "CardSelectCmd.FromCombatPile":
-            prefs = self.named(src, "prefs")
-            pile = self.named(src, "pile")
-            filt = self.named(src, "filter")
-            fc = "|_, _| true"
-            if filt is not None and not filt.get("null"):
-                saved = dict(self.locals)
-                self.locals[filt["lambda"][0]] = ("card", "c")
-                try:
-                    body, bt = self.ex(filt["body"])
-                finally:
-                    self.locals = saved
-                self.need(bt, "bool")
-                fc = f"|state: &BattleState, c: CardHandle| -> Result<bool, KernelError> {{ Ok({body}) }}"
-                if "content" in body:
-                    fc = f"|state: &BattleState, c: CardHandle| -> Result<bool, KernelError> {{ let content: &dyn ContentDispatcher = content; Ok({body}) }}"
-            else:
-                fc = "|_: &BattleState, _: CardHandle| -> Result<bool, KernelError> { Ok(true) }"
+        elif api in self.SEL_ORDER:
+            d = self.sel_args(api, src)
+            prefs = d.get("prefs")
+            if not prefs or not prefs.get("prefs"):
+                raise GenUnsup("选牌参数", "prefs")
             cnt, ct = self.ex(prefs["count"])
             mn = f"{self.as_i32(cnt, ct)} as usize"
-            call = f"rt::select_from_combat_pile(state, content, PileType::{pile['pile']}, {mn}, {mn}, {fc}, {source}, choice_queue)?"
+            mx = mn
+            if prefs.get("max") is not None:
+                m, mt = self.ex(prefs["max"])
+                mx = f"{self.as_i32(m, mt)} as usize"
+            fc = self.sel_filter(d.get("filter"))
+            if api == "CardSelectCmd.FromHand":
+                if d.get("source", {}).get("ctx") not in ("self", None):
+                    raise GenUnsup("选牌来源", "")
+                call = f"rt::select_from_hand(state, {mn}, {mx}, {fc}, {source}, choice_queue)?"
+            else:
+                pile = d.get("pile") or {}
+                if "pile" not in pile:
+                    raise GenUnsup("选牌牌堆", json.dumps(pile)[:60])
+                call = f"rt::select_from_combat_pile(state, content, PileType::{pile['pile']}, {mn}, {mx}, {fc}, {source}, choice_queue)?"
         else:
             raise GenUnsup("选牌 API", api)
-        out.append(f"{p}let {n}: Option<CardHandle> = match {call} {{")
-        out.append(f"{p}    SelectResult::Selected(sel) => sel.first().copied(),")
+        if multi:
+            out.append(f"{p}let {n}: rt::Cards = match {call} {{")
+            out.append(f"{p}    SelectResult::Selected(sel) => sel.iter().copied().collect(),")
+            self.locals[n] = ("cards", n)
+        else:
+            out.append(f"{p}let {n}: Option<CardHandle> = match {call} {{")
+            out.append(f"{p}    SelectResult::Selected(sel) => sel.first().copied(),")
+            self.locals[n] = ("ocard", n)
         out.append(f"{p}    SelectResult::NeedsChoice(req) => return Ok(Some(CardPlayOutcome::with_choice(req, {step}))),")
         out.append(f"{p}}};")
-        self.locals[n] = ("ocard", n)
-        # 续接：选牌之后的剩余语句（本块 + 外层各块）
         cont = [x for x in rest_stack]
-        self.sel_points.append((step, n, cont, dict(self.locals)))
+        self.sel_points.append((step, n, cont, dict(self.locals), multi))
+
+    @staticmethod
+    def rewrite_transform(stmts):
+        """let x = CreateCard<T>; [if (IsUpgraded) Upgrade(x);] Transform(item, x)  →  _TransformNew(item, T, 升级?)。
+        内核的变形命令自己建新牌（不接收建好的牌），这个模式可以等价改写；别的用法仍然拒绝。"""
+        out = []
+        i = 0
+        while i < len(stmts):
+            s0 = stmts[i]
+            for k in ("then", "else", "body"):
+                if isinstance(s0.get(k), list):
+                    s0 = dict(s0, **{k: CardGen.rewrite_transform(s0[k])})
+            if s0.get("s") == "let" and s0["e"].get("api") == "Combat.CreateCard":
+                x = s0["n"]
+                j = i + 1
+                upg = False
+                if j < len(stmts) and stmts[j].get("s") == "if" and stmts[j]["c"].get("upgraded") and not stmts[j].get("else") \
+                        and len(stmts[j]["then"]) == 1 and stmts[j]["then"][0].get("e", {}).get("api") == "CardCmd.Upgrade" \
+                        and stmts[j]["then"][0]["e"]["args"][0]["e"].get("local") == x:
+                    upg = True
+                    j += 1
+                if j < len(stmts) and stmts[j].get("s") == "do" and stmts[j]["e"].get("api") == "CardCmd.Transform" \
+                        and len(stmts[j]["e"]["args"]) == 2 and stmts[j]["e"]["args"][1]["e"].get("local") == x:
+                    out.append({"s": "do", "e": {"api": "_TransformNew", "item": stmts[j]["e"]["args"][0]["e"],
+                                                 "id": s0["e"]["targs"][0], "upg": upg, "args": []}})
+                    i = j + 1
+                    continue
+            out.append(s0)
+            i += 1
+        return out
 
     def gen(self):
         import astlib as A
+        self.card = dict(self.card, on_play=CardGen.rewrite_transform(self.card["on_play"]))
         for n in A.walk(self.card["on_play"]):
             if n.get("s") == "set" and "local" in n["lhs"]:
                 self.mut_locals.add(n["lhs"]["local"])
@@ -884,10 +991,13 @@ class CardGen:
         self.block(self.card["on_play"], body, 3, [])
         # 续接函数
         resumes = []
-        for step, n, cont, locals_ in self.sel_points:
+        for step, n, cont, locals_, multi in self.sel_points:
             self.locals = dict(locals_)
             self.uses_target_decl = False
-            r = [f"            let {n}: Option<CardHandle> = selected.first().copied();"]
+            if multi:
+                r = [f"            let {n}: rt::Cards = selected.iter().copied().collect();"]
+            else:
+                r = [f"            let {n}: Option<CardHandle> = selected.first().copied();"]
             for seg in cont:
                 self.block(seg, r, 3, [])
             if any("let target" in x for x in body) and not any("let target" in x for x in r):

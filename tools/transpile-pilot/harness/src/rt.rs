@@ -259,11 +259,15 @@ pub fn energy_add_until_played(state: &mut BattleState, c: CardHandle, amount: i
     }
 }
 
-/// CardModel.SetToFreeThisTurn() = EnergyCost.SetThisTurnOrUntilPlayed(0) + SetStarCostThisTurn(0)
+/// CardModel.SetToFreeThisTurn() = EnergyCost.SetThisTurnOrUntilPlayed(0) + SetStarCostThisTurn(0)。
+/// 依据游戏 `CardEnergyCost.SetThisTurnOrUntilPlayed`：只在 `cost != 0 || Canonical >= 0` 时加修正，
+/// 其中 `Canonical = CostsX ? 0 : 规范费用`（X 费牌照加；规范费用为 −1 的不能打出的牌不加）。
+/// `SetStarCostThisTurn` 无条件加一条临时星费。内核把两者分别存成牌上的覆盖字段 + 本地修正列表。
 pub fn set_to_free_this_turn(state: &mut BattleState, c: CardHandle) {
     let Some(card) = state.card(c) else { return };
     let meta = generated_card_meta(card.id);
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
+    let canonical = if meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) { 0 } else { meta.canonical_energy_cost };
+    if canonical >= 0 {
         if let Some(ci) = state.card_mut(c) {
             ci.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
             state.mark_eot_card_cleanup_dirty();
@@ -276,11 +280,9 @@ pub fn set_to_free_this_turn(state: &mut BattleState, c: CardHandle) {
             });
         }
     }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(ci) = state.card_mut(c) {
-            ci.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
+    if let Some(ci) = state.card_mut(c) {
+        ci.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
+        state.mark_eot_card_cleanup_dirty();
     }
 }
 
@@ -420,14 +422,21 @@ pub fn select_from_hand(
     state: &BattleState,
     min: usize,
     max: usize,
-    filter: impl Fn(&BattleState, CardHandle) -> bool,
+    filter: impl Fn(&BattleState, CardHandle) -> Result<bool, KernelError>,
     source: &'static str,
     choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
 ) -> Result<SelectResult, KernelError> {
     if hooks::is_over_or_ending(state) || state.player_creature().is_none_or(|c| c.is_dead()) {
         return Ok(SelectResult::Selected(SmallVec::new()));
     }
-    let cands: Cards = state.player.hand.iter().copied().filter(|&h| filter(state, h)).collect();
+    let mut cands = Cards::new();
+    for &h in &state.player.hand {
+        if filter(state, h)? {
+            cands.push(h);
+        }
+    }
+    let max = max.min(cands.len()).max(min.min(cands.len()));
+    let min = min.min(cands.len());
     select(state, &cands, min, max, source, PileType::Hand, choice_queue)
 }
 
@@ -636,4 +645,29 @@ pub fn discard(state: &mut BattleState, content: &dyn ContentDispatcher, cards: 
         return Ok(());
     }
     card_cmd::discard_batch(state, content, cards)
+}
+
+/// OrbCmd.EvokeNext(ctx, player, dequeue)：有球时激发最前一个
+pub fn evoke_next(state: &mut BattleState, content: &dyn ContentDispatcher, dequeue: bool) -> Result<(), KernelError> {
+    sts2_kernel::commands::orb::evoke_next(state, content, dequeue)
+}
+
+/// OrbCmd.EvokeLast(ctx, player, dequeue)
+pub fn evoke_last(state: &mut BattleState, content: &dyn ContentDispatcher, dequeue: bool) -> Result<(), KernelError> {
+    sts2_kernel::commands::orb::evoke_last(state, content, dequeue)
+}
+
+/// CardCmd.TransformTo<T>(card) / 「CreateCard<T> + 升级 + CardCmd.Transform(card, 新牌)」：
+/// 游戏在战斗结束中（IsEnding）什么也不做；内核 `transform_with_upgrade` 自己建新牌并原位替换
+pub fn transform_to(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    original: CardHandle,
+    id: CardId,
+    upgrade_levels: i32,
+) -> Result<Option<CardHandle>, KernelError> {
+    if hooks::is_ending(state) {
+        return Ok(None);
+    }
+    card_cmd::transform_with_upgrade(state, content, original, id, upgrade_levels)
 }
