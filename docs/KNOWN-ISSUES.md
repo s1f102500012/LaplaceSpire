@@ -40,6 +40,70 @@
 - **影响判断**：大概率无影响，只在「停在选择上之后、剩余某张被拦下」时随机数消耗次序不同；没有停在选择上时逐张逻辑与原版相同
 - **来源**：第三轮修复循环自动出牌，2026-11-30；见 ddb5a64
 
+### 带扩展数据施加能力时不做守卫 power::apply_new_with_extension（机制；表现为射击牌打死目标后仍给死者挂 ImpaledPower）
+
+- **Rust 位置**：`sts2-kernel/src/commands/power.rs:80` `apply_new_with_extension`（直接调 `apply_new`）；受影响调用者之一 `sts2-kernel/src/commands/arrow.rs` `impale_target_with_attack` / `impale_target_with_action`（约 110、196 行）
+- **Rust 值**：跳过 `power::apply` 的三道守卫（战斗正在结束、目标已脱离或不在战斗中、`should_allow_hitting`）直接新建能力。射击牌（FoolishShot、HeavyShot、RepeatShot、DivineShot 等）这一击把目标打死后，死者身上仍被挂上 ImpaledPower 1（随后箭被取回，但能力留在死者身上）
+- **原版值**：`ArrowCmd.ImpaleTarget` 用 `PowerCmd.Apply(...)`，它在 `!target.CanReceivePowers`（死亡后被移出战斗，`CombatState == null`）时直接返回；死者身上没有任何能力
+- **影响判断**：不确定。死者身上的能力一般不再参与结算，但会被「遍历全部生物的能力」的效果或复活类机制看到；`apply_new_with_extension` 共 7 处调用，其余 6 处没有逐个核对
+- **来源**：锁步对拍覆盖扩大（`docs/LOCKSTEP-COVERAGE-2026-11-30.md`），2026-11-30；`--anchor fight` 中实质发散最多的一类。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/creatures._.powers___/f11-s006/`
+
+### 能量费用全局修正钩子缺「原费用 < 0 不修正」守卫 hooks::modify_energy_cost_in_combat（钩子）
+
+- **Rust 位置**：`sts2-kernel/src/ordering.rs:58-64` `resolve_energy_cost` → `hooks::modify_energy_cost_in_combat`
+- **Rust 值**：不可打出牌（基础费用 -1，实测 AscendersBane、Dazed、Decay）在有 TryModifyEnergyCostInCombat 监听者报告「已修改」时（实测出现于 BorrowedTimePower 在场时等），实际费用变成 `max(0, …)` = 0
+- **原版值**：`CardEnergyCost.GetWithModifiers` 在 `_base < 0` 时直接返回 -1；`Hook.ModifyEnergyCostInCombat` 也在 `originalCost < 0m` 时不调监听者（Hook.cs:1637-1642）
+- **影响判断**：不确定。可打出性另由关键词判断，多数读取方取 `max(0)`；与已修复的「星费修正钩子」是同一类缺口
+- **来源**：锁步对拍覆盖扩大，2026-11-30；`player.{hand,draw}[*].(实际费用)` 类实质发散。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/player.draw___._实际费用_/f56-s006/`
+
+### Axebot（官方中文名未核对）重生时多消耗一次 Niche 随机数（怪物）
+
+- **Rust 位置**：`sts2-content/src/monsters/act3_shared.rs` 约 602-629 行（`mid == MonsterId::Axebot` 且有 `_stockAmount` 设置时 `run_rngs.get_mut(RunRngType::Niche).next_int_range(0, 1)`）
+- **Rust 值**：StockPower 让 Axebot 重生时，`create_monster_creature` 已按 Niche 掷过一次生命，招式初始化里又空掷一次，共 2 次
+- **原版值**：`StockPower.AfterDeath` → `CreatureCmd.Add` → `CombatState.CreateCreature` → `SetUniqueMonsterHpValue` 只掷 1 次（`NextItem` / `NextInt` 各一次 `NextInt`）；实测真游戏 Niche 计数 +1，Rust +2
+- **影响判断**：不确定。之后所有用 Niche 的结算（新生成怪物的生命、ToughEgg 孵化等）随机结果都会错开
+- **来源**：锁步对拍覆盖扩大，2026-11-30；`runRngs.Niche.*` 类实质发散。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/runRngs.Niche.counter/f57-s021/`
+
+### GigantificationPower（官方中文名未核对）不作用于奥斯提 Osty 发出的牌攻击（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` 约 3334-3375 行（`BeforeAttack` 要求 `info.attacker == creature`，`ModifyDamageMultiplicative` 要求 `dealer == Some(creature)`）
+- **Rust 值**：Necrobinder 的 Osty 攻击牌（如 Rattle，`FromOsty`）攻击者是 Osty，不被认领：伤害不乘 3，能力也不消耗
+- **原版值**：`GigantificationPower.BeforeAttack` / `ModifyDamageMultiplicative` 检查的是 `cardSource.Owner.Creature == Owner`（牌的主人），不看攻击者；Osty 的牌攻击照样 ×3 并在 `AfterAttack` 减 1 层
+- **影响判断**：会改变战斗结果（实测一击 7 对 21）
+- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/creatures._.currentHp/f70-s020/`
+
+### SandpitPower（官方中文名未核对）归零后没有击杀玩家（能力，失效环节未定位）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` 约 2017-2028 行（`on_after_removed` 的 SandpitPower 臂）与约 3912 行（`AfterSideTurnStartLate` 减层）
+- **Rust 值**：TheInsatiable 的 SandpitPower 在敌方回合开始从 1 减到 0 被移除，但玩家没有被击杀，战斗继续（实测把同一状态单独 `step-host` 结束回合、或去掉其他能力后重跑，都不击杀）
+- **原版值**：`SandpitPower.AfterRemoved` 在拥有者与目标都活着时 `CreatureCmd.Kill(玩家, force: true)`（及 Osty）；真游戏这一步战斗失败
+- **影响判断**：会改变战斗结果（胜负不同）。Rust 代码里有对应的击杀逻辑，但这一步没有生效；读码没有找到是哪一环（钩子掩码、监听者资格、目标字段都看过，未用调试构建验证），**原因未定位**
+- **来源**：锁步对拍覆盖扩大，2026-11-30；`(结局) live=Defeat rust=Ok` 类。复现包 `target/lockstep/cov-sweep-4026-b/repro/subst/_结局__live_Defeat_rust_Ok/-/f170-s032/`
+
+### 痛击乱打 Thrash（官方中文名未核对）只认铁甲战士攻击牌的伤害（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/mod.rs:218` `card_thrash_damage_variable` 按牌的分区分派；只有 `ironclad.rs:1733` 的 `thrash_damage_variable` 列了牌，`silent.rs`、`defect.rs`、`regent.rs`、`necrobinder.rs`、`fool.rs`、`colorless_special.rs` 里的同名函数一律返回 0
+- **Rust 值**：Thrash 消耗手里一张非铁甲战士的攻击牌（实测储君的 FallingStar，伤害 8）时，自身伤害加 0
+- **原版值**：`Thrash.OnPlay` 读被消耗牌的 `CalculatedDamage` / `Damage` / `OstyDamage` 动态变量（不分角色），经 `Hook.ModifyDamage` 后加到自身伤害（实测 4 → 12）
+- **影响判断**：会改变战斗结果（之后每次打出 Thrash 伤害都偏低；实测一次因此少打死一个敌人）
+- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-hr-4026-a/repro/subst/creatures._.monster/f27-s018/`（发散在第 18 步；第 2 步打出第一张 Thrash 起记账外的 `Thrash._damage` 私有字段就已不同）
+
+### 循环 LoopPower（官方中文名未核对）额外触发的充能球被动受触发次数钩子加成（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs:4460` `orb::passive(state, content, 0, None, true)`
+- **Rust 值**：最后一个参数（是否经 `ModifyOrbPassiveTriggerCount`）传 true；带 GoldPlatedCables 时，Loop 每次额外触发的首个充能球被动都再 +1 次
+- **原版值**：`LoopPower.AfterPlayerTurnStart` 调 `OrbCmd.Passive(ctx, Orbs[0], null)`，`countAffectedByHooks` 默认 false，直接 `orb.Passive` 一次，不问触发次数钩子（对比 EmotionChip 显式传 true）
+- **影响判断**：会改变战斗结果（实测等离子球 + Loop 2 + GoldPlatedCables：回合开始能量 Rust 13、原版 11）
+- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-syn-4026/repro/subst/player.energy/f31-s005/`
+
+### BladeSymphony（官方中文名未核对）空实现（卡牌，多人专属）
+
+- **Rust 位置**：`sts2-content/src/cards/silent.rs:384` `CardId::BladeSymphony => Ok(CardPlayOutcome::default())`
+- **Rust 值**：打出后什么都不做
+- **原版值**：`BladeSymphony.OnPlay` 给同侧每个活着的玩家（`GetTeammatesOf` 含自己）各生成 `Cards` 张 Shiv 进手牌；单人时实测给自己 2 张
+- **影响判断**：大概率无影响：这张牌是 `CardMultiplayerConstraint.MultiplayerOnly`，单人局正常拿不到（只在定向补漏强行塞进牌组时出现）
+- **来源**：锁步对拍定向补漏，2026-11-30。复现包 `target/lockstep/cov-tgt1-4026/repro/subst/player.hand/f04-s000/`
+
 ## 抓取器与内核的接口约定问题
 
 两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。
