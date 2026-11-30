@@ -160,6 +160,11 @@
 
 分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），最后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项）。
 
+### 自适应分级只认束宽 96 / 节点上限 150000 coordinator.rs solve_beam_or_portfolio（搜索）
+
+- **现象**：`is_default_adaptive_profile = beam_width == 96 && max_expanded_nodes == 150_000`，只有这一组走三级档（96 / 240 / 320，累计 15 万 / 32 万 / 50 万）；其它值第 3 级永远不跑，上限 150001、30 万、200 万反而比 15 万差（调试集不重解遗憾 337.15 对 255.10）。见 `docs/NODE-CAP-ANALYSIS-2026-11-30.md`
+- **修复**：`search/adaptive-tiers` 分支 5a58093、8877b9a、87c55d9、efec5ab：各级参数由 `adaptive_tier_plan` 按比例计算（束宽 96 且上限 ≥ 15 万时前三级与原默认档逐字相同），总预算 = maxNodes × 10/3，第 3 级之后按剩余预算追加更宽的级。生产配置结果逐根不变，调试集遗憾随上限单调不升；见 `docs/ADAPTIVE-TIERS-FIX-2026-11-30.md`
+
 ### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
 
 - **Rust 位置**：`sts2-kernel/src/commands/arrow.rs:9` 的 `gain_arrow_slot` 是唯一的加箭位入口，唯一调用者是 Quiver（`sts2-content/src/cards/fool.rs:1048`）；牌入堆的路径里没有对应逻辑
