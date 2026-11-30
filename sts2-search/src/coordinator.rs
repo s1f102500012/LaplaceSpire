@@ -98,6 +98,46 @@ impl SearchAbortSlot {
     }
 }
 
+/// 一次束搜索 pass 的时限看门狗：到 soft_time_budget_ms 时置 time_up，供波次内的工作线程检查
+/// （原来只在回合层与波次之间检查，单个波次可以远超时限）。不限时（0）时不起线程。
+struct TimeWatchdog {
+    time_up: Arc<AtomicBool>,
+    done: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl TimeWatchdog {
+    fn start(started: Instant, budget_ms: u64) -> Self {
+        let time_up = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let handle = (budget_ms > 0).then(|| {
+            let (time_up, done) = (time_up.clone(), done.clone());
+            let deadline = started + Duration::from_millis(budget_ms);
+            std::thread::spawn(move || {
+                while !done.load(Ordering::Acquire) {
+                    let now = Instant::now();
+                    if now >= deadline {
+                        time_up.store(true, Ordering::Release);
+                        return;
+                    }
+                    std::thread::park_timeout(deadline - now);
+                }
+            })
+        });
+        Self { time_up, done, handle }
+    }
+}
+
+impl Drop for TimeWatchdog {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Release);
+        if let Some(h) = self.handle.take() {
+            h.thread().unpark();
+            let _ = h.join();
+        }
+    }
+}
+
 #[inline(always)]
 fn should_abort_search_on_kernel_error(err: &KernelError) -> bool {
     matches!(
@@ -3961,6 +4001,7 @@ fn expand_wave_tasks(
     allow_paid_optional_potions: bool,
     eval_mode: EvalMode,
     cancel: &AtomicBool,
+    time_up: &AtomicBool,
     abort: &SearchAbortSlot,
     scratches: &mut [WorkerScratch],
     parent_states: &mut [BattleState],
@@ -3993,7 +4034,7 @@ fn expand_wave_tasks(
         let parent_state = &mut parent_states[0];
         let mut probe_access = ProbeCacheAccess::SingleThread(probe_cache);
         for (parent_rank, &pid) in parent_slice.iter().enumerate() {
-            if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+            if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                 parent_slices[parent_rank].store(0, Ordering::Relaxed);
                 continue;
             }
@@ -4026,7 +4067,7 @@ fn expand_wave_tasks(
             );
             let c_start = scratch.candidates.len();
             for task in &local_tasks {
-                if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                     break;
                 }
                 execute_action_from_parent(
@@ -4125,7 +4166,7 @@ fn expand_wave_tasks(
             }
             let mut probe_access = ProbeCacheAccess::SingleThread(probe_cache);
             for &(p_idx, ref task) in flat_tasks.iter() {
-                if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                     break;
                 }
                 execute_action_from_parent(
@@ -4176,7 +4217,7 @@ fn expand_wave_tasks(
                     scratch.wave_dirty = true;
                     let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
                     loop {
-                        if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                        if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                             break;
                         }
                         let idx = next_ref.fetch_add(1, Ordering::Relaxed);
@@ -4210,7 +4251,7 @@ fn expand_wave_tasks(
             }
             let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
             loop {
-                if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                     break;
                 }
                 let idx = next_idx.fetch_add(1, Ordering::Relaxed);
@@ -4278,7 +4319,7 @@ fn expand_wave_tasks(
                 scratch.wave_dirty = true;
                 let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
                 loop {
-                    if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                    if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                         break;
                     }
                     let cur = next_ref.load(Ordering::Relaxed);
@@ -4292,7 +4333,7 @@ fn expand_wave_tasks(
                     }
                     let batch_end = (batch_start + chunk).min(total);
                     for parent_rank in batch_start..batch_end {
-                        if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                        if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                             break;
                         }
                         let pid = parent_slice[parent_rank];
@@ -4324,7 +4365,7 @@ fn expand_wave_tasks(
                         );
                         let c_start = scratch.candidates.len();
                         for task in &local_tasks {
-                            if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                            if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                                 break;
                             }
                             execute_action_from_parent(
@@ -4365,7 +4406,7 @@ fn expand_wave_tasks(
         first_scratch.wave_dirty = true;
         let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
         loop {
-            if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+            if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                 break;
             }
             let cur = next_parent.load(Ordering::Relaxed);
@@ -4379,7 +4420,7 @@ fn expand_wave_tasks(
             }
             let batch_end = (batch_start + chunk).min(total);
             for parent_rank in batch_start..batch_end {
-                if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                     break;
                 }
                 let pid = parent_slice[parent_rank];
@@ -4411,7 +4452,7 @@ fn expand_wave_tasks(
                 );
                 let c_start = first_scratch.candidates.len();
                 for task in &local_tasks {
-                    if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
+                    if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                         break;
                     }
                     execute_action_from_parent(
@@ -4943,6 +4984,8 @@ fn run_beam_pass_with_resources_inner(
     resources: &mut PassResources,
 ) -> Result<BeamRunOutput, KernelError> {
     let started = Instant::now();
+    // 波次内的工作线程也要守时限：到点后不再展开剩余的父节点，主循环随后以 TimeLimit 结束
+    let time_watchdog = TimeWatchdog::start(started, profile.soft_time_budget_ms);
     let root_baseline = RootEvalBaseline::from_state_with_policy(root, content, policy);
     let sensitivity = CombatOrderSensitivity::analyze(root, content);
     let dop = policy
@@ -6240,6 +6283,7 @@ fn run_beam_pass_with_resources_inner(
                 options.allow_paid_optional_potions,
                 options.eval_mode,
                 cancel,
+                &time_watchdog.time_up,
                 abort,
                 scratches,
                 parent_states,

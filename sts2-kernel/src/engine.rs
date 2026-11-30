@@ -45,6 +45,7 @@ impl CombatEngine {
         state: &mut BattleState,
         content: &dyn ContentDispatcher,
     ) -> Result<StepOutcome, KernelError> {
+        action_chain::reset();
         state.is_starting = true;
         state.initial_encounter_monster_count = state.enemy_handles.len();
         state.player.cumulative_hp_lost = 0;
@@ -682,6 +683,7 @@ impl CombatEngine {
         target: Option<CreatureHandle>,
         choices: &mut SmallVec<[Vec<usize>; 2]>,
     ) -> Result<StepOutcome, KernelError> {
+        action_chain::reset();
         if state.pending.is_some() {
             return Err(KernelError::InvalidAction(
                 "cannot play card while a choice is pending".to_owned(),
@@ -725,6 +727,7 @@ impl CombatEngine {
         target: Option<CreatureHandle>,
         choices: &mut SmallVec<[Vec<usize>; 2]>,
     ) -> Result<StepOutcome, KernelError> {
+        action_chain::reset();
         if state.pending.is_some() {
             return Err(KernelError::InvalidAction(
                 "cannot play card while a choice is pending".to_owned(),
@@ -881,6 +884,9 @@ impl CombatEngine {
         prepaid_x_capture: Option<PrepaidXCapture>,
         choices: &mut SmallVec<[Vec<usize>; 2]>,
     ) -> Result<StepOutcome, KernelError> {
+        if is_auto_play {
+            action_chain::count_autoplay(state, card_handle)?;
+        }
         let original_owner_creature = state.player.creature_handle;
         let resolved_energy_cost = ordering::resolve_energy_cost(state, content, card_handle)?;
         let resolved_star_cost = ordering::resolve_star_cost(state, content, card_handle)?;
@@ -1465,6 +1471,7 @@ impl CombatEngine {
         content: &dyn ContentDispatcher,
         selected_indices: &[usize],
     ) -> Result<StepOutcome, KernelError> {
+        action_chain::reset();
         let Some(mut pending) = state.pending.take() else {
             return Err(KernelError::InvalidAction(
                 "no pending choice to resume".to_owned(),
@@ -2036,6 +2043,7 @@ impl CombatEngine {
         target: Option<CreatureHandle>,
         choices: &mut SmallVec<[Vec<usize>; 2]>,
     ) -> Result<StepOutcome, KernelError> {
+        action_chain::reset();
         if state.pending.is_some() {
             return Err(KernelError::InvalidAction(
                 "cannot use potion while a choice is pending".to_owned(),
@@ -2459,6 +2467,7 @@ impl CombatEngine {
         state: &mut BattleState,
         content: &dyn ContentDispatcher,
     ) -> Result<StepOutcome, KernelError> {
+        action_chain::reset();
         if state.pending.is_some() {
             return Err(KernelError::InvalidAction(
                 "cannot end turn while a choice is pending".to_owned(),
@@ -2937,4 +2946,40 @@ impl CombatEngine {
 /// 内层自动出牌留下待选项时，外层出牌帧的续行步：牌给了续行步就用它，否则 u8::MAX（只收尾）。
 fn nested_resume_step(outcome: &crate::content_dispatch::CardPlayOutcome) -> u8 {
     if outcome.resume_after_nested_step != 0 { outcome.resume_after_nested_step } else { u8::MAX }
+}
+
+/// 单个动作内的自动出牌次数上限（保险）。原版没有通用上限：连锁靠牌堆耗尽、敌人死亡或个别效果自带的上限
+/// （如 HellraiserPower 对无限血敌人每回合 9 次）自然终止；内核若因实现差异或搜索探到的罕见局面陷入不终止的
+/// 连锁，这里报错，搜索丢弃该分支，而不是让一次求解挂住。按线程计数，每个对外的动作入口清零。
+pub mod action_chain {
+    use crate::error::KernelError;
+    use crate::state::{BattleState, CardHandle};
+    use std::cell::Cell;
+
+    /// 取值依据见 docs/FORK-FIXES-ROUND3-2026-11-30.md：远大于正常连锁（手牌上限 10、整副牌数十张），
+    /// 又能让失控的连锁在毫秒级内被截断。
+    pub const MAX_AUTOPLAYS_PER_ACTION: u32 = 1000;
+
+    thread_local! {
+        static AUTOPLAYS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    pub fn reset() {
+        AUTOPLAYS.with(|c| c.set(0));
+    }
+
+    pub fn count_autoplay(state: &BattleState, card: CardHandle) -> Result<(), KernelError> {
+        let n = AUTOPLAYS.with(|c| {
+            let n = c.get() + 1;
+            c.set(n);
+            n
+        });
+        if n > MAX_AUTOPLAYS_PER_ACTION {
+            let id = state.card(card).map(|c| c.id.model_id_str()).unwrap_or("?");
+            return Err(KernelError::action_chain_limit(format!(
+                "一个动作内自动出牌超过 {MAX_AUTOPLAYS_PER_ACTION} 次（最后一张 {id}），按不终止的连锁放弃"
+            )));
+        }
+        Ok(())
+    }
 }

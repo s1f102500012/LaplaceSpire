@@ -896,3 +896,31 @@ fn mummified_hand_on_x_cost_whirlwind_marks_eot_cleanup_and_clears_star_override
     );
     assert!(!state.eot_card_cleanup_dirty.0);
 }
+
+/// 掠夺 Pillage 抽到攻击牌就继续抽；地狱召唤者之力 HellraiserPower 让抽到的打击立刻自动打出、落进弃牌堆。
+/// 攻击打不死敌人（力量极低）时，弃牌堆洗回再抽，原版这条连锁没有任何上限（CardPileCmd.DrawInternal、
+/// Pillage.OnPlay 都不设次数）；内核在单个动作内的自动出牌次数超过保险上限时报错，而不是挂住。
+#[test]
+fn unbounded_autoplay_chain_in_one_action_is_cut_off_with_an_error() {
+    let content = Sts2Content;
+    let setup = |draw: &[(CardId, i32)]| {
+        let (mut s, enemy) = build_ironclad_battle(&[(CardId::Pillage, 0)], draw, &[], 500);
+        let pc = s.player.creature_handle;
+        for (pid, amt) in [(PowerId::HellraiserPower, 1), (PowerId::StrengthPower, -100)] {
+            sts2_kernel::commands::power::apply(&mut s, &content, pid, pc, Dec::from_i32(amt), Some(pc), None).unwrap();
+        }
+        (s, enemy)
+    };
+    let (mut s, enemy) = setup(&[(CardId::StrikeIronclad, 0)]);
+    let h = s.player.hand[0];
+    let mut choices = SmallVec::new();
+    let err = CombatEngine::play_card(&mut s, &content, h, Some(enemy), &mut choices).unwrap_err();
+    assert!(err.to_string().contains("自动出牌超过"), "{err}");
+
+    // 边界：正常结束的连锁不受影响（抽到防御就停）
+    let (mut s, enemy) = setup(&[(CardId::StrikeIronclad, 0), (CardId::DefendIronclad, 0)]);
+    let out = play_hand_idx(&mut s, 0, Some(enemy));
+    assert!(matches!(out, StepOutcome::Completed), "{out:?}");
+    let ids: Vec<_> = s.player.hand.iter().map(|&h| s.card(h).unwrap().id).collect();
+    assert_eq!(ids, vec![CardId::DefendIronclad]);
+}

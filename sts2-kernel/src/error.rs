@@ -82,6 +82,13 @@ impl KernelError {
         }))
     }
 
+    /// 单个动作内的连锁超过保险上限（见 `engine::action_chain`）。归入 InvalidAction：搜索丢弃该分支、不中止整次求解。
+    #[cold]
+    #[inline(never)]
+    pub fn action_chain_limit(msg: String) -> Self {
+        Self(Box::new(KernelErrorKind::InvalidAction(msg)))
+    }
+
     #[cold]
     #[inline(never)]
     pub fn death_prevention_loop() -> Self {
