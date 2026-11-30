@@ -11,14 +11,22 @@ potionsHeldAtStart / adjustedFinalHp 等终局字段（口径与本文件相同�
 sts2-cli/src/outcome.rs）。结果带这些字段时直接用，不再外部回放（finalHpSource 记为
 inProcessReplay；开局带待选项的根也有真实值）；旧格式结果仍按下面的外部回放处理。
 
-指标（口径集中在本文件开头的常量与 metric()，要改口径改这里）：
+口径（--metric，默认 v2；三者都写进参照表，排序与遗憾按所选口径）：
+  v2          adjustedFinalHpV2 = sts2 结果里 metricV2.adjustedCenti / 100：终局生命 + 药水栏价值差，
+              每瓶药的价值取内核计价，带求解器整场结算的修正（见 sts2 compare --help、
+              sts2-cli/src/outcome.rs）。旧格式结果 / 旧参照表没有这个字段时，用
+              sts2 evaluate 在进程内回放动作序列现算（不在 Python 里另抄药水价值表）
+  v2-literal  adjustedFinalHpV2Literal：字面定义「终局生命 + 终局药水价值 − 开战药水价值」
+  v1          下面的「折算终局生命」（每瓶 9 点）
+
+v1 指标（口径集中在本文件开头的常量与 metric()，要改口径改这里）：
   终局生命      打赢时为回放到战斗结束瞬间玩家的 currentHp；没打赢记 0
   用药瓶数      max(动作序列里 UsePotion 的条数, 开战与终局药水栏的净减少数)：
                 主动喝药之外，把自动触发的药水（如瓶装妖精）也算上；战斗中生成又喝掉的药也算
   折算终局生命  打赢时 = 终局生命 − 9 × 用药瓶数
                 没打赢 = −9 × 开战时持有的药水瓶数（「生命归零、药水全丢」），
                 保证任何一场胜利都不低于失败（照字面「没打赢记 0」时，靠喝药险胜会排在失败后面）
-  排序          先胜负（胜在前），再折算终局生命高、原始终局生命高、节点数少、束宽小
+  排序          先胜负（胜在前），再所选口径的折算终局生命高、原始终局生命高、节点数少、束宽小
 
 回放：sts2 new 建根，sts2 step 一次性回放整条动作序列。bench 结果里的动作是
 sts2_search::PlannedAction，转成 sts2-ffi 的 OracleActionJson：
@@ -34,9 +42,9 @@ sts2_search::PlannedAction，转成 sts2-ffi 的 OracleActionJson：
 标为 lowerBoundFromHpLost。
 
 用法（工程根目录）：
-  python3 -I tools/reference.py build [--sts2 BIN] [--scenarios DIR] [-o corpus/community/reference.json]
-  python3 -I tools/reference.py regret <bench结果.json> [--reference corpus/community/reference.json]
-  python3 -I tools/reference.py merge <bench结果.json>... -o <新参照表.json> [--reference corpus/community/reference.json]
+  python3 -I tools/reference.py build [--sts2 BIN] [--scenarios DIR] [--metric v2] [-o corpus/community/reference.json]
+  python3 -I tools/reference.py regret <bench结果.json> [--reference corpus/community/reference.json] [--metric v2]
+  python3 -I tools/reference.py merge <bench结果.json>... -o <新参照表.json> [--reference ...] [--metric v2]
 """
 
 import argparse
@@ -53,7 +61,9 @@ DEFAULT_BEAMS = [10, 20, 30, 45, 60, 90, 120, 180, 240, 360, 480]
 DEFAULT_NODES = 2_000_000
 DEFAULT_DOP = 4
 POTION_HP_COST = 9  # 上游社区口径：每多用一瓶药折 9 点生命
-METRIC_VERSION = 1
+METRIC_VERSION = 2
+METRIC_FIELDS = {"v1": "adjustedFinalHp", "v2": "adjustedFinalHpV2", "v2-literal": "adjustedFinalHpV2Literal"}
+METRIC = "v2"  # 由命令行 --metric 设定
 
 
 # ---------------------------------------------------------------- 指标
@@ -66,11 +76,43 @@ def metric(won, final_hp, potions, start_potions):
     return final_hp, final_hp - POTION_HP_COST * potions
 
 
+def value(r, metric=None):
+    """一条结果在所选口径下的折算终局生命（点生命）。"""
+    return r[METRIC_FIELDS[metric or METRIC]]
+
+
+def v2_fields(m):
+    """sts2 结果里的 metricV2 → 参照表用的 v2 字段。"""
+    return {"adjustedFinalHpV2": round(m["adjustedCenti"] / 100, 2),
+            "adjustedFinalHpV2Literal": round(m["literalCenti"] / 100, 2)}
+
+
+def cli_v2(sts2, scen_path, actions, tmp_dir):
+    """用 sts2 evaluate 在进程内回放 actions，取 v2 字段（旧格式结果 / 旧参照表补算用）。"""
+    fd, path = tempfile.mkstemp(prefix="eval-", suffix=".json", dir=tmp_dir)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(actions, f)
+        p = subprocess.run([sts2, "evaluate", scen_path, "--actions", path], capture_output=True, text=True)
+    finally:
+        os.unlink(path)
+    if p.returncode != 0:
+        raise RuntimeError(f"sts2 evaluate {scen_path} 失败: {p.stderr.strip()}")
+    return v2_fields(json.loads(p.stdout)["metricV2"])
+
+
+def ensure_v2(sts2, entry, scen_path, tmp_dir):
+    """参照表条目没有 v2 字段时现算补上（就地修改）。"""
+    if "adjustedFinalHpV2" not in entry:
+        entry.update(cli_v2(sts2, scen_path, entry["actions"], tmp_dir))
+    return entry
+
+
 def rank_key(r):
-    """越小越好。r 需要 won / adjustedFinalHp / finalHp / nodesExpanded / beam。"""
+    """越小越好。r 需要 won / 所选口径的折算值 / finalHp / nodesExpanded / beam。"""
     return (
         0 if r["won"] else 1,
-        -r["adjustedFinalHp"],
+        -value(r),
         -r["finalHp"],
         r["nodesExpanded"],
         r.get("beam", 0),
@@ -215,7 +257,9 @@ def evaluate_inprocess(rec):
         replay["potionNote"] = (f"UsePotion {rp.get('usePotionActions')} 条，"
                                 f"药水栏实际少了 {rp.get('potionSlotsConsumed')} 瓶")
     src = rec.get("finalHpSource")
+    extra = v2_fields(rec["metricV2"]) if rec.get("metricV2") else {}
     return {
+        **extra,
         "startPotions": rec["potionsHeldAtStart"],
         "won": won,
         "finalHp": final_hp,
@@ -247,6 +291,7 @@ def evaluate_record(sts2, roots_cache, scen_path, rec, tmp_dir):
         source = "lowerBoundFromHpLost"
     final_hp, adj = metric(won, final_hp_src, rp["potionsUsed"], start_potions)
     return {
+        **cli_v2(sts2, scen_path, rec["actions"], tmp_dir),
         "startPotions": start_potions,
         "won": won,
         "finalHp": final_hp,
@@ -371,6 +416,8 @@ def cmd_build(a):
                 "finalHp": best["finalHp"],
                 "potionsUsed": best["potionsUsed"],
                 "adjustedFinalHp": best["adjustedFinalHp"],
+                "adjustedFinalHpV2": best.get("adjustedFinalHpV2"),
+                "adjustedFinalHpV2Literal": best.get("adjustedFinalHpV2Literal"),
                 "beam": best["beam"],
                 "beamsAchievingBest": [r["beam"] for r in rows
                                        if rank_key(r)[:3] == rank_key(best)[:3]],
@@ -385,6 +432,8 @@ def cmd_build(a):
                     "finalHp": r["finalHp"],
                     "potionsUsed": r["potionsUsed"],
                     "adjustedFinalHp": r["adjustedFinalHp"],
+                    "adjustedFinalHpV2": r.get("adjustedFinalHpV2"),
+                    "adjustedFinalHpV2Literal": r.get("adjustedFinalHpV2Literal"),
                     "nodesExpanded": r["nodesExpanded"],
                     "termination": r["termination"],
                     "hpLost": r["hpLost"],
@@ -407,13 +456,16 @@ def cmd_build(a):
         "scenarioDir": os.path.relpath(a.scenarios),
         "metric": {
             "version": METRIC_VERSION,
+            "rankedBy": METRIC,
+            "adjustedFinalHpV2": "sts2 结果 metricV2.adjustedCenti / 100（v2 默认口径，见 sts2 compare --help）",
+            "adjustedFinalHpV2Literal": "sts2 结果 metricV2.literalCenti / 100（v2 字面口径）",
             "finalHp": "打赢时为 sts2 step 回放到战斗结束瞬间玩家的 currentHp；没打赢记 0",
             "potionsUsed": "max(UsePotion 条数, 开战与终局药水栏净减少数)；含自动触发（瓶装妖精）与战斗中生成又喝掉的药",
             "potionHpCost": POTION_HP_COST,
             "adjustedFinalHp": "打赢时 finalHp − potionHpCost × potionsUsed；没打赢为 −potionHpCost × startPotions（口径选择，见 docs/REFERENCE-2026-11-30.md）",
             "finalHpSource": "inProcessReplay = sts2 bench 进程内回放实测；replay = sts2 step 外部回放实测；lowerBoundFromHpLost = 回放走不通，用 max(startHp − hpLost, 1) 作下界估计",
-            "ranking": "胜在前 → adjustedFinalHp 高 → finalHp 高 → nodesExpanded 少 → 束宽小",
-            "regret": "参照的 adjustedFinalHp − 本次的 adjustedFinalHp",
+            "ranking": f"胜在前 → {METRIC_FIELDS[METRIC]} 高 → finalHp 高 → nodesExpanded 少 → 束宽小",
+            "regret": f"参照的 {METRIC_FIELDS[METRIC]} − 本次的",
         },
         "beams": {str(w): beam_meta[w] for w in beams},
         "roots": roots_out,
@@ -451,11 +503,14 @@ def cmd_regret(a):
             missing.append(n)
             continue
         b = r["best"]
+        if METRIC != "v1":
+            ensure_v2(a.sts2, b, r.get("scenario") or os.path.join(a.scenarios, n + ".json"), tmp_dir)
         rows.append({
             "name": n,
-            "regret": b["adjustedFinalHp"] - e["adjustedFinalHp"],
+            "metric": METRIC,
+            "regret": round(value(b) - value(e), 2),
             "won": e["won"], "refWon": b["won"],
-            "adjustedFinalHp": e["adjustedFinalHp"], "refAdjustedFinalHp": b["adjustedFinalHp"],
+            "adjustedFinalHp": value(e), "refAdjustedFinalHp": value(b),
             "finalHp": e["finalHp"], "potionsUsed": e["potionsUsed"],
             "refFinalHp": b["finalHp"], "refPotionsUsed": b["potionsUsed"], "refBeam": b["beam"],
             "nodesExpanded": e["nodesExpanded"],
@@ -467,7 +522,8 @@ def cmd_regret(a):
     s = bench.get("search", {})
     if s.get("timeBudgetMs"):
         print(f"警告: 这次批跑设了时间预算 {s['timeBudgetMs']} ms，结果随机器负载变化")
-    total = sum(r["regret"] for r in rows)
+    total = round(sum(r["regret"] for r in rows), 2)
+    print(f"口径: {METRIC}（{METRIC_FIELDS[METRIC]}）")
     print(f"批跑: {a.bench}  束宽 {s.get('beamWidth')}  节点上限 {s.get('maxNodes')}")
     print(f"参照: {a.reference}（{ref['generatedOn']}，束宽 {ref['search']['beams']}）")
     print(f"根数 {len(rows)}  遗憾合计 {total}  平均 {total / len(rows):.2f}" if rows else "没有可比的根")
@@ -546,7 +602,10 @@ def cmd_merge(a):
             rec = recs[n]
             cand = {
                 "won": e["won"], "finalHp": e["finalHp"], "potionsUsed": e["potionsUsed"],
-                "adjustedFinalHp": e["adjustedFinalHp"], "beam": cfg["beamWidth"],
+                "adjustedFinalHp": e["adjustedFinalHp"],
+                "adjustedFinalHpV2": e.get("adjustedFinalHpV2"),
+                "adjustedFinalHpV2Literal": e.get("adjustedFinalHpV2Literal"),
+                "beam": cfg["beamWidth"],
                 "beamsAchievingBest": [cfg["beamWidth"]], "nodesExpanded": e["nodesExpanded"],
                 "replayVerified": e["replay"]["ok"], "finalHpSource": e["finalHpSource"],
                 "actions": rec["actions"], "source": cfg,
@@ -564,19 +623,23 @@ def cmd_merge(a):
                     skipped_unverified.append(n)
                 continue
             old = r["best"]
+            if METRIC != "v1":
+                ensure_v2(a.sts2, old, r.get("scenario") or os.path.join(a.scenarios, n + ".json"), tmp_dir)
             if rank_key({**cand, "beam": 0})[:3] < rank_key({**old, "beam": 0})[:3]:
-                replaced.append({"name": n,
-                                 "from": {k: old.get(k) for k in ("won", "finalHp", "potionsUsed", "adjustedFinalHp", "beam")},
-                                 "to": {k: cand[k] for k in ("won", "finalHp", "potionsUsed", "adjustedFinalHp", "beam")}})
+                keys = ("won", "finalHp", "potionsUsed", "adjustedFinalHp", "adjustedFinalHpV2", "adjustedFinalHpV2Literal", "beam")
+                replaced.append({"name": n, "metric": METRIC,
+                                 "from": {k: old.get(k) for k in keys},
+                                 "to": {k: cand.get(k) for k in keys}})
                 r["best"] = cand
-        gain = sum(x["to"]["adjustedFinalHp"] - x["from"]["adjustedFinalHp"] for x in replaced)
-        print(f"{path}: 替换 {len(replaced)} 根（折算终局生命合计 +{gain}），新增 {len(added)} 根"
+        f = METRIC_FIELDS[METRIC]
+        gain = round(sum(x["to"][f] - x["from"][f] for x in replaced), 2)
+        print(f"{path}: 替换 {len(replaced)} 根（{METRIC} 折算终局生命合计 +{gain}），新增 {len(added)} 根"
               + (f"，批跑出错 {len(errors)} 根" if errors else "")
               + (f"，回放未通过而未采用 {len(skipped_unverified)} 根: {', '.join(skipped_unverified)}" if skipped_unverified else ""))
         for x in replaced:
             f_, t_ = x["from"], x["to"]
-            print(f"  {x['name']}: {'胜' if f_['won'] else '负'} 折算 {f_['adjustedFinalHp']} → "
-                  f"{'胜' if t_['won'] else '负'} 折算 {t_['adjustedFinalHp']}")
+            print(f"  {x['name']}: {'胜' if f_['won'] else '负'} 折算 v1 {f_['adjustedFinalHp']} / v2 {f_.get('adjustedFinalHpV2')} → "
+                  f"{'胜' if t_['won'] else '负'} 折算 v1 {t_['adjustedFinalHp']} / v2 {t_.get('adjustedFinalHpV2')}")
         log.append({"benchFile": cfg["benchFile"], "config": cfg, "replaced": replaced, "added": added,
                     "skippedUnverified": skipped_unverified, "errors": errors,
                     "mergedOn": datetime.date.today().isoformat()})
@@ -585,8 +648,8 @@ def cmd_merge(a):
     with open(a.output, "w", encoding="utf-8") as f:
         json.dump(ref, f, ensure_ascii=False, indent=1)
         f.write("\n")
-    total = sum(r["best"]["adjustedFinalHp"] for r in ref["roots"])
-    print(f"已写入 {a.output}：{len(ref['roots'])} 根，参照折算终局生命合计 {total}")
+    total = round(sum(value(r["best"]) for r in ref["roots"]), 2)
+    print(f"已写入 {a.output}：{len(ref['roots'])} 根，参照折算终局生命合计（{METRIC}）{total}")
     return 0
 
 
@@ -598,6 +661,7 @@ def main():
     common.add_argument("--scenarios", default="corpus/community/scenarios", help="场景目录")
     common.add_argument("--work-dir", default="target/reference", help="临时文件目录")
     common.add_argument("--jobs", type=int, default=4, help="回放并发数")
+    common.add_argument("--metric", default="v2", choices=sorted(METRIC_FIELDS), help="排序与遗憾用的口径，默认 v2")
 
     b = sub.add_parser("build", parents=[common], help="批跑各束宽、回放验证、写参照表")
     b.add_argument("-o", "--output", default="corpus/community/reference.json")
@@ -622,6 +686,8 @@ def main():
     m.add_argument("--allow-unverified", action="store_true", help="回放未通过的结果也可以替换参照")
 
     a = ap.parse_args()
+    global METRIC
+    METRIC = a.metric
     if a.cmd == "build":
         cmd_build(a)
     elif a.cmd == "merge":

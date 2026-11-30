@@ -3,17 +3,23 @@
 //! 默认模式看搜索质量（胜负翻转、掉血净值）；`--exact` 要求动作序列和展开节点数逐字相同。
 
 use crate::bench::{BenchResults, RootOutcome, RootRecord, SearchParams};
+use crate::outcome::{fmt_centi, MetricKind};
 
 pub const USAGE: &str = "\
 用法:
-  sts2 compare <base.json> <cand.json> [--exact]
+  sts2 compare <base.json> <cand.json> [--exact] [--metric v2|v2-literal|v1]
 
   默认    质量对比：胜负翻转、净差、改善/退化根数、节点变化
   --exact 提速验收：每一对的动作序列和展开节点数必须完全相同，否则退出码非 0
-
-  质量口径（两边结果都带终局字段时）：折算终局生命 = 终局生命 − 9 × 用药瓶数，没打赢 = −9 × 开战持有瓶数
-    （与 tools/reference.py 相同）。净差 = Σ(base 折算 − cand 折算)，负数为变好（与旧口径的掉血净值同向）。
-    胜负按进程内回放的结果算；任何胜利都不低于失败。
+  --metric 质量口径，默认 v2（与 tools/reference.py 相同）：
+    v2         终局生命 + 终局药水栏价值 − 开战药水栏价值，药水价值取内核计价（9 / 14 / 18 档、龙涎香、
+               血药……），并按求解器的整场结算修正：首领战生命缩放、补给抵扣、最大生命增减、战后遗物回血，
+               战斗中生成又留到终局的药不计（见 sts2-cli/src/outcome.rs 的 V2Options::ALIGNED）
+    v2-literal 字面定义，不带上面的修正（V2Options::LITERAL）
+    v1         折算终局生命 = 终局生命 − 9 × 用药瓶数，没打赢 = −9 × 开战持有瓶数
+    没打赢都按「生命归零、开战药水全丢」计，任何胜利都不低于失败。净差 = Σ(base 折算 − cand 折算)，
+    负数为变好（与旧口径的掉血净值同向）。胜负按进程内回放的结果算。两边有一边缺 v2 字段（v2 之前的
+    bench 结果）时退回 v1 并提示。
   旧口径（任一边是没有终局字段的旧格式结果时自动退回，并醒目提示）：可比掉血，没打赢的根按损失
     开战时全部当前生命计（上游对死亡根的 hpLost 不统一）；净值 = Σ(cand − base)，负数为变好。
     缺陷：战斗中回过血的根掉血可能大于开战生命，「负→胜」会被算成退化。
@@ -49,30 +55,41 @@ pub fn effective_loss(o: &RootOutcome) -> (i32, bool) {
 /// 质量对比用哪种口径。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Metric {
-    /// 折算终局生命（两边都有终局字段）。
-    AdjustedFinalHp,
+    /// 折算终局生命（两边都有对应终局字段）。
+    Adjusted(MetricKind),
     /// 旧的可比掉血。
     LegacyHpLost,
 }
 
-/// 所有成功配对的根两边都带终局字段时用新口径，否则退回旧口径。
-pub fn choose_metric(p: &Pairing) -> Metric {
-    let all_new = p.pairs.iter().all(|(b, c)| match (&b.outcome, &c.outcome) {
-        (Some(bo), Some(co)) => bo.final_outcome.is_some() && co.final_outcome.is_some(),
-        _ => true,
-    });
-    if all_new { Metric::AdjustedFinalHp } else { Metric::LegacyHpLost }
+/// 所有成功配对的根两边都带所要口径的字段时用它；缺 v2 字段退回 v1；连终局字段都没有退回旧口径。
+pub fn choose_metric(p: &Pairing, want: MetricKind) -> Metric {
+    let has = |k: MetricKind| {
+        p.pairs.iter().all(|(b, c)| match (&b.outcome, &c.outcome) {
+            (Some(bo), Some(co)) => [bo, co]
+                .iter()
+                .all(|o| o.final_outcome.as_ref().is_some_and(|f| k.centi(f).is_some())),
+            _ => true,
+        })
+    };
+    if has(want) {
+        Metric::Adjusted(want)
+    } else if has(MetricKind::V1) {
+        Metric::Adjusted(MetricKind::V1)
+    } else {
+        Metric::LegacyHpLost
+    }
 }
 
-/// 一根在某口径下的 (胜负, 损失值)：损失越小越好。新口径损失 = −折算终局生命。
-fn loss_of(o: &RootOutcome, m: Metric) -> (bool, i32, bool) {
-    match (m, &o.final_outcome) {
-        (Metric::AdjustedFinalHp, Some(f)) => (f.metric_won, -f.adjusted_final_hp, false),
-        _ => {
-            let (l, conv) = effective_loss(o);
-            (o.won, l, conv)
+/// 一根在某口径下的 (胜负, 损失值, 是否折算过)：损失越小越好。新口径损失 = −折算终局生命（centi），
+/// 旧口径损失 = 可比掉血 × 100。
+fn loss_of(o: &RootOutcome, m: Metric) -> (bool, i64, bool) {
+    if let (Metric::Adjusted(k), Some(f)) = (m, &o.final_outcome) {
+        if let Some(c) = k.centi(f) {
+            return (f.metric_won, -c, false);
         }
     }
+    let (l, conv) = effective_loss(o);
+    (o.won, i64::from(l) * 100, conv)
 }
 
 /// 影响结果的参数差异（束宽、节点上限）。
@@ -170,9 +187,9 @@ pub struct QualityStats {
     pub paired: usize,
     pub lost_to_won: Vec<String>,
     pub won_to_lost: Vec<String>,
-    /// 新口径：Σ(base 折算 − cand 折算)；旧口径：Σ(cand 可比掉血 − base 可比掉血)。都是负数为变好。
+    /// 新口径：Σ(base 折算 − cand 折算)；旧口径：Σ(cand 可比掉血 − base 可比掉血)。都是负数为变好。centi。
     pub net_hp: i64,
-    /// 新口径下两边的折算终局生命合计。
+    /// 新口径下两边的折算终局生命合计（centi）。
     pub base_total: i64,
     pub cand_total: i64,
     pub improved: usize,
@@ -192,13 +209,13 @@ pub struct ChangedRoot {
     pub name: String,
     pub base: RootOutcome,
     pub cand: RootOutcome,
-    /// 损失值（越小越好）：新口径为 −折算终局生命，旧口径为可比掉血。
-    pub base_loss: i32,
-    pub cand_loss: i32,
+    /// 损失值（越小越好，centi）：新口径为 −折算终局生命，旧口径为可比掉血。
+    pub base_loss: i64,
+    pub cand_loss: i64,
 }
 
-pub fn quality(p: &Pairing) -> QualityStats {
-    let metric = choose_metric(p);
+pub fn quality(p: &Pairing, want: MetricKind) -> QualityStats {
+    let metric = choose_metric(p, want);
     let mut s = QualityStats {
         metric,
         paired: 0,
@@ -229,11 +246,11 @@ pub fn quality(p: &Pairing) -> QualityStats {
             (true, false) => s.won_to_lost.push(b.name.clone()),
             _ => {}
         }
-        s.base_total -= i64::from(bl);
-        s.cand_total -= i64::from(cl);
+        s.base_total -= bl;
+        s.cand_total -= cl;
         s.base_converted += usize::from(bconv);
         s.cand_converted += usize::from(cconv);
-        s.net_hp += i64::from(cl - bl);
+        s.net_hp += cl - bl;
         match cl.cmp(&bl) {
             std::cmp::Ordering::Less => s.improved += 1,
             std::cmp::Ordering::Greater => s.regressed += 1,
@@ -256,13 +273,16 @@ pub fn quality(p: &Pairing) -> QualityStats {
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut paths = Vec::new();
     let mut exact = false;
-    for a in args {
+    let mut want = MetricKind::V2;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
             "-h" | "--help" => {
                 print!("{USAGE}");
                 return Ok(());
             }
             "--exact" => exact = true,
+            "--metric" => want = MetricKind::parse(it.next().ok_or("--metric 后面缺少口径名")?)?,
             s if s.starts_with('-') => return Err(format!("compare 不认识的参数: {s}\n\n{USAGE}")),
             s => paths.push(s.to_owned()),
         }
@@ -294,7 +314,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("警告: 有一边时间预算非 0，结果可能随机器负载变化");
     }
     let p = pair(&base.roots, &cand.roots);
-    if exact { run_exact(&p, &param_diffs) } else { run_quality(&p) }
+    if exact { run_exact(&p, &param_diffs) } else { run_quality(&p, want) }
 }
 
 fn run_exact(p: &Pairing, param_diffs: &[String]) -> Result<(), String> {
@@ -327,8 +347,8 @@ fn run_exact(p: &Pairing, param_diffs: &[String]) -> Result<(), String> {
     }
 }
 
-fn run_quality(p: &Pairing) -> Result<(), String> {
-    let s = quality(p);
+fn run_quality(p: &Pairing, want: MetricKind) -> Result<(), String> {
+    let s = quality(p, want);
     println!("配对 {} 根", s.paired);
     if !s.errored.is_empty() {
         println!("有一边失败、不计入: {}", s.errored.join(", "));
@@ -339,9 +359,17 @@ fn run_quality(p: &Pairing) -> Result<(), String> {
     for r in &p.only_cand {
         println!("只在 cand 中: {}", r.name);
     }
-    let new_metric = s.metric == Metric::AdjustedFinalHp;
-    if new_metric {
-        println!("口径: 折算终局生命（终局生命 − 9 × 用药瓶数；没打赢 = −9 × 开战持有瓶数），胜负按进程内回放");
+    let new_metric = s.metric != Metric::LegacyHpLost;
+    if let Metric::Adjusted(k) = s.metric {
+        if k != want {
+            println!("!!! 有一边的结果没有 {} 字段（v2 之前的 bench 结果），退回 {}", want.name(), k.name());
+        }
+        let desc = match k {
+            MetricKind::V1 => "终局生命 − 9 × 用药瓶数；没打赢 = −9 × 开战持有瓶数",
+            MetricKind::V2 => "终局生命 + 药水栏价值差，内核计价 + 求解器整场结算修正",
+            MetricKind::V2Literal => "终局生命 + 终局药水栏价值 − 开战药水栏价值，内核计价、不带修正",
+        };
+        println!("口径: {}（{desc}），胜负按进程内回放", k.name());
     } else {
         println!("!!! 有一边是旧格式结果（没有 finalHp 等终局字段），退回旧的掉血口径");
         println!("!!! 旧口径的缺陷：战斗中回过血的根掉血可大于开战生命，「负→胜」可能被记成退化；用新版 sts2 bench 重跑两边可避免");
@@ -350,14 +378,20 @@ fn run_quality(p: &Pairing) -> Result<(), String> {
     println!("胜→负 {} 根{}", s.won_to_lost.len(), list_names(&s.won_to_lost));
     if new_metric {
         println!(
-            "折算终局生命净差 {:+}（Σ base − cand，负数为变好，与旧口径掉血净值同向）  改善 {}  退化 {}  不变 {}",
-            s.net_hp, s.improved, s.regressed, s.unchanged
+            "折算终局生命净差 {}（Σ base − cand，负数为变好，与旧口径掉血净值同向）  改善 {}  退化 {}  不变 {}",
+            signed(s.net_hp),
+            s.improved,
+            s.regressed,
+            s.unchanged
         );
-        println!("  折算终局生命合计: base {}，cand {}", s.base_total, s.cand_total);
+        println!("  折算终局生命合计: base {}，cand {}", fmt_centi(s.base_total), fmt_centi(s.cand_total));
     } else {
         println!(
-            "掉血净值 {:+}（cand − base，负数为变好）  改善 {}  退化 {}  不变 {}",
-            s.net_hp, s.improved, s.regressed, s.unchanged
+            "掉血净值 {}（cand − base，负数为变好）  改善 {}  退化 {}  不变 {}",
+            signed(s.net_hp),
+            s.improved,
+            s.regressed,
+            s.unchanged
         );
         println!(
             "  其中未取胜按开战时全部当前生命折算: base {} 根，cand {} 根",
@@ -399,8 +433,8 @@ fn run_quality(p: &Pairing) -> Result<(), String> {
             "  {}  {}  {}  {}  {}  {}→{} ({:+})",
             pad(&c.name, name_w),
             pad(&format!("{}→{}", wl(bw), wl(cw)), 6),
-            pad(&format!("{bv}→{cv}"), 10),
-            pad(&format!("{:+}", c.cand_loss - c.base_loss), 5),
+            pad(&format!("{}→{}", fmt_centi(bv), fmt_centi(cv)), 10),
+            pad(&signed(c.cand_loss - c.base_loss), 5),
             pad(&format!("{}→{}", c.base.hp_lost, c.cand.hp_lost), 10),
             c.base.nodes_expanded,
             c.cand.nodes_expanded,
@@ -408,6 +442,10 @@ fn run_quality(p: &Pairing) -> Result<(), String> {
         );
     }
     Ok(())
+}
+
+fn signed(c: i64) -> String {
+    if c > 0 { format!("+{}", fmt_centi(c)) } else { fmt_centi(c) }
 }
 
 fn list_names(names: &[String]) -> String {
@@ -451,6 +489,7 @@ mod tests {
             score: 0,
             actions,
             final_outcome: None,
+            boss_policy: false,
         }
     }
 
@@ -498,12 +537,12 @@ mod tests {
             rec("same", outcome(true, 3, 80, 100, vec![])),
             rec("flip_down", outcome(false, 2, 40, 100, vec![])),
         ];
-        let s = quality(&pair(&base, &cand));
+        let s = quality(&pair(&base, &cand), MetricKind::V2);
         assert_eq!(s.paired, 4);
         assert_eq!(s.lost_to_won, ["flip_up"]);
         assert_eq!(s.won_to_lost, ["flip_down"]);
         // flip_up: 50→20 (-30)；better: 10→4 (-6)；same 0；flip_down: 5→40 (+35)
-        assert_eq!(s.net_hp, -1);
+        assert_eq!(s.net_hp, -100);
         assert_eq!((s.improved, s.regressed, s.unchanged), (2, 1, 1));
         assert_eq!((s.base_converted, s.cand_converted), (1, 1));
         assert_eq!(s.nodes_delta, 10);
@@ -528,6 +567,7 @@ mod tests {
                 hp_lost: o.hp_lost,
                 issues: Vec::new(),
             },
+            metric_v2: None,
         });
         o
     }
@@ -543,17 +583,18 @@ mod tests {
             rec("healed", with_final(outcome(true, 85, 40, 100, vec![]), true, 30, 1, 2)),
             rec("potion", with_final(outcome(true, 5, 80, 100, vec![]), true, 75, 1, 2)),
         ];
-        let s = quality(&pair(&base, &cand));
-        assert_eq!(s.metric, Metric::AdjustedFinalHp);
+        // 结果里没有 v2 字段：要 v2 时退回 v1
+        let s = quality(&pair(&base, &cand), MetricKind::V2);
+        assert_eq!(s.metric, Metric::Adjusted(MetricKind::V1));
         assert_eq!(s.lost_to_won, ["healed"]);
         // healed: −18 → 21（改善 39）；potion: 70 → 66（退化 4）；净差 = Σ(base − cand) = −39 + 4
-        assert_eq!(s.net_hp, -35);
-        assert_eq!((s.base_total, s.cand_total), (52, 87));
+        assert_eq!(s.net_hp, -3500);
+        assert_eq!((s.base_total, s.cand_total), (5200, 8700));
         assert_eq!((s.improved, s.regressed, s.unchanged), (1, 1, 0));
 
         // 任一边是旧格式：整体退回旧口径
         let old = vec![rec("healed", outcome(false, 2, 40, 100, vec![])), rec("potion", outcome(true, 10, 80, 100, vec![]))];
-        let s = quality(&pair(&old, &cand));
+        let s = quality(&pair(&old, &cand), MetricKind::V2);
         assert_eq!(s.metric, Metric::LegacyHpLost);
         assert_eq!(s.regressed, 1); // 负 40 → 胜 85 被记成退化（旧口径的已知缺陷）
     }
@@ -614,6 +655,9 @@ mod tests {
             summary: Default::default(),
             policy: None,
             policy_file: None,
+            boss_policy: None,
+            boss_policy_file: None,
+            metric_version: None,
         };
         let (op, inferred) = effective_policy(&old);
         assert!(inferred);

@@ -16,19 +16,22 @@ use sts2_kernel::{BattleState, CardHandle, ContentDispatcher, StepOutcome};
 use sts2_search::{PlannedAction, SearchEngine, SearchPolicy};
 use sts2_types::{CardType, CombatSide};
 
-use crate::outcome::{self, POTION_HP_COST};
+use crate::outcome::{self, MetricKind, POTION_HP_COST};
 
 pub const USAGE: &str = "\
 用法:
   sts2 audit-divergence <scenario.json|root.json> --reference <参照.json> [--name 根名]
                         [--policy <策略.json>] [--beam N] [--nodes N] [--dop N]
-                        [--tolerance N] [--no-refine] [--json-out <结果.json>]
+                        [--tolerance N] [--no-refine] [--metric v2|v2-literal|v1] [--json-out <结果.json>]
 
   被审策略 C = 基准策略（默认值，但 timeBudgetMs = 0）+ --policy 文件 + 命令行覆盖，规则同 bench。
   --reference   参照动作序列的来源：tools/reference.py 的参照表（取 roots[].best.actions）或
                 sts2 bench 的结果（取 roots[].actions），按 --name 找根（默认取场景文件名去掉 .json）
   --tolerance N f(k) ≥ 参照折算终局生命 − N 即算「达到参照」，默认 0
   --no-refine   只在回合边界算 f(k)，不在关键回合内逐动作细化
+  --metric M    f(k) 用的口径，默认 v2（见 sts2 compare --help）；曲线分析内部按 centi 计，
+                JSON 里的 f 值（referenceAdjustedFinalHp、regret、bestF、fBefore/fAt）为点生命（可带小数）。
+                「短期更亏」仍按 v1 的每瓶 9 点估计
   --json-out F  写出机器可读结果
 
   输出：回合边界（及细化）曲线 f(k)、第一次达到与此后始终保持的位置、关键分歧步的局面摘要、
@@ -57,8 +60,14 @@ pub struct CurveAnalysis {
     pub non_monotone: bool,
 }
 
-/// `points` 按 k 升序、k 不重复；最后一个点应是 k = n（参照本身）。
+/// `points` 按 k 升序、k 不重复；最后一个点应是 k = n（参照本身）。f 的单位是点生命。
+#[cfg(test)]
 pub fn analyze(points: &[(usize, i32)], target: i32) -> CurveAnalysis {
+    analyze_scaled(points, target, NONMONOTONE_DROP)
+}
+
+/// 同 [`analyze`]，f 用任意单位（如 centi），「明显不单调」的落差阈值按同一单位给。
+pub fn analyze_scaled(points: &[(usize, i32)], target: i32, nonmonotone_drop: i32) -> CurveAnalysis {
     assert!(!points.is_empty());
     let reach = |f: i32| f >= target;
     let first_idx = points.iter().position(|&(_, f)| reach(f)).unwrap_or(points.len() - 1);
@@ -100,7 +109,7 @@ pub fn analyze(points: &[(usize, i32)], target: i32) -> CurveAnalysis {
         partial_gains: partial,
         max_drop,
         shape,
-        non_monotone: max_drop >= NONMONOTONE_DROP,
+        non_monotone: max_drop >= nonmonotone_drop,
     }
 }
 
@@ -464,6 +473,8 @@ pub struct Point {
     pub final_hp: i32,
     pub potions_used: i32,
     pub adjusted_final_hp: i32,
+    /// 所选口径的 f（centi）。
+    pub f_centi: i32,
     pub nodes_expanded: usize,
     pub elapsed_ms: u64,
     pub replay_ok: bool,
@@ -476,7 +487,7 @@ pub struct Point {
     pub suffix: Vec<PlannedAction>,
 }
 
-fn eval_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction], k: usize, policy: &SearchPolicy, refined: bool) -> Point {
+fn eval_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction], k: usize, policy: &SearchPolicy, refined: bool, metric: MetricKind) -> Point {
     let n = a.len();
     let s = &states[k];
     let turn = if k < n { s.player.turn_number } else { states[n - 1].player.turn_number };
@@ -488,6 +499,7 @@ fn eval_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction], k: u
         final_hp: 0,
         potions_used: 0,
         adjusted_final_hp: 0,
+        f_centi: 0,
         nodes_expanded: 0,
         elapsed_ms: 0,
         replay_ok: false,
@@ -517,11 +529,12 @@ fn eval_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction], k: u
         }
     };
     let full: Vec<PlannedAction> = a[..k].iter().chain(p.suffix.iter()).cloned().collect();
-    let fo = outcome::evaluate(root, &full, claimed_won, claimed_lost);
+    let fo = outcome::evaluate(root, &full, claimed_won, claimed_lost, policy);
     p.won = fo.metric_won;
     p.final_hp = fo.final_hp;
     p.potions_used = fo.potions_used;
     p.adjusted_final_hp = fo.adjusted_final_hp;
+    p.f_centi = metric.centi(&fo).unwrap_or(i64::from(fo.adjusted_final_hp) * 100) as i32;
     p.replay_ok = fo.replay.ok;
     if !fo.replay.ok {
         p.error = Some(fo.replay.issues.join("; "));
@@ -539,8 +552,8 @@ pub struct Divergence {
     pub turn: i32,
     /// 回合内第几个动作（1 起）
     pub action_in_turn: usize,
-    pub f_before: i32,
-    pub f_at: i32,
+    pub f_before: f64,
+    pub f_at: f64,
     pub state: StateSummary,
     pub reference_action: ActionFacts,
     /// 搜索从 S_{k−1} 出发自己选的第一个动作
@@ -621,11 +634,13 @@ pub struct AuditResult {
     pub name: String,
     pub policy: serde_json::Value,
     pub tolerance: i32,
+    /// f 用的口径（v1 / v2 / v2-literal）。
+    pub metric: &'static str,
     pub reference_actions: usize,
     pub reference_turns: i32,
-    pub reference_adjusted_final_hp: i32,
-    pub own_adjusted_final_hp: i32,
-    pub regret: i32,
+    pub reference_adjusted_final_hp: f64,
+    pub own_adjusted_final_hp: f64,
+    pub regret: f64,
     pub points: Vec<Point>,
     pub analysis: CurveAnalysis,
     pub shape: &'static str,
@@ -637,7 +652,7 @@ pub struct AuditResult {
     pub nodes_total: u64,
     /// 曲线上的最高点（可能高于参照：参照前缀 + 搜索后缀拼出了更好的路线）
     pub best_k: usize,
-    pub best_f: i32,
+    pub best_f: f64,
     /// 最高点那条完整路线（高于参照时可用来改进参照）
     #[serde(skip_serializing_if = "Option::is_none")]
     pub best_route: Option<Vec<PlannedAction>>,
@@ -684,8 +699,8 @@ fn divergence_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction]
         k,
         turn,
         action_in_turn: k - turn_start,
-        f_before: prev.adjusted_final_hp,
-        f_at: at.adjusted_final_hp,
+        f_before: hp(prev.f_centi),
+        f_at: hp(at.f_centi),
         state: summarize(before),
         reference_action: ref_action,
         search_action,
@@ -699,7 +714,21 @@ fn divergence_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction]
     })
 }
 
-pub fn audit(name: &str, root: &BattleState, a: &[PlannedAction], policy: &SearchPolicy, policy_value: serde_json::Value, tolerance: i32, refine: bool) -> Result<AuditResult, String> {
+fn hp(centi: i32) -> f64 {
+    f64::from(centi) / 100.0
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn audit(
+    name: &str,
+    root: &BattleState,
+    a: &[PlannedAction],
+    policy: &SearchPolicy,
+    policy_value: serde_json::Value,
+    tolerance: i32,
+    refine: bool,
+    metric: MetricKind,
+) -> Result<AuditResult, String> {
     let n = a.len();
     if n == 0 {
         return Err("参照动作序列为空".to_owned());
@@ -713,56 +742,58 @@ pub fn audit(name: &str, root: &BattleState, a: &[PlannedAction], policy: &Searc
     let mut pts: BTreeMap<usize, Point> = BTreeMap::new();
     let progress = |p: &Point| {
         eprintln!(
-            "  k={:>3} 回合 {:>2}{} f={:>4} 节点 {:>7}{}",
+            "  k={:>3} 回合 {:>2}{} f={:>7} 节点 {:>7}{}",
             p.k,
             p.turn,
             if p.refined { "*" } else { " " },
-            p.adjusted_final_hp,
+            outcome::fmt_centi(i64::from(p.f_centi)),
             p.nodes_expanded,
             p.error.as_deref().map(|e| format!("  !! {e}")).unwrap_or_default()
         )
     };
     for &k in &bounds {
-        let p = eval_at(root, &states, a, k, policy, false);
+        let p = eval_at(root, &states, a, k, policy, false, metric);
         progress(&p);
         pts.insert(k, p);
     }
-    let ref_f = pts[&n].adjusted_final_hp;
-    let target = ref_f - tolerance;
-    let curve = |pts: &BTreeMap<usize, Point>| pts.values().map(|p| (p.k, p.adjusted_final_hp)).collect::<Vec<_>>();
-    let coarse = analyze(&curve(&pts), target);
+    let ref_f = pts[&n].f_centi;
+    let target = ref_f - tolerance * 100;
+    let curve = |pts: &BTreeMap<usize, Point>| pts.values().map(|p| (p.k, p.f_centi)).collect::<Vec<_>>();
+    let drop = NONMONOTONE_DROP * 100;
+    let coarse = analyze_scaled(&curve(&pts), target, drop);
     if refine {
         for k in refine_ks(&bounds, &coarse) {
-            let p = eval_at(root, &states, a, k, policy, true);
+            let p = eval_at(root, &states, a, k, policy, true, metric);
             progress(&p);
             pts.insert(k, p);
         }
     }
-    let analysis = analyze(&curve(&pts), target);
+    let analysis = analyze_scaled(&curve(&pts), target, drop);
     let divergence = divergence_at(root, &states, a, &pts, analysis.first_reach);
     let stay_divergence = if analysis.stay_from != analysis.first_reach {
         divergence_at(root, &states, a, &pts, analysis.stay_from)
     } else {
         None
     };
-    let own = pts[&0].adjusted_final_hp;
-    let best = pts.values().filter(|p| p.replay_ok).max_by_key(|p| (p.adjusted_final_hp, std::cmp::Reverse(p.k))).unwrap_or(&pts[&n]);
-    let (best_k, best_f) = (best.k, best.adjusted_final_hp);
+    let own = pts[&0].f_centi;
+    let best = pts.values().filter(|p| p.replay_ok).max_by_key(|p| (p.f_centi, std::cmp::Reverse(p.k))).unwrap_or(&pts[&n]);
+    let (best_k, best_f) = (best.k, best.f_centi);
     let best_route = (best_f > ref_f).then(|| a[..best_k].iter().chain(best.suffix.iter()).cloned().collect());
     Ok(AuditResult {
         name: name.to_owned(),
         policy: policy_value,
         tolerance,
+        metric: metric.name(),
         reference_actions: n,
         reference_turns: states[n - 1].player.turn_number - root.player.turn_number + 1,
-        reference_adjusted_final_hp: ref_f,
-        own_adjusted_final_hp: own,
-        regret: ref_f - own,
+        reference_adjusted_final_hp: hp(ref_f),
+        own_adjusted_final_hp: hp(own),
+        regret: hp(ref_f - own),
         solves: pts.values().filter(|p| p.k < n).count(),
         nodes_total: pts.values().map(|p| p.nodes_expanded as u64).sum(),
         shape: analysis.shape,
         best_k,
-        best_f,
+        best_f: hp(best_f),
         best_route,
         analysis,
         points: pts.into_values().collect(),
@@ -774,19 +805,7 @@ pub fn audit(name: &str, root: &BattleState, a: &[PlannedAction], policy: &Searc
 // ---------------------------------------------------------------- 命令行
 
 fn load_reference(path: &str, name: &str) -> Result<Vec<PlannedAction>, String> {
-    let v: serde_json::Value =
-        serde_json::from_slice(&crate::read_file(path)?).map_err(|e| format!("{path}: JSON 解析失败: {e}"))?;
-    let roots = v.get("roots").and_then(|r| r.as_array()).ok_or_else(|| format!("{path}: 没有 roots 数组"))?;
-    let r = roots
-        .iter()
-        .find(|r| r.get("name").and_then(|n| n.as_str()) == Some(name))
-        .ok_or_else(|| format!("{path}: 找不到根 {name}"))?;
-    let actions = r
-        .get("best")
-        .and_then(|b| b.get("actions"))
-        .or_else(|| r.get("actions"))
-        .ok_or_else(|| format!("{path}: 根 {name} 没有动作序列"))?;
-    serde_json::from_value(actions.clone()).map_err(|e| format!("{path}: 根 {name} 的动作序列解析失败: {e}"))
+    crate::load_actions(path, name)
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {
@@ -796,6 +815,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut reference = None;
     let mut name = None;
     let mut tolerance = 0i32;
+    let mut metric = MetricKind::V2;
     let mut refine = true;
     let mut json_out = None;
     let mut it = args.iter();
@@ -812,6 +832,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--reference" => reference = Some(it.next().ok_or("--reference 后面缺少文件路径")?.clone()),
             "--name" => name = Some(it.next().ok_or("--name 后面缺少根名")?.clone()),
             "--tolerance" => tolerance = crate::parse_num(a, it.next())?,
+            "--metric" => metric = MetricKind::parse(it.next().ok_or("--metric 后面缺少口径名")?)?,
             "--no-refine" => refine = false,
             "--json-out" => json_out = Some(it.next().ok_or("--json-out 后面缺少文件路径")?.clone()),
             s if s.starts_with('-') => return Err(format!("audit-divergence 不认识的参数: {s}\n\n{USAGE}")),
@@ -828,7 +849,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let root = crate::load_root(&input)?;
     let actions = load_reference(&reference, &name)?;
     eprintln!("{name}: 参照 {} 个动作，被审策略束宽 {} 节点 {}", actions.len(), policy.beam_width, policy.max_nodes);
-    let res = audit(&name, &root, &actions, &policy, policy_value, tolerance, refine)?;
+    let res = audit(&name, &root, &actions, &policy, policy_value, tolerance, refine, metric)?;
     print_report(&res);
     if let Some(path) = json_out {
         let text = serde_json::to_string_pretty(&res).map_err(|e| format!("序列化失败: {e}"))?;
@@ -899,18 +920,18 @@ fn print_divergence(label: &str, d: &Divergence) {
 
 fn print_report(r: &AuditResult) {
     println!(
-        "{}: 参照 {} 动作 {} 回合，折算 {}；被审策略自己 {}，遗憾 {}（容差 {}）",
-        r.name, r.reference_actions, r.reference_turns, r.reference_adjusted_final_hp, r.own_adjusted_final_hp, r.regret, r.tolerance
+        "{}: 参照 {} 动作 {} 回合，折算（{}）{}；被审策略自己 {}，遗憾 {}（容差 {}）",
+        r.name, r.reference_actions, r.reference_turns, r.metric, r.reference_adjusted_final_hp, r.own_adjusted_final_hp, r.regret, r.tolerance
     );
     println!("曲线 f(k)（* 为回合内细化点）:");
     for p in &r.points {
         println!(
-            "  k={:>3} 回合 {:>2}{}  {} f={:>4}  终局 {:>3} 药 {}  节点 {:>7}{}",
+            "  k={:>3} 回合 {:>2}{}  {} f={:>7}  终局 {:>3} 药 {}  节点 {:>7}{}",
             p.k,
             p.turn,
             if p.refined { "*" } else { " " },
             if p.won { "胜" } else { "负" },
-            p.adjusted_final_hp,
+            outcome::fmt_centi(i64::from(p.f_centi)),
             p.final_hp,
             p.potions_used,
             p.nodes_expanded,
@@ -924,7 +945,7 @@ fn print_report(r: &AuditResult) {
         a.first_reach,
         a.stay_from,
         a.partial_gains,
-        a.max_drop,
+        outcome::fmt_centi(i64::from(a.max_drop)),
         if a.non_monotone { "（明显不单调）" } else { "" }
     );
     if let Some(d) = &r.divergence {
@@ -1040,18 +1061,20 @@ mod tests {
         let strong = SearchPolicy { beam_width: 30, max_nodes: 20000, time_budget_ms: 0, ..Default::default() };
         let reference = SearchEngine.solve_state(&root, &strong, &Sts2Content).unwrap().actions;
         let weak = SearchPolicy { beam_width: 2, max_nodes: 2000, time_budget_ms: 0, ..Default::default() };
-        let r = audit("t", &root, &reference, &weak, serde_json::Value::Null, 0, true).unwrap();
+        let r = audit("t", &root, &reference, &weak, serde_json::Value::Null, 0, true, MetricKind::V2).unwrap();
         let n = reference.len();
         assert_eq!(r.points.first().unwrap().k, 0);
         assert_eq!(r.points.last().unwrap().k, n);
         assert!(r.points.iter().all(|p| p.replay_ok), "{:?}", r.points.iter().map(|p| &p.error).collect::<Vec<_>>());
         // f(n) 就是参照本身的回放结果
-        let fo = outcome::evaluate(&root, &reference, true, 0);
-        assert_eq!(r.reference_adjusted_final_hp, fo.adjusted_final_hp);
-        assert!(r.points[r.points.len() - 1].adjusted_final_hp >= r.analysis.target);
+        let fo = outcome::evaluate(&root, &reference, true, 0, &SearchPolicy::default());
+        let v2 = fo.metric_v2.as_ref().unwrap().adjusted_centi;
+        assert_eq!(r.reference_adjusted_final_hp, v2 as f64 / 100.0);
+        assert!(r.points[r.points.len() - 1].f_centi >= r.analysis.target);
         if r.analysis.first_reach > 0 {
             let d = r.divergence.as_ref().unwrap();
-            assert!(d.f_before < r.analysis.target && d.f_at >= r.analysis.target);
+            let t = f64::from(r.analysis.target) / 100.0;
+            assert!(d.f_before < t && d.f_at >= t);
         }
     }
 }
