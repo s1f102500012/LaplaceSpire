@@ -1740,3 +1740,25 @@ fn gigantification_applies_to_osty_card_attacks() {
         "GigantificationPower should be consumed"
     );
 }
+
+// 原版 CardModel.CanPlay：AnyAlly 牌要求活着的玩家生物 ≥ 2（NoLivingAllies），Osty 不算。
+#[test]
+fn any_ally_card_not_playable_with_only_osty() {
+    let content = Sts2Content;
+    let (mut state, _enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Bodyguard],
+        &[CardId::StrikeNecrobinder, CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        1,
+        200,
+    );
+    let bg_h = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, bg_h, None, &mut choices).unwrap();
+    assert!(state.is_osty_alive());
+    let h = card_pile::create_card_in_combat(&mut state, &content, CardId::BelieveInYou, 0).unwrap();
+    card_pile::add_sync(&mut state, h, PileType::Hand, sts2_types::CardPilePosition::Bottom);
+    assert!(!CombatEngine::can_play_card(&mut state, &content, h).unwrap());
+}

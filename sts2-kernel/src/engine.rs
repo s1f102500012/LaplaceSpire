@@ -656,10 +656,13 @@ impl CombatEngine {
         }
 
         if meta.target_type == sts2_types::TargetType::AnyAlly {
-            let has_ally = state.ally_handles.iter().any(|&h| {
-                h != state.player.creature_handle
-                    && state.creature(h).is_some_and(|c| c.is_alive())
-            });
+            // 原版 CardModel.CanPlay：活着的玩家生物（IsPlayer）要有 2 个以上，Osty 等召唤物不算
+            let has_ally = state
+                .ally_handles
+                .iter()
+                .filter(|&&h| state.creature(h).is_some_and(|c| c.is_player && c.is_alive()))
+                .count()
+                >= 2;
             if !has_ally {
                 return Ok(None);
             }
