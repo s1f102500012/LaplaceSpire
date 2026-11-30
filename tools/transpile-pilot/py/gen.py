@@ -37,6 +37,7 @@ class CardGen:
     def __init__(self, card, hook=None):
         self.card = card
         self.hook = hook
+        self.potion = hook == "Potion"
         self.self_code = "this" if hook else "ctx.card"
         self.vars = {v["name"]: v for v in card["vars"]}
         self.deltas = {}
@@ -69,7 +70,10 @@ class CardGen:
             v = self.vars[name]
             base = rust_int(v["base"])
             delta = self.deltas.get(name, 0)
-            out.append(f"let v_{snake(name)} = rt::up_at(CardId::{self.card['id']}, {i}, {base}, {delta}, lvl);")
+            if self.potion:
+                out.append(f"let v_{snake(name)} = rt::d({base});")
+            else:
+                out.append(f"let v_{snake(name)} = rt::up_at(CardId::{self.card['id']}, {i}, {base}, {delta}, lvl);")
         self.n_slots = len(self.used_vars)
         return out
 
@@ -140,10 +144,18 @@ class CardGen:
             if k == "owner":
                 return "owner", "creature"
             if k == "self":
+                if self.potion:
+                    return "()", "potion"
                 return self.self_code, "card"
             if k == "card_play" and self.hook:
                 raise GenUnsup("钩子里引用 cardPlay", "")
             return k, k
+        if "param" in e:
+            if self.potion and e["param"] == "target":
+                return "rt::potion_target(target)?", "creature"
+            raise GenUnsup("参数", e["param"])
+        if "varref" in e and self.potion:
+            return e["varref"], "varref"
         if "local" in e:
             n = e["local"]
             if n not in self.locals:
@@ -274,6 +286,9 @@ class CardGen:
                 on = "Card"
         if n == "Cards" and "pile" in of:
             ow = of.get("owner")
+            if ow is not None and ow.get("read") == "Player" and ow.get("on") == "Creature":
+                pc, _ = self.ex(ow)
+                return f"{{ let _ = {pc}; rt::pile_cards(state, PileType::{of['pile']}) }}", "cards"
             if ow is not None and ow.get("ctx") != "player" and not (ow.get("read") == "Owner" and ow["of"].get("local") and self.locals.get(ow["of"]["local"], ("",))[0] == "self_card") and not (ow.get("read") == "Owner" and ow["of"].get("ctx") == "self"):
                 raise GenUnsup("别人的牌堆", json.dumps(ow)[:60])
             return f"rt::pile_cards(state, PileType::{of['pile']})", "cards"
@@ -281,7 +296,7 @@ class CardGen:
             c, t = self.ex(of)
             if t == "pile":
                 return f"rt::pile_cards(state, {c})", "cards"
-        if n == "HittableEnemies" and of.get("ctx") == "combat":
+        if n == "HittableEnemies" and (of.get("ctx") == "combat" or on == "Combat"):
             return "rt::hittable_enemies(state, content)?", "creatures"
         if n == "Count" and on in ("CardList", "CreatureList"):
             c, t = self.ex(of)
@@ -290,6 +305,15 @@ class CardGen:
             return "player", "player"
         if n == "Creature" and on == "Player":
             return "owner", "creature"
+        if n == "Creature" and of.get("read") == "Owner" and of["of"].get("ctx") == "self":
+            return "owner", "creature"
+        if n in ("BaseValue", "Props") and on == "Var" and of.get("local"):
+            t, code = self.locals.get(of["local"], ("?", None))
+            if t == "varref":
+                return (self.var_value(code), "dec") if n == "BaseValue" else (self.var_props(code), "props")
+        if n == "Player" and on == "Creature":
+            c = self.creature(of)
+            return f"rt::player_of(state, {c})?", "player"
         if n == "AllCards" and on == "PlayerCombat":
             return "rt::all_combat_cards(state)", "cards"
         if n == "Cards" and on == "Pile" and of.get("read") in ("ExhaustPile", "DrawPile", "DiscardPile", "Hand", "PlayPile") \
@@ -308,6 +332,9 @@ class CardGen:
             return "rt::len(state.player.orbs.len())", "dec"
         if n == "Capacity" and on in ("OrbQueue", "?"):
             return "rt::d(state.player.orb_capacity)", "dec"
+        if n in ("MaxHp", "CurrentHp") and on == "Creature":
+            fld = "max_hp" if n == "MaxHp" else "current_hp"
+            return f"rt::d(state.creature({self.creature(of)}).map_or(0, |c| c.{fld}))", "dec"
         if n == "Block" and on == "Creature":
             return f"rt::block_of(state, {self.creature(of)})", "dec"
         if n == "IsAlive" and on == "Creature":
@@ -535,15 +562,20 @@ class CardGen:
         amt, at = self.ex(a[2])
         amt = self.as_dec(amt, at)
         src_self = a[4].get("ctx") == "self" or (a[4].get("read") == "Card" and a[4]["of"].get("ctx") == "card_play")
+        if self.potion and (a[4].get("null") or a[4].get("ctx") == "self"):
+            src_self = True
         if a[3].get("ctx") == "owner":
             applier = "Some(owner)"
         elif a[3].get("null"):
             applier = "None"
         else:
-            raise GenUnsup("PowerCmd.Apply 的施加者/来源", "")
+            try:
+                applier = f"Some({self.creature(a[3])})"
+            except GenUnsup:
+                raise GenUnsup("PowerCmd.Apply 的施加者/来源", "")
         if not src_self:
             raise GenUnsup("PowerCmd.Apply 的施加者/来源", "")
-        csrc = f"Some({self.self_code})"
+        csrc = "None" if self.potion else f"Some({self.self_code})"
         if tt == "creature":
             return f"rt::apply_power(state, content, PowerId::{pid}, {tgt}, {amt}, {applier}, {csrc})?"
         if tt == "creatures":
@@ -567,6 +599,18 @@ class CardGen:
         api = e.get("api")
         a = self.pos_args(e) if api else []
         p = "    " * ind
+        if api == "CreatureCmd.GainBlock" and len(a) >= 3 and a[-1].get("null"):
+            tgt = self.creature(a[0])
+            if "varref" in a[1]:
+                amt = self.var_value(a[1]["varref"])
+                props = self.var_props(a[1]["varref"])
+            else:
+                amt, at = self.ex(a[1])
+                amt = self.as_dec(amt, at)
+                props, pt = self.ex(a[2])
+            src = "None" if (self.potion or self.hook) else "Some(ctx.card)"
+            out.append(f"{p}let _ = rt::gain_block_ex(state, content, {tgt}, {amt}, {props}, {src}, None)?;")
+            return
         if api == "CreatureCmd.GainBlock":
             if self.hook:
                 raise GenUnsup("钩子里的 GainBlock", "")
@@ -635,6 +679,12 @@ class CardGen:
             return
         if api == "CardPileCmd.Draw":
             n, nt = self.ex(a[1])
+            if len(a) > 2:
+                pc, pt = self.ex(a[2])
+                if pt != "player":
+                    raise GenUnsup("抽牌的玩家", pt)
+                if pc != "player":
+                    out.append(f"{p}let _ = {pc};")
             out.append(f"{p}let _ = card_pile::draw(state, content, {self.as_i32(n, nt)}, false)?;")
             return
         if api == "PlayerCmd.GainEnergy":
@@ -685,7 +735,13 @@ class CardGen:
         if api in ("CardPileCmd.AddGeneratedCardToCombat", "CardPileCmd.AddGeneratedCardsToCombat"):
             c, t = self.ex(a[0])
             pile, _ = self.ex(a[1])
-            creator = "Some(owner)" if a[2].get("ctx") == "player" else "None"
+            cr = a[2]
+            if cr.get("null"):
+                creator = "None"
+            elif cr.get("ctx") == "player" or (cr.get("read") == "Owner" and cr["of"].get("ctx") == "self"):
+                creator = "Some(owner)"
+            else:
+                raise GenUnsup("生成牌的生成者", json.dumps(cr)[:60])
             pos = "CardPilePosition::Bottom"
             if len(a) > 3:
                 pos, pt = self.ex(a[3])
@@ -709,6 +765,10 @@ class CardGen:
             force = self.named(e, "forceExhaust")
             fc = "true" if force and force.get("bool") else "false"
             out.append(f"{p}let _ = autoplay::from_top_of_draw_pile(state, content, {self.as_i32(n, nt)}.max(0) as usize, {fc}, choice_queue)?;")
+            return
+        if api == "PotionModel.AssertValidForTargetedPotion":
+            c = self.creature(a[0])
+            out.append(f"{p}let _ = {c};")
             return
         if api == "OrbCmd.Channel":
             if not e.get("targs"):
@@ -839,6 +899,9 @@ class CardGen:
     def wrap_skip(self, emit, out, ind):
         """变异测试「删一条效果」：每条效果语句包一层 if !rt::skip(牌, 序号)。"""
         p = "    " * ind
+        if self.potion:
+            emit(out, ind)
+            return
         idx = self.n_effects
         self.n_effects += 1
         inner = []
@@ -900,6 +963,9 @@ class CardGen:
                 raise GenUnsup("选牌结果的用法", "")
             if t == "power" and e.get("api") == "PowerCmd.Apply":
                 self.power_targets[n] = self.creature(self.pos_args(e)[1])
+            if t == "varref":
+                self.locals[n] = ("varref", c)
+                return
             mut = "mut " if n in self.mut_locals else ""
             out.append(f"{p}let {mut}{n} = {c};")
             self.locals[n] = (t, n)
@@ -1048,6 +1114,8 @@ class CardGen:
         return f"|state: &BattleState, c: CardHandle| -> Result<bool, KernelError> {{ Ok({body}) }}"
 
     def selection(self, n, e, out, ind, rest_stack, multi):
+        if self.hook:
+            raise GenUnsup("钩子/药水里选牌", "")
         if self.in_loop:
             raise GenUnsup("循环里的选牌", "")
         p = "    " * ind
@@ -1184,8 +1252,8 @@ use sts2_kernel::commands::card_select::SelectResult;
 use sts2_kernel::commands::damage::AttackTargetSpec;
 use sts2_kernel::commands::{autoplay, card as card_cmd, card_pile, creature, gold};
 use sts2_kernel::content_dispatch::{CardPlayContext, CardPlayOutcome};
-use sts2_kernel::{hooks, BattleState, CardHandle, ContentDispatcher, KernelError};
-use sts2_types::{CardId, CardKeywords, CardTags, CardPilePosition, CardType, Dec, OrbId, PileType, PowerId, RunRngType, ValueProp, generated_card_meta};
+use sts2_kernel::{hooks, BattleState, CardHandle, ContentDispatcher, CreatureHandle, KernelError};
+use sts2_types::{CardId, CardKeywords, CardTags, CardPilePosition, CardType, Dec, OrbId, PileType, PotionId, PowerId, RunRngType, ValueProp, generated_card_meta};
 use crate::rt;
 """
 
@@ -1257,6 +1325,32 @@ def main():
             continue
         report["hook_generated"].append(c["id"])
         hook_arms.append(f"        CardId::{c['id']} => {{\n" + "\n".join(body) + "\n            Ok(Some(()))\n        }")
+    # ---- 药水 OnUse
+    pot_arms = []
+    report["potion_generated"] = []
+    report["potion_skipped"] = {}
+    if "--potions" in sys.argv:
+        pots = json.load(open(sys.argv[sys.argv.index("--potions") + 1], encoding="utf-8"))
+        for c in pots:
+            if c.get("on_play") is None:
+                report["potion_skipped"][c["id"]] = {"cat": "没有 OnUse", "detail": ""}
+                continue
+            if c["issues"]:
+                report["potion_skipped"][c["id"]] = {"cat": "IR 未完整", "detail": "; ".join(i["cat"] for i in c["issues"])}
+                continue
+            g = CardGen(c, hook="Potion")
+            try:
+                body, resumes = g.gen()
+                if resumes:
+                    raise GenUnsup("药水里选牌", "")
+            except GenUnsup as u:
+                report["potion_skipped"][c["id"]] = {"cat": u.cat, "detail": u.detail}
+                continue
+            except (KeyError, TypeError, IndexError, AttributeError, ValueError) as x:
+                report["potion_skipped"][c["id"]] = {"cat": "生成器未处理的 IR 形态", "detail": f"{type(x).__name__}: {x}"}
+                continue
+            report["potion_generated"].append(c["id"])
+            pot_arms.append(f"        PotionId::{c['id']} => {{\n" + "\n".join(body) + "\n            Ok(Some(CardPlayOutcome::default()))\n        }")
     src = HEADER
     src += "\npub const GENERATED: &[CardId] = &[" + ", ".join(f"CardId::{x}" for x in report["generated"]) + "];\n"
     src += "\n/// 每张生成牌用到的变量（变异测试的槽位）\npub fn var_slots(id: CardId) -> &'static [&'static str] {\n    match id {\n"
@@ -1308,6 +1402,22 @@ pub fn on_turn_end_in_hand(
     let player = ();
     match card.id {
 """ + "\n".join(hook_arms) + "\n        _ => Ok(None),\n    }\n}\n"
+    src += "\npub const POTION_GENERATED: &[PotionId] = &[" + ", ".join(f"PotionId::{x}" for x in report["potion_generated"]) + "];\n"
+    src += """
+/// PotionModel.OnUse(choiceContext, target)
+pub fn potion_on_use(
+    content: &dyn ContentDispatcher,
+    state: &mut BattleState,
+    id: PotionId,
+    target: Option<CreatureHandle>,
+    choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
+) -> Result<Option<CardPlayOutcome>, KernelError> {
+    let lvl = 0;
+    let upg = false;
+    let owner = state.player.creature_handle;
+    let player = ();
+    match id {
+""" + "\n".join(pot_arms) + "\n        _ => Ok(None),\n    }\n}\n"
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(src)
     if "--report" in sys.argv:
@@ -1316,6 +1426,10 @@ pub fn on_turn_end_in_hand(
           f"OnTurnEndInHand generated {len(report['hook_generated'])}, skipped {len(report['hook_skipped'])}")
     for k, v in report["hook_skipped"].items():
         print(f"  hook skip {k}: {v['cat']} {v['detail']}")
+    if report["potion_generated"] or report["potion_skipped"]:
+        print(f"potions generated {len(report['potion_generated'])}, skipped {len(report['potion_skipped'])}")
+        for k, v in report["potion_skipped"].items():
+            print(f"  potion skip {k}: {v['cat']} {v['detail']}")
     for k, v in report["skipped"].items():
         print(f"  skip {k}: {v['cat']} {v['detail']}")
 

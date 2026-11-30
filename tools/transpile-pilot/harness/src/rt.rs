@@ -761,3 +761,32 @@ pub fn power_set_skip_next_duration_tick(state: &mut BattleState, owner: Creatur
         p.skip_next_duration_tick = v;
     }
 }
+
+// ---------------------------------------------------------------- 药水
+
+/// OnUse 的 target 参数（游戏里可为 null，取 .Player 等会抛 NullReference；这里报错）
+pub fn potion_target(target: Option<CreatureHandle>) -> Result<CreatureHandle, KernelError> {
+    target.ok_or_else(|| KernelError::InvalidAction("potion target is null".to_owned()))
+}
+
+/// Creature.Player：单人战斗里只有玩家生物有 Player；别的生物返回 null（游戏里随后的用法会抛异常）
+pub fn player_of(state: &BattleState, c: CreatureHandle) -> Result<(), KernelError> {
+    if c == state.player.creature_handle {
+        Ok(())
+    } else {
+        Err(KernelError::InvalidAction("Creature.Player is null".to_owned()))
+    }
+}
+
+/// CreatureCmd.GainBlock(creature, amount, props, cardPlay: null)
+pub fn gain_block_ex(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    target: CreatureHandle,
+    amount: Dec,
+    props: ValueProp,
+    card: Option<CardHandle>,
+    play: Option<CardPlayContext>,
+) -> Result<Dec, KernelError> {
+    block::gain_block(state, content, target, amount, props, card, play)
+}

@@ -185,7 +185,7 @@ impl ContentDispatcher for Routed {
         choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
         resume_step: u8,
     ) -> Result<CardPlayOutcome, KernelError> {
-        self.inner.potion_on_use(state, potion_id, target, choice_queue, resume_step)
+        self.potion_routed(state, potion_id, target, choice_queue, resume_step)
     }
     fn potion_on_use_resume_after_select(
         &self,

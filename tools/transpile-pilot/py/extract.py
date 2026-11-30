@@ -43,6 +43,13 @@ def main():
         out.append(lift.lift_card(c, pm.get(c["name"], "?")))
     with open(os.path.join(out_dir, "cards.json"), "w", encoding="utf-8") as f:
         json.dump(out, f, ensure_ascii=False, indent=1)
+    pots_path = os.path.join(ast_dir, "potions.json")
+    if os.path.exists(pots_path):
+        pots = [lift.lift_potion(c) for c in A.load(pots_path)["classes"] if "abstract" not in c["modifiers"]]
+        with open(os.path.join(out_dir, "potions.json"), "w", encoding="utf-8") as f:
+            json.dump(pots, f, ensure_ascii=False, indent=1)
+        has = [x for x in pots if x["on_play"] is not None]
+        print(f"potions {len(pots)}, with OnUse {len(has)}, structurally complete {sum(1 for x in has if not x['issues'])}")
     by_pool = collections.defaultdict(lambda: [0, 0])
     cats = collections.Counter()
     cat_cards = collections.defaultdict(set)

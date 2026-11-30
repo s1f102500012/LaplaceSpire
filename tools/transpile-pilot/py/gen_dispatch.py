@@ -62,6 +62,8 @@ def main():
             body = "self.on_play_routed(state, ctx, choice_queue, resume_step)"
         elif n == "card_on_play_resume_after_select":
             body = "self.resume_routed(state, ctx, selected, resume_step)"
+        elif n == "potion_on_use":
+            body = "self.potion_routed(state, potion_id, target, choice_queue, resume_step)"
         elif n == "card_on_turn_end_in_hand":
             body = "self.turn_end_routed(state, card)"
         else:

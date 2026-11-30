@@ -30,6 +30,8 @@ pub struct Routed {
     pub gen_for: Option<CardId>,
     /// 基线：被测牌的出牌什么也不做（只剩引擎的通用流程）。手写结果与基线相同的用例算「效果没发生」。
     pub noop: bool,
+    /// 药水对拍：这一种药水的 OnUse 走生成代码（或在 noop 时什么也不做）
+    pub gen_potion: Option<sts2_types::PotionId>,
 }
 
 impl Routed {
@@ -53,6 +55,25 @@ impl Routed {
             }
         }
         self.inner.card_on_play(state, ctx, choice_queue, resume_step)
+    }
+
+    pub fn potion_routed(
+        &self,
+        state: &mut BattleState,
+        id: sts2_types::PotionId,
+        target: Option<sts2_kernel::CreatureHandle>,
+        choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
+        resume_step: u8,
+    ) -> Result<CardPlayOutcome, KernelError> {
+        if self.gen_potion == Some(id) {
+            if self.noop {
+                return Ok(CardPlayOutcome::default());
+            }
+            if let Some(o) = generated::potion_on_use(self, state, id, target, choice_queue)? {
+                return Ok(o);
+            }
+        }
+        self.inner.potion_on_use(state, id, target, choice_queue, resume_step)
     }
 
     pub fn turn_end_routed(&self, state: &mut BattleState, card: CardHandle) -> Result<(), KernelError> {
@@ -262,6 +283,10 @@ fn main() {
         }
         return;
     }
+    if args.iter().any(|a| a == "--potions") {
+        potions_run(seeds, get("--json"));
+        return;
+    }
     if args.iter().any(|a| a == "--hooks") {
         hooks_run(seeds, get("--json"));
         return;
@@ -275,12 +300,12 @@ fn main() {
     let mut total_cmp = 0usize;
     let mut all_same_cards = 0usize;
     let mut total_both_err = 0usize;
-    let hand_written = Routed { inner: Sts2Content, gen_for: None, noop: false };
+    let hand_written = Routed { inner: Sts2Content, gen_for: None, noop: false, gen_potion: None };
     for &id in generated::GENERATED {
         if only.as_deref().is_some_and(|o| o != format!("{id:?}")) {
             continue;
         }
-        let generated = Routed { inner: Sts2Content, gen_for: Some(id), noop: false };
+        let generated = Routed { inner: Sts2Content, gen_for: Some(id), noop: false, gen_potion: None };
         let mut cases = 0usize;
         let mut cmps = 0usize;
         let mut mismatches: Vec<Value> = Vec::new();
@@ -289,7 +314,7 @@ fn main() {
         let mut raw_diff = 0usize;
         let mut err_example: Option<String> = None;
         let mut raw_fields: BTreeMap<&'static str, usize> = BTreeMap::new();
-        let baseline = Routed { inner: Sts2Content, gen_for: Some(id), noop: true };
+        let baseline = Routed { inner: Sts2Content, gen_for: Some(id), noop: true, gen_potion: None };
         let mut effective = 0usize;
         let mut mismatch_effective = 0usize;
         for upgraded in [false, true] {
@@ -399,14 +424,14 @@ fn main() {
 /// 变异测试：逐个把生成牌的变量值 +1、逐条删掉效果语句，看对拍能不能发现。检出率衡量测试局面的灵敏度。
 /// `--sample K`：每张牌每类变异最多取 K 个（默认全取）。
 fn mutation_run(seeds: u64, only: Option<&str>, json_out: Option<String>, sample: usize) {
-    let hand_written = Routed { inner: Sts2Content, gen_for: None, noop: false };
+    let hand_written = Routed { inner: Sts2Content, gen_for: None, noop: false, gen_potion: None };
     let mut totals = BTreeMap::new();
     let mut missed = Vec::new();
     for &id in generated::GENERATED {
         if only.is_some_and(|o| o != format!("{id:?}")) {
             continue;
         }
-        let generated_c = Routed { inner: Sts2Content, gen_for: Some(id), noop: false };
+        let generated_c = Routed { inner: Sts2Content, gen_for: Some(id), noop: false, gen_potion: None };
         let vars: Vec<(String, usize)> = generated::var_slots(id).iter().enumerate().take(sample).map(|(i, n)| (format!("+1 {n}"), i)).collect();
         let effs: Vec<(String, usize)> = (0..generated::effect_slots(id)).take(sample).map(|i| (format!("删效果#{i}"), i)).collect();
         for (kind, list) in [("var", vars), ("effect", effs)] {
@@ -457,9 +482,9 @@ fn mutation_run(seeds: u64, only: Option<&str>, json_out: Option<String>, sample
 fn hooks_run(seeds: u64, json_out: Option<String>) {
     let mut report = BTreeMap::new();
     for &id in generated::HOOK_TURN_END_GENERATED {
-        let hand = Routed { inner: Sts2Content, gen_for: Some(id), noop: false };
-        let hw = Routed { inner: Sts2Content, gen_for: None, noop: false };
-        let z = Routed { inner: Sts2Content, gen_for: Some(id), noop: true };
+        let hand = Routed { inner: Sts2Content, gen_for: Some(id), noop: false, gen_potion: None };
+        let hw = Routed { inner: Sts2Content, gen_for: None, noop: false, gen_potion: None };
+        let z = Routed { inner: Sts2Content, gen_for: Some(id), noop: true, gen_potion: None };
         let (mut cases, mut eff, mut diff) = (0usize, 0usize, 0usize);
         let mut example = None;
         for upgraded in [false, true] {
@@ -496,4 +521,71 @@ fn hooks_run(seeds: u64, json_out: Option<String>) {
 
 fn diff_json(a: &Value, b: &Value, path: &mut String, out: &mut Vec<String>) {
     diff(a, b, path, out)
+}
+
+/// 药水 OnUse：随机局面里把药水放进第 0 格，按目标类型选目标后使用；比较使用后、结束回合后的导出状态。
+fn potions_run(seeds: u64, json_out: Option<String>) {
+    let mut report = BTreeMap::new();
+    let (mut n_same, mut n_eff) = (0, 0);
+    for &pid in generated::POTION_GENERATED {
+        let mk = |noop: bool, use_gen: bool| Routed { inner: Sts2Content, gen_for: None, noop, gen_potion: if use_gen || noop { Some(pid) } else { None } };
+        let (hw, gn, z) = (mk(false, false), mk(false, true), mk(true, true));
+        let (mut cases, mut eff, mut diff, mut both_err) = (0usize, 0usize, 0usize, 0usize);
+        let mut example = None;
+        let tt = Sts2Content.potion_meta(pid).map(|m| m.target_type).ok();
+        for seed in 0..seeds {
+            // 借用任意一张牌的局面骨架（种子轮换角色）
+            let Ok((mut state, _)) = scenario::random_state(CardId::Dazed, false, seed) else { continue };
+            state.player.potion_slots[0] = Some(pid);
+            for pick in 0..2usize {
+                cases += 1;
+                let target = match tt {
+                    Some(TargetType::AnyEnemy) => {
+                        let alive: Vec<_> = state.enemy_handles.iter().copied().filter(|&h| state.creature(h).is_some_and(|c| c.is_alive())).collect();
+                        if alive.is_empty() { None } else { Some(alive[(seed as usize + pick) % alive.len()]) }
+                    }
+                    Some(TargetType::AnyPlayer) | Some(TargetType::AnyAlly) | Some(TargetType::SelfTarget) => Some(state.player.creature_handle),
+                    _ => None,
+                };
+                let run = |c: &Routed| -> Vec<Result<Value, String>> {
+                    let mut s = state.clone();
+                    let mut q: SmallVec<[Vec<usize>; 2]> = SmallVec::new();
+                    let mut out = vec![];
+                    let r = sts2_kernel::commands::potion::use_potion(&mut s, c, 0, target, &mut q).map_err(|e| format!("use: {e}"));
+                    out.push(r.and_then(|_| export(&s)));
+                    if out[0].is_ok() && s.is_in_progress {
+                        let r = CombatEngine::end_player_turn(&mut s, c).map_err(|e| e.to_string());
+                        out.push(r.and_then(|_| export(&s)));
+                    }
+                    out
+                };
+                let (a, b, n) = (run(&hw), run(&gn), run(&z));
+                if a[0].is_err() && b[0].is_err() {
+                    both_err += 1;
+                }
+                eff += (a[0].is_ok() && a != n) as usize;
+                if a != b {
+                    diff += 1;
+                    if example.is_none() {
+                        let mut out = Vec::new();
+                        for (x, y) in a.iter().zip(&b) {
+                            match (x, y) {
+                                (Ok(x), Ok(y)) => diff_json(x, y, &mut String::new(), &mut out),
+                                _ => out.push(format!("{:?} / {:?}", x.as_ref().err(), y.as_ref().err())),
+                            }
+                        }
+                        example = Some(serde_json::json!({"seed": seed, "pick": pick, "diffs": out}));
+                    }
+                }
+            }
+        }
+        n_same += (diff == 0) as usize;
+        n_eff += (eff > 0) as usize;
+        println!("{:24} cases {:3} eff {:3} both-err {:3} {}", format!("{pid:?}"), cases, eff, both_err, if diff == 0 { "SAME".to_owned() } else { format!("DIFF in {diff}") });
+        report.insert(format!("{pid:?}"), serde_json::json!({"cases": cases, "effective": eff, "both_error": both_err, "mismatch_cases": diff, "same": diff == 0, "example": example}));
+    }
+    println!("potions {} same {} effective {}", report.len(), n_same, n_eff);
+    if let Some(p) = json_out {
+        std::fs::write(&p, serde_json::to_string_pretty(&report).unwrap()).unwrap();
+    }
 }

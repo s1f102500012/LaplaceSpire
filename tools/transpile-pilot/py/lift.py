@@ -1148,3 +1148,20 @@ def lift_card(cls, pool):
     card["vocab"] = sorted(set(f"{a}:{b}" for a, b in vocab))
     card["ignored"] = sorted(set(ignored))
     return card
+
+
+def lift_potion(cls):
+    """药水：变量 + OnUse(choiceContext, target)。没有升级。"""
+    issues = []
+    pot = {"id": cls["name"], "vars": lift_vars(cls, issues), "upgrade": [], "pool": "Potion"}
+    m = A.find_method(cls, "OnUse")
+    if m:
+        body, iss, ctx = lift_method(cls, m, entity="Potion")
+        pot["on_play"] = body
+        issues.extend(iss)
+        pot["vocab"] = sorted(set(f"{a}:{b}" for a, b in ctx.vocab))
+    else:
+        pot["on_play"] = None
+        pot["vocab"] = []
+    pot["issues"] = issues
+    return pot
