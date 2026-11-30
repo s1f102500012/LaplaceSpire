@@ -211,8 +211,9 @@ fn default_clone_cap() -> u16 {
     1
 }
 
+// 默认关：调试集上有小收益（60 时 r0 +42），保留集与全语料复跑没有确认（见 docs/INTURN-EXPERIMENTS 第 4.5 节）。
 fn default_mid_turn_primary_floor_pct() -> u16 {
-    60
+    0
 }
 
 fn default_pct_100() -> u16 {
