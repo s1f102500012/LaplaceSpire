@@ -37,22 +37,6 @@
 - **影响判断**：大概率无影响，只在「停在选择上之后、剩余某张被拦下」时随机数消耗次序不同；没有停在选择上时逐张逻辑与原版相同
 - **来源**：第三轮修复循环自动出牌，2026-11-30；见 ddb5a64
 
-### 「达到可接受掉血就停」不检查战斗中回血 has_reached_acceptable_battle_hp_loss（搜索）
-
-- **Rust 位置**：`sts2-search/src/coordinator.rs:8131-8166`（波内判定）、8188-8208（自适应各级提前退出）；对比 8210-8221 `can_finish_target_portfolio` 多了 `cert.healing_certified && out.recovered_hp == 0`
-- **Rust 值**：只看本场累计受伤 ≤ `acceptable_battle_hp_loss`（生产 0）、未付费用药等，不看能否在战斗中回血、最大生命是否减少；满足即停止本段并跳过后续加宽
-- **原版值**：不是原版行为问题；按求解目标 V（用终局生命），根上生命未满且有战斗中回血时，零受伤不等于 V 最优
-- **影响判断**：不确定。条件读码确认；社区 64 场里 3 场 HpTarget 终止，用往牌组加 NotYet 的方式构造实例 3 次都因抽牌次序改变而没有触发（实测），未证明语料里发生过
-- **来源**：现任解剪枝分析，2026-11-30；见 `docs/BOUND-PRUNING-2026-11-30.md` 1.6
-
-### 胜利后只再搜 4 回合的截断（搜索）
-
-- **Rust 位置**：`sts2-search/src/coordinator.rs:6168-6176`、6727-6735、6945 起（`turn_cap = win_turn + 4`，干净零代价时 +1）
-- **Rust 值**：找到 V 最好的胜利后，超过其结束回合 4 回合的分支全部停止展开，与上界无关
-- **原版值**：不是原版行为问题；V 不惩罚回合数（只作平局键），更慢但掉血更少的路线可能更好
-- **影响判断**：不确定。没有策略开关，不改内核无法对照
-- **来源**：现任解剪枝分析，2026-11-30；见 `docs/BOUND-PRUNING-2026-11-30.md` 1.7
-
 ### 现任解分桶表与认证剪枝函数是死代码，统计口径含恒零项（搜索）
 
 - **Rust 位置**：`sts2-search/src/pruning.rs:583-632`（`PrimaryIncumbentTable`）、802-869（`is_pruned_by_certified_incumbent`，无调用者）、557-565（`max_possible_healing_credit`，只被前者调用）；`coordinator.rs:9600`（`let _ = select_early_turn_continuation_incumbent(...)`）、9816-9817（统计相加）
@@ -159,6 +143,24 @@
 ## 已修复
 
 分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），最后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项）。
+
+### 「达到可接受掉血就停」不检查战斗中回血 has_reached_acceptable_battle_hp_loss（搜索）
+
+- **Rust 位置**：`sts2-search/src/coordinator.rs:8131-8166`（波内判定）、8188-8208（自适应各级提前退出）；对比 8210-8221 `can_finish_target_portfolio` 多了 `cert.healing_certified && out.recovered_hp == 0`
+- **Rust 值**：只看本场累计受伤 ≤ `acceptable_battle_hp_loss`（生产 0）、未付费用药等，不看能否在战斗中回血、最大生命是否减少；满足即停止本段并跳过后续加宽
+- **原版值**：不是原版行为问题；按求解目标 V（用终局生命），根上生命未满且有战斗中回血时，零受伤不等于 V 最优
+- **影响判断**：不确定。条件读码确认；社区 64 场里 3 场 HpTarget 终止，用往牌组加 NotYet 的方式构造实例 3 次都因抽牌次序改变而没有触发（实测），未证明语料里发生过
+- **来源**：现任解剪枝分析，2026-11-30；见 `docs/BOUND-PRUNING-2026-11-30.md` 1.6
+- **修复**：`search/truncation` 分支 ff09e3a：两个判定另要求 `RootEvalBaseline::hp_target_heal_ok`（战斗中不可能回血——闭包证明成立且没有回血或未知生成来源——或终局已满血；并且最大生命不比开战少）。两份语料调试集 66 根（15 万 / 30 万，r0 / r3）胜负与 v2 逐根不变，主求解受影响 3 根次（开战未满血、零受伤即停的根改为继续搜，没找到回血路线），节点 +1%–3%；见 `docs/SEARCH-TRUNCATION-2026-12-01.md`
+
+### 胜利后只再搜 4 回合的截断（搜索）
+
+- **Rust 位置**：`sts2-search/src/coordinator.rs:6168-6176`、6727-6735、6945 起（`turn_cap = win_turn + 4`，干净零代价时 +1）
+- **Rust 值**：找到 V 最好的胜利后，超过其结束回合 4 回合的分支全部停止展开，与上界无关
+- **原版值**：不是原版行为问题；V 不惩罚回合数（只作平局键），更慢但掉血更少的路线可能更好
+- **影响判断**：不确定。没有策略开关，不改内核无法对照
+- **来源**：现任解剪枝分析，2026-11-30；见 `docs/BOUND-PRUNING-2026-11-30.md` 1.7
+- **修复**：`search/truncation` 分支 58164b0：截断合成 `past_post_victory_turn_cap`，非干净胜利的「再搜几回合」改为策略键 `postVictoryExtraTurns`（默认 4，行为不变）。归因实验：去掉截断（键设 99）后两份语料调试集 66 根在 15 万、30 万下 r0 与 r3 的胜负、v2、最终动作逐根相同，节点 ×1.23–1.25——这条截断在语料上没有损失，默认值不放宽；见 `docs/SEARCH-TRUNCATION-2026-12-01.md`
 
 ### 自适应分级只认束宽 96 / 节点上限 150000 coordinator.rs solve_beam_or_portfolio（搜索）
 
