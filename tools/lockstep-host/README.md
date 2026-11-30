@@ -116,6 +116,14 @@ tools/lockstep-host/cov_batches.sh target/coverage/batches-main.txt
 
 清单每行 `<标签> <种子> <phase> <生成场数> <起始场> <本批场数>`；每批固定 `--anchor fight --max-turns 30`，开局根导出到 `target/lockstep/<标签>/roots/`，额外宿主参数接在清单文件后面。
 
+## 守门语料导出（`--export-gatekeeper`）
+
+与 `--lockstep` 同一套场景生成（`--fights/--seed/--phase/--fight-start/--fight-count/--max-turns`），每场只开战到第 1 回合可操作、不执行动作，导出 `roots/<名>.json`（同 `--export-roots`，另补 `actIndex/mapCol/mapRow`）与 `host-requests/<名>.json`（同 `--restore-bundle`：生产配置策略、`--budget-s`/`--dop` 下的模组默认设置），每场一行写进 `rows.jsonl`。语料与清单见 `corpus/gatekeeper/README.md`。
+
+```bash
+tools/lockstep-host/run.sh gk-sweep-4026 --export-gatekeeper --fights 200 --fight-count 80 --seed 4026 --phase sweep --out $PWD/target/gatekeeper/raw
+```
+
 ## 产物（`--out` 目录）
 
 | 文件 | 内容 |

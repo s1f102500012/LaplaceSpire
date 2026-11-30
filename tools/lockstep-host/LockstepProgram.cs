@@ -13,6 +13,8 @@ internal static class LockstepProgram
                                           [--anchor step|turn|fight] [--chain replay|reimport] [--step-cmd step-host|step] [--save-states DIR]
                                           [--fight-start K] [--fight-count M] [--targeted FILE] [--coverage-out FILE]
                                           [--guide-prior FILE] [--guide-upgrade]
+          dotnet OfflineSearchHarness.dll --export-gatekeeper [--fights N] [--seed S] [--phase P] [--fight-start K] [--fight-count M]
+                                          [--max-turns T] [--budget-s T] [--dop N] --out DIR
           dotnet OfflineSearchHarness.dll --upstream-fuzz <上游 --fuzz-combat 的参数...>
           dotnet OfflineSearchHarness.dll --versus --sts2 PATH [--budget-s T] [--dop N] [--fights N] [--seed S] [--phase P]
                                           [--max-turns T] [--configs cs,rust-prod,rust-best] [--best-beam W] [--best-nodes N]
@@ -23,6 +25,7 @@ internal static class LockstepProgram
           --lockstep       真游戏为锚、Rust 内核旁路的锁步对拍（见 tools/lockstep-host/README.md）
           --versus         C# 求解器 vs Rust 求解器（同一批真游戏根、同一时间预算，C# HotKernel 当裁判）
           --restore-bundle 把已解开的社区对局包恢复成原局第 1 回合（含牌序与洗牌流），导出根状态与宿主请求
+          --export-gatekeeper 同 --lockstep 的场景生成，只开战到第 1 回合，导出根状态与宿主请求（守门语料）
           --upstream-fuzz  原样调用上游 CombatDiffFuzzer.RunFuzz（真游戏 vs C# HotKernel），用于验证接线
         """;
 
@@ -39,6 +42,7 @@ internal static class LockstepProgram
             "--lockstep" => RustLockstepFuzzer.Run(args.Skip(1).ToArray()),
             "--versus" => VersusRunner.Run(args.Skip(1).ToArray()),
             "--restore-bundle" => RestoreRunner.Run(args.Skip(1).ToArray()),
+            "--export-gatekeeper" => GatekeeperExporter.Run(args.Skip(1).ToArray()),
             _ => Fail($"未知参数 {args[0]}"),
         };
     }
