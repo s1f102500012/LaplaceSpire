@@ -3573,40 +3573,6 @@ fn make_free_this_combat(state: &mut BattleState, handle: CardHandle) {
     }
 }
 
-fn set_temporary_cost_override_this_turn_or_until_played(
-    state: &mut BattleState,
-    handle: CardHandle,
-    cost: i32,
-) {
-    if let Some(c) = state.card_mut(handle) {
-        c.temp_cost_override_this_turn_or_until_played = OptI16::some_clamped(cost);
-    }
-    if let Some(ext) = state.card_ext_mut(handle) {
-        ext.push_local_energy_modifier(LocalEnergyModifier {
-            kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-            amount: cost,
-            is_reduce_only: false,
-        });
-    }
-}
-
-fn set_temporary_cost_override_this_combat(
-    state: &mut BattleState,
-    handle: CardHandle,
-    cost: i32,
-) {
-    if let Some(c) = state.card_mut(handle) {
-        c.temp_cost_override_this_combat = OptI16::some_clamped(cost);
-    }
-    if let Some(ext) = state.card_ext_mut(handle) {
-        ext.push_local_energy_modifier(LocalEnergyModifier {
-            kind: LocalEnergyModifierKind::SetThisCombat,
-            amount: cost,
-            is_reduce_only: false,
-        });
-    }
-}
-
 fn generate_existing_card_into_hand(
     content: &dyn ContentDispatcher,
     state: &mut BattleState,
