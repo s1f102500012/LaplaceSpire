@@ -1938,6 +1938,8 @@ pub struct RootEvalBaseline {
     pub eval_weight_set: EvalWeightSet,
     /// 终选比较器在长期生命差打平时先比本场受伤与用药数（策略键 `tieBreakHpLostFirst`）。
     pub tie_break_hp_lost_first: bool,
+    /// 首领战节点分（非终局）里生命与未挡来伤按满价计（策略键 `bossMidCombatFullHp`）。
+    pub boss_mid_combat_full_hp: bool,
 }
 
 impl Default for RootEvalBaseline {
@@ -2000,6 +2002,7 @@ impl Default for RootEvalBaseline {
             root_card_choice_quality: Vec::new(),
             eval_weight_set: EvalWeightSet::Legacy,
             tie_break_hp_lost_first: false,
+            boss_mid_combat_full_hp: false,
         }
     }
 }
@@ -2425,6 +2428,7 @@ impl RootEvalBaseline {
             root_card_choice_quality,
             eval_weight_set: policy.eval_weight_set,
             tie_break_hp_lost_first: policy.tie_break_hp_lost_first,
+            boss_mid_combat_full_hp: policy.boss_mid_combat_full_hp,
         };
         let fast = evaluate_fast(state, content, &baseline, None);
         let full = evaluate_full(state, content, &fast, &baseline);
@@ -4320,6 +4324,16 @@ fn beam_rank_score_impl(
     );
 
     let (setup_scale, defense_scale, offense_scale) = (w.setup_scale, w.defense_scale, w.offense_scale);
+    // 策略键 bossMidCombatFullHp：首领战中途的生命与未挡来伤按满价（C# 现行），只在结算（胜利分支、终选）时折算；
+    // 与 C# 相同，Offense 模式在首领战里把生命与非致死来伤按 55% 计。
+    let mid_relief = if root.boss_mid_combat_full_hp {
+        BossHpRelief::None
+    } else {
+        root.boss_hp_relief
+    };
+    let offense_boss_discount = root.boss_mid_combat_full_hp
+        && eval_mode == EvalMode::Offense
+        && root.boss_hp_relief != BossHpRelief::None;
 
     let ongoing_net_hp_delta_centi = ActEndingBossPolicy::compute_net_persistent_hp_delta_centi(
         fast.player_hp,
@@ -4329,11 +4343,12 @@ fn beam_rank_score_impl(
         root.initial_player_max_hp,
         fast.death_save_hp_restored,
         fast.strategic_hp_credit,
-        root.boss_hp_relief,
+        mid_relief,
         root.ignore_long_term_rewards,
         i32::from(fast.feed_count) * root.feed_max_hp_per_kill,
     );
-    let ongoing_hp_score = (ongoing_net_hp_delta_centi as f64) * w.hp
+    let ongoing_hp_weight = if offense_boss_discount { w.hp * 0.55 } else { w.hp };
+    let ongoing_hp_score = (ongoing_net_hp_delta_centi as f64) * ongoing_hp_weight
         - (net_potion_cost_centi as f64) * w.hp
         - fast.death_save_use_count as f64 * 500_000_000.0
         + fast.relic_eval.satisfied_priority as f64 * 0.1
@@ -4342,7 +4357,7 @@ fn beam_rank_score_impl(
 
     let mut threat_score_delta = 0.0;
     if full.unblocked_incoming > 0 {
-        let scaled_threat = match root.boss_hp_relief {
+        let scaled_threat = match mid_relief {
             BossHpRelief::RunEnding => {
                 if full.unblocked_incoming >= fast.player_hp {
                     full.unblocked_incoming
@@ -4366,7 +4381,12 @@ fn beam_rank_score_impl(
                 800_000.0
             };
         }
-        threat_score_delta -= scaled_threat as f64 * w.threat * defense_scale;
+        let nonlethal_discount = if offense_boss_discount && full.unblocked_incoming < fast.player_hp {
+            0.55
+        } else {
+            1.0
+        };
+        threat_score_delta -= scaled_threat as f64 * w.threat * defense_scale * nonlethal_discount;
     } else if full.preserves_excess_block && full.end_turn_block > full.incoming_damage {
         let carried = (full.end_turn_block - full.incoming_damage).min(60);
         threat_score_delta += carried as f64 * w.carried_block;
@@ -5325,5 +5345,37 @@ mod eval_weight_set_tests {
         let w = EvalWeightSet::Csharp.weights(EvalMode::SetupAndSurvival);
         assert_eq!((w.hp, w.threat, w.setup, w.carry_scale), (420.0, 36_000.0, 21_500.0, 1.25));
         assert!((w.offense_scale - 0.95).abs() < 1e-12);
+    }
+}
+
+#[cfg(test)]
+mod boss_mid_combat_full_hp_tests {
+    use super::{compute_beam_rank_score_with_centi, BossHpRelief, EvalMode, FastEvalSummary, FullEvalDetails, RootEvalBaseline};
+
+    #[test]
+    fn full_price_mid_combat_only_changes_boss_nodes() {
+        let mut root = RootEvalBaseline::default();
+        root.initial_player_hp = 60;
+        root.initial_player_max_hp = 80;
+        root.initial_enemy_count = 1;
+        let fast = FastEvalSummary { player_hp: 40, player_max_hp: 80, projected_player_hp: 40, enemy_hp: 100, alive_enemy_count: 1, ..Default::default() };
+        let full = FullEvalDetails { unblocked_incoming: 10, incoming_damage: 10, ..Default::default() };
+        let s = |r: &RootEvalBaseline, m| compute_beam_rank_score_with_centi(&fast, &full, r, false, false, None, m, 0, 0);
+        // 非首领战：键不起作用
+        let a = s(&root, EvalMode::Balanced);
+        root.boss_mid_combat_full_hp = true;
+        assert_eq!(a.to_bits(), s(&root, EvalMode::Balanced).to_bits());
+        // 最终首领：折算时生命 20%、来伤 /4；满价时与非首领相同
+        root.boss_mid_combat_full_hp = false;
+        root.boss_hp_relief = BossHpRelief::RunEnding;
+        let relieved = s(&root, EvalMode::Balanced);
+        assert!(relieved > a);
+        root.boss_mid_combat_full_hp = true;
+        assert_eq!(s(&root, EvalMode::Balanced).to_bits(), a.to_bits());
+        // Offense：生命与非致死来伤按 55%
+        let off = s(&root, EvalMode::Offense);
+        root.boss_hp_relief = BossHpRelief::None;
+        let off_full = s(&root, EvalMode::Offense);
+        assert!(off > off_full);
     }
 }

@@ -164,6 +164,10 @@ pub struct SearchPolicy {
     /// 先比本场受伤与用药数、再比结束回合（C# 现行次序）。默认 false：先比结束回合。
     #[serde(default)]
     pub tie_break_hp_lost_first: bool,
+    /// 首领战节点分（非终局）里生命与未挡来伤按满价计（C# 现行：中途不折算，只在胜利结算与终选时折算；
+    /// Offense 模式下这两项按 55%）。默认 false：中途也按首领折算（生命 35% / 20%，非致死来伤 /5、/4）。
+    #[serde(default)]
+    pub boss_mid_combat_full_hp: bool,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -348,6 +352,7 @@ impl Default for SearchPolicy {
             adaptive_extra_tiers_until_target: false,
             eval_weight_set: eval::EvalWeightSet::Legacy,
             tie_break_hp_lost_first: false,
+            boss_mid_combat_full_hp: false,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),
