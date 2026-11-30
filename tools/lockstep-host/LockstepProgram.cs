@@ -11,6 +11,8 @@ internal static class LockstepProgram
                                           [--max-turns T] [--out DIR] [--sts2 PATH] [--ignore-file PATH]
                                           [--mode capture|diff] [--export-roots DIR] [--max-repro-per-class N]
                                           [--anchor step|turn|fight] [--chain replay|reimport] [--step-cmd step-host|step] [--save-states DIR]
+                                          [--fight-start K] [--fight-count M] [--targeted FILE] [--coverage-out FILE]
+                                          [--guide-prior FILE] [--guide-upgrade]
           dotnet OfflineSearchHarness.dll --upstream-fuzz <上游 --fuzz-combat 的参数...>
           dotnet OfflineSearchHarness.dll --versus --sts2 PATH [--budget-s T] [--dop N] [--fights N] [--seed S] [--phase P]
                                           [--max-turns T] [--configs cs,rust-prod,rust-best] [--best-beam W] [--best-nodes N]

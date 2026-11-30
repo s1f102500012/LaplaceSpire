@@ -50,6 +50,13 @@ internal static class RustLockstepFuzzer
         public string Chain = "replay"; // replay | reimport（连走时 Rust 怎么从自己的状态继续）
         public string StepCmd = "step-host";
         public string? SaveStatesDir; // 每步的 S_k 另存为 DIR/fNN-sNNN.json（取证用） // step-host（带 act/map 上下文）| step（旧入口，act/map 固定为 0）
+        // ---- 覆盖统计与定向补漏 ----
+        public int FightStart;          // 只跑生成的第 [FightStart, FightStart+FightCount) 场（分批续跑）
+        public int FightCount = -1;
+        public string? TargetedFile;    // 定向场景：按目标清单在本宿主里构造场景（TargetedScenarios.cs），代替上游生成器
+        public string? CoverageOut;     // 覆盖统计 JSON，默认 OUT/coverage.json
+        public string? GuidePrior;      // 预载已覆盖的牌/药水（coverage JSON），选动作时它们不再算「未见过」
+        public bool GuideUpgrade;       // 选动作的「未见过」按 牌ID+升级 判断（默认只按牌 ID，与上游一致）
     }
 
     private sealed class Stats
@@ -132,7 +139,13 @@ internal static class RustLockstepFuzzer
             string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{key} 缺少参数");
             switch (key)
             {
-                case "--fights": o.Fights = Math.Clamp(int.Parse(Next()), 1, 50); break;
+                case "--fights": o.Fights = Math.Clamp(int.Parse(Next()), 1, 5000); break;
+                case "--fight-start": o.FightStart = Math.Max(0, int.Parse(Next())); break;
+                case "--fight-count": o.FightCount = Math.Max(1, int.Parse(Next())); break;
+                case "--targeted": o.TargetedFile = Path.GetFullPath(Next()); break;
+                case "--coverage-out": o.CoverageOut = Path.GetFullPath(Next()); break;
+                case "--guide-prior": o.GuidePrior = Path.GetFullPath(Next()); break;
+                case "--guide-upgrade": o.GuideUpgrade = true; break;
                 case "--seed": o.Seed = int.Parse(Next()); break;
                 case "--phase": o.Phase = Next().ToLowerInvariant(); break;
                 case "--max-turns": o.MaxTurns = Math.Max(1, int.Parse(Next())); break;
@@ -183,8 +196,18 @@ internal static class RustLockstepFuzzer
         MainLoopContext loop = new();
         GameBootstrap.EnsureBootstrapped(loop);
 
-        List<FuzzScenarioSpec> scenarios = FuzzScenarioGenerator.Generate(o.Fights, o.Seed, o.Phase, o.MaxTurns);
-        Coverage coverage = new();
+        List<FuzzScenarioSpec> all = o.TargetedFile != null
+            ? TargetedScenarios.Build(o.TargetedFile, o.Seed, o.MaxTurns)
+            : FuzzScenarioGenerator.Generate(o.Fights, o.Seed, o.Phase, o.MaxTurns);
+        int start = Math.Min(o.FightStart, all.Count);
+        int count = o.FightCount < 0 ? all.Count - start : Math.Min(o.FightCount, all.Count - start);
+        List<FuzzScenarioSpec> scenarios = all.GetRange(start, count);
+        Console.WriteLine($"scenarios: generated={all.Count} running=[{start},{start + count})");
+        Coverage coverage = new() { UpgradeAware = o.GuideUpgrade };
+        if (o.GuidePrior != null)
+            coverage.LoadPrior(o.GuidePrior);
+        LockstepCoverage cov = new();
+        cov.Attach();
         Stats stats = new();
         HotExecScratch scratch = new();
         HotAction[] legalBuf = new HotAction[128];
@@ -196,7 +219,7 @@ internal static class RustLockstepFuzzer
             for (int f = 0; f < scenarios.Count; f++)
             {
                 stats.FightsRun++;
-                RunFight(o, loop, scenarios[f], f, coverage, stats, scratch, legalBuf, choiceOptBuf, work, stepLog);
+                RunFight(o, loop, scenarios[f], start + f, coverage, cov, stats, scratch, legalBuf, choiceOptBuf, work, stepLog);
                 Console.WriteLine(
                     $"[lockstep] {f + 1}/{scenarios.Count} {scenarios[f].Tag} | steps={stats.TotalSteps} compared={stats.Compared} " +
                     $"outcomeOnly={stats.OutcomeOnlyCompared} withDiff={stats.StepsWithDiff} subst={stats.StepsSubstDiff} div={stats.Divergences.Count} skipped={stats.Skipped.Values.Sum()} | {sw.Elapsed.TotalSeconds:F1}s");
@@ -205,8 +228,17 @@ internal static class RustLockstepFuzzer
         finally
         {
             RealCombatDriver.CleanupActiveRun();
+            cov.Detach();
         }
 
+        cov.Write(o.CoverageOut ?? Path.Combine(o.OutDir, "coverage.json"), new JsonObject
+        {
+            ["seed"] = o.Seed, ["phase"] = o.TargetedFile != null ? "targeted" : o.Phase, ["fightsGenerated"] = all.Count,
+            ["fightStart"] = start, ["fightCount"] = count, ["anchor"] = o.Anchor, ["maxTurns"] = o.MaxTurns,
+            ["targeted"] = o.TargetedFile != null ? Path.GetFileName(o.TargetedFile) : null,
+            ["guidePrior"] = o.GuidePrior != null, ["guideUpgrade"] = o.GuideUpgrade,
+            ["totalSteps"] = stats.TotalSteps, ["memoryMbAtEnd"] = Environment.WorkingSet / (1024 * 1024),
+        });
         WriteSummary(o, stats, sw.Elapsed);
         return 0;
     }
@@ -240,6 +272,7 @@ internal static class RustLockstepFuzzer
         FuzzScenarioSpec spec,
         int fightIdx,
         Coverage coverage,
+        LockstepCoverage cov,
         Stats stats,
         HotExecScratch scratch,
         HotAction[] legalBuf,
@@ -248,10 +281,13 @@ internal static class RustLockstepFuzzer
         StreamWriter stepLog)
     {
         string fightTag = $"f{fightIdx:D2}";
+        int fightSteps = 0;
+        cov.BeginFight(fightIdx, spec.Tag, spec.Phase, o.Seed);
         try
         {
             CombatState combat = RealCombatDriver.StartCombat(loop, spec.Setup);
             coverage.ObserveCombat(combat);
+            cov.ObservePresence(combat);
             if (RealCombatDriver.GetLiveOutcome(combat) != HotCombatOutcome.Ongoing)
             {
                 Inc(stats.EarlyEndReasons, "开局即结束");
@@ -374,6 +410,8 @@ internal static class RustLockstepFuzzer
 
                 // ---- 主线：真游戏执行同一动作 ----
                 HotCombatOutcome liveOutcome;
+                LockstepCoverage.PreStep preStep = LockstepCoverage.Snapshot(combat);
+                fightSteps++;
                 LockstepCardSelector lockstepSelector = new(chosenSpecs, autoSkippable);
                 using (RunManager.Instance.CardSelectorStack.PushSelector(player, lockstepSelector))
                 {
@@ -385,10 +423,21 @@ internal static class RustLockstepFuzzer
                 hotCold = nextCold;
                 actionsThisTurn++;
                 if (chosen.Kind == HotActionKind.PlayCard)
+                {
                     coverage.ExecutedCards.Add(entityId);
+                    coverage.ExecutedCardKeys.Add(Coverage.Key(entityId, liveAction.Card?.CurrentUpgradeLevel ?? 0));
+                }
                 else if (chosen.Kind == HotActionKind.UsePotion)
                     coverage.ExecutedPotions.Add(entityId);
                 coverage.ObserveCombat(combat);
+                cov.ObservePresence(combat);
+                cov.ObserveStepEdges(combat, preStep, liveOutcome switch
+                {
+                    HotCombatOutcome.Ongoing => LockstepCoverage.CombatHotOutcomeLike.Ongoing,
+                    HotCombatOutcome.Victory => LockstepCoverage.CombatHotOutcomeLike.Victory,
+                    HotCombatOutcome.Defeat => LockstepCoverage.CombatHotOutcomeLike.Defeat,
+                    _ => LockstepCoverage.CombatHotOutcomeLike.Other,
+                });
 
                 // ---- 旁路 2：抓 S_{k+1}，与 R_{k+1} 比 ----
                 List<string>? subst = null;
@@ -426,6 +475,7 @@ internal static class RustLockstepFuzzer
                 }
                 if (rec.Status == "skipped")
                     Inc(stats.Skipped, rec.Reason ?? "未知");
+                cov.Commit(rec.Status is "compared" or "outcomeOnly");
                 stepLog.WriteLine(JsonSerializer.Serialize(rec));
 
                 // ---- 主线自检：HotKernel 与真游戏若分叉，后续选动作失去意义，提前结束本场 ----
@@ -459,6 +509,7 @@ internal static class RustLockstepFuzzer
         }
         finally
         {
+            cov.EndFight(fightSteps);
             RealCombatDriver.CleanupActiveRun();
         }
     }
@@ -1249,6 +1300,33 @@ internal static class RustLockstepFuzzer
         public HashSet<string> ExecutedCards { get; } = new(StringComparer.Ordinal);
         public HashSet<string> ExecutedPotions { get; } = new(StringComparer.Ordinal);
 
+        // ---- 以下为本宿主新增（默认关闭，不改变上游的动作序列）----
+        public HashSet<string> ExecutedCardKeys { get; } = new(StringComparer.Ordinal); // ENTRY+升级
+        public bool UpgradeAware;
+        public static string Key(string entry, int upg) => $"{entry}+{upg}";
+
+        /// <summary>选动作时判断「未见过」的键：默认牌 ID（上游口径），--guide-upgrade 时牌 ID+升级。</summary>
+        public bool SeenCard(string entry, int upg)
+            => UpgradeAware ? ExecutedCardKeys.Contains(Key(entry, upg)) : ExecutedCards.Contains(entry);
+
+        /// <summary>从 coverage JSON（单次或合并）预载已执行过的牌与药水。</summary>
+        public void LoadPrior(string path)
+        {
+            JsonObject root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+            JsonObject cats = root["categories"]!.AsObject();
+            if (cats["card"] is JsonObject cards)
+                foreach ((string k, _) in cards)
+                {
+                    ExecutedCardKeys.Add(k);
+                    int plus = k.LastIndexOf('+');
+                    ExecutedCards.Add(plus > 0 ? k[..plus] : k);
+                }
+            if (cats["potion"] is JsonObject pots)
+                foreach ((string k, _) in pots)
+                    ExecutedPotions.Add(k);
+            Console.WriteLine($"guide-prior: cards={ExecutedCardKeys.Count} potions={ExecutedPotions.Count} upgradeAware={UpgradeAware}");
+        }
+
         // 上游 CoverageTracker.ObserveCombat 只收集统计集合，不影响动作选择（选择只读 ExecutedCards/ExecutedPotions）。
         public void ObserveCombat(CombatState combat) { }
     }
@@ -1284,7 +1362,8 @@ internal static class RustLockstepFuzzer
                     break;
                 case HotActionKind.PlayCard:
                     cardIdx.Add(i);
-                    if (!coverage.ExecutedCards.Contains(DescribeActionEntity(in hot, rules, a)))
+                    if (!coverage.SeenCard(DescribeActionEntity(in hot, rules, a),
+                            a.SlotOrHandIdx < hot.HandCount ? hot.Cards[a.SlotOrHandIdx].UpgradeLevel : 0))
                         unseenCardIdx.Add(i);
                     break;
                 case HotActionKind.EndTurn:

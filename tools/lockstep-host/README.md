@@ -66,7 +66,7 @@ tools/lockstep-host/run.sh m0 --upstream-fuzz --fights 1 --seed 4026 --max-turns
 
 | 参数 | 默认 | 含义 |
 |---|---|---|
-| `--fights N` | 5 | 场数，上限 50 |
+| `--fights N` | 5 | 场数，上限 5000 |
 | `--seed S` | 4026 | 场景与选动作的种子，与上游 `--fuzz-combat` 同义 |
 | `--phase P` | all | `all` `sweep` `synergy` `high-risk` |
 | `--max-turns T` | 30 | 每场最多回合数 |
@@ -80,6 +80,41 @@ tools/lockstep-host/run.sh m0 --upstream-fuzz --fights 1 --seed 4026 --max-turns
 | `--step-cmd step-host\|step` | step-host | `step` 是旧入口（act/map 固定为 0、没有实际费用），只用于复核旧数字 |
 | `--save-states DIR` | 无 | 每步的 S_k 另存为 `DIR/fNN-sNNN.json`（取证用） |
 | `--out DIR` | `./lockstep-out` | 产物目录 |
+| `--fight-start K` / `--fight-count M` | 0 / 全部 | 先按 `--fights N` 生成全部场景，只跑第 [K, K+M) 场（同种子同 N 时场景与单次跑完全相同，场号 `fNN` 用全局编号），用于分批、续跑 |
+| `--targeted FILE` | 无 | 定向补漏：按目标清单在本宿主里构造场景（`TargetedScenarios.cs`，不改上游生成器），代替 `FuzzScenarioGenerator`；清单由 `tools/lockstep_coverage.py targets` 生成 |
+| `--coverage-out FILE` | `OUT/coverage.json` | 实体覆盖统计（见下文「覆盖统计」） |
+| `--guide-prior FILE` | 无 | 预载一份覆盖统计里已执行过的牌与药水：选动作时它们不再算「未见过」（上游的覆盖引导只在单次运行内有效，分批跑时用它接上） |
+| `--guide-upgrade` | 关 | 选动作的「未见过」按牌 ID + 升级判断（默认只按牌 ID，与上游一致） |
+
+后三项改变动作选择（与上游 `--fuzz-combat` 的动作序列不再相同），默认都关闭；不带它们时动作序列与原来逐步相同。
+
+## 覆盖统计
+
+每次运行结束写 `coverage.json`（`LockstepCoverage.cs`），只观察真游戏、不影响动作选择与 Rust 旁路：
+
+- 「执行」来自真游戏的 `CombatHistory`（订阅 `Changed`，开战和结局那一步也收得到）：被打出的牌 `card`（`ENTRY+升级`，含自动出牌，自动出牌另记 `card_auto`）、被施加的能力 `power`、被使用的药水 `potion`、怪物执行过的招式 `move`（`怪物/招式`）、被生成的充能球 `orb`、战斗中生成的牌 `generated`；能力/遗物的 `Flashed` 事件记作 `power_flash`/`relic_flash`（原版触发效果时普遍调用 `Flash`，作为「触发过」的近似）；附魔/苦痛所在牌被打出记 `enchant_played`/`affliction_played`。
+- 「在场」来自每个步边界：`relic`、`monster`、`enchant`、`affliction`、`dominion`、`character`、`power_present`、`orb_present`。
+- 边界情形 `edge`：`lethal_action`、`player_defeated`、`multi_enemy_death_one_action`（一个动作后存活敌人少 2 个以上）、`reshuffle_signature`（动作前弃牌堆 ≥2、动作后为 0 且抽牌堆变多，近似重洗）、`hand_full`、`player_low_hp`（≤20%）、`x_cost_played`、`zero_cost_played`、`generated_card_played`、`player_hit_fully_blocked`、`enemy_overkill`。
+- 每个键记 `[exec, compared]` 两个步数：真游戏里发生过的步数，和其中 Rust 旁路做了比较（`steps.jsonl` 状态为 `compared`/`outcomeOnly`）的步数。另有每场的键集合（算增长曲线用）。
+
+合并、对内核 ID 全集算覆盖率、生成定向补漏清单、汇总多批的差异：
+
+```bash
+python3 -I tools/lockstep_coverage.py merge  -o target/coverage/merged.json 'target/lockstep/cov-*/coverage.json'
+python3 -I tools/lockstep_coverage.py report target/coverage/merged.json -o target/coverage/report.json --md target/coverage/report.md --uncovered-dir target/coverage
+python3 -I tools/lockstep_coverage.py targets target/coverage/merged.json -o target/coverage/targets.json
+python3 -I tools/lockstep_coverage.py diverge -o target/coverage/divergences.json target/lockstep/cov-*/
+```
+
+全集取自 `sts2-types/src/generated_ids.rs`；怪物招式的全集取自反编译源码里各怪物类的 `new MoveState("<ID>"`。
+
+分批串行跑（每批前查游戏进程与空闲内存、每批墙钟上限、采宿主 RSS 峰值、已完成的批跳过）：
+
+```bash
+tools/lockstep-host/cov_batches.sh target/coverage/batches-main.txt
+```
+
+清单每行 `<标签> <种子> <phase> <生成场数> <起始场> <本批场数>`；每批固定 `--anchor fight --max-turns 30`，开局根导出到 `target/lockstep/<标签>/roots/`，额外宿主参数接在清单文件后面。
 
 ## 产物（`--out` 目录）
 
