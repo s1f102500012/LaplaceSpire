@@ -177,6 +177,65 @@ fn transform_with_upgrade_checked(
     Ok(Some(rep))
 }
 
+/// 原版批量 `CardCmd.Transform(IEnumerable<CardTransformation>, ..)`：逐张记下当前下标后立即移除，
+/// 全部移除后按（牌堆、下标）升序依次插回。后面的牌记的是前面的牌移除之后的下标，所以插回位置会前移，
+/// 与逐张原位替换不同。
+pub fn transform_batch_with_upgrade(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    originals: &[CardHandle],
+    replacement_id: CardId,
+    upgrade_levels: i32,
+) -> Result<SmallVec<[CardHandle; 8]>, KernelError> {
+    let mut reps = SmallVec::new();
+    if originals.is_empty()
+        || (state.is_live_combat() && hooks::is_over_or_ending_checked(state, content)?)
+    {
+        return Ok(reps);
+    }
+    let tables = content.hook_mask_tables();
+    let mut removed: SmallVec<[(CardHandle, PileType, usize); 8]> = SmallVec::new();
+    for &original in originals {
+        let Some(ci) = state.card(original) else {
+            continue;
+        };
+        let pile = ci.pile;
+        if pile == PileType::None {
+            continue;
+        }
+        if ci.has_local_keyword(CardKeywords::ETERNAL) {
+            return Err(KernelError::InvalidAction(
+                "Eternal cards cannot be transformed.".to_owned(),
+            ));
+        }
+        let original_index = match pile {
+            PileType::Hand => state.player.hand.iter().position(|&h| h == original),
+            PileType::Draw => state.player.draw.iter().position(|&h| h == original),
+            PileType::Discard => state.player.discard.iter().position(|&h| h == original),
+            PileType::Exhaust => state.player.exhaust.iter().position(|&h| h == original),
+            PileType::Play => state.player.play.iter().position(|&h| h == original),
+            PileType::Deck => state.player.deck.iter().position(|&h| h == original),
+            PileType::None => None,
+        }
+        .ok_or_else(|| {
+            KernelError::InvalidState("Original card not found in its assigned pile.".to_owned())
+        })?;
+        state.remove_card_from_current_pile_with_tables(original, tables);
+        if let Some(c) = state.card_mut(original) {
+            c.removed_from_state = true;
+        }
+        removed.push((original, pile, original_index));
+    }
+    // 相邻的被移除牌会记下相同下标；原版 List.Sort 在 16 个元素以内走插入排序，相等键保持原顺序，这里用稳定排序
+    removed.sort_by_key(|&(_, pile, idx)| (pile as u8, idx));
+    for (original, pile, idx) in removed {
+        let rep = card_pile::create_card_in_combat(state, content, replacement_id, upgrade_levels)?;
+        finish_transform_in_place(state, content, original, rep, pile, idx, true)?;
+        reps.push(rep);
+    }
+    Ok(reps)
+}
+
 pub fn transform_with_clone(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,

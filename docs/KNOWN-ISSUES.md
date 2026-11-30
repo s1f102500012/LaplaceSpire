@@ -24,14 +24,6 @@
 - **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
 - **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
 
-### 压缩 Compact（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/defect.rs:613` 的 `CardId::Compact` 臂，对每张状态牌单独调 `card_cmd::transform`（原位替换）
-- **Rust 值**：手牌 [伤口, 打击, 压缩, …, 伤口] 变成 [燃料, 打击, …, 燃料]，新牌留在各自原位
-- **原版值**：`Compact.OnPlay` 收集全部状态牌后一次调用批量 `CardCmd.Transform(list, null)`（`Compact.cs:46`）。批量版（`CardCmd.cs` 约 406-430 行）逐张取下标后立即移除原牌，后面的牌取到的是移除之后的下标，再按（牌堆、下标）升序插回，所以第二张以后的新牌位置前移
-- **影响判断**：不确定。实测（50 场连走 `f17-s038`，愚者，压缩+）：原版手牌 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, FUEL+, DEFEND_FOOL, …]`，Rust 为 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, DEFEND_FOOL, FUEL+, …]`。牌的集合相同，只是手牌顺序不同；之后按手牌位置取牌的效果与对拍的手牌下标会受影响，这一场后续结局一致
-- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-50/repro/subst/player.hand___.cardId/f17-s038/`；读码见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
-
 ### 星费修正钩子 ModifyStarCost（钩子）
 
 - **Rust 位置**：`sts2-kernel/src/hooks.rs:5571` `modify_star_cost_in_combat_unchecked_active`（以及 `:5603` 的外层）
@@ -102,3 +94,12 @@
 - **影响判断**：会改变战斗结果。锁步对拍实测（`sweep_010_necrobinder_standard_louse_progenitor_normal` 第 5 步，打出 WahCho+）：原版玩家格挡为 8，Rust 为 4。只要求解根是从游戏中途抓取的状态导入的就会触发，模组的游戏内 Rust 求解路径就是这样；Rust 自己从开战推进时，字段是缺失的，不受影响
 - **来源**：`tools/lockstep-host` 锁步对拍 2026-11-30，复现包 `target/lockstep/m3-20/repro/player.block/`；见 `docs/LOCKSTEP-2026-11-30.md` J 类
 - **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），导入时把没有 intValue 的 `CardHandle` 私有字段（C# 的 null）当作字段缺失，与内核里 `remove_field` 表示空引用一致；`get_card_handle` 的另一个使用者 UnsettlingLamp 随之修正
+
+### 压缩 Compact（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/defect.rs:613` 的 `CardId::Compact` 臂，对每张状态牌单独调 `card_cmd::transform`（原位替换）
+- **Rust 值**：手牌 [伤口, 打击, 压缩, …, 伤口] 变成 [燃料, 打击, …, 燃料]，新牌留在各自原位
+- **原版值**：`Compact.OnPlay` 收集全部状态牌后一次调用批量 `CardCmd.Transform(list, null)`（`Compact.cs:46`）。批量版（`CardCmd.cs` 约 406-430 行）逐张取下标后立即移除原牌，后面的牌取到的是移除之后的下标，再按（牌堆、下标）升序插回，所以第二张以后的新牌位置前移
+- **影响判断**：不确定。实测（50 场连走 `f17-s038`，愚者，压缩+）：原版手牌 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, FUEL+, DEFEND_FOOL, …]`，Rust 为 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, DEFEND_FOOL, FUEL+, …]`。牌的集合相同，只是手牌顺序不同；之后按手牌位置取牌的效果与对拍的手牌下标会受影响，这一场后续结局一致
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-50/repro/subst/player.hand___.cardId/f17-s038/`；读码见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`commands/card.rs` 新增 `transform_batch_with_upgrade`，照原版批量 `CardCmd.Transform` 先逐张记下标并移除、再按（牌堆、下标）升序插回；Compact 改用它，燃料+ 在入堆前升级

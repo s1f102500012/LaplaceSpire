@@ -634,13 +634,13 @@ pub fn on_play(
                     statuses.push(h);
                 }
             }
-            for status_h in statuses {
-                if let Some(rep) = card_cmd::transform(state, content, status_h, CardId::Fuel)? {
-                    if upg {
-                        card_cmd::upgrade(state, content, rep)?;
-                    }
-                }
-            }
+            card_cmd::transform_batch_with_upgrade(
+                state,
+                content,
+                &statuses,
+                CardId::Fuel,
+                i32::from(upg),
+            )?;
             Ok(CardPlayOutcome::default())
         }
 
