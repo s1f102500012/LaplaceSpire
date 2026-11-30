@@ -1382,3 +1382,29 @@ fn monologue_counts_strength_even_when_strength_power_is_removed() {
     assert_eq!(str_amt(&state), -1);
     assert!(!state.creature(pc).unwrap().powers.iter().any(|p| p.id == PowerId::MonologuePower));
 }
+
+// 原版 DampenPower → CardCmd.RemoveAllUpgrades → CardModel.DowngradeInternal：本地关键词重建为
+// 「规范关键词 ∪ 外加 − 外减」。Rust 原来直接回到规范关键词，战斗中外加的虚无 / 固有 / 保留被丢掉
+// （对拍 pm-hr-4026-a f51、f81）。
+#[test]
+fn dampen_downgrade_keeps_keywords_added_from_outside() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 6];
+    let (mut state, pc, enemy) = build_test_battle(CharacterId::Ironclad, &deck, 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let strike = state.player.hand[0];
+    card::upgrade(&mut state, &content, strike).unwrap();
+    card::apply_keyword(&mut state, strike, CardKeywords::ETHEREAL);
+    {
+        let c = state.card_mut(strike).unwrap();
+        c.local_keywords.insert(CardKeywords::RETAIN);
+        c.keywords_added_from_outside.insert(CardKeywords::RETAIN);
+    }
+    power::apply(&mut state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(enemy), None)
+        .unwrap();
+    let c = state.card(strike).unwrap();
+    assert_eq!(c.upgrade_level, 0);
+    assert!(c.local_keywords.contains(CardKeywords::ETHEREAL));
+    assert!(c.local_keywords.contains(CardKeywords::RETAIN));
+}
+
