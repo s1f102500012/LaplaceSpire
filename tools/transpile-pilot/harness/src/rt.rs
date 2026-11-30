@@ -338,12 +338,13 @@ pub fn add_generated(
     content: &dyn ContentDispatcher,
     c: CardHandle,
     pile: PileType,
+    pos: CardPilePosition,
     creator: Option<CreatureHandle>,
 ) -> Result<(), KernelError> {
     if !state.is_in_progress {
         return Ok(());
     }
-    card_pile::enter_combat(state, content, c, pile, CardPilePosition::Bottom, true)?;
+    card_pile::enter_combat(state, content, c, pile, pos, true)?;
     hooks::after_card_generated(state, content, c, creator)?;
     hooks::after_card_generated_for_combat(state, content, c, creator)?;
     Ok(())
@@ -364,16 +365,30 @@ pub fn rng_next_item(state: &mut BattleState, stream: RunRngType, items: &[CardH
     state.run_rngs.get_mut(stream).next_item(items).copied()
 }
 
-/// CardFactory.GetDistinctForCombat / GetForCombat(player, 角色牌池.Where(pred), n, rng)：选 ID 后建牌（未入堆）
+/// `CardPool.GetUnlockedCards` 的接收者：角色牌池（`Owner.Character.CardPool`）、`ModelDb.CardPool<ColorlessCardPool>`、`<FoolCardPool>`
+#[derive(Clone, Copy)]
+pub enum Pool {
+    Character,
+    Colorless,
+    Fool,
+}
+
+/// CardFactory.GetDistinctForCombat / GetForCombat(player, 牌池.GetUnlockedCards(..).Where(pred), n, rng)：选 ID 后建牌（未入堆）。
+/// 牌池按建局时折算的原始列表传给内核的 `get_*_for_combat_filtered`（它负责「能在战斗中生成、非基础/远古/事件」的筛选）。
 pub fn factory_for_combat(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
+    pool: Pool,
     distinct: bool,
     n: usize,
     stream: RunRngType,
     pred: impl FnMut(CardId) -> bool,
 ) -> Result<Cards, KernelError> {
-    let pool = card_factory::character_combat_pool(state);
+    let pool: SmallVec<[CardId; 128]> = match pool {
+        Pool::Character => SmallVec::from_slice(card_factory::character_card_pool_raw(state)),
+        Pool::Colorless => SmallVec::from_slice(card_factory::colorless_card_pool_raw(state)),
+        Pool::Fool => SmallVec::from_slice(sts2_types::generated_ids::CARD_POOL_FOOL),
+    };
     let ids = if distinct {
         card_factory::get_distinct_for_combat_filtered(state, &pool, n, stream, pred)
     } else {
@@ -435,20 +450,76 @@ pub fn select_from_hand_for_upgrade(
     select(state, &cands, 1, 1, source, PileType::Hand, choice_queue)
 }
 
-/// CardSelectCmd.FromCombatPile(pile, prefs(min,max))
+/// 游戏 `CardRarity` 的声明顺序（None, Basic, Common, Uncommon, Rare, Ancient, Event, Token, Status, Curse, Quest）。
+/// 内核的 `CardRarity` 判别值顺序不同，排序时必须按游戏的顺序。
+fn game_rarity_ordinal(r: sts2_types::CardRarity) -> u8 {
+    use sts2_types::CardRarity as R;
+    match r {
+        R::None => 0,
+        R::Basic => 1,
+        R::Common => 2,
+        R::Uncommon => 3,
+        R::Rare => 4,
+        R::Ancient => 5,
+        R::Event => 6,
+        R::Token => 7,
+        R::Status => 8,
+        R::Curse => 9,
+        R::Quest => 10,
+    }
+}
+
+/// CardSelectCmd.FromCombatPile(pile, prefs(min,max), filter)。
+/// 游戏在抽牌堆上选时把候选按 `orderby x.Rarity, x` 排（稳定排序；`CardModel.CompareTo` 依次比 ModelId、升级级数、
+/// 附魔、苦痛、费用、重放次数、变量值）。这里实现到「稀有度 → ModelId 序数比较 → 升级级数」，其余键相同时保持牌堆顺序。
 pub fn select_from_combat_pile(
     state: &BattleState,
+    content: &dyn ContentDispatcher,
     pile: PileType,
     min: usize,
     max: usize,
+    filter: impl Fn(&BattleState, CardHandle) -> Result<bool, KernelError>,
     source: &'static str,
     choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
 ) -> Result<SelectResult, KernelError> {
+    let _ = content;
     if hooks::is_ending(state) || state.player_creature().is_none_or(|c| c.is_dead()) {
         return Ok(SelectResult::Selected(SmallVec::new()));
     }
-    let cands = pile_cards(state, pile);
+    let mut cands = Cards::new();
+    for h in pile_cards(state, pile) {
+        if filter(state, h)? {
+            cands.push(h);
+        }
+    }
+    if pile == PileType::Draw && cands.len() > 1 {
+        let key = |h: CardHandle| {
+            let ci = state.card(h);
+            let id = ci.map(|c| c.id);
+            (
+                id.map_or(0, |id| game_rarity_ordinal(generated_card_meta(id).rarity)),
+                id.map_or("", |id| id.model_id_str()),
+                ci.map_or(0, |c| c.upgrade_level),
+            )
+        };
+        cands.sort_by(|&a, &b| key(a).cmp(&key(b)));
+    }
     select(state, &cands, min, max, source, pile, choice_queue)
+}
+
+/// 内核在出牌末尾附加的私有记账（游戏里没有：游戏在 BeforeHandDraw 等钩子里查 `CardPlaysFinished` 历史，
+/// 内核改为出牌时把回合号记在牌的私有字段里）。键名与值类型是内核约定。
+pub fn kernel_after_play(state: &mut BattleState, c: CardHandle, id: CardId) {
+    let turn = state.player.turn_number;
+    let (key, v) = match id {
+        CardId::Bolas => ("Bolas._playedOnTurnNumber", FieldValue::NullableInt(Some(turn))),
+        CardId::ThrummingHatchet => ("ThrummingHatchet._playedOnTurnNumber", FieldValue::NullableInt(Some(turn))),
+        CardId::Bounce => ("Bounce._lastFinishedPlayerTurn", FieldValue::Int(turn)),
+        _ => return,
+    };
+    if let Some(ext) = state.card_ext_mut(c) {
+        ext.private_fields.insert(Cow::Borrowed(key), v);
+    }
 }
 
 // ---------------------------------------------------------------- 卡牌自身可变的变量
@@ -493,4 +564,76 @@ pub fn all_combat_cards(state: &BattleState) -> Cards {
 /// CardModel.Tags.Contains(tag)（本版本没有改标签的效果，取元数据）
 pub fn card_has_tag(state: &BattleState, c: CardHandle, tag: sts2_types::CardTags) -> bool {
     state.card(c).is_some_and(|ci| generated_card_meta(ci.id).base_tags.contains(tag))
+}
+
+// ---------------------------------------------------------------- 角色机制（充能球、召唤物、星、铸造、小刀）
+
+/// OrbCmd.Channel<T>(ctx, player)：内核 `orb::channel` 与游戏同构（无栏位角色先补 1 栏、满了先激发最前一个）
+pub fn channel(state: &mut BattleState, content: &dyn ContentDispatcher, id: sts2_types::OrbId) -> Result<(), KernelError> {
+    sts2_kernel::commands::orb::channel(state, content, id)
+}
+
+/// OrbCmd.AddSlots(player, n)
+pub fn add_orb_slots(state: &mut BattleState, content: &dyn ContentDispatcher, n: i32) -> Result<(), KernelError> {
+    sts2_kernel::commands::orb::add_slots(state, content, n)
+}
+
+/// OrbCmd.RemoveSlots(player, n)
+pub fn remove_orb_slots(state: &mut BattleState, content: &dyn ContentDispatcher, n: i32) -> Result<(), KernelError> {
+    sts2_kernel::commands::orb::remove_slots(state, content, n)
+}
+
+/// Player.IsOstyMissing = !IsOstyAlive（Osty.CheckMissingWithAnim 只多一个表现调用）
+pub fn osty_missing(state: &BattleState) -> bool {
+    !state.is_osty_alive()
+}
+
+/// Player.Osty（游戏里可为 null；生成代码只在确认存活后取）
+pub fn osty(state: &BattleState) -> Result<CreatureHandle, KernelError> {
+    state.osty_handle().ok_or_else(|| KernelError::InvalidState("Owner.Osty is null".to_owned()))
+}
+
+/// OstyCmd.Summon(ctx, player, amount, source)
+pub fn summon_osty(state: &mut BattleState, content: &dyn ContentDispatcher, amount: Dec) -> Result<(), KernelError> {
+    let _ = sts2_kernel::commands::osty::summon(state, content, amount)?;
+    Ok(())
+}
+
+/// PlayerCmd.GainStars(amount, player)
+pub fn gain_stars(state: &mut BattleState, content: &dyn ContentDispatcher, amount: Dec) -> Result<(), KernelError> {
+    sts2_kernel::commands::gold::gain_stars(state, content, amount)
+}
+
+/// ForgeCmd.Forge(amount, player, source)
+pub fn forge(state: &mut BattleState, content: &dyn ContentDispatcher, amount: Dec) -> Result<(), KernelError> {
+    sts2_kernel::commands::forge::forge(state, content, amount)
+}
+
+/// Shiv.CreateInHand(owner, count, combat)：IsOverOrEnding 时不做；先建 count 张小刀，再按 AddGeneratedCardsToCombat 逐张入手牌（生成者 = owner）
+pub fn shiv_create_in_hand(state: &mut BattleState, content: &dyn ContentDispatcher, count: i32) -> Result<(), KernelError> {
+    if count <= 0 || hooks::is_over_or_ending(state) {
+        return Ok(());
+    }
+    let owner = state.player.creature_handle;
+    let mut made = Cards::new();
+    for _ in 0..count {
+        made.push(create_card(state, content, CardId::Shiv)?);
+    }
+    for c in made {
+        add_generated(state, content, c, PileType::Hand, CardPilePosition::Bottom, Some(owner))?;
+    }
+    Ok(())
+}
+
+/// CreatureCmd.Kill(creature, source)
+pub fn kill(state: &mut BattleState, content: &dyn ContentDispatcher, c: CreatureHandle, src: Option<CardHandle>) -> Result<(), KernelError> {
+    sts2_kernel::commands::creature::kill(state, content, c, src)
+}
+
+/// CardCmd.Discard(ctx, cards) = DiscardAndDraw(cards, 0)：IsOverOrEnding 时不做
+pub fn discard(state: &mut BattleState, content: &dyn ContentDispatcher, cards: &[CardHandle]) -> Result<(), KernelError> {
+    if hooks::is_over_or_ending(state) {
+        return Ok(());
+    }
+    card_cmd::discard_batch(state, content, cards)
 }

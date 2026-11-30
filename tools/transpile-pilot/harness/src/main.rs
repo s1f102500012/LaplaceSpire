@@ -11,7 +11,7 @@ mod scenario;
 
 #[allow(dead_code, unused_variables, unused_mut, unused_imports, unreachable_code, unused_parens, clippy::all)]
 mod generated {
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../target/transpile-pilot/gen/ironclad_gen.rs"));
+    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../target/transpile-pilot/gen/all_gen.rs"));
 }
 
 use serde_json::Value;
@@ -28,6 +28,8 @@ use sts2_types::{CardId, TargetType};
 pub struct Routed {
     pub inner: Sts2Content,
     pub gen_for: Option<CardId>,
+    /// 基线：被测牌的出牌什么也不做（只剩引擎的通用流程）。手写结果与基线相同的用例算「效果没发生」。
+    pub noop: bool,
 }
 
 impl Routed {
@@ -42,6 +44,9 @@ impl Routed {
         choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
         resume_step: u8,
     ) -> Result<CardPlayOutcome, KernelError> {
+        if self.noop && self.card_id(state, ctx.card) == self.gen_for {
+            return Ok(CardPlayOutcome::default());
+        }
         if self.gen_for.is_some() && self.card_id(state, ctx.card) == self.gen_for {
             if let Some(o) = generated::on_play(self, state, ctx, choice_queue, resume_step)? {
                 return Ok(o);
@@ -57,6 +62,9 @@ impl Routed {
         selected: &[CardHandle],
         resume_step: u8,
     ) -> Result<CardPlayOutcome, KernelError> {
+        if self.noop && self.card_id(state, ctx.card) == self.gen_for {
+            return Ok(CardPlayOutcome::default());
+        }
         if self.gen_for.is_some() && self.card_id(state, ctx.card) == self.gen_for {
             if let Some(o) = generated::on_play_resume(self, state, ctx, selected, resume_step)? {
                 return Ok(o);
@@ -235,12 +243,12 @@ fn main() {
     let mut total_cmp = 0usize;
     let mut all_same_cards = 0usize;
     let mut total_both_err = 0usize;
-    let hand_written = Routed { inner: Sts2Content, gen_for: None };
+    let hand_written = Routed { inner: Sts2Content, gen_for: None, noop: false };
     for &id in generated::GENERATED {
         if only.as_deref().is_some_and(|o| o != format!("{id:?}")) {
             continue;
         }
-        let generated = Routed { inner: Sts2Content, gen_for: Some(id) };
+        let generated = Routed { inner: Sts2Content, gen_for: Some(id), noop: false };
         let mut cases = 0usize;
         let mut cmps = 0usize;
         let mut mismatches: Vec<Value> = Vec::new();
@@ -249,6 +257,9 @@ fn main() {
         let mut raw_diff = 0usize;
         let mut err_example: Option<String> = None;
         let mut raw_fields: BTreeMap<&'static str, usize> = BTreeMap::new();
+        let baseline = Routed { inner: Sts2Content, gen_for: Some(id), noop: true };
+        let mut effective = 0usize;
+        let mut mismatch_effective = 0usize;
         for upgraded in [false, true] {
             for seed in 0..seeds {
                 let built = scenario::random_state(id, upgraded, seed);
@@ -267,6 +278,11 @@ fn main() {
                     cases += 1;
                     let a = run_case(state.clone(), &hand_written, card, seed as usize, mode);
                     let b = run_case(state.clone(), &generated, card, seed as usize, mode);
+                    let z = run_case(state.clone(), &baseline, card, seed as usize, mode);
+                    // 有效：手写实现的结果与「什么也不做」不同（任一时刻），且打出本身没报错
+                    let eff = a.states[0].1.is_ok()
+                        && (a.states.len() != z.states.len() || a.states.iter().zip(&z.states).any(|(x, y)| x.1 != y.1));
+                    effective += eff as usize;
                     let mut first: Option<Value> = None;
                     if let (Err(x), Err(_)) = (&a.states[0].1, &b.states[0].1) {
                         both_err += 1;
@@ -300,7 +316,9 @@ fn main() {
                             }));
                         }
                     }
-                    if let Some(f) = first {
+                    if let Some(mut f) = first {
+                        mismatch_effective += eff as usize;
+                        f["effective"] = Value::Bool(eff);
                         mismatches.push(f);
                     }
                 }
@@ -312,9 +330,10 @@ fn main() {
         let same = mismatches.is_empty();
         all_same_cards += same as usize;
         println!(
-            "{:20} cases {:3} compares {:3} skipped {:2} both-err {:2} raw-neq {:2} {}",
+            "{:24} cases {:3} eff {:3} compares {:3} skipped {:2} both-err {:3} raw-neq {:3} {}",
             format!("{id:?}"),
             cases,
+            effective,
             cmps,
             skipped,
             both_err,
@@ -327,7 +346,7 @@ fn main() {
             }
         }
         report.insert(format!("{id:?}"), serde_json::json!({
-            "cases": cases, "compares": cmps, "skipped": skipped, "same": same, "both_error": both_err,
+            "cases": cases, "effective": effective, "mismatch_effective": mismatch_effective, "compares": cmps, "skipped": skipped, "same": same, "both_error": both_err,
             "raw_state_neq": raw_diff, "raw_fields": raw_fields, "error_example": err_example,
             "mismatch_cases": mismatches.len(), "examples": mismatches.into_iter().take(3).collect::<Vec<_>>(),
         }));
@@ -347,7 +366,7 @@ fn main() {
 
 /// 变异测试：逐个把生成牌的变量值 +1，看对拍能不能发现。检出率衡量测试局面的灵敏度。
 fn mutation_run(seeds: u64, only: Option<&str>, json_out: Option<String>) {
-    let hand_written = Routed { inner: Sts2Content, gen_for: None };
+    let hand_written = Routed { inner: Sts2Content, gen_for: None, noop: false };
     let mut total = 0usize;
     let mut caught = 0usize;
     let mut missed = Vec::new();
@@ -355,7 +374,7 @@ fn mutation_run(seeds: u64, only: Option<&str>, json_out: Option<String>) {
         if only.is_some_and(|o| o != format!("{id:?}")) {
             continue;
         }
-        let generated_c = Routed { inner: Sts2Content, gen_for: Some(id) };
+        let generated_c = Routed { inner: Sts2Content, gen_for: Some(id), noop: false };
         for (slot, name) in generated::var_slots(id).iter().enumerate() {
             *rt::MUTATE.lock().unwrap() = Some((id, slot));
             let mut hit = false;

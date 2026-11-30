@@ -11,8 +11,39 @@ use sts2_kernel::{
 use sts2_types::{
     CardId, CardKeywords, CardPilePosition, CardStaticFlags, CharacterId, CombatSide, Dec, GameMode, MonsterId,
     PileType, PlayerRngSet, PlayerTurnPhase, PowerId, RelicId, Rng, RoomType, RunRngSet, ValueProp,
-    generated_ids::CARD_POOL_IRONCLAD,
+    OrbId,
+    generated_ids::{
+        CARD_POOL_COLORLESS, CARD_POOL_DEFECT, CARD_POOL_FOOL, CARD_POOL_IRONCLAD, CARD_POOL_NECROBINDER,
+        CARD_POOL_REGENT, CARD_POOL_SILENT,
+    },
 };
+use sts2_kernel::commands::{arrow, gold, orb, osty};
+
+const CHARS: &[CharacterId] = &[
+    CharacterId::Ironclad, CharacterId::Silent, CharacterId::Defect, CharacterId::Regent, CharacterId::Necrobinder,
+    CharacterId::Fool,
+];
+
+fn char_pool(c: CharacterId) -> &'static [CardId] {
+    match c {
+        CharacterId::Ironclad => CARD_POOL_IRONCLAD,
+        CharacterId::Silent => CARD_POOL_SILENT,
+        CharacterId::Defect => CARD_POOL_DEFECT,
+        CharacterId::Regent => CARD_POOL_REGENT,
+        CharacterId::Necrobinder => CARD_POOL_NECROBINDER,
+        CharacterId::Fool => CARD_POOL_FOOL,
+    }
+}
+
+/// 被测牌所属角色；无色、衍生、事件、状态、诅咒等牌按种子轮换六个角色（让角色专属前置条件都有机会出现）
+pub fn character_for(card: CardId, seed: u64) -> CharacterId {
+    for &c in CHARS {
+        if char_pool(c).contains(&card) {
+            return c;
+        }
+    }
+    CHARS[(seed as usize) % CHARS.len()]
+}
 
 const ENEMIES: &[MonsterId] = &[
     MonsterId::Nibbit,
@@ -55,13 +86,18 @@ fn ri(rng: &mut Rng, lo: i32, hi_excl: i32) -> i32 {
 pub fn random_state(card: CardId, upgraded: bool, seed: u64) -> Result<(BattleState, CardHandle), String> {
     let content = Sts2Content;
     let mut rng = Rng::from_seed(seed.wrapping_mul(7919).wrapping_add(card as u64 * 104_729));
-    let character = CharacterId::Ironclad;
+    let character = character_for(card, seed);
+    let pool = char_pool(character);
     let max_hp = 80;
     let current_hp = ri(&mut rng, 30, 81);
     let mut deck: Vec<(CardId, bool)> = vec![(card, upgraded)];
     let n_other = ri(&mut rng, 6, 16);
     for _ in 0..n_other {
-        let c = CARD_POOL_IRONCLAD[ri(&mut rng, 0, CARD_POOL_IRONCLAD.len() as i32) as usize];
+        let c = if ri(&mut rng, 0, 6) == 0 {
+            CARD_POOL_COLORLESS[ri(&mut rng, 0, CARD_POOL_COLORLESS.len() as i32) as usize]
+        } else {
+            pool[ri(&mut rng, 0, pool.len() as i32) as usize]
+        };
         if sts2_types::generated_card_meta(c).flags.contains(CardStaticFlags::IS_MULTIPLAYER_ONLY) {
             continue;
         }
@@ -352,6 +388,34 @@ pub fn random_state(card: CardId, upgraded: bool, seed: u64) -> Result<(BattleSt
             // 三分之一的敌人残血（让「击杀」分支有机会被走到）
             if low && c.is_alive() {
                 c.current_hp = low_hp.min(c.max_hp);
+            }
+        }
+    }
+    // 角色机制前置：充能球、星、召唤物、箭位（每样有约三分之一的局面为空，让「没有」的分支也走到）
+    if ri(&mut rng, 0, 3) != 0 {
+        if state.player.orb_capacity == 0 && ri(&mut rng, 0, 2) == 0 {
+            orb::add_slots(&mut state, &content, ri(&mut rng, 1, 4)).map_err(|e| e.to_string())?;
+        }
+        let orbs = [OrbId::LightningOrb, OrbId::FrostOrb, OrbId::DarkOrb, OrbId::PlasmaOrb, OrbId::GlassOrb];
+        for _ in 0..ri(&mut rng, 0, state.player.orb_capacity + 1) {
+            orb::channel(&mut state, &content, orbs[ri(&mut rng, 0, orbs.len() as i32) as usize]).map_err(|e| e.to_string())?;
+        }
+    }
+    if ri(&mut rng, 0, 3) != 0 {
+        gold::gain_stars(&mut state, &content, Dec::from_i32(ri(&mut rng, 1, 8))).map_err(|e| e.to_string())?;
+    }
+    if (character == CharacterId::Necrobinder || ri(&mut rng, 0, 4) == 0) && ri(&mut rng, 0, 3) != 0 && !state.is_osty_alive() {
+        osty::summon(&mut state, &content, Dec::from_i32(ri(&mut rng, 1, 12))).map_err(|e| e.to_string())?;
+    }
+    if state.player.arrows.is_empty() && ri(&mut rng, 0, 3) == 0 {
+        arrow::gain_arrow_slot(&mut state);
+    }
+    // 敌人的角色向负面状态（中毒、灾厄）
+    for &eh in &enemy_handles {
+        for pid in [PowerId::PoisonPower, PowerId::DoomPower] {
+            let amt = ri(&mut rng, -3, 6);
+            if amt > 0 && state.creature(eh).is_some_and(|c| c.is_alive()) {
+                power::apply(&mut state, &content, pid, eh, Dec::from_i32(amt), None, None).map_err(|e| e.to_string())?;
             }
         }
     }
