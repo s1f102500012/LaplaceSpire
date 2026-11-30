@@ -1156,3 +1156,19 @@ fn sandpit_removal_force_kills_player_through_fairy_in_a_bottle() {
     assert!(state.creature(pc).unwrap().is_dead(), "player must die despite FairyInABottle");
     assert_eq!(state.player.potion_slots[0], Some(sts2_types::PotionId::FairyInABottle));
 }
+
+// 原版 KnowledgeDemon 的诅咒牌（Disintegration / MindRot / Sloth / WasteAway）在 OnChosen 里
+// 以玩家自己为施加者给玩家施加能力。Rust 原来施加者为空（对拍未分层差异 applierCreatureHandle）。
+#[test]
+fn knowledge_demon_curse_power_applier_is_player() {
+    let content = Sts2Content;
+    let (mut state, _kd) = single_enemy_battle(MonsterId::KnowledgeDemon, 379, 0, GameMode::Standard, "KD1");
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let StepOutcome::NeedsChoice(_req) = CombatEngine::end_player_turn(&mut state, &content).unwrap() else {
+        panic!("expected NeedsChoice from KnowledgeDemon");
+    };
+    CombatEngine::resume_choice(&mut state, &content, &[1]).unwrap();
+    let pc = state.player.creature_handle;
+    let p = *state.creature(pc).unwrap().powers.iter().find(|p| p.id == PowerId::MindRotPower).unwrap();
+    assert_eq!(p.applier_handle, Some(pc));
+}
