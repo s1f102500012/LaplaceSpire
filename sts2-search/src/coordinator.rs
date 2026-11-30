@@ -8742,6 +8742,7 @@ fn run_adaptive_stage(
     started: &Instant,
     stage_width: usize,
     stage_node_ceiling: usize,
+    potion_width_cap: usize,
     eval_mode: EvalMode,
     rollout_horizon_turns: usize,
     mid_turn_width_mult: usize,
@@ -8939,7 +8940,7 @@ fn run_adaptive_stage(
             }
 
             let phase_b_nodes = stage_node_ceiling.saturating_sub(*total_expanded).max(1);
-            let potion_width = ((stage_width * 5) / 4).max(stage_width).min(512);
+            let potion_width = adaptive_potion_width(stage_width, potion_width_cap);
             let mut phase_b_profile = base_profile.clone();
             phase_b_profile.beam_width = potion_width;
             phase_b_profile.max_expanded_nodes = phase_b_nodes;
@@ -9072,6 +9073,13 @@ fn run_adaptive_stage(
     Ok(())
 }
 
+/// 自适应分级里许付费药那一段（B 段）的束宽：本级宽度的 5/4，不小于本级宽度，夹在 `cap`（但不低于本级宽度）。
+/// 前三级与败局救援传 `ADAPTIVE_BASE_MAX_WIDTH`（512，沿用原值），追加级传
+/// `ADAPTIVE_EXTRA_MAX_WIDTH`（2048），让 W480 / W720 / W1080 级的 B 段随本级宽度放宽。
+fn adaptive_potion_width(stage_width: usize, cap: usize) -> usize {
+    ((stage_width * 5) / 4).max(stage_width).min(cap.max(stage_width))
+}
+
 /// 追加级宽度的上限（第 3 级之后每级 ×3/2：320 → 480 → 720 → 1080 → 1620 → 2048）。
 const ADAPTIVE_EXTRA_MAX_WIDTH: usize = 2048;
 
@@ -9147,7 +9155,26 @@ fn adaptive_tier_plan(beam_width: usize, max_nodes: usize) -> Vec<AdaptiveTier> 
 
 #[cfg(test)]
 mod adaptive_tier_plan_tests {
-    use super::{adaptive_tier_plan, adaptive_total_budget, AdaptiveTier};
+    use super::{
+        adaptive_potion_width, adaptive_tier_plan, adaptive_total_budget, AdaptiveTier,
+        ADAPTIVE_BASE_MAX_WIDTH, ADAPTIVE_EXTRA_MAX_WIDTH,
+    };
+
+    #[test]
+    fn potion_width_base_tiers_unchanged_extra_tiers_proportional() {
+        // 前三级（夹 512）与原写法 ((W*5)/4).max(W).min(512) 逐值相同
+        for w in [4usize, 96, 120, 240, 300, 320, 400, 409, 410, 512] {
+            assert_eq!(
+                adaptive_potion_width(w, ADAPTIVE_BASE_MAX_WIDTH),
+                ((w * 5) / 4).max(w).min(512)
+            );
+        }
+        // 追加级随本级宽度放宽，安全上限 2048
+        assert_eq!(adaptive_potion_width(480, ADAPTIVE_EXTRA_MAX_WIDTH), 600);
+        assert_eq!(adaptive_potion_width(720, ADAPTIVE_EXTRA_MAX_WIDTH), 900);
+        assert_eq!(adaptive_potion_width(1080, ADAPTIVE_EXTRA_MAX_WIDTH), 1350);
+        assert_eq!(adaptive_potion_width(2048, ADAPTIVE_EXTRA_MAX_WIDTH), 2048);
+    }
 
     fn t(width: usize, ceiling: usize) -> AdaptiveTier {
         AdaptiveTier { width, ceiling }
@@ -9398,6 +9425,7 @@ fn solve_beam_or_portfolio(
             &started,
             stage1_width,
             stage1_ceiling,
+            ADAPTIVE_BASE_MAX_WIDTH,
             EvalMode::Balanced,
             4,
             1,
@@ -9509,6 +9537,7 @@ fn solve_beam_or_portfolio(
                 &started,
                 stage2_width,
                 stage2_ceiling,
+                ADAPTIVE_BASE_MAX_WIDTH,
                 EvalMode::SetupAndSurvival,
                 6,
                 1,
@@ -9595,6 +9624,7 @@ fn solve_beam_or_portfolio(
                     &started,
                     stage3_width,
                     stage3_ceiling,
+                    ADAPTIVE_BASE_MAX_WIDTH,
                     stage3_mode,
                     6,
                     1,
@@ -9663,6 +9693,7 @@ fn solve_beam_or_portfolio(
                         &started,
                         tier_width,
                         tier_ceiling,
+                        ADAPTIVE_EXTRA_MAX_WIDTH,
                         tier_mode,
                         6,
                         1,
@@ -10059,6 +10090,7 @@ fn run_defeat_rescue(
             started,
             width,
             start_nodes.saturating_add(nodes),
+            ADAPTIVE_BASE_MAX_WIDTH,
             mode,
             horizon,
             DEFEAT_RESCUE_MID_TURN_WIDTH_MULT,
