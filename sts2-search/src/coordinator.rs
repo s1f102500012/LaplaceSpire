@@ -8743,6 +8743,77 @@ fn run_adaptive_stage(
     Ok(())
 }
 
+/// 追加级宽度的上限（第 3 级之后每级 ×3/2：320 → 480 → 720 → 1080 → 1620 → 2048）。
+const ADAPTIVE_EXTRA_MAX_WIDTH: usize = 2048;
+
+/// 自适应分级的总预算口径：`maxNodes` 是第 1 级的累计上限，总预算 = `maxNodes × 10/3`
+/// （默认档 15 万 → 50 万，与原有三级的比例一致）。
+fn adaptive_total_budget(max_nodes: usize) -> usize {
+    ((max_nodes as u128 * 10) / 3).min(usize::MAX as u128) as usize
+}
+
+/// 第 3 级之后追加的级：`(宽度, 累计节点上限)`。每级宽度 ×3/2（不超过
+/// `ADAPTIVE_EXTRA_MAX_WIDTH`）、累计上限 ×2；只收累计上限完整落在总预算内的级，
+/// 不截断最后一级——这样预算大的运行在前缀上与预算小的运行逐字相同，只是多跑几级。
+fn adaptive_extra_tiers(
+    last_width: usize,
+    last_ceiling: usize,
+    total_budget: usize,
+) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let (mut width, mut ceiling) = (last_width.max(1), last_ceiling.max(1));
+    loop {
+        let next_width = (width * 3 / 2).min(ADAPTIVE_EXTRA_MAX_WIDTH);
+        let next_ceiling = ceiling.saturating_mul(2);
+        if next_width <= width || next_ceiling > total_budget {
+            break;
+        }
+        out.push((next_width, next_ceiling));
+        width = next_width;
+        ceiling = next_ceiling;
+    }
+    out
+}
+
+/// 「还需要加宽」：未达标，且未胜 / 不干净 / 战损大 / 精英首领战损或用药多。
+/// 与第 3 级的触发条件相同（不含预算、时间、取消这几项）。
+fn adaptive_needs_widening(
+    out: &BeamRunOutput,
+    root_baseline_info: &RootEvalBaseline,
+    policy: &SearchPolicy,
+    smart_mode: bool,
+    check_theft: bool,
+    is_elite_or_boss: bool,
+) -> bool {
+    let clean = out.won
+        && out.survives
+        && out.death_save_use_count == 0
+        && (!check_theft || (out.outstanding_stolen == 0 && !out.forfeits_gold));
+    let eff_loss = out.strategic_hp_deficit.max(0);
+    let paid = out.optional_paid_potion_count;
+    let meets_target = has_reached_acceptable_battle_hp_loss(root_baseline_info, policy, out)
+        && (!smart_mode
+            || !PotionUsePolicy::can_any_paid_potion_improve_on(
+                out.won,
+                out.survives,
+                out.death_save_use_count,
+                out.player_hp,
+                out.end_player_max_hp,
+                out.used_potion_slot_mask,
+                out.outstanding_stolen,
+                out.forfeits_gold,
+                check_theft,
+                root_baseline_info,
+            ));
+    let root_hp = root_baseline_info.initial_player_hp.max(1);
+    !meets_target
+        && (!out.won
+            || !clean
+            || eff_loss >= 18
+            || eff_loss * 4 >= root_hp
+            || (is_elite_or_boss && (eff_loss >= 12 || paid >= 2)))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn solve_beam_or_portfolio(
     root: &BattleState,
@@ -9095,6 +9166,81 @@ fn solve_beam_or_portfolio(
                     &mut selected_best,
                     resources,
                 )?;
+
+                // 第 4 级起：预算有剩、仍满足「还需要加宽」时追加更宽的级（见 adaptive_extra_tiers）。
+                // 与前面各级共用现任解，selected_best 只在更好时替换。
+                let extra_tiers = if is_default_adaptive_profile {
+                    adaptive_extra_tiers(
+                        stage3_width,
+                        stage3_ceiling,
+                        adaptive_total_budget(profile.max_expanded_nodes),
+                    )
+                } else {
+                    Vec::new()
+                };
+                for (tier_idx, &(tier_width, tier_ceiling)) in extra_tiers.iter().enumerate() {
+                    let cur = selected_best.as_ref().expect("adaptive stages produced no output");
+                    let has_time = profile.soft_time_budget_ms == 0
+                        || (started.elapsed().as_millis() as u64) < profile.soft_time_budget_ms;
+                    let need = adaptive_needs_widening(
+                        cur,
+                        &root_baseline_info,
+                        policy,
+                        smart_mode,
+                        check_theft,
+                        is_elite_or_boss,
+                    ) && !cancel.load(Ordering::Relaxed)
+                        && has_time
+                        && *total_expanded < tier_ceiling;
+                    if adaptive_trace_enabled() {
+                        eprintln!(
+                            "[adaptive] {{\"ev\":\"tier\",\"k\":{},\"width\":{},\"ceil\":{},\"total\":{},\"won\":{},\"effLoss\":{},\"run\":{}}}",
+                            tier_idx + 4,
+                            tier_width,
+                            tier_ceiling,
+                            *total_expanded,
+                            cur.won,
+                            cur.strategic_hp_deficit.max(0),
+                            need,
+                        );
+                    }
+                    if !need {
+                        break;
+                    }
+                    let tier_mode = if cur.won {
+                        EvalMode::Balanced
+                    } else {
+                        EvalMode::Offense
+                    };
+                    run_adaptive_stage(
+                        root,
+                        content,
+                        policy,
+                        profile,
+                        &root_baseline_info,
+                        cert,
+                        incumbent_table,
+                        &mut shared_incumbent,
+                        pool,
+                        cancel,
+                        abort,
+                        progress_cb,
+                        &started,
+                        tier_width,
+                        tier_ceiling,
+                        tier_mode,
+                        6,
+                        total_expanded,
+                        total_transitions,
+                        total_choice_replays,
+                        total_tt_pruned,
+                        total_incumbent_pruned,
+                        total_por_pruned,
+                        &mut baseline_zero_potion,
+                        &mut selected_best,
+                        resources,
+                    )?;
+                }
             }
         }
 
