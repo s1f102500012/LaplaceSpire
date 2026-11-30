@@ -6,7 +6,7 @@ use sts2_kernel::commands::{
 use sts2_kernel::content_dispatch::CardPlayOutcome;
 use sts2_kernel::{
     BattleState, CardHandle, CardInst, CardTempFlags, ChoiceTiming, ContentDispatcher,
-    CreatureHandle, HookArgs, HookResult, KernelError, LocalEnergyModifier, StepOutcome, hooks,
+    CreatureHandle, HookArgs, HookResult, KernelError, LocalEnergyModifier, hooks,
     ordering,
 };
 use sts2_types::generated_ids::generated_card_meta;
@@ -1115,13 +1115,8 @@ pub fn potion_on_use(
         }
         PotionId::DistilledChaos => {
             let _ = require_player_target(state, target, potion_id)?;
-            let outcome = autoplay::from_top_of_draw_pile(state, content, 3, false, choice_queue)?;
-            if let StepOutcome::NeedsChoice(req) = outcome {
-                return Err(KernelError::unsupported(
-                    "PotionAutoplayChoice",
-                    req.source_id.into_owned(),
-                ));
-            }
+            // 被自动打出的牌要选择时停在 state.pending 上，由 use_potion 补上本药水的续行帧。
+            let _ = autoplay::from_top_of_draw_pile(state, content, 3, false, choice_queue)?;
             Ok(CardPlayOutcome::default())
         }
         PotionId::DropletOfPrecognition => {

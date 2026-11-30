@@ -120,6 +120,20 @@ fn use_internal(
         });
         return Ok(StepOutcome::NeedsChoice(req));
     }
+    // 药水效果里自动打出的牌停在选择上（如 DistilledChaos）：原版要等这些牌打完才算用完药水，
+    // 所以在外层补一帧，resume_step = u8::MAX 表示 OnUse 已执行完，只剩收尾。
+    if let Some(pending) = state.pending.as_mut() {
+        pending.frames.insert(
+            0,
+            ContinuationFrame::PotionUseResume {
+                potion_slot,
+                potion_id,
+                target,
+                resume_step: u8::MAX,
+            },
+        );
+        return Ok(StepOutcome::NeedsChoice(Box::new(pending.request.clone())));
+    }
 
     finish_potion_use(state, content, potion_id)?;
     Ok(StepOutcome::Completed)
@@ -151,7 +165,7 @@ pub fn resume_potion_use(
     Ok(None)
 }
 
-fn finish_potion_use(
+pub fn finish_potion_use(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
     potion_id: PotionId,

@@ -2348,6 +2348,18 @@ impl CombatEngine {
                         return Ok(outcome);
                     }
                 }
+                ContinuationFrame::PotionUseResume {
+                    potion_id,
+                    resume_step,
+                    ..
+                } if resume_step == u8::MAX => {
+                    potion::finish_potion_use(state, content, potion_id)?;
+                    if let Some(p) = state.pending.as_mut() {
+                        Self::prepend_outer_frames(p, outer);
+                        let req = Box::new(p.request.clone());
+                        return Ok(StepOutcome::NeedsChoice(req));
+                    }
+                }
                 _ => {
                     return Err(KernelError::unsupported(
                         "ContinuationFrame",

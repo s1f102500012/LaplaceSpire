@@ -994,3 +994,56 @@ fn music_box_clones_swift_and_sown_cards_before_enchantment_disables() {
         );
     }
 }
+
+// 原版 DistilledChaos.OnUse 走 CardPileCmd.AutoPlayFromDrawPile，choiceContext 原样传下去；
+// 被自动打出的牌要选择时照常让玩家选，选完接着打剩下的牌，最后才结束用药。
+#[test]
+fn distilled_chaos_resumes_after_autoplayed_card_choices() {
+    let content = Sts2Content;
+    let deck = [
+        CardId::Glimmer,
+        CardId::Glimmer,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+    ];
+    let (mut state, enemies) = build_battle(
+        CharacterId::Ironclad,
+        &deck,
+        &[],
+        [Some(PotionId::DistilledChaos), None, None],
+        &[(MonsterId::FuzzyWurmCrawler, 100)],
+    );
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let pc = state.player.creature_handle;
+    let all: Vec<CardHandle> = state.cards.iter().filter(|c| c.pile != PileType::Deck && c.pile != PileType::None).map(|c| c.handle).collect();
+    let glimmers: Vec<CardHandle> = all.iter().copied().filter(|&h| state.card(h).unwrap().id == CardId::Glimmer).collect();
+    let strike = all.iter().copied().find(|&h| state.card(h).unwrap().id == CardId::StrikeIronclad).unwrap();
+    // 抽牌堆顶依次为 闪烁、打击、闪烁
+    card_pile::add_sync(&mut state, glimmers[1], PileType::Draw, CardPilePosition::Top);
+    card_pile::add_sync(&mut state, strike, PileType::Draw, CardPilePosition::Top);
+    card_pile::add_sync(&mut state, glimmers[0], PileType::Draw, CardPilePosition::Top);
+    state.invalidate_hook_cache();
+    let hp0 = state.creature(enemies[0]).unwrap().current_hp;
+    let mut choices = SmallVec::new();
+    let mut out = CombatEngine::use_potion(&mut state, &content, 0, Some(pc), &mut choices).unwrap();
+    let mut prompts = Vec::new();
+    while let StepOutcome::NeedsChoice(req) = &out {
+        prompts.push(req.source_id.to_string());
+        out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+    }
+    assert_eq!(out, StepOutcome::Completed);
+    assert_eq!(prompts, vec!["CARD.GLIMMER".to_owned(), "CARD.GLIMMER".to_owned()]);
+    assert!(state.creature(enemies[0]).unwrap().current_hp < hp0);
+    assert_eq!(state.player.potion_slots[0], None);
+    assert_eq!(state.player.card_or_potion_effect_depth, 0);
+    assert!(state.pending.is_none());
+    assert!(state.player.play.is_empty());
+}
