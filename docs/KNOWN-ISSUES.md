@@ -84,6 +84,15 @@
 - **原版值**：`MonsterModel.SetMoveImmediate` 只在当前下一招 `CanTransitionAway` 为真（或强制）时才换；段被眩晕（眩晕招式要求先执行一次）后再被打死时保留眩晕招式（读码）
 - **影响判断**：大概率无影响：只在同一回合先眩晕、再打死某一段时出现，之后原版那一段的行动顺序（眩晕 → 跟进招式）与 Rust（DEAD → REATTACH）不同；没有构造实例
 - **来源**：第五轮分诊 `nextMoveCanTransitionAway` 未分层差异时读码，2026-12-01
+
+### 实际费用先把本地修正截到 0、再加全局修正 ordering.rs resolve_local_energy_cost_card（机制）
+
+- **Rust 位置**：`sts2-kernel/src/ordering.rs` `resolve_local_energy_cost_card` 末尾 `cost.max(0)`，之后 `resolve_energy_cost` 才调 `hooks::modify_energy_cost_in_combat` 并再截一次
+- **Rust 值**：本地修正把费用压到 0 以下时先截成 0，再加全局修正。例：基础 3 费、4 条 `AddThisCombat −1`、有 `BorrowedTimePower`（+1）→ max(0, −1) + 1 = **1**
+- **原版值**：`CardEnergyCost.GetWithModifiers` 依次套本地修正（中间值可为负）、再套 `Hook.ModifyEnergyCostInCombat`，最后才 `Math.Max(0, …)` → max(0, −1 + 1) = **0**（读码）
+- **影响判断**：会改变战斗结果（这张牌在这一回合能不能打、打完剩多少能量）。方向是 Rust 把牌算贵，对玩家不利，搜索不会因此高估自己。只在「本地修正压到 0 以下 + 有加费的全局修正（如借来的时间 BorrowedTime 的 BorrowedTimePower）」时出现
+- **来源**：把 Rust 路线放回真游戏回放（`docs/REPLAY-IN-GAME-2026-12-01.md` 第 2.1 节），`q015-o069-necrobinder-soul-nexus-elite` 生产配置路线第 33 步打出升级的借来的时间后，抽牌堆里「忧郁」Melancholy（死过 4 个生物，4 条 −1）Rust 实际费用 1、真游戏 0（实测，复现包 `target/replay/all/routes/q015-o069-necrobinder-soul-nexus-elite--prod-r0/first-div-s033/`）；参照表路线第 44、45 步同样。两条路线都没在那一回合打这张牌，结局一致
+
 ---
 
 ### 永噬者的流沙估值与上游 C# 不同 sandpit_bonus（搜索）
@@ -134,6 +143,11 @@
 ## 已修复
 
 分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），最后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条）。
+
+### 自适应分级只认束宽 96 / 节点上限 150000 coordinator.rs solve_beam_or_portfolio（搜索）
+
+- **现象**：`is_default_adaptive_profile = beam_width == 96 && max_expanded_nodes == 150_000`，只有这一组走三级档（96 / 240 / 320，累计 15 万 / 32 万 / 50 万）；其它值第 3 级永远不跑，上限 150001、30 万、200 万反而比 15 万差（调试集不重解遗憾 337.15 对 255.10）。见 `docs/NODE-CAP-ANALYSIS-2026-11-30.md`
+- **修复**：`search/adaptive-tiers` 分支 5a58093、8877b9a、87c55d9、efec5ab：各级参数由 `adaptive_tier_plan` 按比例计算（束宽 96 且上限 ≥ 15 万时前三级与原默认档逐字相同），总预算 = maxNodes × 10/3，第 3 级之后按剩余预算追加更宽的级。生产配置结果逐根不变，调试集遗憾随上限单调不升；见 `docs/ADAPTIVE-TIERS-FIX-2026-11-30.md`
 
 ### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
 
