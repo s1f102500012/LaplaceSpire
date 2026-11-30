@@ -157,7 +157,7 @@ fn gate_text(e: &RefEvent) -> String {
 
 /// 一点在本趟里的结局：保住（进了下一波前沿）、丢在哪一道关口、或根本没生成。
 fn first_cut<'a>(evs: &[&'a RefEvent], k: u32) -> Option<&'a RefEvent> {
-    evs.iter().copied().find(|e| e.k == k && e.kept == Some(false))
+    evs.iter().copied().filter(|e| e.k == k && e.kept.is_some()).last().filter(|e| e.kept == Some(false))
 }
 
 fn point_fate(evs: &[&RefEvent], k: u32) -> (bool, bool, Option<String>) {
@@ -165,14 +165,17 @@ fn point_fate(evs: &[&RefEvent], k: u32) -> (bool, bool, Option<String>) {
     let generated = mine.iter().any(|e| matches!(e.stage, "gen" | "genTerminal" | "expand"));
     // 保住 = 作为父节点展开过；没展开时看最后一次截断是否保留（本趟在它之后结束）
     let last_prune = mine.iter().rev().find(|e| e.kept.is_some());
-    let kept = mine.iter().any(|e| e.stage == "expand")
-        || (last_prune.is_some_and(|e| e.kept == Some(true))
-            && !mine.iter().any(|e| matches!(e.stage, "ttDominated" | "ttReject" | "incumbentPruned")));
-    let loss = mine
-        .iter()
-        .filter(|e| e.kept == Some(false) || matches!(e.stage, "ttDominated" | "ttReject" | "incumbentPruned" | "localChoiceDup" | "notExpandedBudget"))
+    let kept = mine.iter().any(|e| e.stage == "expand") || last_prune.is_some_and(|e| e.kept == Some(true));
+    // 同一局面可能有几份（置换表不收的是重复的那份）：有截断记录时以最后一次丢弃为准
+    let loss = last_prune
+        .filter(|e| e.kept == Some(false))
         .map(|e| gate_text(e))
-        .next();
+        .or_else(|| {
+            mine.iter()
+                .filter(|e| matches!(e.stage, "ttDominated" | "ttReject" | "incumbentPruned" | "localChoiceDup" | "notExpandedBudget"))
+                .map(|e| gate_text(e))
+                .next()
+        });
     (generated, kept, loss)
 }
 
