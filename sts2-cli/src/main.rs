@@ -1,4 +1,5 @@
 mod bench;
+mod canonical;
 mod compare;
 mod diff_state;
 mod scenario;
@@ -18,7 +19,7 @@ const USAGE: &str = "\
   sts2 step <request.json>
   sts2 bench <路径...> [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
   sts2 compare <base.json> <cand.json> [--exact]
-  sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json]
+  sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
 
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态

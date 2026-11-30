@@ -1,0 +1,16 @@
+# 锁步对拍忽略名单：sts2 diff-state --canonical 的 --ignore-file。
+# 模式按规范化后的路径写（见 sts2 diff-state --help 的 --canonical）。
+# 规则：每条上一行写一句理由；只收「天生不可比」的字段（已用 M1 往返实测或读源码确认），
+# 拿不准的不要加，留作差异并在报告里标「未归因」。维护规则见 tools/lockstep-host/README.md。
+
+# 写法不同、值相同：Rust 导出 "IRONCLAD"，抓取器写 "CHARACTER.IRONCLAD"。M1 往返（不做动作的导入→导出）122/122 步都有这一处。
+# 且它是对拍器并进去的宿主元数据，不是战斗状态。
+characterId
+
+# 只有 sts2 step 的导出带这个字段（sts2-ffi/src/lib.rs 在导出后另算 modify_max_energy 填进去），抓取器没有对应字段。
+player.effectiveMaxEnergy
+
+# 牌堆外的牌只作为引用目标存在（历史记录、私有字段指向的、已离开战斗的牌，如打出的能力牌）。
+# 抓取器把被引用到的都列出；Rust 导出过滤掉 removed_from_state 的牌（sts2-kernel/src/snapshot.rs export_live_state），
+# 两边集合天生不同。引用处已展开成「off:牌ID+升级」或「?card#柄」，仍在原位置参与比较，不会因此漏掉。
+offPileCards

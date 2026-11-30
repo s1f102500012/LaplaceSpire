@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    本机路径示例。复制为同目录的 local.props（被本目录 .gitignore 忽略）后按需修改。
+    没有 local.props 时，LockstepHost.csproj 会导入 upstream/CombatSolver/local.props，再按 macOS 默认路径兜底。
+  -->
+  <PropertyGroup>
+    <SteamRoot>$(HOME)/Library/Application Support/Steam</SteamRoot>
+    <Sts2Dir>$(SteamRoot)/steamapps/common/Slay the Spire 2</Sts2Dir>
+    <Sts2DataDir>$(Sts2Dir)/SlayTheSpire2.app/Contents/Resources/data_sts2_macos_arm64</Sts2DataDir>
+    <RitsuWorkshopRoot>$(SteamRoot)/steamapps/workshop/content/2868840/3747602295</RitsuWorkshopRoot>
+    <RitsuLibDir>$(RitsuWorkshopRoot)/compat/0.114.0</RitsuLibDir>
+    <RitsuLibReferenceTarget>0.114.0</RitsuLibReferenceTarget>
+    <!-- 上游模组的构建产物（docs/UPSTREAM-HOST-ON-MAC.md 第 2 节，CopyModOnBuild=false 构建） -->
+    <!-- <CombatSolverDll>/path/to/upstream/CombatSolver/.godot/mono/temp/bin/Release/CombatSolver.dll</CombatSolverDll> -->
+  </PropertyGroup>
+</Project>

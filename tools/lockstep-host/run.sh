@@ -1,0 +1,34 @@
+#!/bin/zsh
+# 用法: tools/lockstep-host/run.sh <标签> <宿主参数...>
+# 在 target/lockstep/<标签>/ 下运行锁步宿主；运行前后各记一次存档目录、游戏 mods 目录、
+# CombatSolver/Sentry 用户目录的文件清单（mtime 大小 路径），并逐项比对。
+set -u
+tag=$1; shift
+ROOT=${0:A:h:h:h}
+OUT=$ROOT/target/lockstep/$tag
+SNAP=$ROOT/target/lockstep/snap
+DLL=$ROOT/target/lockstep/build/bin/Release/net9.0/OfflineSearchHarness.dll
+mkdir -p $OUT $SNAP
+G="$HOME/Library/Application Support/Steam/steamapps/common/Slay the Spire 2"
+snap() {
+  local p=$SNAP/$1
+  find "$HOME/Library/Application Support/SlayTheSpire2" -type f -exec stat -f '%m %z %N' {} + | sort -k3 > $p.save.txt
+  { find "$G/mods" "$G/SlayTheSpire2.app/Contents/MacOS/mods" "$G/SlayTheSpire2.app/Contents/Resources/mods" -exec stat -f '%m %z %N' {} + 2>/dev/null; true; } | sort -k3 > $p.mods.txt
+  { for d in "$HOME/Library/Application Support/CombatSolver" "$HOME/.local/share/CombatSolver" "$HOME/Library/Application Support/Sentry" "$HOME/.local/share/Sentry" "$HOME/.cache/sentry"; do [ -d "$d" ] && find "$d" -exec stat -f '%m %z %N' {} + ; done; true; } | sort -k3 > $p.cs.txt
+}
+snap $tag-pre
+s=$(python3 -c 'import time;print(time.time())')
+( cd $OUT && dotnet $DLL "$@" ) > $OUT/host.log 2>&1
+rc=$?
+e=$(python3 -c "import time;print(round(time.time()-$s,2))")
+snap $tag-post
+echo "exit=$rc elapsed=${e}s log=$OUT/host.log"
+bad=0
+for k in save mods cs; do
+  if diff -q $SNAP/$tag-pre.$k.txt $SNAP/$tag-post.$k.txt >/dev/null; then
+    echo "  snapshot $k: 无差异 ($(wc -l < $SNAP/$tag-pre.$k.txt | tr -d ' ') 项)"
+  else
+    echo "  snapshot $k: 有差异!"; diff $SNAP/$tag-pre.$k.txt $SNAP/$tag-post.$k.txt | head; bad=1
+  fi
+done
+exit $(( rc != 0 ? rc : bad * 99 ))

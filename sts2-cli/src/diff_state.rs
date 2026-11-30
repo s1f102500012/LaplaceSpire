@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 pub const USAGE: &str = "\
 用法:
-  sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json]
+  sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
 
   输入    顶层同时有 state 和 outcome 视为 step 响应，取其中的 state；否则视为裸 LiveStateJson。
           两边都是 step 响应时，另比 rngStreams、outcome、won、pendingChoice（作为顶层字段）；
@@ -26,6 +26,10 @@ pub const USAGE: &str = "\
   --max N       文字输出最多列 N 处（默认 50，0 为不限）
   --by-section  另按顶层字段汇总差异数
   --json        输出机器可读结果（列出全部差异，不受 --max 限制）
+  --canonical   比较前把两边状态规范化：牌柄换成「牌堆[位置]:牌ID+升级」引用、牌堆数组换成牌内容
+                （player.hand/draw/discard/exhaust/play/deck，顶层 cards 删除，不在牌堆的牌进 offPileCards），
+                creatures 换成以 player / c<combatId> 为键的对象，所有引用柄的字段换成引用串。
+                用于比较两次独立抓取（柄号各自从 1 编起）或抓取与 step 结果。忽略模式按规范化后的路径写。
 
   退出码  无差异 0；有差异 1；用法或读文件错误 2。
 ";
@@ -528,10 +532,11 @@ struct Opts {
     max: usize,
     by_section: bool,
     json: bool,
+    canonical: bool,
 }
 
 fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
-    let mut o = Opts { paths: Vec::new(), patterns: Vec::new(), max: 50, by_section: false, json: false };
+    let mut o = Opts { paths: Vec::new(), patterns: Vec::new(), max: 50, by_section: false, json: false, canonical: false };
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -548,6 +553,7 @@ fn parse_args(args: &[String]) -> Result<Option<Opts>, String> {
             }
             "--by-section" => o.by_section = true,
             "--json" => o.json = true,
+            "--canonical" => o.canonical = true,
             s if s.starts_with('-') => return Err(format!("diff-state 不认识的参数: {s}\n\n{USAGE}")),
             s => o.paths.push(s.to_owned()),
         }
@@ -579,6 +585,10 @@ fn run(args: &[String]) -> Result<bool, String> {
         }
     }
     let meta = align_meta(&mut a, &mut b);
+    if o.canonical {
+        a.top = crate::canonical::canonicalize(&a.top);
+        b.top = crate::canonical::canonicalize(&b.top);
+    }
     let (va, vb) = (Value::Object(a.top.clone()), Value::Object(b.top.clone()));
     let res = apply_ignores(diff_values(&va, &vb), &o.patterns);
     let sections = by_section(&res.kept);
@@ -604,6 +614,7 @@ fn run(args: &[String]) -> Result<bool, String> {
             "a": {"path": pa, "kind": if a.is_step { "step" } else { "state" }},
             "b": {"path": pb, "kind": if b.is_step { "step" } else { "state" }},
             "stepFieldsCompared": meta,
+            "canonical": o.canonical,
             "differences": res.kept.len(),
             "ignored": res.ignored(),
             "ignoredByPattern": ignored_by,

@@ -1,0 +1,8 @@
+<Project>
+  <!-- 构建产物与中间文件都放进仓库的 target/lockstep/build（被 .gitignore 的 target/ 忽略）。 -->
+  <PropertyGroup>
+    <LockstepRepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../..'))</LockstepRepoRoot>
+    <BaseOutputPath>$(LockstepRepoRoot)target/lockstep/build/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(LockstepRepoRoot)target/lockstep/build/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>

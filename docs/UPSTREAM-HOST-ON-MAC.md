@@ -34,7 +34,7 @@
 ## 2. 构建
 
 ```bash
-cd /Users/iniad/Projects/sts2-combat-kernel/upstream/CombatSolver
+cd $HOME/Projects/sts2-combat-kernel/upstream/CombatSolver
 ```
 
 ```bash
@@ -54,13 +54,13 @@ dotnet build tools/search/OfflineSearchHarness/OfflineSearchHarness.csproj -c Re
 Mac 上没有 `.exe`。推荐用 `dotnet` 加 DLL 的方式运行：
 
 ```bash
-dotnet /Users/iniad/Projects/sts2-combat-kernel/upstream/CombatSolver/.local/tool-build/OfflineSearchHarness/bin/Release/net9.0/OfflineSearchHarness.dll --help
+dotnet $HOME/Projects/sts2-combat-kernel/upstream/CombatSolver/.local/tool-build/OfflineSearchHarness/bin/Release/net9.0/OfflineSearchHarness.dll --help
 ```
 
 同目录还有原生 apphost `OfflineSearchHarness`（Mach-O arm64）。直接运行会报 `You must install .NET`，原因是 Homebrew 的 dotnet 不在默认位置。补上 `DOTNET_ROOT` 就能跑（实测）：
 
 ```bash
-DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec /Users/iniad/Projects/sts2-combat-kernel/upstream/CombatSolver/.local/tool-build/OfflineSearchHarness/bin/Release/net9.0/OfflineSearchHarness --check-hot-layout
+DOTNET_ROOT=/opt/homebrew/opt/dotnet/libexec $HOME/Projects/sts2-combat-kernel/upstream/CombatSolver/.local/tool-build/OfflineSearchHarness/bin/Release/net9.0/OfflineSearchHarness --check-hot-layout
 ```
 
 本机检查用的包装脚本是 `target/host-check/run.sh <标签> <参数...>`。它在 `target/host-check` 下运行宿主，前后各快照一次（`snap.sh`），然后对比快照。

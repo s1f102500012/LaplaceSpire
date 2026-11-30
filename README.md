@@ -12,8 +12,10 @@
 | `sts2-search` | 战斗搜索（`SearchEngine` / `SearchPolicy`） |
 | `sts2-ffi` | C ABI 与 JSON 接口（库名 `sts2_combat_rs`） |
 | `tools/gen_metadata` | 上游的元数据生成工具 |
-| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`） |
+| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`）、状态规范化（`src/canonical.rs`，供 `diff-state --canonical`） |
 | `scenarios/` | 示例场景与上游基准战斗转写的合成场景，说明见 `scenarios/README.md` |
+| `tools/lockstep-host` | 本工程新增：Rust 内核 vs 真游戏锁步对拍宿主（C#，链接上游离线宿主源码），忽略名单 `ignore.txt`，运行脚本 `run.sh`，说明见其 `README.md` |
+| `docs/` | 上游宿主在本机的跑法、数值审计、性能剖析、锁步对拍结果、已知问题 |
 
 以上前六项为上游原样拷贝，不在本工程里修改。
 
@@ -103,7 +105,13 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 
 **忽略模式**：对不含附注的路径匹配，`*` / `[*]` 匹配一段，`**` 匹配任意多段，匹配到祖先也算，如 `creatures[*].monster.rng`、`**.floorAddedToDeck`。`--ignore` 可重复，`--ignore-file` 每行一个（`#` 注释）。被忽略的处数在摘要里单列。`--max N`（默认 50）限制文字输出条数，`--json` 输出全部差异（带附注路径、纯路径、两边的值）。
 
+**规范化**（`--canonical`）：比较前把两边状态里的柄号换成内容引用——牌按「牌堆[位置]:牌ID+升级」、生物按 `player` / `c<combatId>`，牌堆数组换成牌的完整内容，`creatures` 换成以生物键为键的对象，并统一几处比较口径（关键词集合排序、默认值私有字段与缺失等价等）。用于比较两次独立抓取或抓取与 `step` 结果，忽略模式按规范化后的路径写。字段表见 `docs/LOCKSTEP-2026-11-30.md`。
+
 **退出码**：无差异 0，有差异 1，用法或读文件错误 2。
+
+## 与真游戏对拍
+
+`tools/lockstep-host/` 在普通 .NET 进程里跑真游戏 `sts2.dll` 的战斗（沿用上游离线宿主，纯内存存档，不部署模组、不启动游戏），每个步边界抓真游戏状态、交给 `sts2 step` 推进一步，再与真游戏执行同一动作后的状态逐字段比较。构建、运行、参数与忽略名单维护规则见 [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md)；第一批实测结果（20 场 480 步、50 场 1085 步的差异分类与归因）见 [`docs/LOCKSTEP-2026-11-30.md`](docs/LOCKSTEP-2026-11-30.md)。
 
 ## 场景 JSON
 
@@ -142,4 +150,4 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 - 怪物血量不会按游戏规则随机或按进阶调整，必须在场景里手填。
 - 场景建局时，随机生成牌、药水、变化用的卡池（`card_generation_pools` 等）都是空的；`solve` 默认也不搜索随机出牌（`allow_random_cards` 为 false）。依赖这些卡池的效果在场景建局下不能如实模拟。
 - 遗物只按场景列出的 ID 建立初始实例（层数 1、无私有计数），不能设置遗物计数等中途状态；要从中途状态开始，需要自备 `LiveStateJson`。
-- 内核尚未与真游戏做过对拍验证，结果只代表内核自身的模拟。
+- 与真游戏的逐步对拍只做过一批（种子 4026，50 场），已确认的内核错误见 `docs/KNOWN-ISSUES.md`，其余差异的归类见 `docs/LOCKSTEP-2026-11-30.md`；对拍覆盖之外的机制仍只代表内核自身的模拟。
