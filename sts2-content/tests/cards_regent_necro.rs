@@ -1674,3 +1674,34 @@ fn guards_transforms_any_selected_hand_cards_into_minion_sacrifice() {
     CombatEngine::resume_choice(&mut s2, &content, &[]).unwrap();
     assert_eq!(s2.card(s2.player.hand[0]).unwrap().id, CardId::StrikeRegent);
 }
+
+#[test]
+fn eternal_cards_in_combat_piles_can_be_transformed() {
+    let content = Sts2Content;
+    let mut choices = SmallVec::new();
+    let (mut s, _) = build_battle(
+        CharacterId::Regent,
+        &[CardId::Charge],
+        &[CardId::AscendersBane, CardId::StrikeRegent],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let charge = s.player.hand[0];
+    // 冲锋从抽牌堆选 2 张变成俯冲轰炸：抽牌堆只有 2 张，直接选中，其中进阶之灾带永恒
+    let out = CombatEngine::play_card(&mut s, &content, charge, None, &mut choices).unwrap();
+    assert!(!matches!(out, StepOutcome::NeedsChoice(_)), "{out:?}");
+    let ids: Vec<_> = s.player.draw.iter().map(|&h| s.card(h).unwrap().id).collect();
+    assert_eq!(ids, vec![CardId::MinionDiveBomb, CardId::MinionDiveBomb]);
+
+    // 边界：牌组里的永恒牌仍然不能变化（原版 IsTransformable 只在 PileType.Deck 时为 false）
+    let deck_bane = s
+        .cards
+        .iter()
+        .find(|c| c.pile == PileType::Deck && c.id == CardId::AscendersBane)
+        .map(|c| c.handle)
+        .expect("牌组里应有进阶之灾");
+    let err = sts2_kernel::commands::card::transform(&mut s, &content, deck_bane, CardId::MinionDiveBomb);
+    assert!(err.is_err(), "{err:?}");
+}

@@ -628,8 +628,9 @@ pub fn on_play(
                 let Some(ci) = state.card(h) else {
                     continue;
                 };
+                // 原版 Compact 按 IsTransformable 过滤：手牌里的永恒牌也可以变化
                 if content.card_meta(ci.id)?.card_type == CardType::Status
-                    && !card_pile::card_has_keyword(state, content, h, CardKeywords::ETERNAL)?
+                    && card_cmd::is_transformable(state, content, h, PileType::Hand)?
                 {
                     statuses.push(h);
                 }

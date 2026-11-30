@@ -109,6 +109,17 @@ pub fn downgrade_unchecked_not_ending(
     Ok(())
 }
 
+/// 原版 `CardModel.IsTransformable`：带永恒（`!IsRemovable`，看全部关键词）的牌只有在牌组里才不能变化，
+/// 战斗牌堆里的永恒牌可以变化。
+pub fn is_transformable(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    card: CardHandle,
+    pile: PileType,
+) -> Result<bool, KernelError> {
+    Ok(pile != PileType::Deck || !card_pile::card_has_keyword(state, content, card, CardKeywords::ETERNAL)?)
+}
+
 pub fn transform(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
@@ -147,7 +158,7 @@ fn transform_with_upgrade_checked(
     if pile == PileType::None {
         return Ok(None);
     }
-    if ci.has_local_keyword(CardKeywords::ETERNAL) {
+    if !is_transformable(state, content, original, pile)? {
         return Err(KernelError::InvalidAction(
             "Eternal cards cannot be transformed.".to_owned(),
         ));
@@ -204,7 +215,7 @@ pub fn transform_batch_with_upgrade(
         if pile == PileType::None {
             continue;
         }
-        if ci.has_local_keyword(CardKeywords::ETERNAL) {
+        if !is_transformable(state, content, original, pile)? {
             return Err(KernelError::InvalidAction(
                 "Eternal cards cannot be transformed.".to_owned(),
             ));
@@ -253,7 +264,7 @@ pub fn transform_with_clone(
     if pile == PileType::None {
         return Ok(None);
     }
-    if ci.has_local_keyword(CardKeywords::ETERNAL) {
+    if !is_transformable(state, content, original, pile)? {
         return Err(KernelError::InvalidAction(
             "Eternal cards cannot be transformed.".to_owned(),
         ));
