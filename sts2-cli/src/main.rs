@@ -5,6 +5,7 @@ mod compare;
 mod diff_state;
 mod outcome;
 mod policy;
+mod refine;
 mod scenario;
 mod solve_host;
 mod step_host;
@@ -13,17 +14,17 @@ use std::process::ExitCode;
 use sts2_content::Sts2Content;
 use sts2_kernel::snapshot::{LiveStateJson, export_live_state, import_live_state};
 use sts2_kernel::{BattleState, CardHandle};
-use sts2_search::{InCombatSolveResponse, PlannedAction, SearchEngine, SearchPolicy};
+use sts2_search::{InCombatSolveResponse, PlannedAction, SearchPolicy};
 use sts2_types::{CardId, MonsterId, PotionId, PowerId, RelicId};
 
 const USAGE: &str = "\
 用法:
   sts2 info
   sts2 new <scenario.json> [-o <root.json>]
-  sts2 solve <scenario.json|root.json> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--json]
+  sts2 solve <scenario.json|root.json> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--refine-turns N] [--json]
   sts2 step <request.json>
   sts2 step-host <request.json>
-  sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--jobs N] [-o <results.json>]
+  sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--refine-turns N] [--jobs N] [-o <results.json>]
   sts2 compare <base.json> <cand.json> [--exact]
   sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
   sts2 evaluate <scenario.json|root.json> --actions <文件> [--name 根名] [--policy <策略.json>]
@@ -32,7 +33,8 @@ const USAGE: &str = "\
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
            --policy 是对 SearchPolicy::default() 的部分覆盖（JSON 对象，不认识的键报错），
-           命令行显式给的 --beam/--nodes/--dop/--time-ms 再覆盖文件里的值
+           命令行显式给的 --beam/--nodes/--dop/--time-ms 再覆盖文件里的值；
+           --refine-turns N 做逐回合重解精修（见 sts2 bench --help）
   step     请求为 {\"state\": <LiveStateJson>, \"actions\": [...]}，输出响应 JSON
   step-host  同 step，请求可另带 actIndex/mapCol/mapRow 写进静态上下文；响应另带 hostContext 与 derived.costs（各牌实际费用）
   bench    批跑一组场景/根状态；--time-ms 默认 0 = 不限时（sts2 bench --help）
@@ -116,6 +118,7 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
     let mut cli = policy::CliOverrides::default();
     let mut policy_file = None;
     let mut as_json = false;
+    let mut refine_turns = 0usize;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if cli.take(a, &mut it)? {
@@ -124,6 +127,7 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
         match a.as_str() {
             "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "--json" => as_json = true,
+            "--refine-turns" => refine_turns = parse_num(a, it.next())?,
             s if s.starts_with('-') => return Err(format!("solve 不认识的参数: {s}")),
             s if input.is_none() => input = Some(s.to_owned()),
             s => return Err(format!("多余的参数: {s}")),
@@ -132,22 +136,43 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
     let input = input.ok_or("solve 需要场景或根状态文件路径")?;
     let (policy, _) = policy::resolve(SearchPolicy::default(), policy_file.as_deref(), &cli)?;
     let state = load_root(&input)?;
-    let resp = SearchEngine
-        .solve_state(&state, &policy, &Sts2Content)
-        .map_err(|e| format!("求解失败: {e}"))?;
-    let root_lost = state.player.cumulative_hp_lost;
-    let fin = outcome::evaluate(&state, &resp.actions, resp.stats.won, resp.stats.hp_lost - root_lost, &policy);
+    let solved = refine::solve(&state, &policy, refine_turns, outcome::MetricKind::V2)?;
+    let mut resp = solved.resp.clone();
+    resp.actions = solved.actions.clone();
+    let fin = solved.final_outcome.clone();
     if as_json {
-        // 上游响应原样输出，另加 finalOutcome（进程内回放得到的终局结果，口径同 bench）。
+        // 上游响应原样输出（精修换过路线时 actions 为最终路线），另加 finalOutcome（进程内回放得到的
+        // 终局结果，口径同 bench），精修时另加 refine 与 nodesExpandedTotal。
         let mut v = serde_json::to_value(&resp).map_err(|e| format!("序列化失败: {e}"))?;
         let fv = serde_json::to_value(&fin).map_err(|e| format!("序列化失败: {e}"))?;
         if let Some(obj) = v.as_object_mut() {
             obj.insert("finalOutcome".to_owned(), fv);
+            if let Some(r) = &solved.refine {
+                obj.insert("refine".to_owned(), serde_json::to_value(r).map_err(|e| format!("序列化失败: {e}"))?);
+                obj.insert("nodesExpandedTotal".to_owned(), serde_json::json!(solved.nodes_total));
+            }
         }
         let text = serde_json::to_string_pretty(&v).map_err(|e| format!("序列化失败: {e}"))?;
         println!("{text}");
     } else {
         print_summary(&state, &resp, &fin);
+        if let Some(r) = &solved.refine {
+            println!(
+                "逐回合重解: 做了 {} 次，额外展开 {} 节点（合计 {}）",
+                r.solves, r.nodes_extra, solved.nodes_total
+            );
+            for st in &r.steps {
+                println!(
+                    "  第 {} 回合开头（前缀 {} 步）: 候选 v2 {}{}  节点 {}{}",
+                    st.step + 1,
+                    st.prefix_len,
+                    st.candidate_centi.map_or("-".to_owned(), outcome::fmt_centi),
+                    if st.candidate_won { "" } else { "（负）" },
+                    st.nodes_expanded,
+                    if st.adopted { "  ← 采用" } else { "" }
+                );
+            }
+        }
     }
     Ok(())
 }

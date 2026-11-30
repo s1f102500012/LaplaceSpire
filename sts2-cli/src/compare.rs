@@ -490,6 +490,7 @@ mod tests {
             actions,
             final_outcome: None,
             boss_policy: false,
+            refine: None,
         }
     }
 
@@ -657,6 +658,7 @@ mod tests {
             policy_file: None,
             boss_policy: None,
             boss_policy_file: None,
+            refine_turns: 0,
             metric_version: None,
         };
         let (op, inferred) = effective_policy(&old);

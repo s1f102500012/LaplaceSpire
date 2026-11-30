@@ -2,15 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use sts2_content::Sts2Content;
-use sts2_search::{SearchEngine, SearchPolicy};
+use sts2_search::SearchPolicy;
 
-use crate::outcome::{self, FinalOutcome};
+use crate::outcome::FinalOutcome;
 
 pub const USAGE: &str = "\
 用法:
   sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N]
-             [--time-ms N] [--jobs N] [-o <results.json>]
+             [--time-ms N] [--refine-turns N] [--jobs N] [-o <results.json>]
 
   路径可以是目录（取其中所有 *.json，按文件名排序，不递归）或单个文件，可给多个。
   每个文件按 solve 的规则识别为场景或根状态。
@@ -25,6 +24,9 @@ pub const USAGE: &str = "\
                 非 0 时按墙钟截断，结果会随机器负载变化，不可复现
   --boss-policy F  首领房（根状态的房间类型为 Boss）改用这份策略文件（同样叠加命令行参数）；
                 上游生产配置首领房只差 maxTurns 40
+  --refine-turns N  逐回合重解精修：沿当前最好路线依次在第 2…N+1 回合开头定住前缀、用同一策略重解，
+                按 v2 口径严格更好才换路线（sts2-cli/src/refine.rs）。默认 0 = 不精修。
+                结果里 refine.steps[i].bestAfter 就是 N = i+1 的结果；nodesExpanded 等含额外展开
   --jobs N      同时求解的根数（每根仍按 --dop 求解，结果与 --jobs 1 相同），默认 1
   -o PATH       写出结果 JSON
 
@@ -68,6 +70,9 @@ pub struct RootOutcome {
     /// 用了 --boss-policy 的根。
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub boss_policy: bool,
+    /// 逐回合重解精修的记录（--refine-turns > 0）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refine: Option<crate::refine::RefineInfo>,
 }
 
 
@@ -120,11 +125,17 @@ pub struct BenchResults {
     pub boss_policy: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boss_policy_file: Option<String>,
+    /// 逐回合重解回合数（0 不写）。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub refine_turns: usize,
     /// 结果里终局字段的口径版本（v2 起写；没有这个键的是 v1 结果）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric_version: Option<u32>,
 }
 
+fn is_zero(n: &usize) -> bool {
+    *n == 0
+}
 
 impl Summary {
     pub fn from_records(records: &[RootRecord]) -> Self {
@@ -177,6 +188,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut cli = crate::policy::CliOverrides::default();
     let mut policy_file = None;
     let mut boss_policy_file = None;
+    let mut refine_turns = 0usize;
     let mut jobs = 1usize;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -190,6 +202,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "--boss-policy" => boss_policy_file = Some(it.next().ok_or("--boss-policy 后面缺少文件路径")?.clone()),
+            "--refine-turns" => refine_turns = crate::parse_num(a, it.next())?,
             "--jobs" => jobs = crate::parse_num::<usize>(a, it.next())?.max(1),
             "-o" | "--output" => output = Some(it.next().ok_or("-o 后面缺少文件路径")?.clone()),
             s if s.starts_with('-') => return Err(format!("bench 不认识的参数: {s}\n\n{USAGE}")),
@@ -226,11 +239,12 @@ pub fn run(args: &[String]) -> Result<(), String> {
         println!("首领房策略 {f}（相对上面的策略: {}）", if diffs.is_empty() { "无变化".to_owned() } else { diffs.join("；") });
     }
     println!(
-        "束宽 {}  节点上限 {}  并行度 {}  时间预算 {}  同时求解 {} 根",
+        "束宽 {}  节点上限 {}  并行度 {}  时间预算 {}  逐回合重解 {}  同时求解 {} 根",
         params.beam_width,
         params.max_nodes,
         params.dop,
         if params.time_budget_ms == 0 { "不限".to_owned() } else { format!("{} ms", params.time_budget_ms) },
+        refine_turns,
         jobs
     );
     let name_w = names.iter().map(|n| display_width(n)).max().unwrap_or(0).max(display_width("名字"));
@@ -240,7 +254,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let print_lock = std::sync::Mutex::new(());
     let solve_rec = |path: &PathBuf, name: &String| -> RootRecord {
         let path_text = path.display().to_string();
-        let res = solve_one(&path_text, &policy, boss_pol);
+        let res = solve_one(&path_text, &policy, boss_pol, refine_turns);
         let _g = print_lock.lock().unwrap_or_else(|e| e.into_inner());
         match res {
             Ok(o) => {
@@ -308,6 +322,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         policy_file,
         boss_policy: boss.map(|(_, v)| v),
         boss_policy_file,
+        refine_turns,
         metric_version: Some(crate::outcome::METRIC_VERSION),
     };
     if let Some(path) = output {
@@ -362,31 +377,30 @@ pub fn pick_policy<'a>(state: &sts2_kernel::BattleState, policy: &'a SearchPolic
     }
 }
 
-fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>) -> Result<RootOutcome, String> {
+fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>, refine_turns: usize) -> Result<RootOutcome, String> {
     let state = crate::load_root(path)?;
     let (pol, used_boss) = pick_policy(&state, policy, boss);
-    let resp = SearchEngine.solve_state(&state, pol, &Sts2Content).map_err(|e| format!("求解失败: {e}"))?;
-    let actions = resp
+    let solved = crate::refine::solve(&state, pol, refine_turns, crate::outcome::MetricKind::V2)?;
+    let actions = solved
         .actions
         .iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("动作序列化失败: {e}"))?;
-    let root_lost = state.player.cumulative_hp_lost;
-    let final_outcome = outcome::evaluate(&state, &resp.actions, resp.stats.won, resp.stats.hp_lost - root_lost, pol);
     Ok(RootOutcome {
-        won: resp.stats.won,
-        hp_lost: resp.stats.hp_lost,
+        won: solved.claimed_won,
+        hp_lost: solved.claimed_hp_lost + state.player.cumulative_hp_lost,
         start_hp: state.player.current_hp,
         start_max_hp: state.player.max_hp,
-        nodes_expanded: resp.nodes_expanded,
-        transition_count: resp.stats.transition_count,
-        elapsed_ms: resp.stats.elapsed_ms,
-        termination: resp.stats.termination.clone(),
-        score: resp.score,
+        nodes_expanded: solved.nodes_total,
+        transition_count: solved.transition_count_total,
+        elapsed_ms: solved.elapsed_ms_total,
+        termination: solved.resp.stats.termination.clone(),
+        score: solved.resp.score,
         actions,
-        final_outcome: Some(final_outcome),
+        final_outcome: Some(solved.final_outcome),
         boss_policy: used_boss,
+        refine: solved.refine,
     })
 }
 
