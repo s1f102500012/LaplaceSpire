@@ -1463,3 +1463,49 @@ fn draw_pile_selection_orders_by_game_rarity_then_upgrade() {
         ]
     );
 }
+
+/// 原版 BeatDown.OnPlay 对每张已选定的牌先用 CombatTargets 随机取目标、再 CardCmd.AutoPlay；
+/// 被 ShouldPlay 拦下的牌也已消耗一次随机数。Rust 原来在某张牌停在选择上之后，把剩余的牌交给
+/// AutoPlayResume，目标在 ShouldPlay 检查之后才取，被拦下的牌不消耗随机数。
+#[test]
+fn beat_down_rolls_target_before_should_play_after_nested_choice() {
+    let (mut s, _) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::BeatDown],
+        &[],
+        &[CardId::StrikeIronclad, CardId::Headbutt, CardId::StrikeIronclad, CardId::DefendIronclad],
+        &[(MonsterId::FuzzyWurmCrawler, 200), (MonsterId::FuzzyWurmCrawler, 200)],
+    );
+    let pc = s.player.creature_handle;
+    power::apply(&mut s, &Sts2Content, PowerId::ChainsOfBindingPower, pc, Dec::ONE, None, None).unwrap();
+    let pidx = s.creature(pc).unwrap().powers.iter().position(|p| p.id == PowerId::ChainsOfBindingPower).unwrap();
+    let ext_idx = s.power_extensions.len();
+    s.power_extensions.push(Default::default());
+    s.creature_mut(pc).unwrap().powers[pidx].ext_index = Some(ext_idx as u32);
+    s.power_extensions[ext_idx].private_fields.insert(
+        std::borrow::Cow::Borrowed("ChainsOfBindingPower._boundCardPlayedThisTurn"),
+        FieldValue::Bool(true),
+    );
+    // 两张打击带束缚：本回合已打过束缚牌，ShouldPlay 拦下
+    let strikes: Vec<CardHandle> = s
+        .player
+        .discard
+        .iter()
+        .copied()
+        .filter(|&h| s.card(h).unwrap().id == CardId::StrikeIronclad)
+        .collect();
+    for h in strikes {
+        s.card_mut(h).unwrap().affliction =
+            Some(sts2_kernel::state::AfflictionInst { id: sts2_types::AfflictionId::Bound, amount: 1 });
+    }
+    s.invalidate_hook_cache();
+    let before = s.run_rngs.get(sts2_types::RunRngType::CombatTargets).counter;
+    let mut src = Vec::new();
+    let out = play_hand_card(&mut s, 0, None, vec![]).unwrap();
+    drive_all_choices(&mut s, out, &mut src);
+    assert_eq!(src, vec!["CARD.HEADBUTT"]);
+    assert!(s.pending.is_none());
+    // 三张都是任一敌人目标的攻击牌：每张都随机取一次目标（两张被拦下的也算）
+    let after = s.run_rngs.get(sts2_types::RunRngType::CombatTargets).counter;
+    assert_eq!(after - before, 3);
+}
