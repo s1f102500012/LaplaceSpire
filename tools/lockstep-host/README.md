@@ -233,9 +233,13 @@ python3 -I tools/restore_bundles.py manifest target/restore/all-report.json targ
 
 ## 动作与选牌怎么映射
 
-- 出牌：牌柄取 R_k（逐步模式下就是 S_k）的 `player.handHandles[手牌下标]`。抓取器按 `pcs.Hand.Cards` 的顺序列手牌，和真游戏执行时用的下标同源；映射后还会核对牌 ID。目标柄按 `combatId` 在 S_k 的 `creatures` 里查。
+- 出牌：牌柄取 R_k（逐步模式下就是 S_k）的 `player.handHandles[手牌下标]`。抓取器按 `pcs.Hand.Cards` 的顺序列手牌，和真游戏执行时用的下标同源；映射后核对牌 ID、升级，以及附魔、苦痛、有效关键词等身份字段（`PickMapping.cs` 的身份键，不含费用）。同位置身份不同按连走已发散处理（`map_fail`，记一次「映射」发散并用 S_k 重新对齐），不改用别的位置。目标柄按 `combatId` 在 S_k 的 `creatures` 里查。
 - 药水：`potionSlot` 就是槽位下标。自用药水在真游戏里是 `EnqueueManualUse(null)`，由游戏自己落到使用者身上；Rust 则要求显式给出玩家柄。所以只在 Rust 报「requires a player target」时，把目标补成 S_k 里的玩家柄重试一次，计数为 `potion_self_target_filled`。
-- 选牌：Rust 每返回一次 `NeedsChoice`，就拿 HotKernel 选中的牌（牌 ID、升级、同键出现次序）去 Rust 的候选里找下标，并进 `choices` 后把整步重跑。映射不上时跳过，原因记为「选牌未支持」。
+- 选牌（2026-12-01 起，见 `docs/LOCKSTEP-PICK-MAPPING-2026-12-01.md`）：真游戏先执行本步，选法仍是 HotKernel 的选牌；外包的 `RecordingCardSelector` 记下每个窗口真游戏实际选中的牌在那一刻的牌堆、位置和身份键。之后 Rust 每返回一次 `NeedsChoice`，就按身份键 + 牌堆 + 同键名次在候选里找下标，并进 `choices` 后把整步重跑。
+  - 身份键 = 牌 ID | 升级 | 当前实际费用（能量/星）| 附魔（ID、层数、状态）| 苦痛（ID、层数）| 有效关键词（本地 ∪ 外加 − 外减）| 下次打出消耗 | 重放次数 | 本回合保留 / 奇巧。
+  - 键不唯一（同堆完全相同的副本）：取同键名次相同的那张，对不上取第一张。
+  - 找不到：跳过，原因「选牌映射失败:…」，计数 `pick_map_fail`，明细 `pick_map_fail_detail`，存包 `repro/pick/`。
+  - Rust 窗口候选数 ≤ 最少选数：按原版自动全选（真游戏此时不调选择器）。Rust 还在问而真游戏已没有窗口：跳过，原因「选牌未支持:真游戏没有对应的选择窗口」，计数 `pick_extra_rust_windows`。其余情形计入 `pick_note`。
 
 ## 忽略名单（`ignore.txt`）维护规则
 
