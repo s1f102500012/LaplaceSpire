@@ -1674,3 +1674,53 @@ fn iron_club_draw_shuffle_pauses_for_stratagem_choice() {
     assert!(state.player.hand.contains(&picked));
     assert!(state.pending.is_none());
 }
+
+// 原版 ArtOfWar：重置能量（第 2 回合起）后把「上回合打过攻击」「本回合打过攻击」都清掉，
+// 所以本方回合结束到下次重置能量之间（敌方回合）打出的攻击不影响之后的判定。Rust 原来不在
+// 重置能量时清标志，敌方回合的攻击会让再下一回合拿不到能量。
+#[test]
+fn art_of_war_clears_flags_on_energy_reset() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 5];
+    let (mut state, pc, enemy) =
+        build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::ArtOfWar], 80);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let ridx = state.player.relics.iter().position(|r| r.id == RelicId::ArtOfWar).unwrap();
+    let parts = [pc];
+    let side_end = HookArgs::SideTurn { side: CombatSide::Player, participants: &parts };
+    // 第 1 回合不打攻击，本方回合结束
+    sts2_content::relics::dispatch_hook(&content, &mut state, ridx, HookSlot::AfterSideTurnEnd, &side_end)
+        .unwrap();
+    // 敌方回合里打出一张攻击（例如被自动打出）
+    let strike = state.player.hand[0];
+    let ctx = sts2_kernel::content_dispatch::CardPlayContext {
+        card: strike,
+        target: Some(enemy),
+        result_pile: PileType::Discard,
+        is_auto_play: true,
+        play_index: 0,
+        play_count: 1,
+        play_ordinal: 1,
+        energy_spent: 0,
+        energy_value: 0,
+        stars_spent: 0,
+        star_value: 0,
+    };
+    sts2_content::relics::dispatch_hook(&content, &mut state, ridx, HookSlot::AfterCardPlayed, &HookArgs::CardPlay(ctx))
+        .unwrap();
+    // 第 2 回合重置能量：上回合没打攻击，+1
+    state.player.turn_number = 2;
+    let e0 = state.player.energy;
+    sts2_content::relics::dispatch_hook(&content, &mut state, ridx, HookSlot::AfterEnergyReset, &HookArgs::None)
+        .unwrap();
+    assert_eq!(state.player.energy, e0 + 1);
+    assert_eq!(relic_bool(&state, RelicId::ArtOfWar, "ArtOfWar._previousTurnHadNoAttack"), Some(true));
+    // 第 2 回合也不打攻击；第 3 回合重置能量仍 +1（修复前敌方回合的那张攻击被算进第 2 回合）
+    sts2_content::relics::dispatch_hook(&content, &mut state, ridx, HookSlot::AfterSideTurnEnd, &side_end)
+        .unwrap();
+    state.player.turn_number = 3;
+    let e1 = state.player.energy;
+    sts2_content::relics::dispatch_hook(&content, &mut state, ridx, HookSlot::AfterEnergyReset, &HookArgs::None)
+        .unwrap();
+    assert_eq!(state.player.energy, e1 + 1);
+}

@@ -973,11 +973,17 @@ pub(crate) fn dispatch_hook_at(
             Ok(HookResult::default())
         }
 
+        // 原版字段 _anyAttacksPlayedLastTurn / _anyAttacksPlayedThisTurn；这里沿用抓取器的写法，
+        // _previousTurnHadNoAttack = !_anyAttacksPlayedLastTurn（缺省为 true，对应原版初值 false）。
         RelicId::ArtOfWar => {
             match slot {
                 HookSlot::AfterCardPlayed => {
                     if let HookArgs::CardPlay(ctx) = args {
-                        if is_card_type(state, content, ctx.card, CardType::Attack)? {
+                        // 原版：上回合打过攻击（只在本方回合结束到下次重置能量之间为真）时不记本回合
+                        if state.is_in_progress
+                            && get_bool(state, id, "ArtOfWar._previousTurnHadNoAttack", true)
+                            && is_card_type(state, content, ctx.card, CardType::Attack)?
+                        {
                             set_bool(state, id, "ArtOfWar._attackPlayedThisTurn", true);
                         }
                     }
@@ -993,15 +999,18 @@ pub(crate) fn dispatch_hook_at(
                     }
                 }
                 HookSlot::AfterEnergyReset => {
-                    if state.player.turn_number > 1
-                        && get_bool(state, id, "ArtOfWar._previousTurnHadNoAttack", false)
-                    {
-                        gold::gain_energy(state, content, Dec::ONE)?;
+                    if state.player.turn_number > 1 {
+                        if get_bool(state, id, "ArtOfWar._previousTurnHadNoAttack", true) {
+                            gold::gain_energy(state, content, Dec::ONE)?;
+                        }
+                        // 原版重置能量后两个标志都清掉：敌方回合里打出的攻击不算进下一回合
+                        set_bool(state, id, "ArtOfWar._previousTurnHadNoAttack", true);
+                        set_bool(state, id, "ArtOfWar._attackPlayedThisTurn", false);
                     }
                 }
                 HookSlot::AfterCombatEnd => {
                     set_bool(state, id, "ArtOfWar._attackPlayedThisTurn", false);
-                    set_bool(state, id, "ArtOfWar._previousTurnHadNoAttack", false);
+                    set_bool(state, id, "ArtOfWar._previousTurnHadNoAttack", true);
                 }
                 _ => {}
             }
