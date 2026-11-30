@@ -14,6 +14,13 @@
 //! - `terminal`：参照的终局状态作为终局候选出现。
 //!
 //! 每条事件带当前的「趟」（[`begin_pass`] 设的标签，如 `stage1/A`）、回合层与动作深度。
+//!
+//! 认点有两种：精确（`hash_canonical_key`，与搜索节点的 `state_hash` 同一函数——注意它按牌堆次序
+//! 哈希，同一回合换出牌次序到达的局面一般不同）与等价（[`install_order_free`] 装入的顺序无关哈希
+//! `packer::hash_order_free_key` 的低 64 位）。只按等价认出的事件带 `equiv: true`。
+//!
+//! 另外每次束截断（回合内 / 短名单 / 回合边界最终）记一行克隆汇总（[`record_clone_summary`]），
+//! 不论有没有参照点，用来量束里排列克隆占多少。
 //! 只为诊断用：记录挂在调用 [`install`] 的线程上（并行度 1 时搜索全在这个线程里跑；
 //! 并行度大于 1 时工作线程上的事件不记），别的线程上同时跑的求解不受影响。
 
@@ -81,6 +88,34 @@ pub struct RefEvent {
     pub potion_count: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// 只按顺序无关哈希认出（精确哈希不是参照点）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub equiv: Option<bool>,
+    /// 截断时的反事实与分桶信息（诊断用，键见 `coordinator::trace_prune`）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cf: Option<serde_json::Value>,
+}
+
+/// 一次束截断的克隆汇总（按顺序无关哈希 / 战术签名数「不同局面」）。
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloneSummary {
+    pub pass: u32,
+    pub turn_layer: i32,
+    pub depth: i32,
+    pub stage: &'static str,
+    pub width: u32,
+    pub inputs: u32,
+    pub kept: u32,
+    /// 输入 / 保留里顺序无关哈希的不同值个数。
+    pub distinct_inputs: u32,
+    pub distinct_kept: u32,
+    /// 保留里战术签名的不同值个数。
+    pub distinct_tac_kept: u32,
+    /// 保留里同一顺序无关哈希最多有几份。
+    pub max_clone_kept: u32,
+    /// 保留集合按「每个局面有几份」的直方图：下标 = 份数 1..=7，第 8 格 = 8 份及以上（值 = 局面数）。
+    pub clone_hist_kept: [u32; 8],
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -89,10 +124,13 @@ pub struct RefTraceReport {
     pub passes: Vec<String>,
     pub events: Vec<RefEvent>,
     pub dropped_events: u64,
+    pub clone_summaries: Vec<CloneSummary>,
 }
 
 struct TraceState {
     points: HashMap<StateHash, RefPoint>,
+    of_points: HashMap<u64, RefPoint>,
+    clone_summaries: Vec<CloneSummary>,
     prefix: String,
     passes: Vec<String>,
     turn_layer: i32,
@@ -116,6 +154,8 @@ pub fn install(points: &[(StateHash, RefPoint)]) {
     }
     let fresh = TraceState {
         points: map,
+        of_points: HashMap::new(),
+        clone_summaries: Vec::new(),
         prefix: String::new(),
         passes: vec!["(未标注)".to_owned()],
         turn_layer: -1,
@@ -130,6 +170,26 @@ pub fn install(points: &[(StateHash, RefPoint)]) {
     }
 }
 
+/// 在 [`install`] 之后加装等价认点：参照各前缀的顺序无关哈希低 64 位（0 不装）。
+/// 同一值出现多次时保留 k 最大的。
+pub fn install_order_free(points: &[(u64, RefPoint)]) {
+    with_state(|s| {
+        for &(h, p) in points {
+            if h == 0 {
+                continue;
+            }
+            s.of_points
+                .entry(h)
+                .and_modify(|cur: &mut RefPoint| {
+                    if p.k > cur.k {
+                        *cur = p;
+                    }
+                })
+                .or_insert(p);
+        }
+    });
+}
+
 /// 关掉诊断并取出记录。
 pub fn take() -> Option<RefTraceReport> {
     let s = STATE.with(|c| c.borrow_mut().take());
@@ -140,6 +200,7 @@ pub fn take() -> Option<RefTraceReport> {
         passes: s.passes,
         events: s.events,
         dropped_events: s.dropped,
+        clone_summaries: s.clone_summaries,
     })
 }
 
@@ -190,6 +251,58 @@ pub fn lookup(hash: StateHash) -> Option<RefPoint> {
         return None;
     }
     with_state(|s| s.points.get(&hash).copied()).flatten()
+}
+
+/// 先按精确哈希、再按顺序无关哈希认点；返回（参照点，是否只按等价认出）。
+pub fn lookup2(hash: StateHash, order_free: u64) -> Option<(RefPoint, bool)> {
+    if !enabled() {
+        return None;
+    }
+    with_state(|s| {
+        if let Some(p) = s.points.get(&hash) {
+            return Some((*p, false));
+        }
+        if order_free != 0 {
+            if let Some(p) = s.of_points.get(&order_free) {
+                return Some((*p, true));
+            }
+        }
+        None
+    })
+    .flatten()
+}
+
+/// 便捷：按两种哈希认点、只有阶段名的事件。
+pub fn record_stage2(hash: StateHash, order_free: u64, stage: &'static str) {
+    if !enabled() {
+        return;
+    }
+    if let Some((p, eq)) = lookup2(hash, order_free) {
+        record(
+            p,
+            RefEvent {
+                stage,
+                equiv: eq.then_some(true),
+                ..Default::default()
+            },
+        );
+    }
+}
+
+/// 记一行克隆汇总（`pass`、回合层、深度由这里填）。
+pub fn record_clone_summary(mut row: CloneSummary) {
+    if !enabled() {
+        return;
+    }
+    with_state(|s| {
+        if s.clone_summaries.len() >= 1_000_000 {
+            return;
+        }
+        row.pass = (s.passes.len() - 1) as u32;
+        row.turn_layer = s.turn_layer;
+        row.depth = s.depth;
+        s.clone_summaries.push(row);
+    });
 }
 
 /// 记一条事件（`pass`、回合层、深度、k 由这里填）。

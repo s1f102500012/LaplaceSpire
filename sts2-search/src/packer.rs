@@ -6588,7 +6588,79 @@ fn hash_canonical_pile(
 }
 
 /// Zero-allocation direct word-accumulator 128-bit canonical equivalence hash.
+///
+/// 注意：手牌 / 抽牌堆 / 弃牌堆 / 消耗堆 / 打出区按当前次序逐张哈希，本回合的 `actor_events` 与
+/// 每个生物的能力列表也按次序哈希；同一回合换出牌次序到达的局面（弃牌堆次序不同）一般哈希不同。
+/// 与出牌次序无关的版本见 [`hash_order_free_key`]。
 pub fn hash_canonical_key(state: &BattleState) -> crate::hash::StateHash {
+    hash_canonical_key_impl::<false>(state)
+}
+
+/// 「顺序无关」的局面哈希（诊断与回合内排列克隆上限用，不进置换表）：与 [`hash_canonical_key`]
+/// 相同，但弃牌堆、消耗堆、打出区按多重集哈希（逐张算规范键后排序），本回合 `actor_events` 按多重集、
+/// 每个生物的能力列表按多重集哈希。手牌、抽牌堆、充能球次序照旧（有语义）。
+///
+/// 同一回合不同出牌次序到达、只差「弃牌堆 / 消耗堆次序、能力挂上的先后、本回合事件次序」的局面
+/// 哈希相同。打出的牌插到弃牌堆底、洗牌前会先排序（`sts2-kernel` `stable_shuffle_cards`），所以
+/// 弃牌堆次序本身没有语义；能力列表次序在少数钩子次序敏感的情形下可能有语义，这里一并忽略（近似）。
+pub fn hash_order_free_key(state: &BattleState) -> crate::hash::StateHash {
+    hash_canonical_key_impl::<true>(state)
+}
+
+/// 一叠牌按多重集哈希：每张牌单独算规范键（`hash_canonical_card`，与牌柄、次序无关），排序后依次混入。
+fn hash_pile_multiset(
+    h: &mut WordHasher128,
+    cards_slice: &[CardInst],
+    card_extensions: &[CardExtension],
+    pile: &[CardHandle],
+) {
+    h.mix_u32(pile.len() as u32);
+    if pile.is_empty() {
+        return;
+    }
+    let mut words: SmallVec<[u128; 64]> = SmallVec::with_capacity(pile.len());
+    for &ch in pile {
+        let mut sub = WordHasher128::new();
+        let mut buf = [0u64; 4];
+        let mut len = 0usize;
+        hash_canonical_card(&mut sub, cards_slice, card_extensions, ch, &mut buf, &mut len);
+        flush_pending_fast_cards(&mut sub, &mut buf, &mut len);
+        words.push(sub.finish().0);
+    }
+    words.sort_unstable();
+    for w in words {
+        h.mix_u64x2(w as u64, (w >> 64) as u64);
+    }
+}
+
+#[inline(always)]
+fn hash_one_power(h: &mut WordHasher128, state: &BattleState, pw: &sts2_kernel::state::PowerInst) {
+    h.mix_u64x2(
+        (pw.id as u64)
+            | (u64::from(pw.skip_next_duration_tick) << 16)
+            | ((pw.amount as u32 as u64) << 32),
+        pw.amount_on_turn_start as u32 as u64,
+    );
+    if let Some(ext_idx) = pw.ext_index {
+        if let Some(pe) = state.power_extensions.get(ext_idx as usize) {
+            h.mix_u64(
+                1 | ((pe.hit_counter as u32 as u64) << 16)
+                    | ((pe.impaled_arrows.len() as u64) << 48),
+            );
+            hash_field_map(h, &pe.private_fields);
+            for &ia in &pe.impaled_arrows {
+                h.mix_u32(ia as u32);
+            }
+        } else {
+            h.mix_u64(0);
+        }
+    } else {
+        h.mix_u64(0);
+    }
+}
+
+#[inline(always)]
+fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate::hash::StateHash {
     let mut h = WordHasher128::new();
     let sctx: &RootStaticContext = &state.static_ctx;
     let rs = &state.run_rngs.streams;
@@ -6701,39 +6773,51 @@ pub fn hash_canonical_key(state: &BattleState) -> crate::hash::StateHash {
         dirty_words,
         &p.draw,
     );
-    hash_canonical_pile(
-        &mut h,
-        cards_slice,
-        card_extensions,
-        cards_contiguous,
-        delta_len,
-        any_card_meta_dirty,
-        root_fast_hash,
-        dirty_words,
-        &p.discard,
-    );
-    hash_canonical_pile(
-        &mut h,
-        cards_slice,
-        card_extensions,
-        cards_contiguous,
-        delta_len,
-        any_card_meta_dirty,
-        root_fast_hash,
-        dirty_words,
-        &p.exhaust,
-    );
-    hash_canonical_pile(
-        &mut h,
-        cards_slice,
-        card_extensions,
-        cards_contiguous,
-        delta_len,
-        any_card_meta_dirty,
-        root_fast_hash,
-        dirty_words,
-        &p.play,
-    );
+    if ORDER_FREE {
+        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.discard);
+    } else {
+        hash_canonical_pile(
+            &mut h,
+            cards_slice,
+            card_extensions,
+            cards_contiguous,
+            delta_len,
+            any_card_meta_dirty,
+            root_fast_hash,
+            dirty_words,
+            &p.discard,
+        );
+    }
+    if ORDER_FREE {
+        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.exhaust);
+    } else {
+        hash_canonical_pile(
+            &mut h,
+            cards_slice,
+            card_extensions,
+            cards_contiguous,
+            delta_len,
+            any_card_meta_dirty,
+            root_fast_hash,
+            dirty_words,
+            &p.exhaust,
+        );
+    }
+    if ORDER_FREE {
+        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.play);
+    } else {
+        hash_canonical_pile(
+            &mut h,
+            cards_slice,
+            card_extensions,
+            cards_contiguous,
+            delta_len,
+            any_card_meta_dirty,
+            root_fast_hash,
+            dirty_words,
+            &p.play,
+        );
+    }
 
     h.mix_u64((p.combat_generated_potion_mask as u64) | ((p.potion_slots.len() as u64) << 16));
     for &slot in &p.potion_slots {
@@ -6844,28 +6928,20 @@ pub fn hash_canonical_key(state: &BattleState) -> crate::hash::StateHash {
             None => h.mix_u64(0),
         }
         h.mix_u32(cr.powers.len() as u32);
-        for pw in &cr.powers {
-            h.mix_u64x2(
-                (pw.id as u64)
-                    | (u64::from(pw.skip_next_duration_tick) << 16)
-                    | ((pw.amount as u32 as u64) << 32),
-                pw.amount_on_turn_start as u32 as u64,
-            );
-            if let Some(ext_idx) = pw.ext_index {
-                if let Some(pe) = state.power_extensions.get(ext_idx as usize) {
-                    h.mix_u64(
-                        1 | ((pe.hit_counter as u32 as u64) << 16)
-                            | ((pe.impaled_arrows.len() as u64) << 48),
-                    );
-                    hash_field_map(&mut h, &pe.private_fields);
-                    for &ia in &pe.impaled_arrows {
-                        h.mix_u32(ia as u32);
-                    }
-                } else {
-                    h.mix_u64(0);
-                }
-            } else {
-                h.mix_u64(0);
+        if ORDER_FREE && cr.powers.len() > 1 {
+            let mut words: SmallVec<[u128; 16]> = SmallVec::with_capacity(cr.powers.len());
+            for pw in &cr.powers {
+                let mut sub = WordHasher128::new();
+                hash_one_power(&mut sub, state, pw);
+                words.push(sub.finish().0);
+            }
+            words.sort_unstable();
+            for w in words {
+                h.mix_u64x2(w as u64, (w >> 64) as u64);
+            }
+        } else {
+            for pw in &cr.powers {
+                hash_one_power(&mut h, state, pw);
             }
         }
     }
@@ -7037,11 +7113,27 @@ pub fn hash_canonical_key(state: &BattleState) -> crate::hash::StateHash {
             (oc_cur as u64) | ((cur_energy_spent as u32 as u64) << 32),
             (cd_cur as u64) | ((sh.actor_events.len() as u64) << 32),
         );
-        for (kind, _, idx) in &sh.actor_events[ae_start..] {
-            let kb = kind.as_bytes();
-            h.mix_u32(kb.len() as u32);
-            h.mix_bytes(kb);
-            h.mix_u32(*idx as u32);
+        if ORDER_FREE {
+            let mut words: SmallVec<[u128; 16]> = SmallVec::new();
+            for (kind, _, idx) in &sh.actor_events[ae_start..] {
+                let mut sub = WordHasher128::new();
+                let kb = kind.as_bytes();
+                sub.mix_u32(kb.len() as u32);
+                sub.mix_bytes(kb);
+                sub.mix_u32(*idx as u32);
+                words.push(sub.finish().0);
+            }
+            words.sort_unstable();
+            for w in words {
+                h.mix_u64x2(w as u64, (w >> 64) as u64);
+            }
+        } else {
+            for (kind, _, idx) in &sh.actor_events[ae_start..] {
+                let kb = kind.as_bytes();
+                h.mix_u32(kb.len() as u32);
+                h.mix_bytes(kb);
+                h.mix_u32(*idx as u32);
+            }
         }
     }
 

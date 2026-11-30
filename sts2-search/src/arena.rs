@@ -677,6 +677,9 @@ pub struct NodeArena {
     node_len: usize,
     pub choices: ChoiceArena,
     pub rare_evals: Vec<RareNodeEval>,
+    /// 侧表：每个节点的（顺序无关哈希低 64 位，战术签名），下标 = 节点号。只有回合内排列克隆上限
+    /// 或参照诊断要用时才写（[`NodeArena::set_sigs`]），否则为空；没写过的节点读出 (0, 0)。
+    sigs: Vec<(u64, u64)>,
 }
 
 impl Default for NodeArena {
@@ -692,7 +695,24 @@ impl NodeArena {
             node_len: 0,
             choices: ChoiceArena::default(),
             rare_evals: Vec::with_capacity(256),
+            sigs: Vec::new(),
         }
+    }
+
+    /// 记下节点的（顺序无关哈希低 64 位，战术签名）。
+    #[inline]
+    pub fn set_sigs(&mut self, id: NodeId, order_free: u64, tactical: u64) {
+        let i = id.0 as usize;
+        if self.sigs.len() <= i {
+            self.sigs.resize(i + 1, (0, 0));
+        }
+        self.sigs[i] = (order_free, tactical);
+    }
+
+    /// 节点的（顺序无关哈希低 64 位，战术签名）；没写过时 (0, 0)。
+    #[inline]
+    pub fn sigs(&self, id: NodeId) -> (u64, u64) {
+        self.sigs.get(id.0 as usize).copied().unwrap_or((0, 0))
     }
 
     #[inline]
@@ -716,6 +736,7 @@ impl NodeArena {
         self.node_len = 0;
         self.choices.clear();
         self.rare_evals.clear();
+        self.sigs.clear();
     }
 
     #[inline]

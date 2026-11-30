@@ -2,14 +2,16 @@
 //! 留下还是丢掉、丢在哪一道关口、排第几。
 //!
 //! 做法：从根逐步执行参照动作，记下每个前缀状态的规范化哈希（与搜索节点的 `state_hash` 同一函数，
-//! 与牌柄号、出牌次序无关——同一回合里换了出牌次序但到达同一局面也算同一个点），装进
-//! `sts2_search::ref_trace`，照常求解（可带精修），再按趟汇总事件。只在并行度 1 下有意义，强制 1。
+//! 与牌柄号无关；**但按牌堆次序哈希**，同一回合换了出牌次序到达的局面一般哈希不同）与顺序无关哈希
+//! （`packer::hash_order_free_key`），一并装进 `sts2_search::ref_trace`，照常求解（可带精修），再按趟
+//! 汇总事件。报告两列：「精确」只认精确哈希；「等价」另认顺序无关哈希相同的节点（换序到达同一局面
+//! 算保住）。只在并行度 1 下有意义，强制 1。
 
 use serde::Serialize;
 use std::collections::BTreeMap;
 use sts2_kernel::BattleState;
 use sts2_search::PlannedAction;
-use sts2_search::packer::hash_canonical_key;
+use sts2_search::packer::{hash_canonical_key, hash_order_free_key};
 use sts2_search::ref_trace::{self, RefEvent, RefPoint, RefTraceReport};
 
 use crate::outcome::MetricKind;
@@ -56,6 +58,11 @@ struct PassSummary {
     /// 第一处丢失若是束截断：那条截断事件（关口、名次、束宽……），供脚本统计。
     #[serde(skip_serializing_if = "Option::is_none")]
     cut_event: Option<RefEvent>,
+    /// 同上，按「等价」认点（换序到达同一局面也算保住）。
+    equiv_kept_through_turn: Option<u16>,
+    equiv_loss: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    equiv_cut_event: Option<RefEvent>,
 }
 
 #[derive(Serialize)]
@@ -109,6 +116,23 @@ pub fn reference_points(root: &BattleState, actions: &[PlannedAction]) -> Result
     Ok(out)
 }
 
+/// 参照路线上每个前缀的顺序无关哈希（低 64 位，0 映射为 1，与搜索里的签名同一取法）。
+pub fn reference_points_order_free(root: &BattleState, actions: &[PlannedAction]) -> Result<Vec<(u64, RefPoint)>, String> {
+    let prepared = sts2_search::coordinator::prepare_root_for_search(root, &sts2_content::Sts2Content);
+    let states = crate::audit::walk(prepared.as_ref().unwrap_or(root), actions)?;
+    let mut turn = 0u16;
+    let mut out = Vec::with_capacity(states.len());
+    for (k, s) in states.iter().enumerate() {
+        let boundary = k == 0 || matches!(actions[k - 1], PlannedAction::EndTurn { .. });
+        if k > 0 && boundary {
+            turn += 1;
+        }
+        let h = hash_order_free_key(s).0 as u64;
+        out.push((if h == 0 { 1 } else { h }, RefPoint { k: k as u32, turn, boundary }));
+    }
+    Ok(out)
+}
+
 fn fmt_score(x: f64) -> String {
     if x.abs() >= 1e5 {
         format!("{:.0}k", x / 1000.0)
@@ -156,20 +180,36 @@ fn gate_text(e: &RefEvent) -> String {
     }
 }
 
+/// 一点在最后一次截断里的事件组（同一次截断可能有几份等价的节点：同回合层、同深度、同关口）。
+fn last_prune_group<'a>(evs: &[&'a RefEvent], k: u32) -> Vec<&'a RefEvent> {
+    let Some(last) = evs.iter().copied().filter(|e| e.k == k && e.kept.is_some()).last() else {
+        return Vec::new();
+    };
+    evs.iter()
+        .copied()
+        .filter(|e| e.k == k && e.kept.is_some() && e.turn_layer == last.turn_layer && e.depth == last.depth && e.stage == last.stage)
+        .collect()
+}
+
 /// 一点在本趟里的结局：保住（进了下一波前沿）、丢在哪一道关口、或根本没生成。
 fn first_cut<'a>(evs: &[&'a RefEvent], k: u32) -> Option<&'a RefEvent> {
-    evs.iter().copied().filter(|e| e.k == k && e.kept.is_some()).last().filter(|e| e.kept == Some(false))
+    let g = last_prune_group(evs, k);
+    if g.iter().any(|e| e.kept == Some(true)) {
+        return None;
+    }
+    // 几份都丢时取精确的那份（没有精确的取第一份）
+    g.iter().copied().find(|e| e.equiv.is_none()).or_else(|| g.first().copied())
 }
 
 fn point_fate(evs: &[&RefEvent], k: u32) -> (bool, bool, Option<String>) {
     let mine: Vec<&&RefEvent> = evs.iter().filter(|e| e.k == k).collect();
     let generated = mine.iter().any(|e| matches!(e.stage, "gen" | "genTerminal" | "expand"));
-    // 保住 = 作为父节点展开过；没展开时看最后一次截断是否保留（本趟在它之后结束）
-    let last_prune = mine.iter().rev().find(|e| e.kept.is_some());
-    let kept = mine.iter().any(|e| e.stage == "expand") || last_prune.is_some_and(|e| e.kept == Some(true));
-    // 同一局面可能有几份（置换表不收的是重复的那份）：有截断记录时以最后一次丢弃为准
-    let loss = last_prune
-        .filter(|e| e.kept == Some(false))
+    // 保住 = 作为父节点展开过；没展开时看最后一次截断（同一次截断里有任一份保留即算）
+    let group = last_prune_group(evs, k);
+    let last_kept = group.iter().any(|e| e.kept == Some(true));
+    let kept = mine.iter().any(|e| e.stage == "expand") || last_kept;
+    // 同一局面可能有几份（置换表不收的是重复的那份）：有截断记录时以最后一次截断为准
+    let loss = first_cut(evs, k)
         .map(|e| gate_text(e))
         .or_else(|| {
             mine.iter()
@@ -253,7 +293,30 @@ fn summarize_pass(pass: u32, label: &str, evs: &[&RefEvent], steps: &[RefStep]) 
             loss = Some(format!("参照终局（k={}）作为终局候选出现", e.k));
         }
     }
-    PassSummary { pass, label: label.to_owned(), events: evs.len(), kept_through_turn: kept_through, loss, explain: None, cut_event }
+    PassSummary {
+        pass,
+        label: label.to_owned(),
+        events: evs.len(),
+        kept_through_turn: kept_through,
+        loss,
+        explain: None,
+        cut_event,
+        equiv_kept_through_turn: None,
+        equiv_loss: None,
+        equiv_cut_event: None,
+    }
+}
+
+/// 精确与等价两种认点各汇总一次：精确只用 `equiv` 为空的事件，等价用全部事件。
+fn summarize_pass_both(pass: u32, label: &str, evs: &[&RefEvent], steps: &[RefStep]) -> PassSummary {
+    let exact: Vec<&RefEvent> = evs.iter().copied().filter(|e| e.equiv.is_none()).collect();
+    let mut p = summarize_pass(pass, label, &exact, steps);
+    let q = summarize_pass(pass, label, evs, steps);
+    p.events = evs.len();
+    p.equiv_kept_through_turn = q.kept_through_turn;
+    p.equiv_loss = q.loss;
+    p.equiv_cut_event = q.cut_event;
+    p
 }
 
 /// 一个局面的束排名分分项（按本趟的评估模式；药水机会成本按 0 计，诊断只比局面）。
@@ -356,6 +419,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let root = crate::load_root(&input)?;
     let actions = crate::load_actions(&reference, &name)?;
     let points = reference_points(&root, &actions)?;
+    let of_points = reference_points_order_free(&root, &actions)?;
     let prepared = sts2_search::coordinator::prepare_root_for_search(&root, &sts2_content::Sts2Content).unwrap_or_else(|| root.clone());
     let ref_states = crate::audit::walk(&prepared, &actions)?;
     let base = RootEvalBaseline::from_state_with_policy(&prepared, &sts2_content::Sts2Content, &policy);
@@ -372,6 +436,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let reference_turns = points.last().map_or(0, |(_, p)| p.turn);
 
     ref_trace::install(&points);
+    ref_trace::install_order_free(&of_points);
     let solved = crate::refine::solve(&root, &policy, refine_turns, MetricKind::V2);
     let report = ref_trace::take().unwrap_or_default();
     let solved = solved?;
@@ -386,7 +451,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         if evs.is_empty() && !all_passes {
             continue;
         }
-        let mut p = summarize_pass(i as u32, label, &evs, &steps);
+        let mut p = summarize_pass_both(i as u32, label, &evs, &steps);
         if let Some(e) = p.cut_event.as_ref() {
             p.explain = explain_cut(&prepared, &base, &ref_states, e, mode_of(label));
         }
@@ -423,6 +488,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
             p.kept_through_turn.map_or("（起点不在参照上）".to_owned(), |t| (t + 1).to_string()),
             p.loss.as_ref().map(|l| format!("\n        {l}")).unwrap_or_default()
         );
+        if p.equiv_kept_through_turn != p.kept_through_turn || p.equiv_loss != p.loss {
+            println!(
+                "        〔等价认点〕保住到第 {} 回合开头{}",
+                p.equiv_kept_through_turn.map_or("（起点不在参照上）".to_owned(), |t| (t + 1).to_string()),
+                p.equiv_loss.as_ref().map(|l| format!("：{l}")).unwrap_or_default()
+            );
+        }
         if let Some(x) = &p.explain {
             println!("        分项（参照 − 对方，正数表示参照这一项更高）:{x}");
         }
@@ -486,6 +558,29 @@ mod tests {
             }
         }
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn order_free_hash_merges_play_order_permutations() {
+        // 先防御后打击 与 先打击后防御：弃牌堆次序不同 → 精确哈希不同，顺序无关哈希相同
+        let root = scenario_root("scenarios/silent-two-enemies.json");
+        let prepared = sts2_search::coordinator::prepare_root_for_search(&root, &sts2_content::Sts2Content).unwrap_or_else(|| root.clone());
+        let name_of = |h: u32| -> String {
+            let c = prepared.cards.iter().find(|c| c.handle.0 == h).unwrap();
+            format!("{:?}", c.id)
+        };
+        let hand: Vec<u32> = prepared.player.hand.iter().map(|h| h.0).collect();
+        let strike = hand.iter().copied().find(|&h| name_of(h).contains("Strike")).expect("手里有打击");
+        let defend = hand.iter().copied().find(|&h| name_of(h).contains("Defend")).expect("手里有防御");
+        let enemy = prepared.enemy_handles[0].0 as i32;
+        let s = PlannedAction::PlayCard { card_handle: strike as i32, target_handle: Some(enemy), choices: None };
+        let d = PlannedAction::PlayCard { card_handle: defend as i32, target_handle: None, choices: None };
+        let a = crate::audit::walk(&prepared, &[d.clone(), s.clone()]).unwrap().pop().unwrap();
+        let b = crate::audit::walk(&prepared, &[s, d]).unwrap().pop().unwrap();
+        assert_ne!(hash_canonical_key(&a), hash_canonical_key(&b), "精确哈希按弃牌堆次序区分");
+        assert_eq!(hash_order_free_key(&a), hash_order_free_key(&b));
+        // 不同局面仍不同
+        assert_ne!(hash_order_free_key(&a), hash_order_free_key(&prepared));
     }
 
     #[test]

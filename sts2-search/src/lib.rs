@@ -155,6 +155,31 @@ pub struct SearchPolicy {
     /// 当前最好还没达标（零掉血、零付费药、生命项无法再改进）就继续加宽。
     #[serde(default)]
     pub adaptive_extra_tiers_until_target: bool,
+    /// 回合内束截断的排列克隆上限（0 = 关，默认）：每个克隆签名（见 `cloneSignature`）在一次回合内
+    /// 截断里最多先进 N 个（同签名按主分数取前 N），挑完座位有剩再按主分数补满。
+    #[serde(default)]
+    pub mid_turn_clone_cap: u16,
+    /// 回合边界（短名单与最终截断）的排列克隆上限（0 = 关，默认）。
+    #[serde(default)]
+    pub boundary_clone_cap: u16,
+    /// 克隆签名：`orderFree`（默认）= 顺序无关局面哈希（只合并真正的出牌次序克隆）；
+    /// `tactical` = 照上游 C# 的战术签名（回合、药水、生命、敌血、能量、防御、铺场……，更粗）。
+    #[serde(default)]
+    pub clone_signature: CloneSignatureKind,
+    /// 回合内截断里各小生境（生存 / 速攻 / 铺场 / 第 5 类）份额的缩放百分比（100 = 现值，默认），
+    /// 缩下来的座位归主分数。回合边界不受影响。
+    #[serde(default = "default_pct_100")]
+    pub mid_turn_niche_scale_pct: u16,
+    /// 回合内截断里主分数座位至少占小生境余额的百分比（0 = 不设，默认）。
+    #[serde(default)]
+    pub mid_turn_primary_floor_pct: u16,
+    /// 许付费药那一段（B 段）截断时零药桶的名额百分比（默认 35）。
+    #[serde(default = "default_phase_b_zero_bucket_pct")]
+    pub phase_b_zero_bucket_pct: u16,
+    /// B 段零药桶名额按分数自适应（默认关）：= 全体按主分数前「束宽」名里零药节点的个数，
+    /// 夹在 `phase_b_zero_bucket_pct` 与 80% 之间。
+    #[serde(default)]
+    pub phase_b_zero_bucket_adaptive: bool,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -179,6 +204,25 @@ fn default_true() -> bool {
 
 fn default_post_victory_extra_turns() -> i32 {
     4
+}
+
+fn default_pct_100() -> u16 {
+    100
+}
+
+fn default_phase_b_zero_bucket_pct() -> u16 {
+    35
+}
+
+/// 回合内 / 回合边界排列克隆上限用的签名。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CloneSignatureKind {
+    /// 顺序无关局面哈希（`packer::hash_order_free_key`）。
+    #[default]
+    OrderFree,
+    /// 上游 C# 的战术签名（`HotBeamRetention.ComputeTacticalSignature` 的字段）。
+    Tactical,
 }
 
 fn default_dop() -> usize {
@@ -337,6 +381,13 @@ impl Default for SearchPolicy {
             defeat_rescue: true,
             post_victory_extra_turns: default_post_victory_extra_turns(),
             adaptive_extra_tiers_until_target: false,
+            mid_turn_clone_cap: 0,
+            boundary_clone_cap: 0,
+            clone_signature: CloneSignatureKind::OrderFree,
+            mid_turn_niche_scale_pct: default_pct_100(),
+            mid_turn_primary_floor_pct: 0,
+            phase_b_zero_bucket_pct: default_phase_b_zero_bucket_pct(),
+            phase_b_zero_bucket_adaptive: false,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),
