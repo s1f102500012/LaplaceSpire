@@ -38,7 +38,7 @@ use crate::portfolio::{
 };
 use crate::pruning::{
     BeamRetentionPolicy, ClosureCertificate, FrozenIncumbentBound, PrimaryIncumbentBucket,
-    PrimaryIncumbentTable, PrimarySearchIncumbent, PruneKey, PruneScratch, PruneSource,
+    PrimaryIncumbentTable, PrimarySearchIncumbent, PruneKey, PruneScratch, PruneSource, PruneTuning,
 };
 use crate::rollout::{
     encode_choice_probe_rank_score, evaluate_choice_probe_in_place,
@@ -265,6 +265,9 @@ struct WorkerCandidate {
     full_eval: Option<StoredNodeEval>,
     rare_eval: Option<RareNodeEval>,
     label: TranspositionLabel,
+    /// 顺序无关哈希低 64 位 / 战术签名（只在克隆上限或参照诊断要用时算，否则 0）。
+    of_hash: u64,
+    tac_sig: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -297,6 +300,8 @@ struct ResolvedChoiceCandidate {
     full_eval: Option<StoredNodeEval>,
     rare_eval: Option<RareNodeEval>,
     label: TranspositionLabel,
+    of_hash: u64,
+    tac_sig: u64,
     terminal_probe_score: f64,
     lookahead_score: f64,
     lookahead_hp_lost: i32,
@@ -528,6 +533,13 @@ struct WorkerCandidateSource<'a> {
 }
 
 impl PruneSource for WorkerCandidateSource<'_> {
+    #[inline]
+    fn clone_sig(&self, id: NodeId, tactical: bool) -> u64 {
+        let acc = &self.accepted[id.0 as usize];
+        let cand = &self.scratches[acc.w_idx as usize].candidates[acc.c_idx as usize];
+        if tactical { cand.tac_sig } else { cand.of_hash }
+    }
+
     #[inline(always)]
     fn build_prune_entry(
         &self,
@@ -1743,6 +1755,8 @@ struct StagedCandidateFields {
     fast_eval: FastEvalSummary,
     full_eval: Option<FullEvalDetails>,
     label: TranspositionLabel,
+    of_hash: u64,
+    tac_sig: u64,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1922,6 +1936,11 @@ fn prepare_staged_candidate(
     } else {
         None
     };
+    let trace_of = if trace_hash.is_some() {
+        nonzero_sig(crate::packer::hash_order_free_key(&scratch.state).0 as u64)
+    } else {
+        0
+    };
     if !is_terminal
         && policy.accelerations.enable_closure_pruning
         && frozen_incumbent.is_pruned(
@@ -1943,7 +1962,7 @@ fn prepare_staged_candidate(
     {
         scratch.incumbent_pruned += 1;
         if let Some(h) = trace_hash {
-            crate::ref_trace::record_stage(h, "incumbentPruned");
+            crate::ref_trace::record_stage2(h, trace_of, "incumbentPruned");
         }
         return None;
     }
@@ -1951,7 +1970,7 @@ fn prepare_staged_candidate(
     let state_hash = trace_hash.unwrap_or_else(|| hash_canonical_key(&scratch.state));
     if check_local_choice_tt && !scratch.try_insert_local_choice_tt(state_hash) {
         if trace_hash.is_some() {
-            crate::ref_trace::record_stage(state_hash, "localChoiceDup");
+            crate::ref_trace::record_stage2(state_hash, trace_of, "localChoiceDup");
         }
         return None;
     }
@@ -2001,13 +2020,14 @@ fn prepare_staged_candidate(
     );
 
     if trace_hash.is_some() {
-        if let Some(p) = crate::ref_trace::lookup(state_hash) {
+        if let Some((p, eq)) = crate::ref_trace::lookup2(state_hash, trace_of) {
             crate::ref_trace::record(
                 p,
                 crate::ref_trace::RefEvent {
                     stage: if is_terminal { "genTerminal" } else { "gen" },
                     beam_rank_score: Some(tt_score),
                     potion_count: Some(u32::from(potion_count)),
+                    equiv: eq.then_some(true),
                     ..Default::default()
                 },
             );
@@ -2016,7 +2036,7 @@ fn prepare_staged_candidate(
     if !is_terminal && tt.probe_dominated(state_hash, &label) {
         scratch.tt_probe_pruned += 1;
         if trace_hash.is_some() {
-            crate::ref_trace::record_stage(state_hash, "ttDominated");
+            crate::ref_trace::record_stage2(state_hash, trace_of, "ttDominated");
         }
         return None;
     }
@@ -2030,6 +2050,32 @@ fn prepare_staged_candidate(
         } else {
             scratch.slab.alloc_slice(&scratch.pack_buf)
         }
+    };
+
+    let (of_hash, tac_sig) = if clone_sigs_wanted(policy) || trace_hash.is_some() {
+        let of = if trace_of != 0 {
+            trace_of
+        } else if policy.clone_signature == crate::CloneSignatureKind::OrderFree {
+            nonzero_sig(crate::packer::hash_order_free_key(&scratch.state).0 as u64)
+        } else {
+            0
+        };
+        let tac = if trace_hash.is_some() || policy.clone_signature == crate::CloneSignatureKind::Tactical {
+            tactical_signature(
+                &fast_eval,
+                full_eval.as_ref(),
+                turn,
+                used_potion_slot_mask,
+                potion_count,
+                root_baseline,
+                policy,
+            )
+        } else {
+            0
+        };
+        (of, tac)
+    } else {
+        (0, 0)
     };
 
     Some(StagedCandidateFields {
@@ -2055,7 +2101,80 @@ fn prepare_staged_candidate(
         fast_eval,
         full_eval,
         label,
+        of_hash,
+        tac_sig,
     })
+}
+
+/// 是否要给候选算克隆签名（克隆上限开着）。
+#[inline]
+fn clone_sigs_wanted(policy: &SearchPolicy) -> bool {
+    policy.mid_turn_clone_cap > 0 || policy.boundary_clone_cap > 0
+}
+
+#[inline]
+fn nonzero_sig(x: u64) -> u64 {
+    if x == 0 { 1 } else { x }
+}
+
+#[inline]
+fn splitmix64(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
+}
+
+/// 照上游 C# `HotBeamRetention.ComputeTacticalSignature` 的字段算的战术签名（不看节点号与牌堆次序）：
+/// 回合、用过的药水栏 / 瓶数、复活次数、存活 / 复活中敌人数、能量、累计受伤 / 回血、生命、敌血、
+/// 最大生命差、有效防御、选择余地、可打出手牌数、铺垫、铺场、暗球、毒 / 灾厄；有成长 / 遗物目标、
+/// 保资源时另加相应字段。终局候选（没有完整评估）给 0（不受上限约束）。
+fn tactical_signature(
+    f: &FastEvalSummary,
+    full: Option<&FullEvalDetails>,
+    turn: i32,
+    used_potion_slot_mask: u16,
+    potion_count: u16,
+    root: &RootEvalBaseline,
+    policy: &SearchPolicy,
+) -> u64 {
+    let Some(full) = full else { return 0 };
+    let w0 = (turn as u8 as u64)
+        | ((used_potion_slot_mask as u64) << 8)
+        | (((potion_count as u8) as u64) << 24)
+        | (((f.death_save_use_count as u8) as u64) << 32)
+        | (((f.alive_enemy_count as u8) as u64) << 40)
+        | (((f.reviving_enemy_count as u8) as u64) << 48)
+        | (((f.energy as u8) as u64) << 56);
+    let w1 = (f.cumulative_hp_lost as u32 as u64) | ((f.recovered_hp as u32 as u64) << 32);
+    let w2 = (f.player_hp as u32 as u64) | ((f.enemy_hp as u32 as u64) << 32);
+    let w3 = ((f.player_max_hp - root.initial_player_max_hp) as u16 as u64)
+        | ((full.effective_defense as u16 as u64) << 16)
+        | (((full.playable_card_count + full.next_turn_draw) as u16 as u64) << 32)
+        | ((full.playable_card_count as u16 as u64) << 48);
+    let w4 = (full.setup_score as u32 as u64) | ((full.board_investment as u32 as u64) << 32);
+    let w5 = (full.max_dark_evoke as u32 as u64) | ((full.total_poison_and_doom as u32 as u64) << 32);
+    let mut h = 0xD1B5_4A32_D192_ED03u64;
+    for w in [w0, w1, w2, w3, w4, w5] {
+        h = splitmix64(h ^ w);
+    }
+    if policy.theft_policy == SolverTheftPolicy::PreserveResources {
+        h = splitmix64(h ^ ((f.outstanding_stolen as u16 as u64) | (u64::from(f.forfeits_gold) << 16)));
+    }
+    if !root.ignore_long_term_rewards && !root.effective_growth_budgets.is_zero() {
+        h = splitmix64(
+            h ^ ((f.growth_hp_credit as u16 as u64)
+                | ((f.growth_reward_count as u8 as u64) << 16)
+                | ((f.alchemize_count as u64) << 32)
+                | ((f.feed_count as u64) << 40)),
+        );
+    }
+    if !root.ignore_long_term_rewards && !root.active_relic_targets.is_empty() {
+        h = splitmix64(
+            h ^ ((f.strategic_hp_credit as u16 as u64) | ((f.strategy_goal_count as u16 as u64) << 16)),
+        );
+    }
+    nonzero_sig(h)
 }
 
 #[inline]
@@ -2187,6 +2306,8 @@ fn finalize_candidate(
         full_eval: stored_full,
         rare_eval,
         label: s.label,
+        of_hash: s.of_hash,
+        tac_sig: s.tac_sig,
     });
 }
 
@@ -2410,6 +2531,8 @@ fn stage_resolved_choice(
         full_eval: stored_full,
         rare_eval,
         label: s.label,
+        of_hash: s.of_hash,
+        tac_sig: s.tac_sig,
         terminal_probe_score,
         lookahead_score,
         lookahead_hp_lost,
@@ -3785,6 +3908,8 @@ fn commit_resolved_choices(
             full_eval: cand.full_eval,
             rare_eval: cand.rare_eval,
             label: cand.label,
+            of_hash: cand.of_hash,
+            tac_sig: cand.tac_sig,
         });
     }
     scratch.choice_resolved.clear();
@@ -3904,7 +4029,11 @@ fn execute_action_from_parent(
     // 参照路线诊断：父节点在参照上时，记下这个动作的去向（出错、要选择、或子状态哈希），
     // 用来区分「动作没生成」与「生成了但子状态与参照不同」。
     let trace_parent = if crate::ref_trace::enabled() {
-        crate::ref_trace::lookup(hash_canonical_key(parent_state))
+        crate::ref_trace::lookup2(
+            hash_canonical_key(parent_state),
+            nonzero_sig(crate::packer::hash_order_free_key(parent_state).0 as u64),
+        )
+        .map(|(p, _)| p)
     } else {
         None
     };
@@ -5084,7 +5213,16 @@ fn run_beam_pass_with_resources(
 }
 
 #[allow(clippy::too_many_arguments)]
-/// 参照路线诊断：束截断前后，对输入里属于参照路线的候选记一条「保留 / 丢弃」事件。
+/// 参照路线诊断：束截断前后，对输入里属于参照路线的候选记一条「保留 / 丢弃」事件；
+/// 并对每次截断记一行克隆汇总（不论有没有参照点）。
+///
+/// `cf` 给了时（回合内与回合边界截断），对参照点另做几次反事实重截（同一组输入、只改一个旋钮、
+/// 新的临时缓冲，不影响搜索），结果写进事件的 `cf`：
+/// `bucket` / `bucketCounts` / `bucketQuotas` / `bucketRank`（参照所在药水桶、各桶候选数与名额、桶内
+/// 按主分数的名次）、`clonesIn` / `clonesKept`（输入 / 保留里与参照顺序无关哈希相同的份数）、
+/// 各反事实下参照（或与它等价的节点）是否保留：`zero60`（零药桶 60%，只在 B 段）、`noBucket`（不分桶）、
+/// `clone1`（顺序无关克隆上限 1）、`tac`（战术签名上限，回合内 3、回合边界 2）、`niche50`（小生境份额
+/// 减半，只在回合内）、`niche0`（不留小生境、全按主分数，只在回合内）。每项是 `[精确保留, 等价保留]`。
 #[allow(clippy::too_many_arguments)]
 fn trace_prune<S: PruneSource>(
     source: &S,
@@ -5095,13 +5233,56 @@ fn trace_prune<S: PruneSource>(
     stage: &'static str,
     width: usize,
     arena: Option<&NodeArena>,
+    cf: Option<&dyn Fn(&PruneTuning) -> Vec<NodeId>>,
+    tuning: &PruneTuning,
+    prefer_potion_buckets: bool,
 ) {
     if !crate::ref_trace::enabled() || inputs.is_empty() {
         return;
     }
-    let refs: SmallVec<[(NodeId, crate::ref_trace::RefPoint); 4]> = inputs
+    // 克隆汇总
+    {
+        let mut of_in: Vec<u64> = inputs.iter().map(|&id| source.clone_sig(id, false)).collect();
+        of_in.sort_unstable();
+        of_in.dedup();
+        let mut of_kept: Vec<u64> = kept.iter().map(|&id| source.clone_sig(id, false)).collect();
+        of_kept.sort_unstable();
+        let mut hist = [0u32; 8];
+        let mut max_clone = 0u32;
+        let mut distinct_kept = 0u32;
+        let mut i = 0usize;
+        while i < of_kept.len() {
+            let mut j = i;
+            while j < of_kept.len() && of_kept[j] == of_kept[i] {
+                j += 1;
+            }
+            let n = (j - i) as u32;
+            distinct_kept += 1;
+            max_clone = max_clone.max(n);
+            hist[(n as usize).clamp(1, 8) - 1] += 1;
+            i = j;
+        }
+        let mut tac_kept: Vec<u64> = kept.iter().map(|&id| source.clone_sig(id, true)).collect();
+        tac_kept.sort_unstable();
+        tac_kept.dedup();
+        crate::ref_trace::record_clone_summary(crate::ref_trace::CloneSummary {
+            stage,
+            width: width as u32,
+            inputs: inputs.len() as u32,
+            kept: kept.len() as u32,
+            distinct_inputs: of_in.len() as u32,
+            distinct_kept,
+            distinct_tac_kept: tac_kept.len() as u32,
+            max_clone_kept: max_clone,
+            clone_hist_kept: hist,
+            ..Default::default()
+        });
+    }
+    let refs: SmallVec<[(NodeId, crate::ref_trace::RefPoint, bool); 4]> = inputs
         .iter()
-        .filter_map(|&id| crate::ref_trace::lookup(hash_of(id)).map(|p| (id, p)))
+        .filter_map(|&id| {
+            crate::ref_trace::lookup2(hash_of(id), source.clone_sig(id, false)).map(|(p, eq)| (id, p, eq))
+        })
         .collect();
     if refs.is_empty() {
         return;
@@ -5122,7 +5303,29 @@ fn trace_prune<S: PruneSource>(
     let actions_json = |id: NodeId| -> Option<serde_json::Value> {
         arena.and_then(|a| serde_json::to_value(a.reconstruct_actions(id)).ok())
     };
-    for (id, p) in refs {
+    // 反事实重截（每次截断最多各做一次）
+    let is_mid = stage == "pruneMid";
+    let cf_runs: Vec<(&'static str, Vec<NodeId>)> = match cf {
+        Some(run) => {
+            let mut v = Vec::new();
+            if prefer_potion_buckets {
+                v.push(("zero60", run(&PruneTuning { zero_pct_b: 60, zero_adaptive: false, ..*tuning })));
+            }
+            v.push(("noBucket", run(&PruneTuning { single_bucket: true, ..*tuning })));
+            v.push(("clone1", run(&PruneTuning { clone_cap: 1, tactical_sig: false, ..*tuning })));
+            v.push((
+                "tac",
+                run(&PruneTuning { clone_cap: if is_mid { 3 } else { 2 }, tactical_sig: true, ..*tuning }),
+            ));
+            if is_mid {
+                v.push(("niche50", run(&PruneTuning { niche_scale_pct: 50, ..*tuning })));
+                v.push(("niche0", run(&PruneTuning { niche_scale_pct: 0, ..*tuning })));
+            }
+            v
+        }
+        None => Vec::new(),
+    };
+    for (id, p, eq) in refs {
         let sc = score(id);
         let higher = inputs.iter().filter(|&&o| score(o) > sc).count();
         let (brs, rs) = match arena {
@@ -5136,6 +5339,32 @@ fn trace_prune<S: PruneSource>(
             None => (Some(source.beam_score(id, false)), None),
         };
         let is_kept = kept_set.contains(&id.0);
+        let my_of = source.clone_sig(id, false);
+        let cf_json = cf.map(|_| {
+            let (b, counts, quotas, brank) = crate::pruning::diag_bucket_info(
+                source,
+                inputs,
+                width,
+                prefer_potion_buckets,
+                tuning,
+                use_rollout_scores,
+                id,
+            );
+            let same = |n: &NodeId| my_of != 0 && source.clone_sig(*n, false) == my_of;
+            let mut m = serde_json::Map::new();
+            m.insert("bucket".into(), b.into());
+            m.insert("bucketCounts".into(), serde_json::json!(counts));
+            m.insert("bucketQuotas".into(), serde_json::json!(quotas));
+            m.insert("bucketRank".into(), brank.into());
+            m.insert("clonesIn".into(), inputs.iter().filter(|n| same(n)).count().into());
+            m.insert("clonesKept".into(), kept.iter().filter(|n| same(n)).count().into());
+            for (name, out) in &cf_runs {
+                let exact = out.contains(&id);
+                let equiv = exact || out.iter().any(|n| same(n));
+                m.insert((*name).into(), serde_json::json!([exact, equiv]));
+            }
+            serde_json::Value::Object(m)
+        });
         crate::ref_trace::record(
             p,
             crate::ref_trace::RefEvent {
@@ -5153,6 +5382,8 @@ fn trace_prune<S: PruneSource>(
                 best_actions: if is_kept { None } else { best.and_then(|b| actions_json(b.1)) },
                 cutoff_actions: if is_kept { None } else { cutoff.and_then(|c| actions_json(c.1)) },
                 potion_count: Some(u32::from(source.potion_count(id))),
+                equiv: eq.then_some(true),
+                cf: cf_json,
                 ..Default::default()
             },
         );
@@ -5176,6 +5407,22 @@ fn run_beam_pass_with_resources_inner(
     resources: &mut PassResources,
 ) -> Result<BeamRunOutput, KernelError> {
     let started = Instant::now();
+    // 束截断的实验旋钮（默认值与改动前逐字相同）
+    let mid_tuning = PruneTuning {
+        clone_cap: policy.mid_turn_clone_cap,
+        tactical_sig: policy.clone_signature == crate::CloneSignatureKind::Tactical,
+        niche_scale_pct: policy.mid_turn_niche_scale_pct,
+        primary_floor_pct: policy.mid_turn_primary_floor_pct,
+        zero_pct_b: policy.phase_b_zero_bucket_pct,
+        zero_adaptive: policy.phase_b_zero_bucket_adaptive,
+        single_bucket: false,
+    };
+    let boundary_tuning = PruneTuning {
+        clone_cap: policy.boundary_clone_cap,
+        niche_scale_pct: 100,
+        primary_floor_pct: 0,
+        ..mid_tuning
+    };
     if crate::ref_trace::enabled() {
         crate::ref_trace::begin_pass(&format!(
             "W{}{}{:?}{}{}{}{}",
@@ -5476,7 +5723,8 @@ fn run_beam_pass_with_resources_inner(
         let automatic_potion_count = cand.automatic_potion_count.min(u8::MAX as u16) as u8;
         let ambergris_count = cand.ambergris_count.min(u8::MAX as u16) as u8;
         let forced_ambergris_count = cand.forced_ambergris_count.min(u8::MAX as u16) as u8;
-        arena.push_node_with(|| SearchNode {
+        let (of_hash, tac_sig) = (cand.of_hash, cand.tac_sig);
+        let nid = arena.push_node_with(|| SearchNode {
             state_hash: cand.state_hash,
             forced_used_mask: cand.forced_used_mask,
             beam_rank_score,
@@ -5511,7 +5759,11 @@ fn run_beam_pass_with_resources_inner(
             boundary_rank: 0,
             best_power_priority,
             node_flags,
-        })
+        });
+        if of_hash != 0 || tac_sig != 0 {
+            arena.set_sigs(nid, of_hash, tac_sig);
+        }
+        nid
     }
 
     #[inline]
@@ -5914,7 +6166,7 @@ fn run_beam_pass_with_resources_inner(
                         let accepted =
                             cand.is_terminal || flags_slice[sort_idx].load(Ordering::Relaxed) != 0;
                         if !accepted && crate::ref_trace::enabled() {
-                            crate::ref_trace::record_stage(cand.state_hash, "ttReject");
+                            crate::ref_trace::record_stage2(cand.state_hash, cand.of_hash, "ttReject");
                         }
                         if accepted {
                             commit_one_accepted(
@@ -5981,7 +6233,7 @@ fn run_beam_pass_with_resources_inner(
                         }
                         let accepted = is_terminal || tt.try_insert_single(cand.state_hash, cand.label);
                         if !accepted && crate::ref_trace::enabled() {
-                            crate::ref_trace::record_stage(cand.state_hash, "ttReject");
+                            crate::ref_trace::record_stage2(cand.state_hash, cand.of_hash, "ttReject");
                         }
                         if accepted {
                             if fmeta.flags == 0 {
@@ -6042,7 +6294,7 @@ fn run_beam_pass_with_resources_inner(
                     let accepted =
                         cand.is_terminal || tt.try_insert_single(cand.state_hash, cand.label);
                     if !accepted && crate::ref_trace::enabled() {
-                        crate::ref_trace::record_stage(cand.state_hash, "ttReject");
+                        crate::ref_trace::record_stage2(cand.state_hash, cand.of_hash, "ttReject");
                     }
                     if accepted {
                         commit_one_accepted(
@@ -6405,6 +6657,9 @@ fn run_beam_pass_with_resources_inner(
                     "pruneSetup",
                     beam_width,
                     Some(a),
+                    None,
+                    &PruneTuning::DEFAULT,
+                    false,
                 );
             }
         }
@@ -6513,11 +6768,14 @@ fn run_beam_pass_with_resources_inner(
             if crate::ref_trace::enabled() {
                 crate::ref_trace::set_layer(turn_layer, _action_depth as i32);
                 for &pid in parent_slice {
-                    if let Some(p) = crate::ref_trace::lookup(arena.get(pid).state_hash) {
+                    if let Some((p, eq)) =
+                        crate::ref_trace::lookup2(arena.get(pid).state_hash, arena.sigs(pid).0)
+                    {
                         crate::ref_trace::record(
                             p,
                             crate::ref_trace::RefEvent {
                                 stage: "expand",
+                                equiv: eq.then_some(true),
                                 best_actions: serde_json::to_value(arena.reconstruct_actions(pid))
                                     .ok(),
                                 ..Default::default()
@@ -6527,7 +6785,11 @@ fn run_beam_pass_with_resources_inner(
                 }
                 if wave_count < active_frontier.len() {
                     for &pid in &active_frontier[wave_count..] {
-                        crate::ref_trace::record_stage(arena.get(pid).state_hash, "notExpandedBudget");
+                        crate::ref_trace::record_stage2(
+                            arena.get(pid).state_hash,
+                            arena.sigs(pid).0,
+                            "notExpandedBudget",
+                        );
                     }
                 }
             }
@@ -6638,11 +6900,35 @@ fn run_beam_pass_with_resources_inner(
                     active_pool,
                     surviving_ords,
                     prune_scratch,
+                    &mid_tuning,
                 );
                 if crate::ref_trace::enabled() {
+                    let ords: &[NodeId] = mid_turn_ords;
+                    let rerun = |t: &PruneTuning| -> Vec<NodeId> {
+                        let mut out = Vec::new();
+                        let mut sc = PruneScratch::default();
+                        BeamRetentionPolicy::prune_with_source_into(
+                            &cand_source,
+                            ords,
+                            mid_turn_width,
+                            profile.potion_free_beam_width,
+                            profile.potion_beam_width,
+                            &root_baseline,
+                            profile.second_rank_band,
+                            profile.aggressive_power_commitment,
+                            options.prefer_potion_buckets,
+                            false,
+                            false,
+                            None,
+                            &mut out,
+                            &mut sc,
+                            t,
+                        );
+                        out
+                    };
                     trace_prune(
                         &cand_source,
-                        mid_turn_ords,
+                        ords,
                         surviving_ords,
                         |id| {
                             let acc = cand_source.accepted[id.0 as usize];
@@ -6654,6 +6940,9 @@ fn run_beam_pass_with_resources_inner(
                         "pruneMid",
                         mid_turn_width,
                         None,
+                        Some(&rerun),
+                        &mid_tuning,
+                        options.prefer_potion_buckets,
                     );
                 }
                 active_frontier.resize(surviving_ords.len(), NodeId(0));
@@ -7039,7 +7328,7 @@ fn run_beam_pass_with_resources_inner(
         {
             let shortlist_cap = (beam_width * 2).min(next_turn_candidates.len());
             if next_turn_candidates.len() > shortlist_cap {
-                BeamRetentionPolicy::prune_wave_with_rollout_into(
+                BeamRetentionPolicy::prune_wave_with_rollout_tuned_into(
                     arena,
                     &next_turn_candidates,
                     shortlist_cap,
@@ -7053,18 +7342,44 @@ fn run_beam_pass_with_resources_inner(
                     active_pool,
                     &mut shortlist_buf,
                     prune_scratch,
+                    &boundary_tuning,
                 );
                 if crate::ref_trace::enabled() {
                     let a: &NodeArena = &*arena;
+                    let ins: &[NodeId] = &next_turn_candidates;
+                    let rerun = |t: &PruneTuning| -> Vec<NodeId> {
+                        let mut out = Vec::new();
+                        let mut sc = PruneScratch::default();
+                        BeamRetentionPolicy::prune_wave_with_rollout_tuned_into(
+                            a,
+                            ins,
+                            shortlist_cap,
+                            profile.potion_free_beam_width,
+                            profile.potion_beam_width,
+                            &root_baseline,
+                            profile.second_rank_band,
+                            profile.aggressive_power_commitment,
+                            options.prefer_potion_buckets,
+                            false,
+                            None,
+                            &mut out,
+                            &mut sc,
+                            t,
+                        );
+                        out
+                    };
                     trace_prune(
                         a,
-                        &next_turn_candidates,
+                        ins,
                         &shortlist_buf,
                         |id| a.get(id).state_hash,
                         false,
                         "pruneShortlist",
                         shortlist_cap,
                         Some(a),
+                        Some(&rerun),
+                        &boundary_tuning,
+                        options.prefer_potion_buckets,
                     );
                 }
             } else {
@@ -7262,7 +7577,7 @@ fn run_beam_pass_with_resources_inner(
             break;
         }
 
-        BeamRetentionPolicy::prune_wave_with_rollout_into(
+        BeamRetentionPolicy::prune_wave_with_rollout_tuned_into(
             arena,
             &next_turn_candidates,
             beam_width,
@@ -7276,18 +7591,44 @@ fn run_beam_pass_with_resources_inner(
             active_pool,
             &mut current_turn_frontier,
             prune_scratch,
+            &boundary_tuning,
         );
         if crate::ref_trace::enabled() {
             let a: &NodeArena = &*arena;
+            let ins: &[NodeId] = &next_turn_candidates;
+            let rerun = |t: &PruneTuning| -> Vec<NodeId> {
+                let mut out = Vec::new();
+                let mut sc = PruneScratch::default();
+                BeamRetentionPolicy::prune_wave_with_rollout_tuned_into(
+                    a,
+                    ins,
+                    beam_width,
+                    profile.potion_free_beam_width,
+                    profile.potion_beam_width,
+                    &root_baseline,
+                    profile.second_rank_band,
+                    profile.aggressive_power_commitment,
+                    options.prefer_potion_buckets,
+                    ran_rollout,
+                    None,
+                    &mut out,
+                    &mut sc,
+                    t,
+                );
+                out
+            };
             trace_prune(
                 a,
-                &next_turn_candidates,
+                ins,
                 &current_turn_frontier,
                 |id| a.get(id).state_hash,
                 ran_rollout,
                 "pruneTurn",
                 beam_width,
                 Some(a),
+                Some(&rerun),
+                &boundary_tuning,
+                options.prefer_potion_buckets,
             );
         }
 
@@ -10768,6 +11109,8 @@ mod tests {
             }),
             rare_eval: None,
             label: TranspositionLabel::new(0, 0, 0, 0, 0, cum_hp_lost, 1, beam_score),
+            of_hash: 0,
+            tac_sig: 0,
             terminal_probe_score: 0.0,
             lookahead_score,
             lookahead_hp_lost,

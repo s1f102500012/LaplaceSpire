@@ -67,6 +67,21 @@ class SplitTest(unittest.TestCase):
         s = reference.make_split(["b", "a", "c"], "interleave")
         self.assertEqual((s["debug"], s["holdout"]), (["a", "c"], ["b"]))
 
+    def test_legacy_bench_record(self):
+        best = {"actions": [{"kind": "EndTurn"}], "nodesExpanded": 7, "sourceLabel": "ad60-r3"}
+        ev = {"metricWon": True, "finalHp": 50, "potionsUsed": 0, "potionsHeldAtStart": 1, "adjustedFinalHp": 50,
+              "finalHpSource": "replay", "replay": {"ok": True, "usePotionActions": 0, "potionSlotsConsumed": 0},
+              "metricV2": {"adjustedCenti": 5000, "literalCenti": 5000, "hpScalePercent": 100}}
+        rec = reference.legacy_bench_record("q1", best, ev)
+        self.assertNotIn("error", rec)
+        self.assertTrue(reference.has_final_fields(rec))
+        self.assertEqual((rec["name"], rec["nodesExpanded"], rec["legacySourceLabel"]), ("q1", 7, "ad60-r3"))
+        e = reference.evaluate_inprocess(rec)
+        self.assertEqual((e["won"], e["finalHp"]), (True, 50))
+        bad = reference.legacy_bench_record("q2", best, {**ev, "replay": {"ok": False, "outcome": "Error"}})
+        self.assertIn("error", bad)
+        self.assertNotIn("finalHp", bad)
+
     def test_split_label(self):
         self.assertEqual(reference.split_label("prod-r3=x/y.json"), ("prod-r3", "x/y.json"))
         self.assertEqual(reference.split_label("x/prod.json"), ("prod", "x/prod.json"))

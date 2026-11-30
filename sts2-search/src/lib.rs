@@ -180,6 +180,32 @@ pub struct SearchPolicy {
     /// 致死判定按 当前生命 + 复活回血。
     #[serde(default)]
     pub revive_effective_hp_percent: i32,
+    /// 回合内束截断的排列克隆上限（0 = 关；默认 1，见 `docs/INTURN-EXPERIMENTS-2026-12-01.md`）：每个克隆
+    /// 签名（见 `cloneSignature`）在一次回合内截断里最多先进 N 个（同签名按主分数取前 N），挑完座位有剩
+    /// 再按主分数补满。
+    #[serde(default = "default_clone_cap")]
+    pub mid_turn_clone_cap: u16,
+    /// 回合边界（短名单与最终截断）的排列克隆上限（0 = 关；默认 1）。
+    #[serde(default = "default_clone_cap")]
+    pub boundary_clone_cap: u16,
+    /// 克隆签名：`orderFree`（默认）= 顺序无关局面哈希（只合并真正的出牌次序克隆）；
+    /// `tactical` = 照上游 C# 的战术签名（回合、药水、生命、敌血、能量、防御、铺场……，更粗）。
+    #[serde(default)]
+    pub clone_signature: CloneSignatureKind,
+    /// 回合内截断里各小生境（生存 / 速攻 / 铺场 / 第 5 类）份额的缩放百分比（100 = 现值，默认），
+    /// 缩下来的座位归主分数。回合边界不受影响。
+    #[serde(default = "default_pct_100")]
+    pub mid_turn_niche_scale_pct: u16,
+    /// 回合内截断里主分数座位至少占小生境余额的百分比（0 = 不设；默认 60）。回合边界不受影响。
+    #[serde(default = "default_mid_turn_primary_floor_pct")]
+    pub mid_turn_primary_floor_pct: u16,
+    /// 许付费药那一段（B 段）截断时零药桶的名额百分比（默认 35）。
+    #[serde(default = "default_phase_b_zero_bucket_pct")]
+    pub phase_b_zero_bucket_pct: u16,
+    /// B 段零药桶名额按分数自适应（默认关）：= 全体按主分数前「束宽」名里零药节点的个数，
+    /// 夹在 `phase_b_zero_bucket_pct` 与 80% 之间。
+    #[serde(default)]
+    pub phase_b_zero_bucket_adaptive: bool,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -208,6 +234,34 @@ fn default_post_victory_extra_turns() -> i32 {
 
 fn default_explicit_power_setup_cap() -> i32 {
     eval::LEGACY_EXPLICIT_POWER_SETUP_CAP
+}
+
+fn default_clone_cap() -> u16 {
+    1
+}
+
+// 默认关：调试集上有小收益（60 时 r0 +42），保留集与全语料复跑没有确认（见 docs/INTURN-EXPERIMENTS 第 4.5 节）。
+fn default_mid_turn_primary_floor_pct() -> u16 {
+    0
+}
+
+fn default_pct_100() -> u16 {
+    100
+}
+
+fn default_phase_b_zero_bucket_pct() -> u16 {
+    35
+}
+
+/// 回合内 / 回合边界排列克隆上限用的签名。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CloneSignatureKind {
+    /// 顺序无关局面哈希（`packer::hash_order_free_key`）。
+    #[default]
+    OrderFree,
+    /// 上游 C# 的战术签名（`HotBeamRetention.ComputeTacticalSignature` 的字段）。
+    Tactical,
 }
 
 fn default_dop() -> usize {
@@ -372,6 +426,13 @@ impl Default for SearchPolicy {
             boss_mid_combat_full_hp: false,
             explicit_power_setup_cap: default_explicit_power_setup_cap(),
             revive_effective_hp_percent: 0,
+            mid_turn_clone_cap: default_clone_cap(),
+            boundary_clone_cap: default_clone_cap(),
+            clone_signature: CloneSignatureKind::OrderFree,
+            mid_turn_niche_scale_pct: default_pct_100(),
+            mid_turn_primary_floor_pct: default_mid_turn_primary_floor_pct(),
+            phase_b_zero_bucket_pct: default_phase_b_zero_bucket_pct(),
+            phase_b_zero_bucket_adaptive: false,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),

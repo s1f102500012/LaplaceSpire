@@ -333,7 +333,49 @@ impl PruneKey {
     }
 }
 
+/// 束截断的实验旋钮（`SearchPolicy` 的回合内 / 回合边界键在调用处换算成这个）。
+/// [`PruneTuning::DEFAULT`] 与改动前的行为逐字相同。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PruneTuning {
+    /// 排列克隆上限（0 = 关）：同一克隆签名先只放主分数最高的 N 个进入挑选，挑完有空位再按主分数补。
+    pub clone_cap: u16,
+    /// 克隆签名用战术签名（否则用顺序无关哈希）。
+    pub tactical_sig: bool,
+    /// 小生境份额缩放百分比（100 = 现值）。只由回合内调用处设成别的值。
+    pub niche_scale_pct: u16,
+    /// 主分数座位至少占小生境余额的百分比（0 = 不设）。
+    pub primary_floor_pct: u16,
+    /// `prefer_potion_buckets`（B 段）时零药桶的名额百分比（35 = 现值）。
+    pub zero_pct_b: u16,
+    /// B 段零药桶名额按「全体按主分数前束宽名里零药的个数」自适应，夹在 [zero_pct_b, 80]。
+    pub zero_adaptive: bool,
+    /// 不分药水桶（只给诊断的反事实用）。
+    pub single_bucket: bool,
+}
+
+impl PruneTuning {
+    pub(crate) const DEFAULT: Self = Self {
+        clone_cap: 0,
+        tactical_sig: false,
+        niche_scale_pct: 100,
+        primary_floor_pct: 0,
+        zero_pct_b: 35,
+        zero_adaptive: false,
+        single_bucket: false,
+    };
+}
+
+impl Default for PruneTuning {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 pub(crate) trait PruneSource: Sync {
+    /// 排列克隆签名（0 = 未知，不受克隆上限约束）。
+    fn clone_sig(&self, _id: NodeId, _tactical: bool) -> u64 {
+        0
+    }
     fn build_prune_entry(
         &self,
         id: NodeId,
@@ -347,6 +389,12 @@ pub(crate) trait PruneSource: Sync {
 }
 
 impl PruneSource for NodeArena {
+    #[inline]
+    fn clone_sig(&self, id: NodeId, tactical: bool) -> u64 {
+        let (of, tac) = self.sigs(id);
+        if tactical { tac } else { of }
+    }
+
     #[inline(always)]
     fn build_prune_entry(
         &self,
@@ -1095,6 +1143,44 @@ impl BeamRetentionPolicy {
             pool,
             selected,
             scratch,
+            &PruneTuning::DEFAULT,
+        );
+    }
+
+    /// 同 [`Self::prune_wave_with_rollout_into`]（回合边界口径），带实验旋钮。
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn prune_wave_with_rollout_tuned_into(
+        arena: &NodeArena,
+        candidates: &[NodeId],
+        beam_width: usize,
+        potion_free_beam_width: Option<usize>,
+        potion_beam_width: Option<usize>,
+        root: &RootEvalBaseline,
+        second_rank_band: bool,
+        aggressive_power_commitment: bool,
+        prefer_potion_buckets: bool,
+        use_rollout_scores: bool,
+        pool: Option<&rayon::ThreadPool>,
+        out: &mut Vec<NodeId>,
+        scratch: &mut PruneScratch,
+        tuning: &PruneTuning,
+    ) {
+        Self::prune_with_source_into(
+            arena,
+            candidates,
+            beam_width,
+            potion_free_beam_width,
+            potion_beam_width,
+            root,
+            second_rank_band,
+            aggressive_power_commitment,
+            prefer_potion_buckets,
+            true,
+            use_rollout_scores,
+            pool,
+            out,
+            scratch,
+            tuning,
         );
     }
 
@@ -1114,6 +1200,7 @@ impl BeamRetentionPolicy {
         pool: Option<&rayon::ThreadPool>,
         selected: &mut Vec<NodeId>,
         scratch: &mut PruneScratch,
+        tuning: &PruneTuning,
     ) {
         selected.clear();
         if candidates.is_empty() || beam_width == 0 {
@@ -1124,6 +1211,67 @@ impl BeamRetentionPolicy {
             selected.extend_from_slice(candidates);
             selected.sort_unstable_by(|&a, &b| cmp_primary_desc(source, a, b, use_rollout_scores));
             return;
+        }
+
+        // 排列克隆上限（预筛实现）：同签名按主分数只放前 N 个进入下面的挑选；挑完座位有剩，
+        // 再从被筛掉的里按主分数补满（对应 C# `HotBeamRetention` 的「先守上限挑，再无视上限补」）。
+        if tuning.clone_cap > 0 && !has_explicit_split {
+            let cap = tuning.clone_cap as usize;
+            let mut keyed: Vec<(u64, NodeId)> = candidates
+                .iter()
+                .map(|&id| (source.clone_sig(id, tuning.tactical_sig), id))
+                .collect();
+            keyed.sort_unstable_by(|&(sa, a), &(sb, b)| {
+                sa.cmp(&sb)
+                    .then_with(|| cmp_primary_desc(source, a, b, use_rollout_scores))
+            });
+            let mut kept_in: Vec<NodeId> = Vec::with_capacity(candidates.len());
+            let mut overflow: Vec<NodeId> = Vec::new();
+            let mut i = 0usize;
+            while i < keyed.len() {
+                let sig = keyed[i].0;
+                let mut j = i;
+                while j < keyed.len() && keyed[j].0 == sig {
+                    if sig == 0 || j - i < cap {
+                        kept_in.push(keyed[j].1);
+                    } else {
+                        overflow.push(keyed[j].1);
+                    }
+                    j += 1;
+                }
+                i = j;
+            }
+            if !overflow.is_empty() {
+                // 保持输入次序（下面的挑选对输入次序不敏感，但各桶列表按输入次序建）
+                let pos: HashMap<u32, usize> =
+                    candidates.iter().enumerate().map(|(k, id)| (id.0, k)).collect();
+                kept_in.sort_unstable_by_key(|id| pos[&id.0]);
+                let inner = PruneTuning { clone_cap: 0, ..*tuning };
+                Self::prune_with_source_into(
+                    source,
+                    &kept_in,
+                    beam_width,
+                    potion_free_beam_width,
+                    potion_beam_width,
+                    root,
+                    second_rank_band,
+                    aggressive_power_commitment,
+                    prefer_potion_buckets,
+                    is_turn_boundary,
+                    use_rollout_scores,
+                    pool,
+                    selected,
+                    scratch,
+                    &inner,
+                );
+                if selected.len() < beam_width {
+                    overflow.sort_unstable_by(|&a, &b| cmp_primary_desc(source, a, b, use_rollout_scores));
+                    let need = beam_width - selected.len();
+                    selected.extend(overflow.iter().take(need).copied());
+                    selected.sort_unstable_by(|&a, &b| cmp_primary_desc(source, a, b, use_rollout_scores));
+                }
+                return;
+            }
         }
 
         let PruneScratch {
@@ -1165,12 +1313,22 @@ impl BeamRetentionPolicy {
             buckets[b].out.clear();
         }
         for &nid in candidates {
-            let b = (source.potion_count(nid) as usize).min(3);
+            let b = if tuning.single_bucket { 0 } else { (source.potion_count(nid) as usize).min(3) };
             counts[b] += 1;
             buckets[b].nodes.push(nid);
         }
+        let zero_pct = bucket_zero_pct(
+            source,
+            candidates,
+            beam_width,
+            prefer_potion_buckets,
+            tuning,
+            counts,
+            use_rollout_scores,
+            ranked,
+        );
         let bucket_quotas =
-            allocate_potion_bucket_quotas(counts, beam_width, prefer_potion_buckets);
+            allocate_potion_bucket_quotas(counts, beam_width, prefer_potion_buckets, zero_pct);
         let active_buckets = (0..4)
             .filter(|&b| !buckets[b].nodes.is_empty() && bucket_quotas[b] > 0)
             .count();
@@ -1204,6 +1362,7 @@ impl BeamRetentionPolicy {
                             is_turn_boundary,
                             use_rollout_scores,
                             Some(pool),
+                            tuning,
                         );
                     });
                 }
@@ -1220,6 +1379,7 @@ impl BeamRetentionPolicy {
                         is_turn_boundary,
                         use_rollout_scores,
                         Some(pool),
+                        tuning,
                     );
                 }
             });
@@ -1242,6 +1402,7 @@ impl BeamRetentionPolicy {
                     is_turn_boundary,
                     use_rollout_scores,
                     single_pool,
+                    tuning,
                 );
             }
         }
@@ -1266,6 +1427,73 @@ impl BeamRetentionPolicy {
             selected.push(nid);
         }
     }
+}
+
+/// 零药桶名额百分比：A 段 60；B 段按 `tuning`（固定或按分数自适应）。
+#[allow(clippy::too_many_arguments)]
+fn bucket_zero_pct<S: PruneSource>(
+    source: &S,
+    candidates: &[NodeId],
+    beam_width: usize,
+    prefer_potion_buckets: bool,
+    tuning: &PruneTuning,
+    counts: [usize; 4],
+    use_rollout_scores: bool,
+    ranked: &mut Vec<NodeId>,
+) -> usize {
+    if !prefer_potion_buckets {
+        60
+    } else if tuning.zero_adaptive && counts[0] > 0 && counts[0] < candidates.len() {
+        // 全体按主分数前「束宽」名里零药节点的占比，夹在 [zero_pct_b, 80]
+        ranked.clear();
+        ranked.extend_from_slice(candidates);
+        let k = beam_width.min(ranked.len()).max(1);
+        ranked.select_nth_unstable_by(k - 1, |&a, &b| cmp_primary_desc(source, a, b, use_rollout_scores));
+        let zeros = ranked[..k].iter().filter(|&&id| source.potion_count(id) == 0).count();
+        let pct = (zeros * 100 / beam_width.max(1)) as u16;
+        pct.clamp(tuning.zero_pct_b.min(80), 80) as usize
+    } else {
+        tuning.zero_pct_b as usize
+    }
+}
+
+/// 诊断：某个输入节点所在的药水桶、各桶候选数与名额、桶内按主分数的名次（1 起）。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn diag_bucket_info<S: PruneSource>(
+    source: &S,
+    candidates: &[NodeId],
+    beam_width: usize,
+    prefer_potion_buckets: bool,
+    tuning: &PruneTuning,
+    use_rollout_scores: bool,
+    id: NodeId,
+) -> (usize, [usize; 4], [usize; 4], usize) {
+    let mut counts = [0usize; 4];
+    for &n in candidates {
+        counts[(source.potion_count(n) as usize).min(3)] += 1;
+    }
+    let mut ranked = Vec::new();
+    let zero_pct = bucket_zero_pct(
+        source,
+        candidates,
+        beam_width,
+        prefer_potion_buckets,
+        tuning,
+        counts,
+        use_rollout_scores,
+        &mut ranked,
+    );
+    let quotas = allocate_potion_bucket_quotas(counts, beam_width, prefer_potion_buckets, zero_pct);
+    let b = (source.potion_count(id) as usize).min(3);
+    let rank = 1 + candidates
+        .iter()
+        .filter(|&&o| {
+            o != id
+                && (source.potion_count(o) as usize).min(3) == b
+                && cmp_primary_desc(source, o, id, use_rollout_scores).is_lt()
+        })
+        .count();
+    (b, counts, quotas, rank)
 }
 
 #[inline]
@@ -1351,6 +1579,71 @@ fn compute_niche_quotas(
     rem: usize,
     is_turn_boundary: bool,
     aggressive_power_commitment: bool,
+    niche_scale_pct: u16,
+    primary_floor_pct: u16,
+) -> (usize, usize, usize, usize, usize, usize) {
+    if niche_scale_pct == 100 && primary_floor_pct == 0 {
+        return compute_niche_quotas_base(rem, is_turn_boundary, aggressive_power_commitment);
+    }
+    if rem < 6 {
+        return compute_niche_quotas_base(rem, is_turn_boundary, aggressive_power_commitment);
+    }
+    // 各小生境按比例缩放（至少 1 个，缩放为 0 时为 0），余额归主分数
+    let sc = niche_scale_pct as usize;
+    let scaled = |pct: usize, min1: usize| -> usize {
+        let v = (rem * pct * sc / 100 + 50) / 100;
+        if sc == 0 { 0 } else { v.max(min1) }
+    };
+    let mut survival = scaled(18, 1);
+    let mut tempo = scaled(15, 1);
+    let setup_pct = if aggressive_power_commitment { 24 } else { 18 };
+    let mut setup = scaled(setup_pct, if aggressive_power_commitment { 2 } else { 1 });
+    let mut niche5_total = scaled(14, 1);
+    // 主分数至少占 floor%：从最大的小生境依次减
+    if primary_floor_pct > 0 {
+        let want = (rem * primary_floor_pct.min(100) as usize + 50) / 100;
+        loop {
+            let non_primary = survival + tempo + setup + niche5_total;
+            if rem.saturating_sub(non_primary) >= want || non_primary == 0 {
+                break;
+            }
+            let m = survival.max(tempo).max(setup).max(niche5_total);
+            if survival == m {
+                survival -= 1;
+            } else if setup == m {
+                setup -= 1;
+            } else if tempo == m {
+                tempo -= 1;
+            } else {
+                niche5_total -= 1;
+            }
+        }
+    }
+    let optionality = if niche5_total >= 2 {
+        if is_turn_boundary {
+            ((niche5_total * 35 + 50) / 100).max(1)
+        } else {
+            (niche5_total / 2).max(1)
+        }
+    } else if is_turn_boundary || niche5_total == 0 {
+        0
+    } else {
+        1
+    };
+    let pareto = niche5_total.saturating_sub(optionality);
+    let non_primary = survival + tempo + setup + optionality + pareto;
+    if non_primary < rem {
+        (rem - non_primary, survival, tempo, setup, optionality, pareto)
+    } else {
+        compute_niche_quotas_base(rem, is_turn_boundary, aggressive_power_commitment)
+    }
+}
+
+#[inline]
+fn compute_niche_quotas_base(
+    rem: usize,
+    is_turn_boundary: bool,
+    aggressive_power_commitment: bool,
 ) -> (usize, usize, usize, usize, usize, usize) {
     match rem {
         0 => (0, 0, 0, 0, 0, 0),
@@ -1416,6 +1709,7 @@ fn allocate_potion_bucket_quotas(
     counts: [usize; 4],
     total_quota: usize,
     prefer_potion_buckets: bool,
+    zero_pct: usize,
 ) -> [usize; 4] {
     let mut quotas = [0usize; 4];
     let active_buckets = counts.iter().filter(|&&c| c > 0).count();
@@ -1433,7 +1727,6 @@ fn allocate_potion_bucket_quotas(
 
     let mut remaining = total_quota;
     if counts[0] > 0 {
-        let zero_pct = if prefer_potion_buckets { 35 } else { 60 };
         let zero_target = ((total_quota * zero_pct) / 100).max(1);
         let take0 = counts[0].min(zero_target);
         quotas[0] = take0;
@@ -1496,6 +1789,7 @@ fn select_from_potion_bucket_scratch<S: PruneSource>(
     is_turn_boundary: bool,
     use_rollout_scores: bool,
     pool: Option<&rayon::ThreadPool>,
+    tuning: &PruneTuning,
 ) {
     let BucketPruneScratch {
         nodes: bucket_nodes,
@@ -1876,7 +2170,13 @@ fn select_from_potion_bucket_scratch<S: PruneSource>(
 
     // 1. 5 MAP-Elites niche quotas + Niche 5b true full-pool Pareto
     let (primary_q, survival_q, tempo_q, setup_q, optionality_q, pareto_q) =
-        compute_niche_quotas(rem, is_turn_boundary, aggressive_power_commitment);
+        compute_niche_quotas(
+            rem,
+            is_turn_boundary,
+            aggressive_power_commitment,
+            tuning.niche_scale_pct,
+            tuning.primary_floor_pct,
+        );
 
     let mut niche_pareto = [[0usize; PER_NICHE_PARETO_TOP_K]; NICHE_SLOT_COUNT];
     let mut niche_pareto_counts = [0usize; NICHE_SLOT_COUNT];
@@ -2862,6 +3162,109 @@ mod tests {
         };
         node.set_full_eval(&full);
         arena.push_node(node)
+    }
+
+    fn make_scored_node(arena: &mut NodeArena, i: u64, score: f64, sig: u64) -> NodeId {
+        let mut full = StoredNodeEval::default();
+        full.beam_rank_score = score;
+        let mut fast = StoredFastEval::default();
+        fast.cumulative_hp_lost = 0;
+        fast.enemy_hp = 100;
+        fast.alive_enemy_count = 1;
+        let mut node = SearchNode {
+            state_hash: StateHash::from_parts(0, i + 1),
+            beam_rank_score: score,
+            turn: 1,
+            action_count: 1,
+            fast_eval: fast,
+            ..Default::default()
+        };
+        node.set_full_eval(&full);
+        let id = arena.push_node(node);
+        arena.set_sigs(id, sig, sig ^ 0xABCD);
+        id
+    }
+
+    #[test]
+    fn clone_cap_prefilter_keeps_distinct_first_and_fills_after() {
+        // 30 个候选：前 20 个是 4 个局面各 5 份克隆（分数最高），后 10 个各不相同（分数较低）
+        let mut arena = NodeArena::default();
+        let mut cands = Vec::new();
+        for i in 0..20u64 {
+            cands.push(make_scored_node(&mut arena, i, 1000.0 - i as f64, 100 + i / 5));
+        }
+        for i in 20..30u64 {
+            cands.push(make_scored_node(&mut arena, i, 500.0 - i as f64, 1000 + i));
+        }
+        let root = RootEvalBaseline { ignore_long_term_rewards: true, ..Default::default() };
+        let run = |t: &PruneTuning, width: usize| {
+            let mut out = Vec::new();
+            let mut sc = PruneScratch::default();
+            BeamRetentionPolicy::prune_with_source_into(
+                &arena, &cands, width, None, None, &root, false, false, false, false, false, None, &mut out, &mut sc, t,
+            );
+            out
+        };
+        // 默认（上限关）与显式 DEFAULT 相同
+        assert_eq!(run(&PruneTuning::DEFAULT, 8), run(&PruneTuning::default(), 8));
+        // 上限 1、宽 8：4 个克隆组各 1 份 + 4 个不同的
+        let capped = run(&PruneTuning { clone_cap: 1, ..PruneTuning::DEFAULT }, 8);
+        assert_eq!(capped.len(), 8);
+        let mut sigs: Vec<u64> = capped.iter().map(|&id| arena.sigs(id).0).collect();
+        sigs.sort_unstable();
+        sigs.dedup();
+        assert_eq!(sigs.len(), 8, "上限 1 时保留的应各不相同");
+        // 上限 1、宽 20：不同的只有 14 个，余下 6 个按主分数从被筛掉的克隆里补
+        let filled = run(&PruneTuning { clone_cap: 1, ..PruneTuning::DEFAULT }, 20);
+        assert_eq!(filled.len(), 20);
+        let mut s2: Vec<u64> = filled.iter().map(|&id| arena.sigs(id).0).collect();
+        s2.sort_unstable();
+        s2.dedup();
+        assert_eq!(s2.len(), 14);
+        // 战术签名版用侧表的第二个值
+        let tac = run(&PruneTuning { clone_cap: 1, tactical_sig: true, ..PruneTuning::DEFAULT }, 8);
+        assert_eq!(tac, capped);
+        // 候选数不超过束宽时不受影响
+        assert_eq!(run(&PruneTuning { clone_cap: 1, ..PruneTuning::DEFAULT }, 30).len(), 30);
+    }
+
+    #[test]
+    fn niche_quota_scaling_defaults_are_identity() {
+        for rem in 0..400usize {
+            for tb in [false, true] {
+                for ag in [false, true] {
+                    assert_eq!(
+                        compute_niche_quotas(rem, tb, ag, 100, 0),
+                        compute_niche_quotas_base(rem, tb, ag)
+                    );
+                }
+            }
+        }
+        // 缩到 0：全给主分数
+        let (p, s, t, su, o, pa) = compute_niche_quotas(96, false, false, 0, 0);
+        assert_eq!((p, s, t, su, o, pa), (96, 0, 0, 0, 0, 0));
+        // 减半：主分数更多，各项之和不变
+        let (p, s, t, su, o, pa) = compute_niche_quotas(96, false, false, 50, 0);
+        assert_eq!(p + s + t + su + o + pa, 96);
+        assert!(p > compute_niche_quotas_base(96, false, false).0);
+        // 主分数保底 60%
+        let (p, s, t, su, o, pa) = compute_niche_quotas(96, false, false, 100, 60);
+        assert_eq!(p + s + t + su + o + pa, 96);
+        assert!(p >= 58, "{p}");
+    }
+
+    #[test]
+    fn zero_bucket_pct_default_matches_old_constants() {
+        let mut arena = NodeArena::default();
+        let cands: Vec<NodeId> = (0..10u64).map(|i| make_scored_node(&mut arena, i, i as f64, 0)).collect();
+        let mut v = Vec::new();
+        let counts = [10, 0, 0, 0];
+        // 改动前写死的常数：B 段 35、A 段 60
+        assert_eq!(bucket_zero_pct(&arena, &cands, 4, true, &PruneTuning::DEFAULT, counts, false, &mut v), 35);
+        assert_eq!(bucket_zero_pct(&arena, &cands, 4, false, &PruneTuning::DEFAULT, counts, false, &mut v), 60);
+        let t = PruneTuning { zero_pct_b: 50, ..PruneTuning::DEFAULT };
+        assert_eq!(bucket_zero_pct(&arena, &cands, 4, true, &t, counts, false, &mut v), 50);
+        assert_eq!(bucket_zero_pct(&arena, &cands, 4, false, &t, counts, false, &mut v), 60);
     }
 
     #[test]
