@@ -2,6 +2,7 @@ mod bench;
 mod canonical;
 mod compare;
 mod diff_state;
+mod outcome;
 mod scenario;
 mod step_host;
 
@@ -120,11 +121,18 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
     let resp = SearchEngine
         .solve_state(&state, &policy, &Sts2Content)
         .map_err(|e| format!("求解失败: {e}"))?;
+    let fin = outcome::evaluate(&state, &resp.actions, resp.stats.won, resp.stats.hp_lost);
     if as_json {
-        let text = serde_json::to_string_pretty(&resp).map_err(|e| format!("序列化失败: {e}"))?;
+        // 上游响应原样输出，另加 finalOutcome（进程内回放得到的终局结果，口径同 bench）。
+        let mut v = serde_json::to_value(&resp).map_err(|e| format!("序列化失败: {e}"))?;
+        let fv = serde_json::to_value(&fin).map_err(|e| format!("序列化失败: {e}"))?;
+        if let Some(obj) = v.as_object_mut() {
+            obj.insert("finalOutcome".to_owned(), fv);
+        }
+        let text = serde_json::to_string_pretty(&v).map_err(|e| format!("序列化失败: {e}"))?;
         println!("{text}");
     } else {
-        print_summary(&state, &resp);
+        print_summary(&state, &resp, &fin);
     }
     Ok(())
 }
@@ -171,7 +179,7 @@ fn load_root(path: &str) -> Result<BattleState, String> {
     }
 }
 
-fn print_summary(root: &BattleState, resp: &InCombatSolveResponse) {
+fn print_summary(root: &BattleState, resp: &InCombatSolveResponse, fin: &outcome::FinalOutcome) {
     let s = &resp.stats;
     let per_sec = if s.elapsed_ms > 0 {
         s.transition_count as f64 * 1000.0 / s.elapsed_ms as f64
@@ -180,6 +188,17 @@ fn print_summary(root: &BattleState, resp: &InCombatSolveResponse) {
     };
     println!("结果:     {}", if s.won { "胜利" } else { "未取胜" });
     println!("掉血:     {}", s.hp_lost);
+    println!(
+        "终局:     生命 {}  用药 {}（开战持有 {}）  折算终局生命 {}（每瓶折 {} 点）",
+        fin.final_hp,
+        fin.potions_used,
+        fin.potions_held_at_start,
+        fin.adjusted_final_hp,
+        outcome::POTION_HP_COST
+    );
+    if !fin.replay.ok {
+        println!("!!! 进程内回放未通过: {}", fin.replay.issues.join("; "));
+    }
     println!("展开节点: {}", resp.nodes_expanded);
     println!("转移数:   {}", s.transition_count);
     println!("耗时:     {} ms（{per_sec:.0} 转移/秒）", s.elapsed_ms);

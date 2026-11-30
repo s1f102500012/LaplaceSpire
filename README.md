@@ -57,9 +57,9 @@ target/debug/sts2 solve scenarios/silent-two-enemies.json --nodes 20000
 | `--nodes N` | 120000 | 最多展开节点数 |
 | `--dop N` | 1 | 并行度 |
 | `--time-ms N` | 120000 | 时间预算（毫秒） |
-| `--json` | 关 | 输出 `InCombatSolveResponse` JSON，代替文字摘要 |
+| `--json` | 关 | 输出 `InCombatSolveResponse` JSON（另加顶层 `finalOutcome`，见下面 bench 的终局字段），代替文字摘要 |
 
-文字摘要中，出牌按根状态里的牌柄查牌名；战斗中才生成的牌查不到，显示为 `牌#柄号`。
+求解后在进程内从同一个根状态把动作序列走一遍，摘要里给出终局生命、用药瓶数与折算终局生命。文字摘要中，出牌按根状态里的牌柄查牌名；战斗中才生成的牌查不到，显示为 `牌#柄号`。
 
 ### step：按动作推进状态
 
@@ -89,15 +89,29 @@ target/debug/sts2 bench scenarios --nodes 20000 -o target/bench-a.json
 
 结果 JSON 含搜索参数、每根的记录（`won` `hpLost` `startHp` `startMaxHp` `nodesExpanded` `transitionCount` `elapsedMs` `termination` `score` 和完整 `actions`）与汇总。某一根读取或求解失败不会中断整批，该根记为 `error`，最后退出码为 1。表里的掉血是原始 `hpLost`。
 
+**终局字段**：每根求解后在进程内从同一个根状态（不经过导出/导入，开局带待选项的根也能走通）把动作序列走一遍，记录（与上面的字段平铺在同一层）：
+
+| 字段 | 含义 |
+|---|---|
+| `finalHp` | 打赢时为战斗结束瞬间玩家当前生命；没打赢为 0 |
+| `potionsUsed` | max(`UsePotion` 条数, 开战与终局药水栏净减少数) |
+| `potionsHeldAtStart` | 开战时持有的药水瓶数 |
+| `adjustedFinalHp` | 折算终局生命：打赢 = `finalHp` − 9 × `potionsUsed`；没打赢 = −9 × `potionsHeldAtStart` |
+| `metricWon` | 指标用的胜负（回放结果） |
+| `finalHpSource` | `replay`；回放走不通时为 `lowerBoundFromHpLost`（与 `tools/reference.py` 的退路相同） |
+| `replay` | `ok`、`matchesSearch`（胜负与打赢时的 `hpLost` 与搜索声称一致）、`outcome`、`usePotionActions`、`potionSlotsConsumed`、`hpLost`、`issues` |
+
+口径与 `tools/reference.py` 开头的常量和 `metric()` 完全一致，Rust 侧集中在 `sts2-cli/src/outcome.rs`（`POTION_HP_COST = 9`）。汇总另有 `adjustedFinalHpTotal` 与 `replayIssues`。旧版结果没有这些字段，`compare` 与 `reference.py` 仍能读。
+
 ### compare：两次结果对比
 
 ```bash
 target/debug/sts2 compare target/bench-a.json target/bench-b.json --exact
 ```
 
-按名字配对。默认模式看搜索质量：胜负翻转、掉血净值（cand − base，负数为变好）、改善/退化/不变根数、节点合计变化，并逐根列出有变化的根。`--exact` 用于纯提速改动的验收：每一对的动作序列和展开节点数必须完全相同，否则列出分叉的步数或节点差并以退出码 1 结束；只在一边出现的根也算不通过。
+按名字配对。默认模式看搜索质量：胜负翻转、净差、改善/退化/不变根数、节点合计变化，并逐根列出有变化的根。`--exact` 用于纯提速改动的验收：每一对的动作序列和展开节点数必须完全相同，否则列出分叉的步数或节点差并以退出码 1 结束；只在一边出现的根也算不通过。
 
-**掉血口径**：没打赢的根，上游的 `hpLost` 不统一（有的记全血，有的记 1–2），对比时一律按「损失了开战时的全部当前生命」（`startHp`）计入，输出里注明两边各有几根是这样折算的。
+**质量口径**：两边结果都带终局字段时，按折算终局生命比（胜负按回放结果），净差 = Σ(base 折算 − cand 折算)，**负数为变好**（与旧口径的掉血净值同向），另列两边合计。任一边是旧格式时退回旧的掉血口径并以 `!!!` 提示：没打赢的根，上游的 `hpLost` 不统一（有的记全血，有的记 1–2），一律按「损失了开战时的全部当前生命」（`startHp`）计入，净值 = Σ(cand − base)；这个口径对战斗中回过血的根有漏洞（掉血可大于开战生命，「负→胜」会被记成退化）。
 
 **参数一致性**只看束宽和节点上限，不同时醒目提示，`--exact` 下算不通过；并行度和时间预算不计入（实测 `--dop 1` 与 `--dop 4` 结果逐字相同），时间预算非 0 时另行警告。
 
