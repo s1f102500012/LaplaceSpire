@@ -699,3 +699,65 @@ pub fn transform_to(
     }
     card_cmd::transform_with_upgrade(state, content, original, id, upgrade_levels)
 }
+
+/// Soul.Create(owner, n, combat)：建 n 张灵魂（未入堆）
+pub fn create_cards(state: &mut BattleState, content: &dyn ContentDispatcher, id: CardId, n: i32) -> Result<Cards, KernelError> {
+    let mut out = Cards::new();
+    for _ in 0..n.max(0) {
+        out.push(create_card(state, content, id)?);
+    }
+    Ok(out)
+}
+
+/// ArrowCmd.CreatureIsImpaledByPlayersArrow(creature, player)：有施加者是该玩家的 ImpaledPower 实例
+pub fn impaled_by(state: &BattleState, c: CreatureHandle, player: CreatureHandle) -> bool {
+    state.creature(c).is_some_and(|cr| cr.powers.iter().any(|p| p.id == PowerId::ImpaledPower && p.applier_handle == Some(player)))
+}
+
+/// CardModel.Keywords.Contains(kw)：当前关键词（含外部增删）
+pub fn card_has_keyword(state: &mut BattleState, content: &dyn ContentDispatcher, c: CardHandle, kw: sts2_types::CardKeywords) -> Result<bool, KernelError> {
+    card_pile::card_has_keyword(state, content, c, kw)
+}
+
+/// `OfType<牌类>()`：按牌的模型类筛选
+pub fn card_id_is(state: &BattleState, c: CardHandle, id: CardId) -> bool {
+    state.card(c).is_some_and(|ci| ci.id == id)
+}
+
+fn canonical_energy(state: &BattleState, c: CardHandle) -> i32 {
+    state.card(c).map_or(-1, |ci| {
+        let meta = generated_card_meta(ci.id);
+        if meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) { 0 } else { meta.canonical_energy_cost }
+    })
+}
+
+/// CardEnergyCost.SetThisCombat(cost)：`cost != 0 || Canonical >= 0` 时加一条本场战斗的绝对费用修正
+pub fn energy_set_this_combat(state: &mut BattleState, c: CardHandle, cost: i32) {
+    if cost == 0 && canonical_energy(state, c) < 0 {
+        return;
+    }
+    if let Some(ci) = state.card_mut(c) {
+        ci.temp_cost_override_this_combat = sts2_kernel::OptI16::some_clamped(cost);
+    }
+    if let Some(ext) = state.card_ext_mut(c) {
+        ext.push_local_energy_modifier(LocalEnergyModifier { kind: LocalEnergyModifierKind::SetThisCombat, amount: cost, is_reduce_only: false });
+    }
+}
+
+/// CardEnergyCost.AddThisCombat(amount)：amount != 0 时加一条本场战斗的相对费用修正
+pub fn energy_add_this_combat(state: &mut BattleState, c: CardHandle, amount: i32) {
+    if amount == 0 {
+        return;
+    }
+    if let Some(ext) = state.card_ext_mut(c) {
+        ext.push_local_energy_modifier(LocalEnergyModifier { kind: LocalEnergyModifierKind::AddThisCombat, amount, is_reduce_only: false });
+    }
+}
+
+/// PowerModel.SkipNextDurationTick = v（PowerCmd.Apply 返回的实例）
+pub fn power_set_skip_next_duration_tick(state: &mut BattleState, owner: CreatureHandle, idx: Option<usize>, v: bool) {
+    let Some(idx) = idx else { return };
+    if let Some(p) = state.creature_mut(owner).and_then(|c| c.powers.get_mut(idx)) {
+        p.skip_next_duration_tick = v;
+    }
+}

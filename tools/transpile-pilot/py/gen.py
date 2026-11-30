@@ -46,6 +46,7 @@ class CardGen:
         self.locals = {}  # name -> type
         self.sel_points = []  # (step, binding, kind, continuation stmts list-of-lists)
         self.uses_target = False
+        self.power_targets = {}
         self.used_vars = set()
         self.mut_locals = set()
         self.tmp = 0
@@ -242,7 +243,7 @@ class CardGen:
             return f"({l} {op} {r})", "bool"
         if op in ("==", "!=") and (rt_ == "null" or lt == "null"):
             val, vt = (l, lt) if rt_ == "null" else (r, rt_)
-            if vt in ("ocard",):
+            if vt in ("ocard", "power"):
                 return (f"{val}.is_some()" if op == "!=" else f"{val}.is_none()"), "bool"
             if vt in ("card", "creature"):
                 return ("true" if op == "!=" else "false"), "bool"
@@ -397,6 +398,17 @@ class CardGen:
             fn = e["args"][0]["e"]
             pred = self.lambda_pred(fn, "card", "c")
             return f"{{ let mut n = 0; for c in rt::all_combat_cards(state) {{ if {pred} {{ n += 1; }} }} rt::d(n) }}", "dec"
+        if op == "Contains" and e["src"].get("read") == "Keywords":
+            c, t = self.ex(e["src"]["of"])
+            self.need(t, "card")
+            kw = e["args"][0]["e"]["enum"].split(".")[1]
+            return f"rt::card_has_keyword(state, content, {c}, CardKeywords::{snake(kw).upper()})?", "bool"
+        if op == "OfType" and not e.get("args"):
+            s_, st = self.ex(e["src"])
+            ty = e["targs"][0]
+            if st == "cards" and ty in CARD_IDS:
+                return f"{{ let mut o = rt::Cards::new(); for c in {s_}.clone() {{ if rt::card_id_is(state, c, CardId::{ty}) {{ o.push(c); }} }} o }}", "cards"
+            raise GenUnsup("集合运算", "OfType")
         if op == "Contains" and e["src"].get("read") == "Tags":
             c, t = self.ex(e["src"]["of"])
             tag = e["args"][0]["e"]["enum"].split(".")[1]
@@ -460,6 +472,17 @@ class CardGen:
         if api == "Shiv.CreateInHand" and len(a) == 3:
             n, nt = self.ex(a[1])
             return f"rt::shiv_create_in_hand(state, content, {self.as_i32(n, nt)})?", "cards"
+        if api == "Soul.Create" and len(a) == 3:
+            n, nt = self.ex(a[1])
+            return f"rt::create_cards(state, content, CardId::Soul, {self.as_i32(n, nt)})?", "cards"
+        if api == "MelodyCmd.MelodiesThisTurn":
+            return "rt::d(sts2_kernel::commands::melody::melodies_this_turn(state))", "dec"
+        if api == "ArrowCmd.CreatureIsImpaledByArrow":
+            return f"rt::has_power(state, {self.creature(a[0])}, PowerId::ImpaledPower)", "bool"
+        if api == "ArrowCmd.CreatureIsImpaledByPlayersArrow":
+            return f"rt::impaled_by(state, {self.creature(a[0])}, owner)", "bool"
+        if api == "ArrowCmd.PlayerHasAnyArrows":
+            return "sts2_kernel::commands::arrow::player_has_any_arrows(state)", "bool"
         if api == "Osty.CheckMissingWithAnim":
             return "rt::osty_missing(state)", "bool"
         if api == "Card.ResolveEnergyXValue":
@@ -644,6 +667,15 @@ class CardGen:
             c, t = self.ex(e["recv"])
             self.need(t, "card")
             out.append(f"{p}rt::set_to_free_this_turn(state, {c});")
+            return
+        if api in ("EnergyCost.SetThisCombat", "EnergyCost.AddThisCombat"):
+            if e["recv"].get("read") != "EnergyCost":
+                raise GenUnsup("费用修正的接收者", "")
+            c, t = self.ex(e["recv"]["of"])
+            self.need(t, "card")
+            n, nt = self.ex(a[0])
+            fn = "energy_set_this_combat" if api.endswith("SetThisCombat") else "energy_add_this_combat"
+            out.append(f"{p}rt::{fn}(state, {c}, {self.as_i32(n, nt)});")
             return
         if api == "EnergyCost.AddUntilPlayed":
             c, t = self.ex(e["recv"])
@@ -866,6 +898,8 @@ class CardGen:
             c, t = self.ex(e)
             if t in ("sel", "sel_first"):
                 raise GenUnsup("选牌结果的用法", "")
+            if t == "power" and e.get("api") == "PowerCmd.Apply":
+                self.power_targets[n] = self.creature(self.pos_args(e)[1])
             mut = "mut " if n in self.mut_locals else ""
             out.append(f"{p}let {mut}{n} = {c};")
             self.locals[n] = (t, n)
@@ -882,6 +916,12 @@ class CardGen:
                     out.append(f"{p}{{ let nv = {cur}.checked_add({self.as_dec(rhs, rt_)})?; rt::card_var_set(state, ctx.card, \"{key}\", nv); }}")
                     return
                 raise GenUnsup("改写牌变量的运算", s["op"])
+            if lhs.get("write") == "SkipNextDurationTick" and lhs["of"].get("local") in self.power_targets:
+                n = lhs["of"]["local"]
+                v, vt = self.ex(s["e"])
+                self.need(vt, "bool")
+                out.append(f"{p}rt::power_set_skip_next_duration_tick(state, {self.power_targets[n]}, {n}, {v});")
+                return
             if "own_field" in lhs:
                 # 只有逐张核对过「只供 AfterDowngraded 恢复用」的记账字段才能跳过（OnPlay 的可见行为不依赖它）
                 if (self.card["id"], lhs["own_field"]) in DOWNGRADE_ONLY_FIELDS:
@@ -1131,6 +1171,9 @@ DOWNGRADE_ONLY_FIELDS = {("Rampage", "ExtraDamageFromPlays"), ("TheBall", "Extra
 KERNEL_AFTER_PLAY = {"Bolas", "ThrummingHatchet", "Bounce"}
 
 
+CARD_IDS = set()
+
+
 def rt_card_var(cid, var):
     return CARD_VAR_KEYS.get((cid, var))
 
@@ -1142,7 +1185,7 @@ use sts2_kernel::commands::damage::AttackTargetSpec;
 use sts2_kernel::commands::{autoplay, card as card_cmd, card_pile, creature, gold};
 use sts2_kernel::content_dispatch::{CardPlayContext, CardPlayOutcome};
 use sts2_kernel::{hooks, BattleState, CardHandle, ContentDispatcher, KernelError};
-use sts2_types::{CardId, CardTags, CardPilePosition, CardType, Dec, OrbId, PileType, PowerId, RunRngType, ValueProp, generated_card_meta};
+use sts2_types::{CardId, CardKeywords, CardTags, CardPilePosition, CardType, Dec, OrbId, PileType, PowerId, RunRngType, ValueProp, generated_card_meta};
 use crate::rt;
 """
 
@@ -1150,6 +1193,7 @@ use crate::rt;
 def main():
     cards = json.load(open(sys.argv[1], encoding="utf-8"))
     amap = vocab.load_map(sys.argv[2])
+    CARD_IDS.update(c["id"] for c in cards)
     out_path = sys.argv[3]
     pool = sys.argv[sys.argv.index("--pool") + 1] if "--pool" in sys.argv else "Ironclad"
     pools = None if pool == "all" else set(pool.split(","))
