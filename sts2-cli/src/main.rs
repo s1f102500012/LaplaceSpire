@@ -3,6 +3,7 @@ mod canonical;
 mod compare;
 mod diff_state;
 mod outcome;
+mod policy;
 mod scenario;
 mod step_host;
 
@@ -17,15 +18,17 @@ const USAGE: &str = "\
 用法:
   sts2 info
   sts2 new <scenario.json> [-o <root.json>]
-  sts2 solve <scenario.json|root.json> [--beam N] [--nodes N] [--dop N] [--time-ms N] [--json]
+  sts2 solve <scenario.json|root.json> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--json]
   sts2 step <request.json>
   sts2 step-host <request.json>
-  sts2 bench <路径...> [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
+  sts2 bench <路径...> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
   sts2 compare <base.json> <cand.json> [--exact]
   sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
 
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
+           --policy 是对 SearchPolicy::default() 的部分覆盖（JSON 对象，不认识的键报错），
+           命令行显式给的 --beam/--nodes/--dop/--time-ms 再覆盖文件里的值
   step     请求为 {\"state\": <LiveStateJson>, \"actions\": [...]}，输出响应 JSON
   step-host  同 step，请求可另带 actIndex/mapCol/mapRow 写进静态上下文；响应另带 hostContext 与 derived.costs（各牌实际费用）
   bench    批跑一组场景/根状态；--time-ms 默认 0 = 不限时（sts2 bench --help）
@@ -101,15 +104,16 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
 
 fn cmd_solve(args: &[String]) -> Result<(), String> {
     let mut input = None;
-    let mut policy = SearchPolicy::default();
+    let mut cli = policy::CliOverrides::default();
+    let mut policy_file = None;
     let mut as_json = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if cli.take(a, &mut it)? {
+            continue;
+        }
         match a.as_str() {
-            "--beam" => policy.beam_width = parse_num(a, it.next())?,
-            "--nodes" => policy.max_nodes = parse_num(a, it.next())?,
-            "--dop" => policy.max_degree_of_parallelism = parse_num(a, it.next())?,
-            "--time-ms" => policy.time_budget_ms = parse_num(a, it.next())?,
+            "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "--json" => as_json = true,
             s if s.starts_with('-') => return Err(format!("solve 不认识的参数: {s}")),
             s if input.is_none() => input = Some(s.to_owned()),
@@ -117,6 +121,7 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
         }
     }
     let input = input.ok_or("solve 需要场景或根状态文件路径")?;
+    let (policy, _) = policy::resolve(SearchPolicy::default(), policy_file.as_deref(), &cli)?;
     let state = load_root(&input)?;
     let resp = SearchEngine
         .solve_state(&state, &policy, &Sts2Content)

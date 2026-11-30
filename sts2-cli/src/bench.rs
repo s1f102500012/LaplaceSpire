@@ -9,11 +9,14 @@ use crate::outcome::{self, FinalOutcome};
 
 pub const USAGE: &str = "\
 用法:
-  sts2 bench <路径...> [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
+  sts2 bench <路径...> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
 
   路径可以是目录（取其中所有 *.json，按文件名排序，不递归）或单个文件，可给多个。
   每个文件按 solve 的规则识别为场景或根状态。
 
+  --policy F    策略文件：对基准策略（SearchPolicy::default()，但 timeBudgetMs = 0）的部分覆盖，
+                JSON 对象，对象逐键递归合并、其它值整体替换，不认识的键报错。下面四个参数
+                显式给出时覆盖文件里的值。结果 JSON 记录完整生效策略（policy）与 policyFile
   --beam N      束宽，默认 60
   --nodes N     最多展开节点数，默认 120000
   --dop N       并行度，默认 1（不影响结果）
@@ -96,6 +99,11 @@ pub struct BenchResults {
     pub search: SearchParams,
     pub roots: Vec<RootRecord>,
     pub summary: Summary,
+    /// 完整生效策略（`SearchPolicy` 的 JSON）。旧版 bench 结果没有。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_file: Option<String>,
 }
 
 impl Summary {
@@ -139,23 +147,25 @@ impl Summary {
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut inputs = Vec::new();
     let mut output = None;
-    let mut policy = SearchPolicy { time_budget_ms: 0, ..SearchPolicy::default() };
+    let mut cli = crate::policy::CliOverrides::default();
+    let mut policy_file = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if cli.take(a, &mut it)? {
+            continue;
+        }
         match a.as_str() {
             "-h" | "--help" => {
                 print!("{USAGE}");
                 return Ok(());
             }
-            "--beam" => policy.beam_width = crate::parse_num(a, it.next())?,
-            "--nodes" => policy.max_nodes = crate::parse_num(a, it.next())?,
-            "--dop" => policy.max_degree_of_parallelism = crate::parse_num(a, it.next())?,
-            "--time-ms" => policy.time_budget_ms = crate::parse_num(a, it.next())?,
+            "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "-o" | "--output" => output = Some(it.next().ok_or("-o 后面缺少文件路径")?.clone()),
             s if s.starts_with('-') => return Err(format!("bench 不认识的参数: {s}\n\n{USAGE}")),
             s => inputs.push(s.to_owned()),
         }
     }
+    let (policy, policy_value) = crate::policy::resolve(bench_base_policy(), policy_file.as_deref(), &cli)?;
     if inputs.is_empty() {
         return Err(format!("bench 需要至少一个路径\n\n{USAGE}"));
     }
@@ -172,6 +182,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         dop: policy.max_degree_of_parallelism,
         time_budget_ms: policy.time_budget_ms,
     };
+    if let Some(f) = &policy_file {
+        let diffs = crate::policy::result_diffs(&serde_json::to_value(bench_base_policy()).unwrap_or_default(), &policy_value);
+        println!("策略文件 {f}（相对默认策略: {}）", if diffs.is_empty() { "无变化".to_owned() } else { diffs.join("；") });
+    }
     println!(
         "束宽 {}  节点上限 {}  并行度 {}  时间预算 {}",
         params.beam_width,
@@ -240,7 +254,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let errors = summary.errors;
-    let results = BenchResults { format_version: FORMAT_VERSION, search: params, roots: records, summary };
+    let results = BenchResults {
+        format_version: FORMAT_VERSION,
+        search: params,
+        roots: records,
+        summary,
+        policy: Some(policy_value),
+        policy_file,
+    };
     if let Some(path) = output {
         let text = serde_json::to_string_pretty(&results).map_err(|e| format!("序列化失败: {e}"))?;
         std::fs::write(&path, text + "\n").map_err(|e| format!("写入 {path}: {e}"))?;
@@ -250,6 +271,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("{errors} 根读取或求解失败"));
     }
     Ok(())
+}
+
+/// bench 的基准策略：默认值，但不限时。
+pub fn bench_base_policy() -> SearchPolicy {
+    SearchPolicy { time_budget_ms: 0, ..SearchPolicy::default() }
 }
 
 fn solve_one(path: &str, policy: &SearchPolicy) -> Result<RootOutcome, String> {

@@ -17,7 +17,8 @@ pub const USAGE: &str = "\
   旧口径（任一边是没有终局字段的旧格式结果时自动退回，并醒目提示）：可比掉血，没打赢的根按损失
     开战时全部当前生命计（上游对死亡根的 hpLost 不统一）；净值 = Σ(cand − base)，负数为变好。
     缺陷：战斗中回过血的根掉血可能大于开战生命，「负→胜」会被算成退化。
-  参数一致性只看束宽和节点上限；并行度、时间预算不计入（时间预算非 0 时另行警告）。
+  参数一致性看完整生效策略（结果里的 policy；旧格式按默认策略 + 束宽/节点上限推定）：
+  束宽、节点上限和其它策略键不同都算；并行度、时间预算不计入（时间预算非 0 时另行警告）。
 ";
 
 pub struct Pairing<'a> {
@@ -84,6 +85,31 @@ pub fn result_param_diffs(b: &SearchParams, c: &SearchParams) -> Vec<String> {
         d.push(format!("节点上限 {} → {}", b.max_nodes, c.max_nodes));
     }
     d
+}
+
+/// 结果文件的完整生效策略；旧格式没有记录时按 bench 的基准策略 + 束宽/节点上限/并行度/时间预算推定
+/// （第二项为 true）。
+pub fn effective_policy(r: &BenchResults) -> (serde_json::Value, bool) {
+    if let Some(p) = &r.policy {
+        return (p.clone(), false);
+    }
+    let p = sts2_search::SearchPolicy {
+        beam_width: r.search.beam_width,
+        max_nodes: r.search.max_nodes,
+        max_degree_of_parallelism: r.search.dop,
+        time_budget_ms: r.search.time_budget_ms,
+        ..crate::bench::bench_base_policy()
+    };
+    (serde_json::to_value(p).unwrap_or_default(), true)
+}
+
+/// 束宽、节点上限之外影响结果的策略差异（并行度、时间预算不计入）。
+pub fn policy_only_diffs(b: &serde_json::Value, c: &serde_json::Value) -> Vec<String> {
+    crate::policy::result_diffs(b, c)
+        .into_iter()
+        .filter(|d| !d.starts_with("beamWidth:") && !d.starts_with("maxNodes:"))
+        .map(|d| format!("策略 {d}"))
+        .collect()
 }
 
 /// 不计入一致性判定的参数差异（并行度、时间预算）。
@@ -249,7 +275,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     println!("base: {base_path}");
     println!("cand: {cand_path}");
-    let param_diffs = result_param_diffs(&base.search, &cand.search);
+    let mut param_diffs = result_param_diffs(&base.search, &cand.search);
+    let (bp, b_inferred) = effective_policy(&base);
+    let (cp, c_inferred) = effective_policy(&cand);
+    for (side, inferred) in [("base", b_inferred), ("cand", c_inferred)] {
+        if inferred {
+            println!("提示: {side} 没有记录完整策略（旧格式），按当前程序的默认策略 + 束宽/节点上限推定");
+        }
+    }
+    param_diffs.extend(policy_only_diffs(&bp, &cp));
     for d in &param_diffs {
         println!("!!! 搜索参数不同: {d}");
     }
@@ -568,6 +602,31 @@ mod tests {
         assert_eq!(ignored_param_diffs(&b, &c).len(), 2);
         let w = SearchParams { beam_width: 30, ..b.clone() };
         assert_eq!(result_param_diffs(&b, &w), ["束宽 60 → 30"]);
+    }
+
+    #[test]
+    fn full_policy_counts_for_param_consistency() {
+        let search = SearchParams { beam_width: 90, max_nodes: 2_000_000, dop: 4, time_budget_ms: 0 };
+        let old = BenchResults {
+            format_version: 1,
+            search: search.clone(),
+            roots: vec![],
+            summary: Default::default(),
+            policy: None,
+            policy_file: None,
+        };
+        let (op, inferred) = effective_policy(&old);
+        assert!(inferred);
+        assert_eq!(op["beamWidth"], 90);
+        let mut newer = old.clone();
+        let mut p = op.clone();
+        p["maxDegreeOfParallelism"] = json!(1);
+        newer.policy = Some(p.clone());
+        let (np, inferred) = effective_policy(&newer);
+        assert!(!inferred);
+        assert!(policy_only_diffs(&op, &np).is_empty());
+        p["useBeamWidthPortfolio"] = json!(true);
+        assert_eq!(policy_only_diffs(&op, &p), ["策略 useBeamWidthPortfolio: false → true"]);
     }
 
     #[test]
