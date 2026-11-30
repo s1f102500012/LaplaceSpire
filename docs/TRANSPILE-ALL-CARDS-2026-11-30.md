@@ -115,7 +115,7 @@
 - **Rust 位置**：`sts2-content/src/cards/silent.rs` 219–248 行（辅助）与约 425 行（`CardId::BulletTime` 臂）；同样条件的副本在 `ironclad.rs:394`、`defect.rs:218`、`fool.rs:257`、`colorless_special.rs:3598`、`relics/batch_a_m.rs:605`、`potions/mod.rs:385`
 - **Rust 值**：BulletTime 对手里每张牌都调辅助；辅助只在「不是 X 费」时写能量覆盖字段并加 `SetThisTurnOrUntilPlayed(0)`，星费覆盖则除 X 星费外一律写 0
 - **原版值**：`BulletTime.OnPlay` 跳过 `EnergyCost.CostsX` 的牌；`CardModel.SetToFreeThisTurn` = `EnergyCost.SetThisTurnOrUntilPlayed(0)` + `SetStarCostThisTurn(0)`，前者只在 `cost != 0 || Canonical >= 0` 时加修正（`Canonical = CostsX ? 0 : 规范费用`）——X 费牌照加，**规范费用为 −1 的不能打出的牌不加**；后者无条件
-- **影响判断**：大概率无影响。BulletTime 下差异落在 ① X 费牌多了 0 星费覆盖（本版本没有带星费的 X 费牌，已核对）；② 不能打出的牌（如 Injury）多了 0 能量覆盖与修正（能否打出由 Unplayable 关键词决定，读码确认）。其它副本在「X 费牌」上与原版相反（原版加修正、内核不加），会不会影响 X 值结算没核对——不确定
+- **影响判断**：大概率无影响。BulletTime 下差异落在 ① X 费牌多了 0 星费覆盖（本版本没有带星费的 X 费牌，已核对）；② 不能打出的牌（如 Injury）多了 0 能量覆盖与修正（能否打出由 Unplayable 关键词决定，读码确认）。其它副本在「X 费牌」上与原版相反（原版加修正、内核不加），但原版 `CardEnergyCost.GetWithModifiers` 对 X 费牌直接返回基础值、不看本地修正（`GetResolved` 返回捕获的 X 值），所以不影响费用结算（读码）
 - **复现**：BulletTime，静默猎手局面，种子 0、未升级：手里有 Injury。原版 Injury 不加修正；手写内核 `temporaryCostOverrideThisTurnOrUntilPlayed = 0`、`localEnergyModifiers` 多 1 条。种子 1：手里 Skewer（X 费），手写内核 `temporaryStarCostOverrideThisTurn = 0`，原版不动
 - **来源**：转译审计扩大，2026-11-30；小样的适配层原先照抄了这个辅助，两边同错，按游戏源码重写适配层后才显出
 
@@ -174,7 +174,7 @@
 - **没测到的机制**：多人与 AnyAlly 牌；本回合已打过的牌只覆盖到「随机先打 0–2 张手牌」（打出后停在选择上的牌被退回，不会出现在历史里）；附魔、苦痛、恐惧 / Blitz 模式；敌人特殊能力只有易伤、虚弱、力量、人工制品、中毒、灾厄、被钉住；遗物仍是 26 种；手牌满 10 张时的溢出只靠随机碰到。
 - **选牌方案**：每个用例只选一个下标（不足最少张数时补成前几个）；多选牌的组合没覆盖。
 - **药水没做变异测试**；OnTurnEndInHand 只做了一处手动变异。
-- **最不确定的判断**：第 2 条在「X 费牌」上的影响——原版给 X 费牌加 0 费修正、内核各副本不加，这个修正会不会改变 X 值结算，没有读完 `CardEnergyCost` 的 X 费结算路径。
+- **最不确定的判断**：第 3 条 Stoke 那一半的生成计数——取决于内核 `is_in_progress = false` 对应原版的「已结束」还是「正在结束」；以及适配层把内核 `is_in_progress` 当作原版 `IsInProgress` 这一对应本身（`rt::add_generated` 依赖它）。
 
 ## 复现
 
