@@ -1926,6 +1926,10 @@ pub struct RootEvalBaseline {
     pub minimum_required_potion_uses: usize,
     pub has_eligible_usable_potion: bool,
     pub can_stop_at_hp_target: bool,
+    /// 战斗中不可能回血：回血闭包证明成立（`ClosureCertificate::healing_certified`），且没有回血或
+    /// 未知生成来源（`has_any_heal_or_unknown_generation`）。「达到可接受掉血就停」用它判断零受伤是否
+    /// 已经是生命上的最好（见 [`Self::hp_target_heal_ok`]）。
+    pub in_combat_heal_impossible: bool,
     pub paid_optional_potion_count: usize,
     pub min_paid_potion_cost: i32,
     pub has_paid_heal_or_growth_potion: bool,
@@ -1985,6 +1989,7 @@ impl Default for RootEvalBaseline {
             minimum_required_potion_uses: 0,
             has_eligible_usable_potion: false,
             can_stop_at_hp_target: false,
+            in_combat_heal_impossible: false,
             paid_optional_potion_count: 0,
             min_paid_potion_cost: 0,
             has_paid_heal_or_growth_potion: false,
@@ -2283,6 +2288,8 @@ impl RootEvalBaseline {
         }
         let has_any_heal_or_unknown_generation =
             detect_any_heal_or_unknown_generation(state, content);
+        let in_combat_heal_impossible = !has_any_heal_or_unknown_generation
+            && crate::pruning::ClosureCertificate::certify(state, content).healing_certified;
         let active_relic_targets = RelicCounterPolicy::capture_targets(
             state,
             policy.relic_strategy_enabled,
@@ -2405,6 +2412,7 @@ impl RootEvalBaseline {
             minimum_required_potion_uses: policy.minimum_required_potion_uses(),
             has_eligible_usable_potion,
             can_stop_at_hp_target,
+            in_combat_heal_impossible,
             paid_optional_potion_count,
             min_paid_potion_cost,
             has_paid_heal_or_growth_potion,
@@ -2431,6 +2439,20 @@ impl RootEvalBaseline {
         self.can_stop_at_hp_target
             && (!self.effective_has_growth_targets
                 || self.growth_opportunity_targets.is_satisfied_by(rewards))
+    }
+
+    /// 「达到可接受掉血就停」的回血检查：终局生命为 `player_hp`、终局最大生命为 `player_max_hp` 的胜利，
+    /// 能否认为生命项已无法再改进——战斗中不可能回血，或已经满血；并且最大生命没有比开战时少。
+    /// 否则「零受伤」不等于终局生命最好（还能回血、或另一条路线不扣最大生命），不能据此停搜。
+    #[inline]
+    pub fn hp_target_heal_ok(&self, player_hp: i32, player_max_hp: i32) -> bool {
+        let max_hp = if player_max_hp > 0 {
+            player_max_hp
+        } else {
+            self.initial_player_max_hp
+        };
+        max_hp >= self.initial_player_max_hp
+            && (self.in_combat_heal_impossible || player_hp >= max_hp)
     }
 
     #[inline]
@@ -5024,5 +5046,28 @@ mod tests {
             selected.is_none(),
             "must not fall back to best_any when a forced potion constraint is unsatisfied"
         );
+    }
+}
+
+#[cfg(test)]
+mod hp_target_heal_ok_tests {
+    use super::RootEvalBaseline;
+
+    #[test]
+    fn zero_loss_only_counts_as_best_when_no_heal_left() {
+        let mut root = RootEvalBaseline::default();
+        root.initial_player_max_hp = 80;
+        // 可能回血：没满血不能停，满血可以停
+        root.in_combat_heal_impossible = false;
+        assert!(!root.hp_target_heal_ok(60, 80));
+        assert!(root.hp_target_heal_ok(80, 80));
+        // 不可能回血：没满血也可以停
+        root.in_combat_heal_impossible = true;
+        assert!(root.hp_target_heal_ok(60, 80));
+        // 最大生命比开战时少：不能停
+        assert!(!root.hp_target_heal_ok(60, 75));
+        assert!(!root.hp_target_heal_ok(75, 75));
+        // 最大生命未知（0）按开战值
+        assert!(root.hp_target_heal_ok(60, 0));
     }
 }

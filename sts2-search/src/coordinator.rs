@@ -8487,6 +8487,7 @@ fn has_reached_acceptable_battle_hp_loss_raw(
         && root.prior_battle_hp_lost
             + ((f.cumulative_hp_lost as i32) - root.initial_cumulative_hp_lost).max(0)
             <= policy.acceptable_battle_hp_loss
+        && root.hp_target_heal_ok(f.player_hp as i32, f.player_max_hp as i32)
 }
 
 fn has_reached_acceptable_battle_hp_loss_node(
@@ -8529,6 +8530,7 @@ fn has_reached_acceptable_battle_hp_loss(
         && root.prior_battle_hp_lost
             + (out.hp_lost - root.initial_cumulative_hp_lost).max(0)
             <= policy.acceptable_battle_hp_loss
+        && root.hp_target_heal_ok(out.player_hp, out.end_player_max_hp)
 }
 
 fn can_finish_target_portfolio(
