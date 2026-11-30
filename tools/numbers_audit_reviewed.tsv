@@ -1,0 +1,108 @@
+# Human verdicts for flags printed by tools/audit_numbers.py (tab separated).
+# category	entity	value-or-field	verdict	note
+# verdict: 真实不一致 / 等价写法 / 脚本误报 / 无法判断. Reviewed 2026-11-30 against v0.114.0.
+cards-meta	MadScience	type	等价写法	game Type is the TinkerTimeType property (chosen at runtime); Rust meta None = dynamic
+cards-meta	MadScience	target	等价写法	game TargetType property returns Self or AnyEnemy by TinkerTimeType
+cards	MadScience	4	脚本误报	enum index of MadScienceRider in a private-field decoder
+cards	MadScience	5	脚本误报	enum index of MadScienceRider
+cards	MadScience	7	脚本误报	enum index of MadScienceRider
+cards	MadScience	9	脚本误报	enum index of MadScienceRider
+cards	DingyDagger	2	等价写法	closed form 7+3L+L(L+1)/2 of OnUpgrade UpgradeValueBy(3+CurrentUpgradeLevel), level incremented before OnUpgrade
+cards	TheShot	3	等价写法	on_upgrade bumps private field TheShot._extraDamage that 0.114 TheShot never has and Rust never reads; dead code
+cards-rev	Cacophony	33	等价写法	card CardsVar mirrors CacophonyPower CardsVar(33); Rust power arm uses 33
+cards-rev	DanseMacabre	2	等价写法	EnergyVar mirrors DanseMacabrePower threshold; Rust power arm resolved_cost >= 2
+cards-rev	DeathsDoor	2	等价写法	game blockGains = 1 + RepeatVar(2); Rust gains = 3
+cards-rev	PaleBlueDot	5	等价写法	CardPlay var mirrors PaleBlueDotPower threshold 5; Rust power arm >= 5
+cards-rev	ShadowStep	3	等价写法	CardsVar(3) not read by ShadowStep.OnPlay (display only)
+monsters	DecimillipedeSegmentBack	16	等价写法	safety cap on the HP-dedup loop; game loop is uncapped, <=3 segments never need 16 steps
+monsters	DecimillipedeSegmentFront	16	等价写法	same as Back
+monsters	DecimillipedeSegmentMiddle	16	等价写法	same as Back
+monsters	ThievingHopper	2	等价写法	priority rank = index in the game's ordered predicate list
+monsters	ThievingHopper	3	等价写法	priority rank = index in the game's ordered predicate list
+monsters-rev	Noisebot	2	等价写法	const _noiseStatusCount unused; NoiseMove creates 2 Dazed, Rust makes 2 calls of 1
+monsters-rev	TestSubject	8	脚本误报	const _baseTestSubjectNum unused in game class
+monsters-rev	WaterfallGiant	2	脚本误报	music/ambience flags (_endAmbienceFlag, _maxIntensityBgmFlag)
+monsters-rev	WaterfallGiant	6	脚本误报	const _maxPressureBuildup unused in game class
+potions-rev	BeetleJuice	30	等价写法	display of ShrinkPower 30%; Rust ShrinkPower uses 0.7 multiplier, BeetleJuice applies 4 (RepeatVar)
+potions-rev	FoulPotion	100	等价写法	GoldVar only used outside combat (merchant room); kernel is combat-only
+relics	BrilliantScarf	5	等价写法	game Status/trigger uses CardsVar(6): cardsPlayed == 6-1
+relics	FurCoat	2	脚本误报	chunks_exact(2) over (col,row) coordinate pairs
+relics	RainbowRing	4	脚本误报	count of private fields kept by the Rust port
+relics	ToyBox	15	等价写法	game IsUsedUp = Combats(3) * Relics(5)
+relics-rev	BigMushroom	20	等价写法	MaxHpVar used in AfterObtained only (out of combat)
+relics-rev	BrilliantScarf	6	等价写法	see relics/BrilliantScarf/5
+relics-rev	FurCoat	8	等价写法	Combats var used when marking map nodes (out of combat)
+relics-rev	RedSkull	50	等价写法	game CurrentHp > MaxHp*50/100; Rust current_hp*2 > max_hp
+relics-rev	TheBoot	4	等价写法	DamageThreshold is display only; logic uses DamageMinimum 5
+relics-rev	ToyBox	5	等价写法	see relics/ToyBox/15
+powers	ExplosivePower	3	等价写法	WaterfallGiantDominion.GetExplosiveAmount (Dread), value lives in the dominion class
+powers	ExplosivePower	4	等价写法	WaterfallGiantDominion.GetExplosiveAmount
+powers	ExplosivePower	5	等价写法	WaterfallGiantDominion.GetExplosiveAmount
+powers	ExplosivePower	7	等价写法	WaterfallGiantDominion.GetExplosiveAmount
+powers	SlipperyPower	2	等价写法	VantomDominion.AfterRoomEntered elite amount
+powers	RollingBoulderPower	999999999	脚本误报	amount clamp bound
+powers	ShowOffPower	5	等价写法	ShowOff card const _baseAim = 5
+powers-rev	TankPower	0.5	等价写法	DamageDecrease is display; GuardedPower applies 0.5 and Rust Guarded arm uses 0.5
+cards-norust	Amnesia	-	等价写法	status card; AmnesiaPower amount 1 applied in dread_blitz.rs (Dec::ONE), CardsVar/EnergyVar mirror AmnesiaPower
+cards-norust	BladeSymphony	-	等价写法	MultiplayerOnly card, Rust on_play is a no-op; cannot occur in the single-player kernel
+cards-norust	GeneticAlgorithm	-	等价写法	values in helpers read_ga_current_block (1) / read_ga_increase (3 + upgrade level), matching BlockVar(1) / IntVar Increase 3, +1 on upgrade
+cards-norust	SpoilsMap	-	等价写法	GoldVar 600, out of combat
+cards-norust	Tank	-	等价写法	card applies TankPower 1; 1.5 / 0.5 live in TankPower / GuardedPower arms
+powers-norust	WitheringPresencePower	-	等价写法	game threshold CardsLeft 6 (reset to 6); Rust threshold p.amount, Aeonglass applies 6 (act3_shared.rs); same while one instance per target
+relics-norust	AlchemicalCoffer	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	AmethystAubergine	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Astrolabe	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	BeautifulBracelet	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	CallingBell	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Cauldron	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Claws	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	CursedPearl	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	DistinguishedCape	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	EmptyCage	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	FakeLeesWaffle	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	FakeMango	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	FragrantMushroom	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	FresnelLens	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	GnarledHammer	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	GoldenPearl	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	HeftyTablet	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Kaleidoscope	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Kifuda	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	LargeCapsule	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	LavaRock	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	LeafyPoultice	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	LeesWaffle	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	LoomingFruit	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Mango	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	MembershipCard	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	NeowsBones	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	NutritiousOyster	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	OldCoin	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Orrery	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	PaelsClaw	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	PaelsTooth	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	PaelsWing	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Pear	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	PhialHolster	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Planisphere	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	PotionBelt	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	PrecariousShears	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	PreservedFog	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	PunchDagger	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	RegalPillow	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	SandCastle	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	SeaGlass	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	SereTalon	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	SignetRing	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	SilverCrucible	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	StoneHumidifier	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Strawberry	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	TheCourier	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	TriBoomerang	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	WarPaint	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	Whetstone	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	WingedBoots	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	WongosMysteryTicket	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	YummyCookie	-	等价写法	game values only used by out-of-combat hooks (AfterObtained / rewards / merchant / rest site / map)
+relics-norust	BiiigHug	-	等价写法	CardsVar(4) is the AfterObtained removal count; combat hook AfterShuffle adds 1 Soot, implemented
+relics-norust	PumpkinCandle	-	等价写法	CombatCount 5 is out-of-combat bookkeeping; combat effect EnergyVar(1) is trivial-valued and implemented in batch_n_z.rs
