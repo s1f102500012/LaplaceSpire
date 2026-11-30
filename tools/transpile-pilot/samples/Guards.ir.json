@@ -1,0 +1,134 @@
+{
+ "id": "Guards",
+ "pool": "Regent",
+ "meta": {
+  "cost": 2,
+  "type": "Skill",
+  "rarity": "Rare",
+  "target": "Self",
+  "keywords": [
+   "Exhaust"
+  ],
+  "tags": []
+ },
+ "vars": [],
+ "upgrade": [],
+ "on_play": [
+  {
+   "s": "let",
+   "n": "list",
+   "e": {
+    "linq": "ToList",
+    "src": {
+     "api": "CardSelectCmd.FromHand",
+     "args": [
+      {
+       "name": "prefs",
+       "e": {
+        "prefs": true,
+        "count": {
+         "num": "0"
+        },
+        "max": {
+         "num": "999999999"
+        }
+       }
+      },
+      {
+       "name": "context",
+       "e": {
+        "ctx": "choice"
+       }
+      },
+      {
+       "name": "player",
+       "e": {
+        "ctx": "player"
+       }
+      },
+      {
+       "name": "filter",
+       "e": {
+        "null": true
+       }
+      },
+      {
+       "name": "source",
+       "e": {
+        "ctx": "self"
+       }
+      }
+     ]
+    }
+   }
+  },
+  {
+   "s": "foreach",
+   "v": "item",
+   "coll": {
+    "local": "list"
+   },
+   "body": [
+    {
+     "s": "let",
+     "n": "cardModel",
+     "e": {
+      "api": "Combat.CreateCard",
+      "recv": {
+       "ctx": "combat"
+      },
+      "args": [
+       {
+        "e": {
+         "ctx": "player"
+        }
+       }
+      ],
+      "targs": [
+       "MinionSacrifice"
+      ]
+     }
+    },
+    {
+     "s": "if",
+     "c": {
+      "upgraded": true
+     },
+     "then": [
+      {
+       "s": "do",
+       "e": {
+        "api": "CardCmd.Upgrade",
+        "args": [
+         {
+          "e": {
+           "local": "cardModel"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "s": "do",
+     "e": {
+      "api": "CardCmd.Transform",
+      "args": [
+       {
+        "e": {
+         "local": "item"
+        }
+       },
+       {
+        "e": {
+         "local": "cardModel"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -7,7 +7,11 @@
 use serde_json::Value;
 use sts2_search::SearchPolicy;
 
-/// 不影响结果、比较「参数是否相同」时不计入的策略键。
+/// 值是「ID → 数」映射的策略键：整个映射整体替换（基准里是空映射，逐键合并会把每个 ID 当成未知键）。
+/// ID 拼错由反序列化报错。
+pub const MAP_KEYS: &[&str] = &["potionHpThresholdOverrides"];
+
+/// 比较「参数是否相同」时不计入的策略键（并行度大于 1 时结果不保证可复现，见 compare 的 --exact 提示）。
 pub const RESULT_NEUTRAL_KEYS: &[&str] = &["maxDegreeOfParallelism", "timeBudgetMs"];
 
 /// 命令行上显式给出的覆盖；在策略文件之后生效。
@@ -49,8 +53,13 @@ impl CliOverrides {
 }
 
 /// 把 `over` 合并进 `base`：对象逐键递归，键必须在 `base` 里存在；其它值整体替换。
+/// 顶层的 [`MAP_KEYS`] 是映射，整体替换。
 pub fn merge(base: &mut Value, over: &Value, path: &str) -> Result<(), String> {
     match (base, over) {
+        (b, o) if path.strip_prefix("policy.").is_some_and(|k| MAP_KEYS.contains(&k)) => {
+            *b = o.clone();
+            Ok(())
+        }
         (Value::Object(b), Value::Object(o)) => {
             for (k, v) in o {
                 let sub = format!("{path}.{k}");
@@ -179,6 +188,18 @@ mod tests {
         let e = apply_overrides(bench_base(), &json!({"accelerations": {"nope": 1}})).unwrap_err();
         assert!(e.contains("policy.accelerations.nope"), "{e}");
         assert!(apply_overrides(bench_base(), &json!([1])).is_err());
+    }
+
+    /// 药水阈值覆盖是「药水 ID → 价格」映射：整体替换，ID 拼错报错。
+    #[test]
+    fn potion_threshold_overrides_map_replaces_whole() {
+        use sts2_types::PotionId;
+        let p = apply_overrides(bench_base(), &json!({"potionHpThresholdOverrides": {"SwiftPotion": 5, "BlockPotion": 0}}))
+            .unwrap();
+        assert_eq!(p.potion_hp_threshold_overrides.get(&PotionId::SwiftPotion), Some(&5));
+        assert_eq!(p.potion_hp_threshold_overrides.get(&PotionId::BlockPotion), Some(&0));
+        assert_eq!(p.potion_hp_threshold_overrides.len(), 2);
+        assert!(apply_overrides(bench_base(), &json!({"potionHpThresholdOverrides": {"NoSuchPotion": 5}})).is_err());
     }
 
     #[test]

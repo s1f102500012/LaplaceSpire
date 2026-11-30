@@ -1,0 +1,103 @@
+{
+ "id": "FirePotion",
+ "vars": [
+  {
+   "name": "Damage",
+   "kind": "DamageVar",
+   "base": "20",
+   "props": "Unpowered"
+  }
+ ],
+ "upgrade": [],
+ "pool": "Potion",
+ "on_play": [
+  {
+   "s": "do",
+   "e": {
+    "api": "PotionModel.AssertValidForTargetedPotion",
+    "args": [
+     {
+      "e": {
+       "param": "target"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "s": "let",
+   "n": "damage",
+   "e": {
+    "varref": "Damage"
+   }
+  },
+  {
+   "s": "do",
+   "e": {
+    "api": "CreatureCmd.Damage",
+    "args": [
+     {
+      "e": {
+       "ctx": "choice"
+      }
+     },
+     {
+      "e": {
+       "param": "target"
+      }
+     },
+     {
+      "e": {
+       "read": "BaseValue",
+       "of": {
+        "local": "damage"
+       },
+       "on": "Var"
+      }
+     },
+     {
+      "e": {
+       "read": "Props",
+       "of": {
+        "local": "damage"
+       },
+       "on": "Var"
+      }
+     },
+     {
+      "e": {
+       "read": "Creature",
+       "of": {
+        "read": "Owner",
+        "of": {
+         "ctx": "self"
+        },
+        "on": "Potion"
+       },
+       "on": "?"
+      }
+     },
+     {
+      "e": {
+       "null": true
+      }
+     },
+     {
+      "e": {
+       "null": true
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "vocab": [
+  "api:CreatureCmd.Damage",
+  "api:PotionModel.AssertValidForTargetedPotion",
+  "read:?.Creature",
+  "read:Potion.Owner",
+  "read:Var.BaseValue",
+  "read:Var.Props"
+ ],
+ "issues": []
+}

@@ -87,18 +87,34 @@ def v2_fields(m):
             "adjustedFinalHpV2Literal": round(m["literalCenti"] / 100, 2)}
 
 
-def cli_v2(sts2, scen_path, actions, tmp_dir):
-    """用 sts2 evaluate 在进程内回放 actions，取 v2 字段（旧格式结果 / 旧参照表补算用）。"""
+def sidecar_policy(scen_path):
+    """根文件旁的 <名字>.policy.json（tools/batch_bench.py prepare-host 从宿主请求写的
+    isNonFinalAct3Boss 等），存在时 evaluate 也要带上，v2 才与批跑一致。"""
+    p = scen_path[:-5] + ".policy.json"
+    return p if os.path.exists(p) else None
+
+
+def cli_evaluate(sts2, scen_path, actions, tmp_dir):
+    """sts2 evaluate 在进程内回放 actions，返回它的完整 JSON（终局字段 + metricV2）。"""
     fd, path = tempfile.mkstemp(prefix="eval-", suffix=".json", dir=tmp_dir)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(actions, f)
-        p = subprocess.run([sts2, "evaluate", scen_path, "--actions", path], capture_output=True, text=True)
+        cmd = [sts2, "evaluate", scen_path, "--actions", path]
+        pol = sidecar_policy(scen_path)
+        if pol:
+            cmd += ["--policy", pol]
+        p = subprocess.run(cmd, capture_output=True, text=True)
     finally:
         os.unlink(path)
     if p.returncode != 0:
         raise RuntimeError(f"sts2 evaluate {scen_path} 失败: {p.stderr.strip()}")
-    return v2_fields(json.loads(p.stdout)["metricV2"])
+    return json.loads(p.stdout)
+
+
+def cli_v2(sts2, scen_path, actions, tmp_dir):
+    """用 sts2 evaluate 在进程内回放 actions，取 v2 字段（旧格式结果 / 旧参照表补算用）。"""
+    return v2_fields(cli_evaluate(sts2, scen_path, actions, tmp_dir)["metricV2"])
 
 
 def ensure_v2(sts2, entry, scen_path, tmp_dir):
@@ -248,7 +264,7 @@ def evaluate_inprocess(rec):
     won = bool(rec["metricWon"])
     final_hp, adj = metric(won, rec["finalHp"], rec["potionsUsed"], rec["potionsHeldAtStart"])
     if (final_hp, adj) != (rec["finalHp"], rec["adjustedFinalHp"]):
-        raise ValueError(f"{rec['name']}: 结果里的终局字段与 reference.py 的口径不一致："
+        raise ValueError(f"{rec.get('name')}: 结果里的终局字段与 reference.py 的口径不一致："
                          f"记录 ({rec['finalHp']}, {rec['adjustedFinalHp']})，重算 ({final_hp}, {adj})")
     rp = rec.get("replay") or {}
     replay = {"ok": bool(rp.get("ok")), "issues": list(rp.get("issues") or []), "outcome": rp.get("outcome"),
@@ -265,10 +281,10 @@ def evaluate_inprocess(rec):
         "finalHp": final_hp,
         "potionsUsed": rec["potionsUsed"],
         "adjustedFinalHp": adj,
-        "nodesExpanded": rec["nodesExpanded"],
-        "termination": rec["termination"],
-        "searchWon": rec["won"],
-        "hpLost": rec["hpLost"],
+        "nodesExpanded": rec.get("nodesExpanded"),
+        "termination": rec.get("termination"),
+        "searchWon": rec.get("won"),
+        "hpLost": rec.get("hpLost"),
         "finalHpSource": "inProcessReplay" if src == "replay" else src,
         "replay": replay,
     }
@@ -512,7 +528,10 @@ def cmd_regret(a):
             "won": e["won"], "refWon": b["won"],
             "adjustedFinalHp": value(e), "refAdjustedFinalHp": value(b),
             "finalHp": e["finalHp"], "potionsUsed": e["potionsUsed"],
-            "refFinalHp": b["finalHp"], "refPotionsUsed": b["potionsUsed"], "refBeam": b["beam"],
+            "refFinalHp": b["finalHp"], "refPotionsUsed": b["potionsUsed"], "refBeam": b.get("sourceLabel", b.get("beam")),
+            # 把遗憾拆开看：血的差距（参照终局生命 − 本次，原始生命、不折算）与药的差距（本次多用的瓶数）
+            "finalHpGap": b["finalHp"] - e["finalHp"],
+            "extraPotions": e["potionsUsed"] - b["potionsUsed"],
             "nodesExpanded": e["nodesExpanded"],
             "beatsReference": rank_key({**e, "beam": 0})[:3] < rank_key({**b, "beam": 0})[:3],
             "replayVerified": e["replay"]["ok"],
@@ -532,6 +551,10 @@ def cmd_regret(a):
     print(f"胜 {won} / 参照胜 {rwon}；参照胜而本次负 {sum(r['refWon'] and not r['won'] for r in rows)} 根，"
           f"本次胜而参照负 {sum(r['won'] and not r['refWon'] for r in rows)} 根")
     print(f"零遗憾 {sum(r['regret'] == 0 for r in rows)} 根，节点合计 {sum(r['nodesExpanded'] for r in rows)}")
+    pos = [r for r in rows if r["regret"] > 0]
+    print(f"有遗憾的 {len(pos)} 根：原始终局生命差合计 {sum(r['finalHpGap'] for r in pos)}（参照 − 本次），"
+          f"用药瓶数差合计 {sum(r['extraPotions'] for r in pos):+d}（本次 − 参照）；"
+          f"全部根：生命差 {sum(r['finalHpGap'] for r in rows)}，用药差 {sum(r['extraPotions'] for r in rows):+d}")
     beat = [r for r in rows if r["beatsReference"]]
     if beat:
         print(f"\n!!! {len(beat)} 根超过了参照（参照该更新了）:")
@@ -539,13 +562,14 @@ def cmd_regret(a):
             print(f"  {r['name']}: 本次 {'胜' if r['won'] else '负'} 终局 {r['finalHp']} 药 {r['potionsUsed']} "
                   f"折算 {r['adjustedFinalHp']}  参照 {'胜' if r['refWon'] else '负'} 终局 {r['refFinalHp']} "
                   f"药 {r['refPotionsUsed']} 折算 {r['refAdjustedFinalHp']}（束宽 {r['refBeam']}）")
-    print(f"\n遗憾最大的 {a.top} 根:")
+    print(f"\n遗憾最大的 {a.top} 根（生命差 = 参照终局生命 − 本次；用药差 = 本次 − 参照）:")
+    print(f"  {'遗憾':>6} {'生命差':>6} {'用药差':>6}  根")
     for r in sorted(rows, key=lambda r: (-r["regret"], r["name"]))[: a.top]:
         if r["regret"] <= 0:
             break
-        print(f"  {r['regret']:>4}  {r['name']}: 本次 {'胜' if r['won'] else '负'} 终局 {r['finalHp']} "
-              f"药 {r['potionsUsed']}  参照 {'胜' if r['refWon'] else '负'} 终局 {r['refFinalHp']} "
-              f"药 {r['refPotionsUsed']}（束宽 {r['refBeam']}）")
+        print(f"  {r['regret']:>6} {r['finalHpGap']:>6} {r['extraPotions']:>+6}  {r['name']}: 本次 {'胜' if r['won'] else '负'} "
+              f"终局 {r['finalHp']} 药 {r['potionsUsed']}  参照 {'胜' if r['refWon'] else '负'} 终局 {r['refFinalHp']} "
+              f"药 {r['refPotionsUsed']}（来源 {r['refBeam']}）")
     bad = [r for r in rows if not r["replayVerified"]]
     if bad:
         print(f"\n回放未通过 {len(bad)} 根（终局生命来源见 finalHpSource）:")
@@ -558,6 +582,8 @@ def cmd_regret(a):
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump({"bench": a.bench, "reference": a.reference, "regretTotal": total,
+                       "finalHpGapTotal": sum(r["finalHpGap"] for r in rows),
+                       "extraPotionsTotal": sum(r["extraPotions"] for r in rows),
                        "roots": rows, "missing": missing, "errors": errors}, f, ensure_ascii=False, indent=1)
             f.write("\n")
         print(f"\n逐根结果已写入 {a.json}")
@@ -570,86 +596,226 @@ def cmd_regret(a):
 def bench_config(path, bench):
     s = bench.get("search", {})
     cfg = {"benchFile": os.path.relpath(path), "beamWidth": s.get("beamWidth"), "maxNodes": s.get("maxNodes"),
-           "timeBudgetMs": s.get("timeBudgetMs")}
+           "timeBudgetMs": s.get("timeBudgetMs"), "dop": s.get("dop")}
     if bench.get("policy") is not None:
         cfg["policy"] = bench["policy"]
-    if bench.get("policyFile"):
-        cfg["policyFile"] = bench["policyFile"]
+    for k in ("policyFile", "bossPolicyFile", "refineTurns", "batchConfig", "batchCorpus"):
+        if bench.get(k) is not None:
+            cfg[k] = bench[k]
     return cfg
 
 
+def split_label(arg):
+    """「名字=路径」或「路径」（名字取文件名去扩展名）。"""
+    if "=" in arg and not os.path.exists(arg):
+        name, path = arg.split("=", 1)
+        return name, path
+    return os.path.splitext(os.path.basename(arg))[0], arg
+
+
+def git_commit():
+    try:
+        rev = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no", "--",
+                                "sts2-types", "sts2-kernel", "sts2-content", "sts2-search", "sts2-ffi"],
+                               capture_output=True, text=True).stdout.strip()
+        return rev + ("（内核包有未提交改动）" if dirty else "")
+    except OSError:
+        return None
+
+
+def batch_of(name):
+    """根名的对局批次（q001-q04-… → q001）。"""
+    return name.split("-", 1)[0]
+
+
+def make_split(names, method):
+    """调试集 / 保留集划分。batch：按对局批次排序后交替分（同一批次的根只落在一边；两份语料
+    批次相同，所以同一原局在两份语料里落在同一边）。interleave：按根名排序后交替。"""
+    names = sorted(names)
+    if method == "batch":
+        batches = sorted({batch_of(n) for n in names})
+        debug_b = set(batches[0::2])
+        debug = [n for n in names if batch_of(n) in debug_b]
+        rule = "按对局批次（名字第一段）排序后交替：第 1、3、5…个批次进调试集，其余进保留集"
+    else:
+        debug = names[0::2]
+        rule = "按根名排序后交替：第 1、3、5…根进调试集"
+    hold = [n for n in names if n not in set(debug)]
+    return {"method": method, "rule": rule, "debug": debug, "holdout": hold}
+
+
+def cand_summary(c):
+    return {k: c.get(k) for k in ("won", "finalHp", "potionsUsed", "adjustedFinalHp", "adjustedFinalHpV2",
+                                  "adjustedFinalHpV2Literal", "nodesExpanded", "replayVerified")}
+
+
+def teacher_candidates(a, tmp_dir):
+    """C# 老师路线（corpus/restored/teacher-csharp.json）在当前内核上进程内回放、打分。
+    只取已验证的路线：--teacher-actions actions 看 verified，hostActions 看 hostVerified。"""
+    with open(a.teacher, encoding="utf-8") as f:
+        t = json.load(f)
+    flag = "verified" if a.teacher_actions == "actions" else "hostVerified"
+    out, skipped = {}, []
+    todo = []
+    for r in t["roots"]:
+        scen = os.path.join(a.scenarios, r["name"] + ".json")
+        if not r.get(flag) or not r.get(a.teacher_actions) or not os.path.exists(scen):
+            skipped.append(r["name"])
+            continue
+        todo.append((r["name"], scen, r[a.teacher_actions]))
+
+    def one(item):
+        n, scen, acts = item
+        try:
+            return n, evaluate_inprocess(cli_evaluate(a.sts2, scen, acts, tmp_dir)), acts, None
+        except (RuntimeError, ValueError, KeyError) as e:
+            return n, None, acts, str(e)
+
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+        for n, e, acts, err in ex.map(one, todo):
+            if err:
+                skipped.append(f"{n}（{err[:80]}）")
+            else:
+                out[n] = (e, acts)
+    return out, skipped, {"teacherFile": os.path.relpath(a.teacher), "actionsField": a.teacher_actions,
+                          "verifiedFlag": flag}
+
+
 def cmd_merge(a):
-    with open(a.reference, encoding="utf-8") as f:
-        ref = json.load(f)
-    if os.path.abspath(a.output) == os.path.abspath(a.reference) and not a.in_place:
-        print("错误: -o 与 --reference 相同；确实要覆盖参照表请加 --in-place", file=sys.stderr)
-        return 2
+    if a.fresh:
+        ref = {"formatVersion": 2, "roots": []}
+    else:
+        with open(a.reference, encoding="utf-8") as f:
+            ref = json.load(f)
+        if os.path.abspath(a.output) == os.path.abspath(a.reference) and not a.in_place:
+            print("错误: -o 与 --reference 相同；确实要覆盖参照表请加 --in-place", file=sys.stderr)
+            return 2
     os.makedirs(a.work_dir, exist_ok=True)
     tmp_dir = os.path.join(a.work_dir, "tmp")
     os.makedirs(tmp_dir, exist_ok=True)
     refs = {r["name"]: r for r in ref["roots"]}
     log = []
-    for path in a.bench:
+    configs = {}
+
+    def consider(label, cfg, n, e, actions, rec):
+        """把一个候选并进第 n 根；返回 'added' / 'replaced' / 'unverified' / None。"""
+        cand = {
+            "won": e["won"], "finalHp": e["finalHp"], "potionsUsed": e["potionsUsed"],
+            "adjustedFinalHp": e["adjustedFinalHp"],
+            "adjustedFinalHpV2": e.get("adjustedFinalHpV2"),
+            "adjustedFinalHpV2Literal": e.get("adjustedFinalHpV2Literal"),
+            "beam": cfg.get("beamWidth"), "sourceLabel": label,
+            "beamsAchievingBest": [cfg.get("beamWidth")], "nodesExpanded": e["nodesExpanded"],
+            "replayVerified": e["replay"]["ok"], "finalHpSource": e["finalHpSource"],
+            "actions": actions, "source": cfg,
+        }
+        r = refs.get(n)
+        if r is None:
+            start_hp = rec.get("startHp") if rec else None
+            refs[n] = r = {"name": n, "scenario": os.path.relpath(os.path.join(a.scenarios, n + ".json")),
+                           "startHp": start_hp, "startMaxHp": rec.get("startMaxHp") if rec else None,
+                           "startPotions": e["startPotions"], "best": None, "candidates": {},
+                           "replayVerifiedAllBeams": e["replay"]["ok"]}
+        r.setdefault("candidates", {})[label] = cand_summary(cand)
+        if r.get("startHp") is None and rec:
+            r["startHp"], r["startMaxHp"] = rec.get("startHp"), rec.get("startMaxHp")
+        old = r.get("best")
+        if old is None:
+            r["best"] = cand
+            return "added", None
+        if not e["replay"]["ok"] and not a.allow_unverified:
+            return ("unverified" if rank_key({**cand, "beam": 0})[:3] < rank_key({**old, "beam": 0})[:3] else None), None
+        if METRIC != "v1":
+            ensure_v2(a.sts2, old, r.get("scenario") or os.path.join(a.scenarios, n + ".json"), tmp_dir)
+        if rank_key({**cand, "beam": 0})[:3] < rank_key({**old, "beam": 0})[:3]:
+            keys = ("won", "finalHp", "potionsUsed", "adjustedFinalHp", "adjustedFinalHpV2", "adjustedFinalHpV2Literal",
+                    "sourceLabel")
+            r["best"] = cand
+            return "replaced", {"name": n, "metric": METRIC, "from": {k: old.get(k) for k in keys},
+                                "to": {k: cand.get(k) for k in keys}}
+        return None, None
+
+    def report(path, label, replaced, added, skipped_unverified, errors):
+        f = METRIC_FIELDS[METRIC]
+        gain = round(sum((x["to"][f] or 0) - (x["from"][f] or 0) for x in replaced), 2)
+        print(f"{label}（{path}）: 替换 {len(replaced)} 根（{METRIC} 合计 +{gain}），新增 {len(added)} 根"
+              + (f"，出错 {len(errors)} 根" if errors else "")
+              + (f"，回放未通过而未采用 {len(skipped_unverified)} 根: {', '.join(skipped_unverified)}" if skipped_unverified else ""),
+              flush=True)
+
+    for arg in a.bench:
+        label, path = split_label(arg)
         with open(path, encoding="utf-8") as f:
             bench = json.load(f)
         cfg = bench_config(path, bench)
+        cfg["label"] = label
         if cfg["timeBudgetMs"]:
             print(f"警告: {path} 设了时间预算 {cfg['timeBudgetMs']} ms，结果不可复现", flush=True)
         ev, errors = evaluate_bench(a.sts2, bench, a.scenarios, os.path.join(a.work_dir, "roots"), tmp_dir, a.jobs)
         recs = {r["name"]: r for r in bench["roots"] if not r.get("error")}
         replaced, added, skipped_unverified = [], [], []
         for n, e in sorted(ev.items()):
-            rec = recs[n]
-            cand = {
-                "won": e["won"], "finalHp": e["finalHp"], "potionsUsed": e["potionsUsed"],
-                "adjustedFinalHp": e["adjustedFinalHp"],
-                "adjustedFinalHpV2": e.get("adjustedFinalHpV2"),
-                "adjustedFinalHpV2Literal": e.get("adjustedFinalHpV2Literal"),
-                "beam": cfg["beamWidth"],
-                "beamsAchievingBest": [cfg["beamWidth"]], "nodesExpanded": e["nodesExpanded"],
-                "replayVerified": e["replay"]["ok"], "finalHpSource": e["finalHpSource"],
-                "actions": rec["actions"], "source": cfg,
-            }
-            r = refs.get(n)
-            if r is None:
-                refs[n] = {"name": n, "scenario": os.path.relpath(os.path.join(a.scenarios, n + ".json")),
-                           "startHp": rec["startHp"], "startMaxHp": rec["startMaxHp"],
-                           "startPotions": e["startPotions"], "best": cand, "perBeam": {},
-                           "replayVerifiedAllBeams": e["replay"]["ok"]}
+            what, x = consider(label, cfg, n, e, recs[n]["actions"], recs[n])
+            if what == "added":
                 added.append(n)
-                continue
-            if not e["replay"]["ok"] and not a.allow_unverified:
-                if rank_key({**cand, "beam": 0})[:3] < rank_key({**r["best"], "beam": 0})[:3]:
-                    skipped_unverified.append(n)
-                continue
-            old = r["best"]
-            if METRIC != "v1":
-                ensure_v2(a.sts2, old, r.get("scenario") or os.path.join(a.scenarios, n + ".json"), tmp_dir)
-            if rank_key({**cand, "beam": 0})[:3] < rank_key({**old, "beam": 0})[:3]:
-                keys = ("won", "finalHp", "potionsUsed", "adjustedFinalHp", "adjustedFinalHpV2", "adjustedFinalHpV2Literal", "beam")
-                replaced.append({"name": n, "metric": METRIC,
-                                 "from": {k: old.get(k) for k in keys},
-                                 "to": {k: cand.get(k) for k in keys}})
-                r["best"] = cand
-        f = METRIC_FIELDS[METRIC]
-        gain = round(sum(x["to"][f] - x["from"][f] for x in replaced), 2)
-        print(f"{path}: 替换 {len(replaced)} 根（{METRIC} 折算终局生命合计 +{gain}），新增 {len(added)} 根"
-              + (f"，批跑出错 {len(errors)} 根" if errors else "")
-              + (f"，回放未通过而未采用 {len(skipped_unverified)} 根: {', '.join(skipped_unverified)}" if skipped_unverified else ""))
-        for x in replaced:
-            f_, t_ = x["from"], x["to"]
-            print(f"  {x['name']}: {'胜' if f_['won'] else '负'} 折算 v1 {f_['adjustedFinalHp']} / v2 {f_.get('adjustedFinalHpV2')} → "
-                  f"{'胜' if t_['won'] else '负'} 折算 v1 {t_['adjustedFinalHp']} / v2 {t_.get('adjustedFinalHpV2')}")
-        log.append({"benchFile": cfg["benchFile"], "config": cfg, "replaced": replaced, "added": added,
+            elif what == "replaced":
+                replaced.append(x)
+            elif what == "unverified":
+                skipped_unverified.append(n)
+        report(path, label, replaced, added, skipped_unverified, errors)
+        configs[label] = {**{k: v for k, v in cfg.items() if k != "policy"}, "summary": bench.get("summary"),
+                          "errors": {r["name"]: r["error"] for r in bench["roots"] if r.get("error")}}
+        log.append({"label": label, "benchFile": cfg["benchFile"], "replaced": replaced, "added": added,
                     "skippedUnverified": skipped_unverified, "errors": errors,
                     "mergedOn": datetime.date.today().isoformat()})
+    if a.teacher:
+        tc, skipped, tcfg = teacher_candidates(a, tmp_dir)
+        cfg = {"label": "csharp-teacher", **tcfg, "beamWidth": None}
+        replaced, added, unv = [], [], []
+        for n, (e, acts) in sorted(tc.items()):
+            what, x = consider("csharp-teacher", cfg, n, e, acts, None)
+            if what == "added":
+                added.append(n)
+            elif what == "replaced":
+                replaced.append(x)
+            elif what == "unverified":
+                unv.append(n)
+        report(a.teacher, "csharp-teacher", replaced, added, unv, [])
+        configs["csharp-teacher"] = {**cfg, "evaluated": len(tc), "skipped": skipped}
+        log.append({"label": "csharp-teacher", "benchFile": tcfg["teacherFile"], "replaced": replaced,
+                    "added": added, "skippedUnverified": unv, "skipped": skipped,
+                    "mergedOn": datetime.date.today().isoformat()})
     ref["roots"] = [refs[n] for n in sorted(refs)]
+    if a.fresh:
+        ref.update({
+            "generatedBy": "tools/reference.py merge --fresh",
+            "generatedOn": datetime.date.today().isoformat(),
+            "kernelCommit": git_commit(),
+            "metric": {"version": METRIC_VERSION, "ordering": METRIC,
+                       "note": "排序先胜负，再所选口径（v2 = metricV2.adjustedCenti/100），再原始终局生命；"
+                               "adjustedFinalHpV2 / adjustedFinalHpV2Literal / adjustedFinalHp(v1) 都记"},
+            "command": "python3 -I tools/reference.py " + " ".join(sys.argv[1:]),
+            "scenarioDir": os.path.relpath(a.scenarios),
+            "search": {"beams": "见 candidateConfigs"},
+            "candidateConfigs": configs,
+        })
+        if a.notes:
+            ref["notes"] = a.notes
+    else:
+        ref.setdefault("candidateConfigs", {}).update(configs)
+    if a.split:
+        ref["split"] = make_split([r["name"] for r in ref["roots"]], a.split)
     ref.setdefault("merges", []).extend(log)
+    counts = {}
+    for r in ref["roots"]:
+        counts[r["best"].get("sourceLabel", "?")] = counts.get(r["best"].get("sourceLabel", "?"), 0) + 1
+    ref["bestSourceCounts"] = dict(sorted(counts.items(), key=lambda kv: -kv[1]))
     with open(a.output, "w", encoding="utf-8") as f:
         json.dump(ref, f, ensure_ascii=False, indent=1)
         f.write("\n")
     total = round(sum(value(r["best"]) for r in ref["roots"]), 2)
-    print(f"已写入 {a.output}：{len(ref['roots'])} 根，参照折算终局生命合计（{METRIC}）{total}")
+    print(f"已写入 {a.output}：{len(ref['roots'])} 根，参照合计（{METRIC}）{total}；最好来源 {ref['bestSourceCounts']}")
     return 0
 
 
@@ -684,6 +850,12 @@ def main():
     m.add_argument("-o", "--output", required=True, help="合并后的参照表写到哪里")
     m.add_argument("--in-place", action="store_true", help="允许 -o 与 --reference 相同")
     m.add_argument("--allow-unverified", action="store_true", help="回放未通过的结果也可以替换参照")
+    m.add_argument("--fresh", action="store_true", help="不读 --reference，从空表开始，顶层写内核提交、口径、命令")
+    m.add_argument("--teacher", help="C# 老师路线文件（teacher-csharp.json），回放打分后作为候选 csharp-teacher")
+    m.add_argument("--teacher-actions", default="actions", choices=["actions", "hostActions"],
+                   help="老师路线取哪个字段：根状态导入用 actions，宿主请求（prepare-host 的根）用 hostActions")
+    m.add_argument("--split", choices=["batch", "interleave"], help="写调试集 / 保留集划分")
+    m.add_argument("--notes", help="写进参照表顶层的说明")
 
     a = ap.parse_args()
     global METRIC

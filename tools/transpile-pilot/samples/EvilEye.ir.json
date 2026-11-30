@@ -132,21 +132,5 @@
     }
    ]
   }
- ],
- "other_methods": [],
- "issues": [],
- "vocab": [
-  "api:CreatureCmd.GainBlock",
-  "api:Entry.HappenedThisTurn",
-  "linq:Any",
-  "linq:OfType",
-  "read:CombatManager.History",
-  "read:CombatManager.Instance",
-  "read:Entry.Actor",
-  "read:History.Entries"
- ],
- "ignored": [
-  "CreatureCmd.TriggerAnim",
-  "VfxCmd.PlayOnCreatureCenter"
  ]
 }
