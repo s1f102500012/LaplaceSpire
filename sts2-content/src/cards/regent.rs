@@ -16,7 +16,7 @@ use sts2_types::generated_ids::CARD_POOL_REGENT;
 use sts2_types::{
     generated_card_meta, CardId, CardKeywords, CardMeta, CardPilePosition, CardRarity,
     CardStaticFlags, CardType, Dec, HookSlot, LocalEnergyModifierKind, PileType, PowerId,
-    RunRngType, TargetType, ValueProp,
+    RunRngType, ValueProp,
 };
 
 const REGENT_CARD_COUNT: usize = 91;
@@ -1645,33 +1645,10 @@ pub fn on_play_resume(
         }
         CardId::DecisionsDecisions => {
             if let Some(&sel) = selected.first() {
-                for _ in 0..3 {
-                    if hooks::is_over_or_ending(state)
-                        || state.player_creature().is_none_or(|c| c.is_dead())
-                    {
-                        continue;
-                    }
-                    let unplayable =
-                        card_pile::card_has_keyword(state, content, sel, CardKeywords::UNPLAYABLE)?;
-                    let target_type = state
-                        .card(sel)
-                        .ok_or_else(|| KernelError::InvalidState("missing selected card".to_owned()))
-                        .and_then(|c| Ok(content.card_meta(c.id)?.target_type))?;
-                    if !unplayable
-                        && matches!(target_type, TargetType::AnyEnemy | TargetType::RandomEnemy)
-                        && hooks::should_play(state, content, sel)?
-                        && hittable_enemies(state, content)?.is_empty()
-                    {
-                        break;
-                    }
-                    let outcome = autoplay::from_cards(state, content, &[sel], None, false)?;
-                    if let StepOutcome::NeedsChoice(req) = outcome {
-                        return Err(KernelError::unsupported(
-                            "CardAutoplayChoice",
-                            req.source_id.into_owned(),
-                        ));
-                    }
-                }
+                // 原版连续 3 次 CardCmd.AutoPlay 同一张牌（RepeatVar 3），被打出的牌要选择时照常让玩家选。
+                // 交给 from_cards：停在选择上时剩余次数记进 AutoPlayResume，选完接着打。
+                // 没有可打目标时原版 AutoPlay 自己把牌移到结算牌堆，from_cards 同样处理。
+                let _ = autoplay::from_cards(state, content, &[sel, sel, sel], None, false)?;
             }
             Ok(CardPlayOutcome::default())
         }

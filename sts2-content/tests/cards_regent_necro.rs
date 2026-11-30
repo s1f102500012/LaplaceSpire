@@ -1474,3 +1474,37 @@ fn eidolon_autoplays_remaining_ethereal_cards_after_nested_choice() {
     }
     assert!(s.pending.is_none());
 }
+
+// 抉择 DecisionsDecisions 把选中的闪烁 Glimmer 自动打出 3 次，每次都要选一张放回抽牌堆（原版 RepeatVar 3）。
+#[test]
+fn decisions_decisions_autoplayed_glimmer_pauses_for_each_choice() {
+    let content = Sts2Content;
+    let mut choices = SmallVec::new();
+    let (mut s, _enemies) = build_battle(
+        CharacterId::Regent,
+        &[CardId::DecisionsDecisions, CardId::Glimmer],
+        &[CardId::StrikeRegent; 12],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let dec_h = s.player.hand[0];
+    let glimmer_h = s.player.hand[1];
+    let out = CombatEngine::play_card(&mut s, &content, dec_h, None, &mut choices).unwrap();
+    let mut prompts = Vec::new();
+    let out = drive_choices(&mut s, &content, out, &mut prompts);
+    assert_eq!(out, StepOutcome::Completed);
+    assert_eq!(
+        prompts.iter().filter(|p| p.as_str() == "CARD.GLIMMER").count(),
+        3,
+        "{prompts:?}"
+    );
+    assert!(s.pending.is_none());
+    // 抽 3 后，三次闪烁各抽 3 放回 1：手牌 3 + 3×2 = 9
+    assert_eq!(s.player.hand.len(), 9);
+    assert!(s.player.discard.contains(&glimmer_h));
+    // 抉择自带消耗
+    assert!(s.player.exhaust.contains(&dec_h));
+    assert_eq!(s.player.card_or_potion_effect_depth, 0);
+}
