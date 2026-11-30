@@ -10,6 +10,7 @@
 |---|---|
 | `roots/<名字>.json` | 根状态：`LiveStateJson` + 宿主元数据（与 `--lockstep --export-roots` 同一写法）。`sts2 solve` / `sts2 bench` 直接读 |
 | `host-requests/<名字>.json` | `sts2 solve-host` 的完整请求：同一份状态，加上游 `PolicyMapper` 在模组默认设置（最长求解 30 秒、并行度 4）下映射出的生产策略与预算 |
+| `teacher-csharp.json` | 老师路线：每场 C# 求解器（`HotSearchCoordinator`，模组默认设置，30 秒、并行度 4）的整条路线转成的 Rust `PlannedAction` 序列与验证结果。`actions` 在 `roots/` 导入的状态上转换，`hostActions` 在 `host-requests/` 导入的状态上转换（柄号各自对应）；`verified` = HotKernel 轨迹回放与 Rust 回放的胜负、终局生命、用药都与 C# 裁判一致（64 场里 55 场），`root`/`host` 下记不一致的原因与第一处状态分歧。格式可直接给 `sts2 audit-divergence --reference`（取 `actions`）或 `sts2 teacher-convert --audit`（宿主请求时取 `hostActions`）。生成与结论见 `docs/CSHARP-TEACHER-2026-11-30.md` |
 | `manifest.json` | 每场一条：来源、角色、遭遇、进阶、录制时的游戏/求解器版本、恢复一致性等级与纠正记录、Rust 能否导入、包里记录的参考数字 |
 
 名字 = `<批次>-<条目>-<角色>-<遭遇>`，小写。
