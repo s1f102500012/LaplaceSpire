@@ -73,6 +73,12 @@ pub struct RootOutcome {
     /// 逐回合重解精修的记录（--refine-turns > 0）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refine: Option<crate::refine::RefineInfo>,
+    /// 主求解在根状态上做的闭包证明（`sts2_search::pruning::ClosureCertificate`）：
+    /// 战斗中不可能回血 / 不可能加最大生命。旧格式结果没有，读进来是 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closure_healing_certified: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closure_growth_zero_certified: Option<bool>,
 }
 
 
@@ -400,6 +406,8 @@ fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>, ref
         actions,
         final_outcome: Some(solved.final_outcome),
         boss_policy: used_boss,
+        closure_healing_certified: Some(solved.resp.stats.closure_healing_certified),
+        closure_growth_zero_certified: Some(solved.resp.stats.closure_growth_zero_certified),
         refine: solved.refine,
     })
 }

@@ -43,7 +43,8 @@ sts2_search::PlannedAction，转成 sts2-ffi 的 OracleActionJson：
 
 用法（工程根目录）：
   python3 -I tools/reference.py build [--sts2 BIN] [--scenarios DIR] [--metric v2] [-o corpus/community/reference.json]
-  python3 -I tools/reference.py regret <bench结果.json> [--reference corpus/community/reference.json] [--metric v2]
+  python3 -I tools/reference.py regret [名字=]<bench结果.json>... [--reference …] [--set debug|holdout|gatekeeper] [--no-detail]
+  python3 -I tools/reference.py resplit --reference <参照表> --split batch --split-overrides corpus/split-overrides.json --in-place
   python3 -I tools/reference.py merge <bench结果.json>... -o <新参照表.json> [--reference ...] [--metric v2]
 """
 
@@ -85,6 +86,61 @@ def v2_fields(m):
     """sts2 结果里的 metricV2 → 参照表用的 v2 字段。"""
     return {"adjustedFinalHpV2": round(m["adjustedCenti"] / 100, 2),
             "adjustedFinalHpV2Literal": round(m["literalCenti"] / 100, 2)}
+
+
+ROOM_TITLES = (("Monster", "普通"), ("Elite", "精英"), ("Boss", "首领"))
+_ROOM_CACHE = {}
+
+
+def scenario_room_type(path):
+    """场景 / 根文件里的 roomType（Monster / Elite / Boss）；读不到返回 None。"""
+    if path not in _ROOM_CACHE:
+        try:
+            with open(path, encoding="utf-8") as f:
+                _ROOM_CACHE[path] = json.load(f).get("roomType")
+        except (OSError, ValueError):
+            _ROOM_CACHE[path] = None
+    return _ROOM_CACHE[path]
+
+
+def room_breakdown(items):
+    """按房间类型分栏汇总。items: [{roomType, won, v2, literal, regret, hpScalePercent}]（regret 只计正部分前的原值）。
+    返回 {普通 / 精英 / 首领 / 非首领: {roots, won, v2Total, literalTotal, regret, regretRoots}}；
+    首领栏另有 regretRestored = Σ 遗憾 × 100 / hpScalePercent（还原成原始生命量纲的辅助数字，
+    缺折算比例的根计入 restoredMissing）。"""
+    out = {}
+    groups = [(t, {k}) for k, t in ROOM_TITLES] + [("非首领", {"Monster", "Elite"})]
+    for title, kinds in groups:
+        sub = [x for x in items if x["roomType"] in kinds]
+        pos = [x for x in sub if x["regret"] > 0]
+        d = {"roots": len(sub), "won": sum(bool(x["won"]) for x in sub),
+             "v2Total": round(sum(x["v2"] for x in sub), 2),
+             "literalTotal": round(sum(x["literal"] or 0 for x in sub), 2),
+             "regret": round(sum(x["regret"] for x in pos), 2), "regretRoots": len(pos)}
+        if title == "首领":
+            d["regretRestored"] = round(sum(x["regret"] * 100 / x["hpScalePercent"] for x in pos
+                                            if x.get("hpScalePercent")), 2)
+            d["restoredMissing"] = sum(not x.get("hpScalePercent") for x in pos)
+        out[title] = d
+    other = [x for x in items if x["roomType"] not in {"Monster", "Elite", "Boss"}]
+    if other:
+        out["未知房间"] = {"roots": len(other)}
+    return out
+
+
+def print_room_breakdown(rows_by_label):
+    """rows_by_label: {轨 / 配置名: room_breakdown(...) 的结果}。"""
+    print("  按房间类型（v2 合计 / 字面版合计（辅助，不参与排序） / 遗憾 / 有遗憾根 / 胜；"
+          "首领栏的「还原」= Σ 遗憾 ÷ 生命折算比例，辅助数字）")
+    for title in ("普通", "精英", "首领", "非首领"):
+        first = next(iter(rows_by_label.values()))
+        print(f"   [{title} {first[title]['roots']} 根]")
+        for lb, bd in rows_by_label.items():
+            d = bd[title]
+            extra = (f"  还原 {d['regretRestored']}" + (f"（缺比例 {d['restoredMissing']} 根）" if d["restoredMissing"] else "")
+                     if title == "首领" else "")
+            print(f"     {lb:<16} v2 {d['v2Total']:>9}  字面 {d['literalTotal']:>9}  遗憾 {d['regret']:>8} / "
+                  f"{d['regretRoots']:>3}  胜 {d['won']:>3}{extra}")
 
 
 def sidecar_policy(scen_path):
@@ -274,6 +330,8 @@ def evaluate_inprocess(rec):
                                 f"药水栏实际少了 {rp.get('potionSlotsConsumed')} 瓶")
     src = rec.get("finalHpSource")
     extra = v2_fields(rec["metricV2"]) if rec.get("metricV2") else {}
+    if rec.get("metricV2"):
+        extra["hpScalePercent"] = rec["metricV2"].get("hpScalePercent")
     return {
         **extra,
         "startPotions": rec["potionsHeldAtStart"],
@@ -501,14 +559,10 @@ def cmd_build(a):
 # ---------------------------------------------------------------- regret
 
 
-def cmd_regret(a):
-    with open(a.reference, encoding="utf-8") as f:
-        ref = json.load(f)
-    with open(a.bench, encoding="utf-8") as f:
-        bench = json.load(f)
-    os.makedirs(a.work_dir, exist_ok=True)
-    tmp_dir = os.path.join(a.work_dir, "tmp")
-    os.makedirs(tmp_dir, exist_ok=True)
+SET_TITLES = (("debug", "调试集"), ("holdout", "保留集"), ("gatekeeper", "守门集"))
+
+
+def regret_rows(a, ref, bench, tmp_dir):
     ev, errors = evaluate_bench(a.sts2, bench, a.scenarios, os.path.join(a.work_dir, "roots"), tmp_dir, a.jobs)
     refs = {r["name"]: r for r in ref["roots"]}
     rows = []
@@ -537,14 +591,23 @@ def cmd_regret(a):
             "replayVerified": e["replay"]["ok"],
             "replayIssues": e["replay"]["issues"],
             "finalHpSource": e["finalHpSource"],
+            "roomType": scenario_room_type(r.get("scenario") or os.path.join(a.scenarios, n + ".json")),
+            "hpScalePercent": e.get("hpScalePercent") or r.get("hpScalePercent"),
+            "literal": e.get("adjustedFinalHpV2Literal"),
         })
+    return rows, missing, errors
+
+
+def regret_detail(a, ref, label, path, bench, rows, missing, errors):
     s = bench.get("search", {})
     if s.get("timeBudgetMs"):
         print(f"警告: 这次批跑设了时间预算 {s['timeBudgetMs']} ms，结果随机器负载变化")
     total = round(sum(r["regret"] for r in rows), 2)
     print(f"口径: {METRIC}（{METRIC_FIELDS[METRIC]}）")
-    print(f"批跑: {a.bench}  束宽 {s.get('beamWidth')}  节点上限 {s.get('maxNodes')}")
-    print(f"参照: {a.reference}（{ref['generatedOn']}，束宽 {ref['search']['beams']}）")
+    print(f"批跑 [{label}]: {path}  束宽 {s.get('beamWidth')}  节点上限 {s.get('maxNodes')}"
+          + (f"  逐回合重解 {bench['refineTurns']}" if bench.get("refineTurns") is not None else ""))
+    print(f"参照: {a.reference}（{ref['generatedOn']}，束宽 {ref['search']['beams']}）"
+          + (f"  只看 {a.set}" if a.set else ""))
     print(f"根数 {len(rows)}  遗憾合计 {total}  平均 {total / len(rows):.2f}" if rows else "没有可比的根")
     won = sum(r["won"] for r in rows)
     rwon = sum(r["refWon"] for r in rows)
@@ -555,6 +618,8 @@ def cmd_regret(a):
     print(f"有遗憾的 {len(pos)} 根：原始终局生命差合计 {sum(r['finalHpGap'] for r in pos)}（参照 − 本次），"
           f"用药瓶数差合计 {sum(r['extraPotions'] for r in pos):+d}（本次 − 参照）；"
           f"全部根：生命差 {sum(r['finalHpGap'] for r in rows)}，用药差 {sum(r['extraPotions'] for r in rows):+d}")
+    if a.no_detail:
+        return total
     beat = [r for r in rows if r["beatsReference"]]
     if beat:
         print(f"\n!!! {len(beat)} 根超过了参照（参照该更新了）:")
@@ -579,12 +644,96 @@ def cmd_regret(a):
         print(f"\n参照表里没有的根 {len(missing)}: {', '.join(missing)}")
     if errors:
         print(f"\n批跑出错的根 {len(errors)}: {', '.join(errors)}")
-    if a.json:
-        with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"bench": a.bench, "reference": a.reference, "regretTotal": total,
+    return total
+
+
+def set_summary(rows, names):
+    sub = [r for r in rows if r["name"] in names]
+    return {"roots": len(sub), "won": sum(r["won"] for r in sub),
+            "lostWhereRefWon": sum(r["refWon"] and not r["won"] for r in sub),
+            "regret": round(sum(r["regret"] for r in sub), 2),
+            "regretRoots": sum(r["regret"] > 0 for r in sub),
+            "nodesTotal": sum(r["nodesExpanded"] or 0 for r in sub)}
+
+
+def cmd_regret(a):
+    """一份或多份结果（如「不重解」prod-r0 与「重解后」prod-r3 两条轨）相对参照的遗憾；
+    最后按 全部 / 调试集 / 保留集 / 守门集 把各条轨并排汇总。"""
+    with open(a.reference, encoding="utf-8") as f:
+        ref = json.load(f)
+    os.makedirs(a.work_dir, exist_ok=True)
+    tmp_dir = os.path.join(a.work_dir, "tmp")
+    os.makedirs(tmp_dir, exist_ok=True)
+    split = ref.get("split") or {}
+    if a.split_file:
+        split = split_from_file(a.split_file, [r["name"] for r in ref["roots"]])
+    allowed = None
+    if a.set:
+        if a.set not in split:
+            print(f"错误: 参照表 / 划分文件里没有 {a.set} 集", file=sys.stderr)
+            return 2
+        allowed = set(split[a.set])
+    tracks = []
+    for i, arg in enumerate(a.bench):
+        label, path = split_label(arg)
+        with open(path, encoding="utf-8") as f:
+            bench = json.load(f)
+        rows, missing, errors = regret_rows(a, ref, bench, tmp_dir)
+        if allowed is not None:
+            rows = [r for r in rows if r["name"] in allowed]
+            missing = [n for n in missing if n in allowed]
+            errors = [n for n in errors if n in allowed]
+        if i:
+            print("\n" + "=" * 60)
+        total = regret_detail(a, ref, label, path, bench, rows, missing, errors)
+        tracks.append({"label": label, "bench": path, "regretTotal": total,
                        "finalHpGapTotal": sum(r["finalHpGap"] for r in rows),
                        "extraPotionsTotal": sum(r["extraPotions"] for r in rows),
-                       "roots": rows, "missing": missing, "errors": errors}, f, ensure_ascii=False, indent=1)
+                       "roots": rows, "missing": missing, "errors": errors})
+    sets = [("all", "全部", {r["name"] for r in ref["roots"]} if allowed is None else allowed)]
+    sets += [(k, t, set(split[k]) & (allowed if allowed is not None else set(split[k])))
+             for k, t in SET_TITLES if split.get(k)]
+    summary = {}
+    print(f"\n汇总（{METRIC} 遗憾 / 有遗憾根数 / 胜；每行一条轨）")
+    print(f"{'轨':<14} " + " ".join(f"{t + f'({len(ns)})':<26}" for _, t, ns in sets if ns))
+    for t in tracks:
+        cells = []
+        for k, _, ns in sets:
+            if not ns:
+                continue
+            sm = set_summary(t["roots"], ns)
+            summary.setdefault(t["label"], {})[k] = sm
+            cells.append(f"{sm['regret']:>8} / {sm['regretRoots']:>3} / 胜 {sm['won']:<5}")
+        print(f"{t['label']:<14} " + " ".join(f"{c:<26}" for c in cells))
+    for k, t, ns in sets:
+        if not ns:
+            continue
+        print(f"\n[{t} {len(ns)} 根]")
+        bd = {}
+        for tr in tracks:
+            items = [{"roomType": r["roomType"], "won": r["won"], "v2": r["adjustedFinalHp"],
+                      "literal": r["literal"], "regret": r["regret"], "hpScalePercent": r["hpScalePercent"]}
+                     for r in tr["roots"] if r["name"] in ns]
+            bd[tr["label"]] = room_breakdown(items)
+            summary.setdefault(tr["label"], {})[k]["byRoomType"] = bd[tr["label"]]
+        print_room_breakdown(bd)
+    if len(tracks) == 2:
+        a0, a1 = ({r["name"]: r for r in t["roots"]} for t in tracks)
+        common_n = sorted(set(a0) & set(a1))
+        better = [n for n in common_n if a1[n]["regret"] < a0[n]["regret"]]
+        worse = [n for n in common_n if a1[n]["regret"] > a0[n]["regret"]]
+        print(f"\n{tracks[1]['label']} 对 {tracks[0]['label']}（{len(common_n)} 根）：更好 {len(better)} 根"
+              f"（合计 {round(sum(a0[n]['regret'] - a1[n]['regret'] for n in better), 2)}），"
+              f"更差 {len(worse)} 根（合计 {round(sum(a1[n]['regret'] - a0[n]['regret'] for n in worse), 2)}）")
+    if a.json:
+        with open(a.json, "w", encoding="utf-8") as f:
+            out = {"reference": a.reference, "metric": METRIC, "set": a.set, "summary": summary, "tracks": tracks}
+            if len(tracks) == 1:  # 与旧格式兼容的顶层字段
+                out.update({"bench": tracks[0]["bench"], "regretTotal": tracks[0]["regretTotal"],
+                            "finalHpGapTotal": tracks[0]["finalHpGapTotal"],
+                            "extraPotionsTotal": tracks[0]["extraPotionsTotal"], "roots": tracks[0]["roots"],
+                            "missing": tracks[0]["missing"], "errors": tracks[0]["errors"]})
+            json.dump(out, f, ensure_ascii=False, indent=1)
             f.write("\n")
         print(f"\n逐根结果已写入 {a.json}")
     return 0
@@ -629,9 +778,32 @@ def batch_of(name):
     return name.split("-", 1)[0]
 
 
-def make_split(names, method):
+def origin_key(name):
+    """根名的「原局」键：前两段、小写（q003-o008-defect-… → q003-o008）。社区语料与恢复语料
+    同一原局的根前两段相同（恢复语料个别根名大写，如 Q008-O034），所以按这个键对齐两份语料。"""
+    return "-".join(name.lower().split("-")[:2])
+
+
+def load_split_overrides(path):
+    """强制移入调试集的名单（如 corpus/split-overrides.json）：
+    {"forceDebug": [{"key": "q003-o008", "reason": "…"}, …]}，key 按 origin_key 匹配。"""
+    if not path:
+        return []
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    out = []
+    for e in d.get("forceDebug", []):
+        if not e.get("key") or not e.get("reason"):
+            raise ValueError(f"{path}: forceDebug 每条都要有 key 与 reason：{e}")
+        out.append({"key": e["key"].lower(), "reason": e["reason"]})
+    return out
+
+
+def make_split(names, method, overrides=None, overrides_file=None):
     """调试集 / 保留集划分。batch：按对局批次排序后交替分（同一批次的根只落在一边；两份语料
-    批次相同，所以同一原局在两份语料里落在同一边）。interleave：按根名排序后交替。"""
+    批次相同，所以同一原局在两份语料里落在同一边）。interleave：按根名排序后交替。
+    overrides（load_split_overrides 的结果）：原局键命中的根无论按规则落在哪边，都移进调试集
+    （被逐步追踪、拆开看过的根不能留在保留集）；名单是两份语料共用的，同一原局两边一致。"""
     names = sorted(names)
     if method == "batch":
         batches = sorted({batch_of(n) for n in names})
@@ -641,8 +813,71 @@ def make_split(names, method):
     else:
         debug = names[0::2]
         rule = "按根名排序后交替：第 1、3、5…根进调试集"
+    forced = []
+    if overrides:
+        dset = set(debug)
+        for o in overrides:
+            hit = [n for n in names if origin_key(n) == o["key"]]
+            moved = [n for n in hit if n not in dset]
+            dset.update(hit)
+            forced.append({"key": o["key"], "reason": o["reason"], "roots": hit, "movedFromHoldout": moved})
+        debug = [n for n in names if n in dset]
+        rule += "；再把强制名单（forcedDebug）里原局键命中的根移进调试集"
     hold = [n for n in names if n not in set(debug)]
-    return {"method": method, "rule": rule, "debug": debug, "holdout": hold}
+    out = {"method": method, "rule": rule, "debug": debug, "holdout": hold}
+    if overrides is not None:
+        out["forcedDebug"] = forced
+        if overrides_file:
+            out["overridesFile"] = overrides_file
+    return out
+
+
+def split_from_file(path, names):
+    """守门语料等用独立脚本写好的划分文件（tools/gatekeeper_split.py 的 split.json）：
+    取其中 sets 下的 debug / holdout / gatekeeper 名单，只保留参照表里有的根。"""
+    with open(path, encoding="utf-8") as f:
+        d = json.load(f)
+    have = set(names)
+    out = {"method": "file", "rule": d.get("rule", ""), "splitFile": os.path.relpath(path)}
+    for k, v in d["sets"].items():
+        out[k] = sorted(n for n in v if n in have)
+    missing = sorted(have - {n for v in d["sets"].values() for n in v})
+    if missing:
+        out["unassigned"] = missing
+    return out
+
+
+def apply_split(ref, a):
+    names = [r["name"] for r in ref["roots"]]
+    if getattr(a, "split_file", None):
+        ref["split"] = split_from_file(a.split_file, names)
+    elif a.split:
+        ov = load_split_overrides(a.split_overrides)
+        ref["split"] = make_split(names, a.split, ov if a.split_overrides else None,
+                                  os.path.relpath(a.split_overrides) if a.split_overrides else None)
+
+
+def cmd_resplit(a):
+    """只重写参照表的 split（成绩、候选、来源一概不动）。"""
+    with open(a.reference, encoding="utf-8") as f:
+        ref = json.load(f)
+    old = ref.get("split") or {}
+    apply_split(ref, a)
+    new = ref["split"]
+    out = a.output or a.reference
+    if os.path.abspath(out) == os.path.abspath(a.reference) and not a.in_place:
+        print("错误: 要覆盖参照表本身请加 --in-place（或用 -o 写到别处）", file=sys.stderr)
+        return 2
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(ref, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    for k in ("debug", "holdout", "gatekeeper"):
+        if k in new or k in old:
+            o, n = set(old.get(k, [])), set(new.get(k, []))
+            print(f"{k}: {len(o)} → {len(n)} 根" + (f"；移入 {sorted(n - o)}" if n - o else "")
+                  + (f"；移出 {sorted(o - n)}" if o - n else ""))
+    print(f"已写入 {out}（只改了 split）")
+    return 0
 
 
 def cand_summary(c):
@@ -718,6 +953,10 @@ def cmd_merge(a):
                            "startPotions": e["startPotions"], "best": None, "candidates": {},
                            "replayVerifiedAllBeams": e["replay"]["ok"]}
         r.setdefault("candidates", {})[label] = cand_summary(cand)
+        if r.get("roomType") is None:
+            r["roomType"] = scenario_room_type(r.get("scenario") or os.path.join(a.scenarios, n + ".json"))
+        if r.get("hpScalePercent") is None and e.get("hpScalePercent") is not None:
+            r["hpScalePercent"] = e["hpScalePercent"]
         if r.get("startHp") is None and rec:
             r["startHp"], r["startMaxHp"] = rec.get("startHp"), rec.get("startMaxHp")
         old = r.get("best")
@@ -804,8 +1043,7 @@ def cmd_merge(a):
             ref["notes"] = a.notes
     else:
         ref.setdefault("candidateConfigs", {}).update(configs)
-    if a.split:
-        ref["split"] = make_split([r["name"] for r in ref["roots"]], a.split)
+    apply_split(ref, a)
     ref.setdefault("merges", []).extend(log)
     counts = {}
     for r in ref["roots"]:
@@ -839,9 +1077,14 @@ def main():
                    help="某档墙钟超过这个秒数就不再跑更大的束宽")
 
     r = sub.add_parser("regret", parents=[common], help="算一次 bench 结果相对参照表的遗憾值")
-    r.add_argument("bench", help="sts2 bench 输出的结果 JSON")
+    r.add_argument("bench", nargs="+", help="sts2 bench 输出的结果 JSON，可给多份（名字=路径），"
+                   "如 prod-r0=… prod-r3=… 两条轨并排汇总")
     r.add_argument("--reference", default="corpus/community/reference.json")
     r.add_argument("--top", type=int, default=10)
+    r.add_argument("--set", choices=["debug", "holdout", "gatekeeper"],
+                   help="只看某一集（按参照表的 split 或 --split-file）；保留集请配 --no-detail 只看合计")
+    r.add_argument("--split-file", help="用划分文件代替参照表里的 split")
+    r.add_argument("--no-detail", action="store_true", help="不列逐根明细（看保留集时用）")
     r.add_argument("--json", help="逐根结果另存为 JSON")
 
     m = sub.add_parser("merge", parents=[common], help="把若干份 bench 结果并进参照表，写到新文件")
@@ -854,14 +1097,24 @@ def main():
     m.add_argument("--teacher", help="C# 老师路线文件（teacher-csharp.json），回放打分后作为候选 csharp-teacher")
     m.add_argument("--teacher-actions", default="actions", choices=["actions", "hostActions"],
                    help="老师路线取哪个字段：根状态导入用 actions，宿主请求（prepare-host 的根）用 hostActions")
-    m.add_argument("--split", choices=["batch", "interleave"], help="写调试集 / 保留集划分")
     m.add_argument("--notes", help="写进参照表顶层的说明")
+
+    rs = sub.add_parser("resplit", parents=[common], help="只重写参照表的调试集 / 保留集划分，成绩部分不动")
+    rs.add_argument("--reference", required=True)
+    rs.add_argument("-o", "--output", help="默认写回 --reference（需 --in-place）")
+    rs.add_argument("--in-place", action="store_true")
+    for sp in (m, rs):
+        sp.add_argument("--split", choices=["batch", "interleave"], help="写调试集 / 保留集划分")
+        sp.add_argument("--split-overrides", help="强制移入调试集的名单（如 corpus/split-overrides.json，带原因）")
+        sp.add_argument("--split-file", help="直接用划分文件（如 corpus/gatekeeper/split.json）的 sets")
 
     a = ap.parse_args()
     global METRIC
     METRIC = a.metric
     if a.cmd == "build":
         cmd_build(a)
+    elif a.cmd == "resplit":
+        sys.exit(cmd_resplit(a))
     elif a.cmd == "merge":
         sys.exit(cmd_merge(a))
     else:

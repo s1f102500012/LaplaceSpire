@@ -22,6 +22,8 @@
                 （sts2 的根状态导入会还原这三个键），isNonFinalAct3Boss 为 true 的另写 <名字>.policy.json
 
 内存：开跑每个求解前检查 vm_stat 的空闲 + 非活跃内存，低于 --min-free-gb（默认 3）就等。
+每个求解经 /usr/bin/time -l 运行，峰值常驻内存记进结果（maxRssMb）；超过 --max-rss-gb（默认 4）
+的根照常落盘，但之后不再开新的求解，脚本以退出码 3 结束（停下来报告，避免拖垮同机任务）。
 """
 
 import argparse
@@ -36,6 +38,31 @@ import time
 
 POL_DIR = "tools/policy-lab/policies"
 PROD_ARGS = ["--policy", f"{POL_DIR}/prod.json", "--boss-policy", f"{POL_DIR}/prod-boss.json"]
+
+
+TIME_BIN = "/usr/bin/time"
+MAX_JOBS = 3
+
+
+def max_rss_mb(stderr):
+    """/usr/bin/time -l（macOS）输出里的 maximum resident set size（字节）→ MB；没有时 None。"""
+    for line in (stderr or "").splitlines():
+        if "maximum resident set size" in line:
+            try:
+                return round(int(line.split()[0]) / 2**20)
+            except ValueError:
+                return None
+    return None
+
+
+def strip_time(stderr):
+    """去掉 /usr/bin/time -l 追加在末尾的统计（从「… real … user … sys」那行起）。"""
+    lines = (stderr or "").splitlines()
+    for i, line in enumerate(lines):
+        t = line.split()
+        if len(t) >= 6 and t[1] == "real" and t[3] == "user":
+            return "\n".join(lines[:i])
+    return stderr or ""
 
 
 def free_gb():
@@ -170,9 +197,13 @@ def cmd_run(a):
             with open(rp, encoding="utf-8") as f:
                 extra = merge_policy(extra or {}, json.load(f))
         cmd = [a.sts2, "bench", path, *with_root_policy(args, extra, tmp, key), "-o", out]
+        if stop.is_set():
+            return
+        if os.path.exists(TIME_BIN):
+            cmd = [TIME_BIN, "-l", *cmd]
         wait_memory(a.min_free_gb)
         t0 = time.time()
-        header, root = None, None
+        header, root, p = None, None, None
         try:
             p = subprocess.run(cmd, capture_output=True, text=True, timeout=a.timeout)
             if os.path.exists(out):
@@ -182,10 +213,16 @@ def cmd_run(a):
                 header = {k: v for k, v in res.items() if k not in ("roots", "summary")}
                 os.unlink(out)
             else:
-                root = {"name": name, "path": path, "error": (p.stderr.strip().splitlines() or ["?"])[-1]}
+                root = {"name": name, "path": path, "error": (strip_time(p.stderr).strip().splitlines() or ["?"])[-1]}
         except subprocess.TimeoutExpired:
             root = {"name": name, "path": path, "error": f"超时（墙钟 {a.timeout} 秒）", "timeout": True}
         root["wallSeconds"] = round(time.time() - t0, 1)
+        rss = max_rss_mb(p.stderr) if p is not None else None
+        if rss is not None:
+            root["maxRssMb"] = rss
+            if rss > a.max_rss_gb * 1024:
+                print(f"!!! {n} {name}: 峰值常驻内存 {rss} MB 超过 {a.max_rss_gb} GB，停止开新的求解", flush=True)
+                stop.set()
         with lock:
             with open(os.path.join(out_dir, f"{n}.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps({"root": root, "header": header}, ensure_ascii=False) + "\n")
@@ -196,6 +233,7 @@ def cmd_run(a):
             if not a.quiet:
                 print(f"{n} {name}: {msg}（{root['wallSeconds']:.0f} s）", flush=True)
 
+    stop = threading.Event()
     with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
         list(ex.map(one, tasks))
     for n, args in configs:
@@ -210,6 +248,9 @@ def cmd_run(a):
         sm = res["summary"]
         print(f"{n}: 胜 {sm['won']} 负 {sm['lost']} 错误 {sm['errors']}  v2 {sm['adjustedFinalHpV2TotalCenti'] / 100:g}  "
               f"节点 {sm['nodesTotal']}  耗时 {sm['elapsedMsTotal'] / 1000:.0f} s", flush=True)
+    if stop.is_set():
+        print("有根峰值常驻内存超限，批跑提前停止（已跑的结果已落盘，可续跑）", flush=True)
+        return 3
     return 0
 
 
@@ -258,15 +299,16 @@ def main():
     r.add_argument("--exclude")
     r.add_argument("--only-roots")
     r.add_argument("--min-free-gb", type=float, default=3.0)
+    r.add_argument("--max-rss-gb", type=float, default=4.0, help="单根峰值常驻内存上限，超过就停止开新的求解")
     r.add_argument("--root-policy-dir", help="每根另合并 DIR/<根名>.json（在根旁 .policy.json 之后）")
     r.add_argument("--quiet", action="store_true")
     p = sub.add_parser("prepare-host")
     p.add_argument("--host-requests", default="corpus/restored/host-requests")
     p.add_argument("-o", "--output", required=True)
     a = ap.parse_args()
-    if a.cmd == "run" and a.jobs > 2:
-        print("并发求解数超过 2（内存约束），改为 2", file=sys.stderr)
-        a.jobs = 2
+    if a.cmd == "run" and a.jobs > MAX_JOBS:
+        print(f"并发求解数超过 {MAX_JOBS}（内存约束），改为 {MAX_JOBS}", file=sys.stderr)
+        a.jobs = MAX_JOBS
     return cmd_run(a) if a.cmd == "run" else cmd_prepare_host(a)
 
 
