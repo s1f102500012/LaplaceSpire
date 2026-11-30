@@ -163,7 +163,7 @@ internal static class RestoreRunner
         return row;
     }
 
-    private static void ExportRoots(CombatState combat, string tag, string outDir, JsonObject row)
+    internal static void ExportRoots(CombatState combat, string tag, string outDir, JsonObject row)
     {
         Player player = LocalContext.GetMe(combat)!;
         BattleDamageSnapshot damage = BattleDamageTracker.Observe(combat);
@@ -203,7 +203,7 @@ internal static class RestoreRunner
         row["hostBudgetMs"] = budgetMs;
     }
 
-    private static void InitModLogger(string dir)
+    internal static void InitModLogger(string dir)
     {
         Directory.CreateDirectory(dir);
         PropertyInfo prop = typeof(Entry).GetProperty("Logger", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;

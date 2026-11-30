@@ -267,6 +267,10 @@ python3 -I tools/potion_marginal.py summary target/metric/marginal/community.jso
 
 `tools/lockstep-host/` 在普通 .NET 进程里跑真游戏 `sts2.dll` 的战斗（沿用上游离线宿主，纯内存存档，不部署模组、不启动游戏），每个步边界抓真游戏状态、交给 `sts2 step` 推进一步，再与真游戏执行同一动作后的状态逐字段比较。构建、运行、参数与忽略名单维护规则见 [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md)；第一批实测结果（20 场 480 步、50 场 1085 步的差异分类与归因）见 [`docs/LOCKSTEP-2026-11-30.md`](docs/LOCKSTEP-2026-11-30.md)；不每步重新对齐、让 Rust 从自己的状态连走的结果（`--anchor turn|fight`）见 [`docs/LOCKSTEP-FREERUN-2026-11-30.md`](docs/LOCKSTEP-FREERUN-2026-11-30.md)。
 
+## 游戏更新后找出原版改动过的实体
+
+`tools/source-fingerprint/` 给每个实体记下它在原版源码里对应逻辑的指纹（分元数据、数值、升级、各钩子等子块，另有基类与引擎层指纹），基线快照在 `tools/source-fingerprint/baselines/`。游戏更新后重新反编译、`snapshot`、与基线 `diff`，得到按影响排序的需要人工同步的清单。用法见 [`tools/source-fingerprint/README.md`](tools/source-fingerprint/README.md)，指纹定义、验证结果与局限见 [`docs/SOURCE-FINGERPRINT-2026-11-30.md`](docs/SOURCE-FINGERPRINT-2026-11-30.md)。
+
 ## 场景 JSON
 
 字段名为 camelCase，不认识的字段会报错。ID 用内核枚举名（如 `Neutralize`、`RingOfTheSnake`、`Nibbit`），牌名后加一个 `+` 表示升级。牌和遗物除了字符串写法，还可以写成对象（见下）；旧写法照样能读，结果不变。
