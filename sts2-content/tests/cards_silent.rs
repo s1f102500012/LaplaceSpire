@@ -721,3 +721,28 @@ fn gamblers_brew_draws_before_sly_autoplay() {
     assert!(state.player.discard.contains(&reflex), "Reflex should end in discard");
     assert!(!state.player.hand.contains(&reflex));
 }
+
+// 原版 BulletTime 跳过 X 费牌；SetToFreeThisTurn 对规范费用 -1 的不能打出的牌不加能量修正。
+#[test]
+fn bullet_time_skips_x_cost_and_unplayable_energy_modifiers() {
+    let (mut state, hand, _enemies) = build_combat(
+        &[CardId::BulletTime, CardId::Injury, CardId::Skewer, CardId::StrikeSilent],
+        &[],
+        &[100],
+        5,
+    );
+    play(&mut state, hand[0], None, &[]);
+    let mods = |s: &BattleState, h: CardHandle| {
+        s.card(h)
+            .and_then(|c| s.card_ext(c.ext_index))
+            .map_or(0, |e| e.local_energy_modifiers.len())
+    };
+    let (injury, skewer, strike) = (hand[1], hand[2], hand[3]);
+    assert_eq!(mods(&state, injury), 0, "Injury gets no energy modifier");
+    assert!(state.card(injury).unwrap().temp_cost_override_this_turn_or_until_played.get().is_none());
+    assert_eq!(mods(&state, skewer), 0, "X-cost skipped by BulletTime");
+    assert!(state.card(skewer).unwrap().temp_star_cost_override_this_turn.get().is_none());
+    assert_eq!(mods(&state, strike), 1);
+    assert_eq!(state.card(strike).unwrap().temp_cost_override_this_turn_or_until_played.get(), Some(0));
+    assert_eq!(state.card(strike).unwrap().temp_star_cost_override_this_turn.get(), Some(0));
+}

@@ -218,32 +218,10 @@ fn add_local_energy_modifier(
 
 fn set_to_free_this_turn(
     state: &mut BattleState,
-    content: &dyn ContentDispatcher,
+    _content: &dyn ContentDispatcher,
     handle: CardHandle,
 ) -> Result<(), KernelError> {
-    let Some(card) = state.card(handle) else {
-        return Ok(());
-    };
-    let meta = content.card_meta(card.id)?;
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
     Ok(())
 }
 
@@ -432,7 +410,13 @@ pub fn on_play(
         CardId::BulletTime => {
             let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
             for h in hand {
-                set_to_free_this_turn(state, content, h)?;
+                // 原版跳过 EnergyCost.CostsX 的牌
+                let is_x = state.card(h).is_some_and(|c| {
+                    sts2_types::generated_card_meta(c.id).flags.contains(CardStaticFlags::IS_X_ENERGY_COST)
+                });
+                if !is_x {
+                    set_to_free_this_turn(state, content, h)?;
+                }
             }
             power::apply(state, content, PowerId::NoDrawPower, owner, Dec::ONE, Some(owner), src)?;
             Ok(CardPlayOutcome::default())

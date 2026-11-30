@@ -266,3 +266,35 @@ pub fn card_default_result_location(
         _ => Ok(None),
     }
 }
+
+/// 原版 `CardModel.SetToFreeThisTurn`：`EnergyCost.SetThisTurnOrUntilPlayed(0)` +
+/// `SetStarCostThisTurn(0)`。前者只在 `cost != 0 || Canonical >= 0` 时加修正
+/// （X 费牌的 Canonical 记 0，照加；规范费用为 -1 的不能打出的牌不加）；后者无条件。
+/// X 费牌的能量覆盖字段内核不写（X 费的费用不看本地修正，只按原版补上修正列表）。
+pub fn set_to_free_this_turn(state: &mut BattleState, handle: CardHandle) {
+    let Some(card) = state.card(handle) else {
+        return;
+    };
+    let canonical = i32::from(card.canonical_base_energy_cost);
+    let is_x = sts2_types::generated_card_meta(card.id)
+        .flags
+        .contains(sts2_types::CardStaticFlags::IS_X_ENERGY_COST);
+    if is_x || canonical >= 0 {
+        if !is_x {
+            if let Some(c) = state.card_mut(handle) {
+                c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
+            }
+        }
+        if let Some(ext) = state.card_ext_mut(handle) {
+            ext.push_local_energy_modifier(sts2_kernel::LocalEnergyModifier {
+                kind: sts2_types::LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
+                amount: 0,
+                is_reduce_only: false,
+            });
+        }
+    }
+    if let Some(c) = state.card_mut(handle) {
+        c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
+    }
+    state.mark_eot_card_cleanup_dirty();
+}

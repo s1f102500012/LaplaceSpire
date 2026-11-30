@@ -6,12 +6,12 @@ use sts2_kernel::commands::{
 use sts2_kernel::continuation::ChoiceTiming;
 use sts2_kernel::hooks;
 use sts2_kernel::{
-    BattleState, CardExtension, CardHandle, CardInst, CombatEngine, ContentDispatcher,
-    CreatureHandle, FieldValue, HookArgs, HookResult, KernelError, LocalEnergyModifier, RelicInst,
+    BattleState, CardHandle, CardInst, CombatEngine, ContentDispatcher,
+    CreatureHandle, FieldValue, HookArgs, HookResult, KernelError, RelicInst,
 };
 use sts2_types::{
     generated_card_meta, CardId, CardKeywords, CardPilePosition, CardTags, CardType, CombatSide,
-    Dec, HookMask, HookSlot, LocalEnergyModifierKind, MonsterId, OrbId, PileType, PlayerRngType,
+    Dec, HookMask, HookSlot, MonsterId, OrbId, PileType, PlayerRngType,
     PlayerTurnPhase, PotionId, PowerId, PowerStackType, PowerStaticFlags, PowerType, RelicId,
     RelicMeta, RelicStaticFlags, RoomType, RunRngType, TargetType, ValueProp,
 };
@@ -605,51 +605,7 @@ const fn temporary_internal_power(power_id: PowerId) -> Option<PowerId> {
 }
 
 fn set_to_free_this_turn(state: &mut BattleState, handle: CardHandle) {
-    let Some(card) = state.card(handle) else {
-        return;
-    };
-    let meta = generated_card_meta(card.id);
-    if !meta
-        .flags
-        .contains(sts2_types::CardStaticFlags::IS_X_ENERGY_COST)
-    {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-        }
-        if let Some(ext_idx) = state.card(handle).and_then(|c| c.ext_index) {
-            state.card_extensions[ext_idx as usize].push_local_energy_modifier(
-                LocalEnergyModifier {
-                    kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                    amount: 0,
-                    is_reduce_only: false,
-                },
-            );
-        } else if let Some(idx) = state.cards.iter().position(|c| c.handle == handle) {
-            let ext_idx = state.card_extensions.len() as u32;
-            let mut ext = CardExtension::default();
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-            state.card_extensions.push(ext);
-            if idx < state.static_ctx.root_deck_prefix_len || state.cards[idx].pile == PileType::Deck {
-                state.deck_dirty.0 = true;
-            }
-            state.mark_card_meta_dirty(idx);
-            state.cards[idx].ext_index = Some(ext_idx);
-        }
-    }
-    if !meta
-        .flags
-        .contains(sts2_types::CardStaticFlags::IS_X_STAR_COST)
-    {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
-    state.mark_eot_card_cleanup_dirty();
+    crate::cards::set_to_free_this_turn(state, handle);
 }
 
 fn generate_existing_card_into_pile(

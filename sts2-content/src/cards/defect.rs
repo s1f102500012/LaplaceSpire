@@ -216,33 +216,11 @@ fn add_energy_cost_until_played(state: &mut BattleState, handle: CardHandle, amo
 }
 
 fn set_to_free_this_turn(
-    content: &dyn ContentDispatcher,
+    _content: &dyn ContentDispatcher,
     state: &mut BattleState,
     handle: CardHandle,
 ) -> Result<(), KernelError> {
-    let Some(card) = state.card(handle) else {
-        return Ok(());
-    };
-    let meta = content.card_meta(card.id)?;
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
     Ok(())
 }
 
