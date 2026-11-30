@@ -151,8 +151,9 @@ def cmd_audit(a):
     for r in bench["roots"]:
         if r.get("error") or r["name"] not in ref:
             continue
-        regret = ref[r["name"]]["best"]["adjustedFinalHp"] - r["adjustedFinalHp"]
-        if regret > a.tolerance:
+        rr = ref[r["name"]]
+        regret = rr.get("best", rr)["adjustedFinalHp"] - r["adjustedFinalHp"]
+        if regret > a.tolerance or a.all:
             todo.append((r["name"], regret))
     if a.only:
         keep = set(a.only.split(","))
@@ -337,6 +338,8 @@ def main():
     au.add_argument("--tolerance", type=int, default=0)
     au.add_argument("--no-refine", action="store_true")
     au.add_argument("--reuse", action="store_true")
+    au.add_argument("--all", action="store_true",
+                    help="不只审有遗憾的根；配合 --reference 用被审策略自己的 bench 结果，测「沿自己路线逐回合重解」的上限")
     au.add_argument("--only")
     tb = sub.add_parser("table")
     tb.add_argument("--reference", required=True)
