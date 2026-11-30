@@ -8804,8 +8804,10 @@ fn solve_beam_or_portfolio(
     if use_adaptive_stages {
         let started = Instant::now();
         let root_baseline_info = RootEvalBaseline::from_state_with_policy(root, content, policy);
+        // 束宽 96 且上限 ≥ 15 万都走默认三级档（前三级参数与 96 / 150000 逐字相同），
+        // 避免「只认恰好 150000」的断崖：多给预算至少不比 15 万差。
         let is_default_adaptive_profile =
-            profile.beam_width == 96 && profile.max_expanded_nodes == 150_000;
+            profile.beam_width == 96 && profile.max_expanded_nodes >= 150_000;
         let is_elite_or_boss =
             matches!(root.static_ctx.room_type, RoomType::Elite | RoomType::Boss);
         let smart_mode =
