@@ -405,7 +405,7 @@ fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>, ref
 }
 
 /// 目录展开成其中的 *.json（按文件名排序，不递归）；文件原样保留。参数之间保持给出的顺序。
-fn collect_files(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
+pub fn collect_files(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     for input in inputs {
         let p = Path::new(input);
@@ -428,7 +428,7 @@ fn collect_files(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn root_name(path: &Path) -> String {
+pub fn root_name(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 

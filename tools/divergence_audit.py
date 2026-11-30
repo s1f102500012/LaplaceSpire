@@ -310,7 +310,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sts2", default="target/release/sts2")
     ap.add_argument("--work-dir", default="target/audit")
-    ap.add_argument("--jobs", type=int, default=6)
+    ap.add_argument("--jobs", type=int, default=2,
+                    help="同时跑的 sts2 进程数，默认 2：每个求解内存占用大，并发过多曾把整机内存跑满")
     sub = ap.add_subparsers(dest="cmd", required=True)
     b = sub.add_parser("bench")
     b.add_argument("--only")

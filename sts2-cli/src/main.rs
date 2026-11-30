@@ -3,6 +3,7 @@ mod bench;
 mod canonical;
 mod compare;
 mod diff_state;
+mod marginal;
 mod outcome;
 mod policy;
 mod refine;
@@ -28,6 +29,7 @@ const USAGE: &str = "\
   sts2 compare <base.json> <cand.json> [--exact]
   sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
   sts2 evaluate <scenario.json|root.json> --actions <文件> [--name 根名] [--policy <策略.json>]
+  sts2 potion-marginal <路径...> --policy <策略.json> [--boss-policy <策略.json>] [--beams 96,64] [--refine-turns N] [--force] [--jobs N] -o <结果.json>
   sts2 audit-divergence <scenario.json|root.json> --reference <参照.json> [--name 根名] [--policy <策略.json>] [--tolerance N] [--no-refine] [--json-out <结果.json>]
 
   new      按场景建局，导出开战后的根状态（LiveStateJson）
@@ -41,6 +43,7 @@ const USAGE: &str = "\
   compare  对比两份 bench 结果（sts2 compare --help）
   diff-state  按字段路径比较两份状态或 step 响应；退出码 0 相同、1 有差异、2 出错（sts2 diff-state --help）
   evaluate  进程内回放一条动作序列，输出终局字段与 v1/v2 口径（sts2 evaluate --help）
+  potion-marginal  药水边际价值：每瓶开战药水「正常 / 禁用这瓶 / 全部禁用」各求解一次（sts2 potion-marginal --help）
   audit-divergence  关键分歧步审计：沿参照路线逐前缀交给被审策略续解，找它在哪一步走偏（sts2 audit-divergence --help）
 ";
 
@@ -61,6 +64,7 @@ fn main() -> ExitCode {
         Some("compare") => compare::run(&args[1..]),
         Some("audit-divergence") => audit::run(&args[1..]),
         Some("evaluate") => cmd_evaluate(&args[1..]),
+        Some("potion-marginal") => marginal::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
         Some("diff-state") => return diff_state::main(&args[1..]),
         Some(other) => Err(format!("未知子命令: {other}\n\n{USAGE}")),
