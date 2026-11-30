@@ -1874,6 +1874,22 @@ fn compute_stand_pat(
     }
 }
 
+/// 复活来源的通用实测：复制局面、把玩家生命置 0、走内核的死亡判定（`ShouldDie` / `ShouldDieLate` 钩子与
+/// `AfterPreventingDeath` 的回血），返回被救回后的生命；没有复活来源、或判定出错时返回 0。
+/// 不按具体遗物 / 药水写特判：内核里实现了这两个钩子的来源（现为瓶中精灵、蜥蜴尾巴）都自动算进来。
+pub fn probe_revive_hp(state: &BattleState, content: &dyn ContentDispatcher) -> i32 {
+    let mut s = state.clone();
+    let h = s.player.creature_handle;
+    match s.creature_mut(h) {
+        Some(c) if c.current_hp > 0 => c.current_hp = 0,
+        _ => return 0,
+    }
+    match sts2_kernel::commands::creature::resolve_potential_death(&mut s, content, h, None) {
+        Ok(()) => s.creature(h).filter(|c| c.is_alive()).map_or(0, |c| c.current_hp),
+        Err(_) => 0,
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct RootEvalBaseline {
     pub initial_player_hp: i32,
@@ -1942,6 +1958,10 @@ pub struct RootEvalBaseline {
     pub boss_mid_combat_full_hp: bool,
     /// 显式能力铺垫权重的上限（策略键 `explicitPowerSetupCap`，默认 30）。
     pub explicit_power_setup_cap: i32,
+    /// 复活来源计入有效血量的百分比（策略键 `reviveEffectiveHpPercent`，默认 0 = 关）。
+    pub revive_effective_hp_percent: i32,
+    /// 根局面上生命归零时内核会救回的生命（[`probe_revive_hp`]；键关闭时不测，记 0）。
+    pub revive_probe_hp: i32,
 }
 
 impl Default for RootEvalBaseline {
@@ -2006,6 +2026,8 @@ impl Default for RootEvalBaseline {
             tie_break_hp_lost_first: false,
             boss_mid_combat_full_hp: false,
             explicit_power_setup_cap: LEGACY_EXPLICIT_POWER_SETUP_CAP,
+            revive_effective_hp_percent: 0,
+            revive_probe_hp: 0,
         }
     }
 }
@@ -2433,6 +2455,12 @@ impl RootEvalBaseline {
             tie_break_hp_lost_first: policy.tie_break_hp_lost_first,
             boss_mid_combat_full_hp: policy.boss_mid_combat_full_hp,
             explicit_power_setup_cap: policy.explicit_power_setup_cap,
+            revive_effective_hp_percent: policy.revive_effective_hp_percent.max(0),
+            revive_probe_hp: if policy.revive_effective_hp_percent > 0 {
+                probe_revive_hp(state, content)
+            } else {
+                0
+            },
         };
         let fast = evaluate_fast(state, content, &baseline, None);
         let full = evaluate_full(state, content, &fast, &baseline);
@@ -2910,6 +2938,8 @@ pub fn evaluate_fast(
 /// Stage-2 full evaluation details materialized lazily ONLY for nodes that survive TT & pruning.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FullEvalDetails {
+    /// 生命归零时内核会救回的生命（未触发的复活来源；只在 `reviveEffectiveHpPercent` 开启且需要时实测，否则 0）。
+    pub revive_hp_available: i32,
     pub persistent_buff_value: i32,
     pub setup_score: i32,
     pub expected_regen_heal: i32,
@@ -3908,6 +3938,19 @@ pub(crate) fn evaluate_full_details_cached(
     let end_turn_block = fast.player_block + player_end_turn_block + frost_passive_block;
     let effective_defense = end_turn_block + osty_hp + wuppy_hp;
     let unblocked_incoming = (incoming_damage - effective_defense).max(0);
+    // 策略键 reviveEffectiveHpPercent：只在根上有复活来源、且这个节点的生命低于计价下限或来伤致死时，
+    // 才在本节点上实测一次（复制局面、生命归零、走内核的死亡判定）。
+    let revive_hp_available = if root.revive_effective_hp_percent > 0
+        && root.revive_probe_hp > 0
+        && !fast.won
+        && !fast.player_dead
+        && (fast.player_hp < root.revive_probe_hp * root.revive_effective_hp_percent / 100
+            || unblocked_incoming >= fast.player_hp)
+    {
+        probe_revive_hp(state, content)
+    } else {
+        0
+    };
     let all_reattach_encounter = reattach_alive_count > 0
         && (reattach_alive_count + fast.reviving_enemy_count) >= fast.alive_enemy_count;
 
@@ -3926,6 +3969,7 @@ pub(crate) fn evaluate_full_details_cached(
         + melody_cards_finished;
 
     FullEvalDetails {
+        revive_hp_available,
         persistent_buff_value,
         setup_score,
         expected_regen_heal,
@@ -4345,8 +4389,18 @@ fn beam_rank_score_impl(
         && eval_mode == EvalMode::Offense
         && root.boss_hp_relief != BossHpRelief::None;
 
+    // 策略键 reviveEffectiveHpPercent：还没触发的复活来源让低血局面按 max(当前生命, 复活回血 × 百分比) 计，
+    // 致死判定按 当前生命 + 复活回血（到那时会被救回，不是死局）。键关闭时 revive_hp_available 恒为 0。
+    let (hp_for_score, lethal_hp) = if full.revive_hp_available > 0 {
+        (
+            fast.player_hp.max(full.revive_hp_available * root.revive_effective_hp_percent / 100),
+            fast.player_hp + full.revive_hp_available,
+        )
+    } else {
+        (fast.player_hp, fast.player_hp)
+    };
     let ongoing_net_hp_delta_centi = ActEndingBossPolicy::compute_net_persistent_hp_delta_centi(
-        fast.player_hp,
+        hp_for_score,
         0,
         root.initial_player_hp,
         fast.player_max_hp,
@@ -4369,14 +4423,14 @@ fn beam_rank_score_impl(
     if full.unblocked_incoming > 0 {
         let scaled_threat = match mid_relief {
             BossHpRelief::RunEnding => {
-                if full.unblocked_incoming >= fast.player_hp {
+                if full.unblocked_incoming >= lethal_hp {
                     full.unblocked_incoming
                 } else {
                     full.unblocked_incoming / 4
                 }
             }
             BossHpRelief::ActClearHeal => {
-                if full.unblocked_incoming >= fast.player_hp {
+                if full.unblocked_incoming >= lethal_hp {
                     full.unblocked_incoming
                 } else {
                     (full.unblocked_incoming + 2) / 5
@@ -4384,14 +4438,14 @@ fn beam_rank_score_impl(
             }
             BossHpRelief::None => full.unblocked_incoming,
         };
-        if full.unblocked_incoming >= fast.player_hp {
+        if full.unblocked_incoming >= lethal_hp {
             threat_score_delta -= if fast.energy == 0 {
                 4_000_000.0
             } else {
                 800_000.0
             };
         }
-        let nonlethal_discount = if offense_boss_discount && full.unblocked_incoming < fast.player_hp {
+        let nonlethal_discount = if offense_boss_discount && full.unblocked_incoming < lethal_hp {
             0.55
         } else {
             1.0
@@ -5407,5 +5461,27 @@ mod explicit_power_setup_cap_tests {
             compute_player_power_setup_weight(PowerId::CorruptionPower, 10, None, 48),
             compute_player_power_setup_weight(PowerId::CorruptionPower, 10, None, 30)
         );
+    }
+}
+
+#[cfg(test)]
+mod revive_effective_hp_tests {
+    use super::{compute_beam_rank_score_with_centi, EvalMode, FastEvalSummary, FullEvalDetails, RootEvalBaseline};
+
+    #[test]
+    fn revive_floor_and_lethal_only_when_available() {
+        let mut root = RootEvalBaseline::default();
+        root.initial_player_hp = 60;
+        root.initial_player_max_hp = 80;
+        root.initial_enemy_count = 1;
+        root.revive_effective_hp_percent = 50;
+        let fast = FastEvalSummary { player_hp: 2, player_max_hp: 80, projected_player_hp: 2, enemy_hp: 30, alive_enemy_count: 1, energy: 1, ..Default::default() };
+        let mut full = FullEvalDetails { unblocked_incoming: 5, incoming_damage: 5, ..Default::default() };
+        let s = |f: &FullEvalDetails| compute_beam_rank_score_with_centi(&fast, f, &root, false, false, None, EvalMode::Balanced, 0, 0);
+        let none = s(&full);
+        full.revive_hp_available = 40;
+        let with = s(&full);
+        // 生命按 max(2, 40×50%) = 20 计：+18 点 × 3 万；不再致死：少扣 80 万；来伤仍按 5 点扣
+        assert_eq!(with - none, 18.0 * 30_000.0 + 800_000.0);
     }
 }

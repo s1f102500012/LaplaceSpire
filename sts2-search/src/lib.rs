@@ -171,6 +171,12 @@ pub struct SearchPolicy {
     /// 显式能力铺垫权重的上限（`clamp(-24, 上限)`）。默认 30（移植时的值）；C# 现行 48。
     #[serde(default = "default_explicit_power_setup_cap")]
     pub explicit_power_setup_cap: i32,
+    /// 未触发的复活来源计入有效血量的百分比。0（默认）关闭。大于 0 时，根上先由内核实测「生命归零会不会被救、
+    /// 救回多少」（`eval::probe_revive_hp`，通用，不按具体遗物 / 药水写特判）；有复活来源时，非终局节点里
+    /// 生命低于 复活回血 × 百分比 或来伤致死的局面再实测一次，生命项按 max(当前生命, 复活回血 × 百分比)，
+    /// 致死判定按 当前生命 + 复活回血。
+    #[serde(default)]
+    pub revive_effective_hp_percent: i32,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -361,6 +367,7 @@ impl Default for SearchPolicy {
             tie_break_hp_lost_first: false,
             boss_mid_combat_full_hp: false,
             explicit_power_setup_cap: default_explicit_power_setup_cap(),
+            revive_effective_hp_percent: 0,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),

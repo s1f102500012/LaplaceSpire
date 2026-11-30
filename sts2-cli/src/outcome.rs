@@ -613,6 +613,18 @@ mod tests {
     }
 
     #[test]
+    fn revive_probe_is_generic_kernel_death_check() {
+        // 蜥蜴尾巴：生命归零时救回最大生命的一半；没有复活来源的根是 0。探测只动副本。
+        let root = scenario_root("corpus/community/scenarios/q012-o051-ironclad-phrog-parasite-elite.json");
+        let max_hp = root.player_creature().unwrap().max_hp;
+        let hp = root.player_creature().unwrap().current_hp;
+        assert_eq!(sts2_search::eval::probe_revive_hp(&root, &Sts2Content), (max_hp / 2).max(1));
+        assert_eq!(root.player_creature().unwrap().current_hp, hp);
+        let plain = scenario_root("corpus/community/scenarios/q013-o058-ironclad-queen-boss.json");
+        assert_eq!(sts2_search::eval::probe_revive_hp(&plain, &Sts2Content), 0);
+    }
+
+    #[test]
     fn replays_root_with_pending_choice_in_process() {
         // 开局停在赌博筹码的选牌上：导出再导入会丢掉 pending，进程内回放则能走通。
         let root = scenario_root("corpus/community/scenarios/q003-o006-regent-soul-nexus-elite.json");
