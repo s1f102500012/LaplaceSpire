@@ -24,14 +24,6 @@
 - **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
 - **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
 
-### 启迪 Enlightenment（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:1030-1041`
-- **Rust 值**：只对 `resolve_energy_cost`（含全局钩子）大于 1 的手牌设覆盖值 1，修正不是 reduceOnly
-- **原版值**：`Enlightenment.OnPlay`（`Enlightenment.cs:16-25`）对全部手牌加 `SetThisTurnOrUntilPlayed(1, reduceOnly: true)`（升级版 `SetThisCombat(1, reduceOnly: true)`），不看当前费用
-- **影响判断**：不确定。当前费用相同（锁步实测 `f03-s015` Patter 两边都是 1，只是 Rust 少一条修正），以下情形会分叉（读码推演，未实测）：升级版打出时某牌本回合被临时降到 1，下回合原版仍为 1、Rust 回到原价；本地费用 2、全局钩子 -1 的牌被 Rust 跳过；之后基础费用被抬高时原版仍封顶 1
-- **来源**：锁步对拍 2026-11-30 C 类复现（`m3-20` 的 `player.hand___.localEnergyModifiers` 包）读码复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` C 类
-
 ---
 
 ## 抓取器与内核的接口约定问题
@@ -106,3 +98,12 @@
 - **影响判断**：大概率无影响。Rust 里读 `damage_history` 的地方都只查存在或计数（`cards/ironclad.rs:292/304`、`relics/batch_a_m.rs:2064`、`cards/colorless_special.rs:1231`、`cards/regent.rs:577`、`state.rs:6003`），没有按顺序取值；只有搜索的打包/哈希（`sts2-search/src/packer.rs:3171`）按序序列化。连走对拍里这一类从未引起实质发散，对拍器已把 `damageHistory` 按多重集比较（`sts2-cli/src/canonical.rs`）
 - **来源**：锁步对拍 2026-11-30（`m3-20` 的 `f04-s007`、`f04-s017`），连走对拍复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` B 类
 - **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`damage_single` 写历史时先记原目标（压入顺序里总在最后），其余转移条目保持原序；返回给调用方与后续钩子的结果顺序未改
+
+### 启迪 Enlightenment（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:1030-1041`
+- **Rust 值**：只对 `resolve_energy_cost`（含全局钩子）大于 1 的手牌设覆盖值 1，修正不是 reduceOnly
+- **原版值**：`Enlightenment.OnPlay`（`Enlightenment.cs:16-25`）对全部手牌加 `SetThisTurnOrUntilPlayed(1, reduceOnly: true)`（升级版 `SetThisCombat(1, reduceOnly: true)`），不看当前费用
+- **影响判断**：不确定。当前费用相同（锁步实测 `f03-s015` Patter 两边都是 1，只是 Rust 少一条修正），以下情形会分叉（读码推演，未实测）：升级版打出时某牌本回合被临时降到 1，下回合原版仍为 1、Rust 回到原价；本地费用 2、全局钩子 -1 的牌被 Rust 跳过；之后基础费用被抬高时原版仍封顶 1
+- **来源**：锁步对拍 2026-11-30 C 类复现（`m3-20` 的 `player.hand___.localEnergyModifiers` 包）读码复核；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` C 类
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），对全部手牌压入 reduceOnly 的绝对修正 1（升级 `SetThisCombat`，否则 `SetThisTurnOrUntilPlayed`），不再按当前费用筛选，也不写覆盖值字段

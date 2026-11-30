@@ -1028,15 +1028,21 @@ pub fn on_play(
             }
         }
         CardId::Enlightenment => {
+            // 原版对全部手牌加 reduceOnly 的绝对修正，不看当前费用：之后费用被抬高时仍封顶 1，
+            // 低于 1 的不受影响。reduceOnly 不是无条件覆盖，所以不写覆盖值字段。
+            let kind = if upg {
+                LocalEnergyModifierKind::SetThisCombat
+            } else {
+                LocalEnergyModifierKind::SetThisTurnOrUntilPlayed
+            };
             let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
             for h in hand {
-                let cost = ordering::resolve_energy_cost(state, content, h)?;
-                if cost > 1 {
-                    if upg {
-                        set_temporary_cost_override_this_combat(state, h, 1);
-                    } else {
-                        set_temporary_cost_override_this_turn_or_until_played(state, h, 1);
-                    }
+                if let Some(ext) = state.card_ext_mut(h) {
+                    ext.push_local_energy_modifier(LocalEnergyModifier {
+                        kind,
+                        amount: 1,
+                        is_reduce_only: true,
+                    });
                 }
             }
             Ok(CardPlayOutcome::default())
