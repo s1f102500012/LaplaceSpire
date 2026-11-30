@@ -966,3 +966,30 @@ fn shot_that_kills_target_leaves_no_impaled_power_on_corpse() {
         );
     }
 }
+
+// 原版 StretchPower 按 CardPlay 引用认出牌：合唱 ChoChorus 自动打出哇奇 WahKi（其中要选择）后回来收尾，
+// AfterCardPlayed 仍认得合唱这次出牌，减去给过的格挡加成（6 → 0，能力移除）。
+#[test]
+fn stretch_power_matches_outer_card_after_nested_autoplay_choice() {
+    let content = Sts2Content;
+    let (mut state, _enemies) = build_fool_battle(
+        &[100],
+        &[],
+        &[],
+        &[CardId::StrikeFool, CardId::DefendFool, CardId::StrikeFool, CardId::DefendFool],
+    );
+    let pc = state.player.creature_handle;
+    let cho = add_card_to_hand(&mut state, &content, CardId::ChoChorus, 0);
+    let _wahki = add_card_to_hand(&mut state, &content, CardId::WahKi, 0);
+    power::apply(&mut state, &content, PowerId::StretchPower, pc, Dec::from_i32(6), Some(pc), None).unwrap();
+    let mut choices: SmallVec<[Vec<usize>; 2]> = SmallVec::new();
+    let mut out = CombatEngine::play_card(&mut state, &content, cho, None, &mut choices).unwrap();
+    let mut guard = 0;
+    while matches!(out, StepOutcome::NeedsChoice(_)) {
+        out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+        guard += 1;
+        assert!(guard < 5);
+    }
+    assert!(guard > 0, "WahKi should ask a choice so ChoChorus resumes");
+    assert_eq!(power_amount(&state, pc, PowerId::StretchPower), 0);
+}
