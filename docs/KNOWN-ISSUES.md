@@ -24,14 +24,6 @@
 - **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
 - **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
 
-### 星费修正钩子 ModifyStarCost（钩子）
-
-- **Rust 位置**：`sts2-kernel/src/hooks.rs:5571` `modify_star_cost_in_combat_unchecked_active`（以及 `:5603` 的外层）
-- **Rust 值**：没有星费的牌（原始星费 -1）也会交给监听者修改，辉煌围巾（BrilliantScarf，`relics/batch_a_m.rs:1494`）、虚空形态之力把它改成 0
-- **原版值**：`Hook.ModifyStarCost`（`Hook.cs:2117-2122`）在 `originalCost < 0` 时直接返回原值，不调用监听者
-- **影响判断**：大概率无影响。Rust 读 `resolve_star_cost` 的 5 处（`engine.rs:886`、`commands/autoplay.rs:42`、`relics/batch_a_m.rs:919`、`potions/mod.rs:644`、`sts2-search/src/por.rs:290`）都取 `max(0)` 或判断 `> 0`，-1 与 0 结果相同。实测（`f09-s010`，辉煌围巾第 5 张）：手牌 8 张星费 Rust 为 0，原版为 -1，能量费两边都是 0
-- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30 的实际费用比较，复现包 `target/lockstep/fr-fight-20/repro/subst/player.hand___._实际费用_/f09-s010/`
-
 ### 自伤牌的伤害来源 Wither / Toxic / Burn / Decay / Regret（卡牌）
 
 - **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` 约 520-570 行，这几张牌回合末伤害自己时调 `damage::damage_targets(.., dealer=None, card=Some(card), ..)`
@@ -103,3 +95,12 @@
 - **影响判断**：不确定。实测（50 场连走 `f17-s038`，愚者，压缩+）：原版手牌 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, FUEL+, DEFEND_FOOL, …]`，Rust 为 `[…, FUEL+, MY_SHINIES+, FOOLISH_SHOT, DEFEND_FOOL, FUEL+, …]`。牌的集合相同，只是手牌顺序不同；之后按手牌位置取牌的效果与对拍的手牌下标会受影响，这一场后续结局一致
 - **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-50/repro/subst/player.hand___.cardId/f17-s038/`；读码见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
 - **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`commands/card.rs` 新增 `transform_batch_with_upgrade`，照原版批量 `CardCmd.Transform` 先逐张记下标并移除、再按（牌堆、下标）升序插回；Compact 改用它，燃料+ 在入堆前升级
+
+### 星费修正钩子 ModifyStarCost（钩子）
+
+- **Rust 位置**：`sts2-kernel/src/hooks.rs:5571` `modify_star_cost_in_combat_unchecked_active`（以及 `:5603` 的外层）
+- **Rust 值**：没有星费的牌（原始星费 -1）也会交给监听者修改，辉煌围巾（BrilliantScarf，`relics/batch_a_m.rs:1494`）、虚空形态之力把它改成 0
+- **原版值**：`Hook.ModifyStarCost`（`Hook.cs:2117-2122`）在 `originalCost < 0` 时直接返回原值，不调用监听者
+- **影响判断**：大概率无影响。Rust 读 `resolve_star_cost` 的 5 处（`engine.rs:886`、`commands/autoplay.rs:42`、`relics/batch_a_m.rs:919`、`potions/mod.rs:644`、`sts2-search/src/por.rs:290`）都取 `max(0)` 或判断 `> 0`，-1 与 0 结果相同。实测（`f09-s010`，辉煌围巾第 5 张）：手牌 8 张星费 Rust 为 0，原版为 -1，能量费两边都是 0
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30 的实际费用比较，复现包 `target/lockstep/fr-fight-20/repro/subst/player.hand___._实际费用_/f09-s010/`
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`modify_star_cost_in_combat_unchecked_active` 开头加 `original_cost < 0` 时原样返回、不算修改；两个入口（`ordering::resolve_star_cost` 与 `engine.rs` 出牌判定）都经过它

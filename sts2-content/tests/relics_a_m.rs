@@ -1475,3 +1475,48 @@ fn history_course_replays_mad_science_attack_on_next_turn() {
     // HistoryCourse autoplays MadScience Attack dupe at Turn 2 AutoPrePlay (12 more dmg)
     assert_eq!(state.creature(enemy).unwrap().current_hp, hp_after_t1 - 12);
 }
+
+// 原版 Hook.ModifyStarCost：originalCost < 0（没有星费）时直接返回，不交给监听者。
+#[test]
+fn star_cost_hook_skips_cards_without_star_cost() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad, CardId::DefendIronclad];
+    let (mut state, _pc, _enemy) =
+        build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::BrilliantScarf], 100);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let r = state
+        .player
+        .relics
+        .iter_mut()
+        .find(|r| r.id == RelicId::BrilliantScarf)
+        .unwrap();
+    r.private_fields
+        .insert(std::borrow::Cow::Borrowed("BrilliantScarf._cardsPlayed"), FieldValue::Int(5));
+    let strike = find_hand_card(&state, CardId::StrikeIronclad);
+    // 辉煌围巾第 6 张：能量费照常改成 0，星费 -1 保持 -1
+    assert_eq!(
+        sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, strike).unwrap(),
+        0
+    );
+    assert_eq!(
+        sts2_kernel::ordering::resolve_star_cost(&mut state, &content, strike).unwrap(),
+        -1
+    );
+    // 边界：有星费的牌仍被改成 0
+    let star_id = *sts2_types::CARD_POOL_REGENT
+        .iter()
+        .find(|&&id| sts2_types::generated_card_meta(id).canonical_star_cost > 0)
+        .unwrap();
+    let h = sts2_kernel::commands::card_pile::create_card_in_combat(&mut state, &content, star_id, 0)
+        .unwrap();
+    sts2_kernel::commands::card_pile::add_sync(
+        &mut state,
+        h,
+        PileType::Hand,
+        sts2_types::CardPilePosition::Bottom,
+    );
+    assert_eq!(
+        sts2_kernel::ordering::resolve_star_cost(&mut state, &content, h).unwrap(),
+        0
+    );
+}
