@@ -9612,6 +9612,7 @@ fn solve_beam_or_portfolio(
                         tier_ceiling,
                         tier_mode,
                         6,
+                        1,
                         total_expanded,
                         total_transitions,
                         total_choice_replays,
