@@ -15,8 +15,8 @@
  "summary": {
   "fights": 64,
   "hotReplayOk": 64,
-  "verified": 55,
-  "hostVerified": 53
+  "verified": 63,
+  "hostVerified": 61
  },
  "roots": [
   {
@@ -7403,181 +7403,313 @@
    "csharpFolded": 35,
    "hotReplayOk": true,
    "root": {
-    "converted": false,
-    "convertedSteps": 7,
+    "converted": true,
+    "convertedSteps": 23,
     "total": 23,
-    "failStep": 7,
-    "failReason": "手牌里没有第 0 张 MINION_SACRIFICE",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 6,
-     "diffs": {
-      "block": [
-       4,
-       0
-      ],
-      "hand": [
-       [
-        "MINION_SACRIFICE",
-        "MINION_SACRIFICE",
-        "STRIKE_REGENT",
-        "MINION_SACRIFICE",
-        "MINION_SACRIFICE",
-        "CRUSH_UNDER+1",
-        "FALLING_STAR"
-       ],
-       [
-        "STRIKE_REGENT",
-        "VENERATE",
-        "STRIKE_REGENT",
-        "GLOW",
-        "ROYAL_GAMBLE",
-        "CRUSH_UNDER+1",
-        "FALLING_STAR"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 3,
-      "kind": "PlayCard",
-      "cardId": "GUARDS",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 0,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "GUARDS",
-        "sourcePile": "Hand",
-        "cards": [
-         {
-          "cardId": "STRIKE_REGENT",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "VENERATE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "GLOW",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "ROYAL_GAMBLE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 35,
+    "potionsUsed": 0,
+    "adjustedFinalHp": 35,
+    "replayOk": true,
+    "matchesCsharp": true
    },
    "host": {
-    "converted": false,
-    "convertedSteps": 7,
+    "converted": true,
+    "convertedSteps": 23,
     "total": 23,
-    "failStep": 7,
-    "failReason": "手牌里没有第 0 张 MINION_SACRIFICE",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 6,
-     "diffs": {
-      "block": [
-       4,
-       0
-      ],
-      "hand": [
-       [
-        "MINION_SACRIFICE",
-        "MINION_SACRIFICE",
-        "STRIKE_REGENT",
-        "MINION_SACRIFICE",
-        "MINION_SACRIFICE",
-        "CRUSH_UNDER+1",
-        "FALLING_STAR"
-       ],
-       [
-        "STRIKE_REGENT",
-        "VENERATE",
-        "STRIKE_REGENT",
-        "GLOW",
-        "ROYAL_GAMBLE",
-        "CRUSH_UNDER+1",
-        "FALLING_STAR"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 3,
-      "kind": "PlayCard",
-      "cardId": "GUARDS",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 0,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "GUARDS",
-        "sourcePile": "Hand",
-        "cards": [
-         {
-          "cardId": "STRIKE_REGENT",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "VENERATE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "GLOW",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "ROYAL_GAMBLE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 35,
+    "potionsUsed": 0,
+    "adjustedFinalHp": 35,
+    "replayOk": true,
+    "matchesCsharp": true
    },
-   "verified": false,
-   "hostVerified": false
+   "verified": true,
+   "hostVerified": true,
+   "actions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 19,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 21,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 24,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0,
+       1,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 18,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 19,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 21,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 21,
+     "targetHandle": 2,
+     "choices": null
+    }
+   ],
+   "hostActions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 19,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 21,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 24,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0,
+       1,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 18,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 19,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 21,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 21,
+     "targetHandle": 2,
+     "choices": null
+    }
+   ]
   },
   {
    "tag": "Q003-O008",
@@ -9595,68 +9727,12 @@
     "forcedChoices": 0,
     "skippedPrompts": 0,
     "autoResolvedPrompts": 0,
-    "won": false,
-    "finalHp": 0,
+    "won": true,
+    "finalHp": 5,
     "potionsUsed": 0,
-    "adjustedFinalHp": -9,
+    "adjustedFinalHp": 5,
     "replayOk": true,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 48,
-     "diffs": {
-      "turn": [
-       14,
-       15
-      ],
-      "hp": [
-       5,
-       37
-      ],
-      "energy": [
-       0,
-       3
-      ],
-      "draw": [
-       6,
-       1
-      ],
-      "ended": [
-       true,
-       false
-      ],
-      "hand": [
-       [],
-       [
-        "STRIKE_IRONCLAD",
-        "BASH",
-        "STRIKE_IRONCLAD",
-        "FISTICUFFS+1",
-        "UNRELENTING"
-       ]
-      ],
-      "enemies": [
-       [],
-       [
-        "1:999999999/0"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 14,
-      "kind": "EndTurn",
-      "cardId": "",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 0,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "matchesCsharp": true
    },
    "host": {
     "converted": true,
@@ -9667,71 +9743,15 @@
     "forcedChoices": 0,
     "skippedPrompts": 0,
     "autoResolvedPrompts": 0,
-    "won": false,
-    "finalHp": 0,
+    "won": true,
+    "finalHp": 5,
     "potionsUsed": 0,
-    "adjustedFinalHp": -9,
+    "adjustedFinalHp": 5,
     "replayOk": true,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 48,
-     "diffs": {
-      "turn": [
-       14,
-       15
-      ],
-      "hp": [
-       5,
-       37
-      ],
-      "energy": [
-       0,
-       3
-      ],
-      "draw": [
-       6,
-       1
-      ],
-      "ended": [
-       true,
-       false
-      ],
-      "hand": [
-       [],
-       [
-        "STRIKE_IRONCLAD",
-        "BASH",
-        "STRIKE_IRONCLAD",
-        "FISTICUFFS+1",
-        "UNRELENTING"
-       ]
-      ],
-      "enemies": [
-       [],
-       [
-        "1:999999999/0"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 14,
-      "kind": "EndTurn",
-      "cardId": "",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 0,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "matchesCsharp": true
    },
-   "verified": false,
-   "hostVerified": false,
+   "verified": true,
+   "hostVerified": true,
    "actions": [
     {
      "kind": "PlayCard",
@@ -14077,157 +14097,333 @@
    "csharpFolded": 14,
    "hotReplayOk": true,
    "root": {
-    "converted": false,
-    "convertedSteps": 13,
+    "converted": true,
+    "convertedSteps": 21,
     "total": 21,
-    "failStep": 13,
-    "failReason": "手牌里没有第 0 张 MINION_SACRIFICE",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 12,
-     "diffs": {
-      "block": [
-       4,
-       0
-      ],
-      "hand": [
-       [
-        "HEAVENLY_DRILL+1",
-        "MINION_SACRIFICE",
-        "MINION_SACRIFICE",
-        "MINION_SACRIFICE"
-       ],
-       [
-        "HEAVENLY_DRILL+1",
-        "CONVERGENCE",
-        "CRUSH_UNDER+1",
-        "VENERATE"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 3,
-      "kind": "PlayCard",
-      "cardId": "GUARDS",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 0,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "GUARDS",
-        "sourcePile": "Hand",
-        "cards": [
-         {
-          "cardId": "CONVERGENCE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "CRUSH_UNDER",
-          "upgradeLevel": 1,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "VENERATE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 23,
+    "potionsUsed": 1,
+    "adjustedFinalHp": 14,
+    "replayOk": true,
+    "matchesCsharp": true
    },
    "host": {
-    "converted": false,
-    "convertedSteps": 13,
+    "converted": true,
+    "convertedSteps": 21,
     "total": 21,
-    "failStep": 13,
-    "failReason": "手牌里没有第 0 张 MINION_SACRIFICE",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 12,
-     "diffs": {
-      "block": [
-       4,
-       0
-      ],
-      "hand": [
-       [
-        "HEAVENLY_DRILL+1",
-        "MINION_SACRIFICE",
-        "MINION_SACRIFICE",
-        "MINION_SACRIFICE"
-       ],
-       [
-        "HEAVENLY_DRILL+1",
-        "CONVERGENCE",
-        "CRUSH_UNDER+1",
-        "VENERATE"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 3,
-      "kind": "PlayCard",
-      "cardId": "GUARDS",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 0,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "GUARDS",
-        "sourcePile": "Hand",
-        "cards": [
-         {
-          "cardId": "CONVERGENCE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "CRUSH_UNDER",
-          "upgradeLevel": 1,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "VENERATE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 23,
+    "potionsUsed": 1,
+    "adjustedFinalHp": 14,
+    "replayOk": true,
+    "matchesCsharp": true
    },
-   "verified": false,
-   "hostVerified": false
+   "verified": true,
+   "hostVerified": true,
+   "actions": [
+    {
+     "kind": "UsePotion",
+     "potionSlot": 0,
+     "potionId": "PowerPotion",
+     "targetHandle": 1,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 33,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 20,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 17,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 21,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 22,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 25,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": null,
+     "choices": [
+      [
+       1,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       3
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 19,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 17,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": 2,
+     "choices": null
+    }
+   ],
+   "hostActions": [
+    {
+     "kind": "UsePotion",
+     "potionSlot": 0,
+     "potionId": "PowerPotion",
+     "targetHandle": 1,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 33,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 20,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 17,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 21,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 22,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 25,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": null,
+     "choices": [
+      [
+       1,
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       3
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 19,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 17,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": 2,
+     "choices": null
+    }
+   ]
   },
   {
    "tag": "Q008-O034",
@@ -23346,147 +23542,1235 @@
    "csharpFolded": 50,
    "hotReplayOk": true,
    "root": {
-    "converted": false,
-    "convertedSteps": 22,
+    "converted": true,
+    "convertedSteps": 95,
     "total": 95,
-    "failStep": 22,
-    "failReason": "手牌里没有第 0 张 SKIM",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 21,
-     "diffs": {
-      "discard": [
-       3,
-       4
-      ],
-      "hand": [
-       [
-        "ASCENDERS_BANE",
-        "TURBO+1",
-        "DEFEND_DEFECT",
-        "DEFEND_DEFECT+1",
-        "ZAP+1",
-        "STOKE+1",
-        "ULTIMATE_STRIKE+1",
-        "SKIM+1"
-       ],
-       [
-        "ASCENDERS_BANE",
-        "TURBO+1",
-        "DEFEND_DEFECT",
-        "DEFEND_DEFECT+1",
-        "ZAP+1",
-        "STOKE+1",
-        "ULTIMATE_STRIKE+1"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 3,
-      "kind": "PlayCard",
-      "cardId": "HOLOGRAM",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 1,
-      "cardEnchantmentId": "NIMBLE",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "HOLOGRAM",
-        "sourcePile": "Discard",
-        "cards": [
-         {
-          "cardId": "SKIM",
-          "upgradeLevel": 1,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 50,
+    "potionsUsed": 0,
+    "adjustedFinalHp": 50,
+    "replayOk": true,
+    "matchesCsharp": true
    },
    "host": {
-    "converted": false,
-    "convertedSteps": 22,
+    "converted": true,
+    "convertedSteps": 95,
     "total": 95,
-    "failStep": 22,
-    "failReason": "手牌里没有第 0 张 SKIM",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 21,
-     "diffs": {
-      "discard": [
-       3,
-       4
-      ],
-      "hand": [
-       [
-        "ASCENDERS_BANE",
-        "TURBO+1",
-        "DEFEND_DEFECT",
-        "DEFEND_DEFECT+1",
-        "ZAP+1",
-        "STOKE+1",
-        "ULTIMATE_STRIKE+1",
-        "SKIM+1"
-       ],
-       [
-        "ASCENDERS_BANE",
-        "TURBO+1",
-        "DEFEND_DEFECT",
-        "DEFEND_DEFECT+1",
-        "ZAP+1",
-        "STOKE+1",
-        "ULTIMATE_STRIKE+1"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 3,
-      "kind": "PlayCard",
-      "cardId": "HOLOGRAM",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 1,
-      "cardEnchantmentId": "NIMBLE",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "HOLOGRAM",
-        "sourcePile": "Discard",
-        "cards": [
-         {
-          "cardId": "SKIM",
-          "upgradeLevel": 1,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 50,
+    "potionsUsed": 0,
+    "adjustedFinalHp": 50,
+    "replayOk": true,
+    "matchesCsharp": true
    },
-   "verified": false,
-   "hostVerified": false
+   "verified": true,
+   "hostVerified": true,
+   "actions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": null,
+     "choices": [
+      [
+       5
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 33,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 25,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": null,
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 47,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 49,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 42,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 49,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 64,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 59,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 66,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 72,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 70,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 67,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 75,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 69,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    }
+   ],
+   "hostActions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": null,
+     "choices": [
+      [
+       5
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 33,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 25,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 26,
+     "targetHandle": null,
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 47,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 49,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 42,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 49,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 64,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 59,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 66,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 72,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 70,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 67,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 75,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 69,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 74,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 71,
+     "targetHandle": 2,
+     "choices": null
+    }
+   ]
   },
   {
    "tag": "Q012-O055",
@@ -23512,113 +24796,745 @@
    "csharpFolded": 36,
    "hotReplayOk": true,
    "root": {
-    "converted": false,
-    "convertedSteps": 13,
+    "converted": true,
+    "convertedSteps": 53,
     "total": 53,
-    "failStep": 13,
-    "failReason": "手牌里没有第 0 张 MINION_SACRIFICE",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 6,
-     "diffs": {
-      "enemies": [
-       [
-        "1:287/0"
-       ],
-       [
-        "1:281/0"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 2,
-      "kind": "PlayCard",
-      "cardId": "CATASTROPHE",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 1,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "THINKING_AHEAD",
-        "sourcePile": "Hand",
-        "cards": [
-         {
-          "cardId": "FRANTIC_ESCAPE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 36,
+    "potionsUsed": 0,
+    "adjustedFinalHp": 36,
+    "replayOk": true,
+    "matchesCsharp": true
    },
    "host": {
-    "converted": false,
-    "convertedSteps": 13,
+    "converted": true,
+    "convertedSteps": 53,
     "total": 53,
-    "failStep": 13,
-    "failReason": "手牌里没有第 0 张 MINION_SACRIFICE",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 6,
-     "diffs": {
-      "enemies": [
-       [
-        "1:287/0"
-       ],
-       [
-        "1:281/0"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 2,
-      "kind": "PlayCard",
-      "cardId": "CATASTROPHE",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 1,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "THINKING_AHEAD",
-        "sourcePile": "Hand",
-        "cards": [
-         {
-          "cardId": "FRANTIC_ESCAPE",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 36,
+    "potionsUsed": 0,
+    "adjustedFinalHp": 36,
+    "replayOk": true,
+    "matchesCsharp": true
    },
-   "verified": false,
-   "hostVerified": false
+   "verified": true,
+   "hostVerified": true,
+   "actions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 33,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": [
+      [
+       9
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 47,
+     "targetHandle": null,
+     "choices": [
+      [
+       1,
+       2,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 60,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 63,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 46,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 52,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       7
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       8
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 44,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       6
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 46,
+     "targetHandle": null,
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 75,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": 2,
+     "choices": null
+    }
+   ],
+   "hostActions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 33,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": [
+      [
+       9
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 47,
+     "targetHandle": null,
+     "choices": [
+      [
+       1,
+       2,
+       3,
+       4
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 60,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 63,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 46,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 52,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       7
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       8
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 44,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       6
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 46,
+     "targetHandle": null,
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 75,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 73,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 29,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": 2,
+     "choices": null
+    }
+   ]
   },
   {
    "tag": "Q013-O056",
@@ -24484,129 +26400,377 @@
    "csharpFolded": -5,
    "hotReplayOk": true,
    "root": {
-    "converted": false,
-    "convertedSteps": 14,
+    "converted": true,
+    "convertedSteps": 29,
     "total": 29,
-    "failStep": 14,
-    "failReason": "手牌里没有第 0 张 DEMON_FORM",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 13,
-     "diffs": {
-      "hand": [
-       [
-        "BASH",
-        "FORGOTTEN_RITUAL+1",
-        "STOMP",
-        "EVIL_EYE",
-        "DEMON_FORM+1"
-       ],
-       [
-        "BASH",
-        "FORGOTTEN_RITUAL+1",
-        "STOMP",
-        "EVIL_EYE",
-        "BARRICADE+1"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 4,
-      "kind": "PlayCard",
-      "cardId": "ABUNDANCE",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 1,
-      "cardEnchantmentId": "SOULS_POWER",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "ABUNDANCE",
-        "sourcePile": "None",
-        "cards": [
-         {
-          "cardId": "DEMON_FORM",
-          "upgradeLevel": 1,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 2
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 4,
+    "potionsUsed": 1,
+    "adjustedFinalHp": -5,
+    "replayOk": true,
+    "matchesCsharp": true
    },
    "host": {
-    "converted": false,
-    "convertedSteps": 14,
+    "converted": true,
+    "convertedSteps": 29,
     "total": 29,
-    "failStep": 14,
-    "failReason": "手牌里没有第 0 张 DEMON_FORM",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 13,
-     "diffs": {
-      "hand": [
-       [
-        "BASH",
-        "FORGOTTEN_RITUAL+1",
-        "STOMP",
-        "EVIL_EYE",
-        "DEMON_FORM+1"
-       ],
-       [
-        "BASH",
-        "FORGOTTEN_RITUAL+1",
-        "STOMP",
-        "EVIL_EYE",
-        "BARRICADE+1"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 4,
-      "kind": "PlayCard",
-      "cardId": "ABUNDANCE",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 1,
-      "cardEnchantmentId": "SOULS_POWER",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "ABUNDANCE",
-        "sourcePile": "None",
-        "cards": [
-         {
-          "cardId": "DEMON_FORM",
-          "upgradeLevel": 1,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 2
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": true,
+    "finalHp": 4,
+    "potionsUsed": 1,
+    "adjustedFinalHp": -5,
+    "replayOk": true,
+    "matchesCsharp": true
    },
-   "verified": false,
-   "hostVerified": false
+   "verified": true,
+   "hostVerified": true,
+   "actions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 33,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "UsePotion",
+     "potionSlot": 0,
+     "potionId": "FlexPotion",
+     "targetHandle": 1,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 51,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 55,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 51,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 56,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 45,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 52,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 56,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 66,
+     "targetHandle": 3,
+     "choices": null
+    }
+   ],
+   "hostActions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 33,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "UsePotion",
+     "potionSlot": 0,
+     "potionId": "FlexPotion",
+     "targetHandle": 1,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 51,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 55,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 51,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 56,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 45,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 52,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 56,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 66,
+     "targetHandle": 3,
+     "choices": null
+    }
+   ]
   },
   {
    "tag": "Q013-O059",
@@ -24998,29 +27162,949 @@
    "csharpFolded": 17,
    "hotReplayOk": true,
    "root": {
-    "converted": false,
-    "convertedSteps": 2,
+    "converted": true,
+    "convertedSteps": 71,
     "total": 71,
-    "failStep": 2,
-    "failReason": "resume_choice 失败: invalid action: Eternal cards cannot be transformed.",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
     "autoResolvedPrompts": 0,
-    "matchesCsharp": false
+    "won": true,
+    "finalHp": 26,
+    "potionsUsed": 1,
+    "adjustedFinalHp": 17,
+    "replayOk": true,
+    "matchesCsharp": true
    },
    "host": {
-    "converted": false,
-    "convertedSteps": 2,
+    "converted": true,
+    "convertedSteps": 71,
     "total": 71,
-    "failStep": 2,
-    "failReason": "resume_choice 失败: invalid action: Eternal cards cannot be transformed.",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
     "autoResolvedPrompts": 0,
-    "matchesCsharp": false
+    "won": true,
+    "finalHp": 26,
+    "potionsUsed": 1,
+    "adjustedFinalHp": 17,
+    "replayOk": true,
+    "matchesCsharp": true
    },
-   "verified": false,
-   "hostVerified": false
+   "verified": true,
+   "hostVerified": true,
+   "actions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": null,
+     "choices": [
+      [
+       11,
+       21
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 70,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 45,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 72,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 51,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 69,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 47,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 52,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "UsePotion",
+     "potionSlot": 0,
+     "potionId": "BlockPotion",
+     "targetHandle": 1,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 54,
+     "targetHandle": null,
+     "choices": [
+      [
+       4
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 66,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 64,
+     "targetHandle": 2,
+     "choices": [
+      [
+       1,
+       8,
+       18
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 45,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 70,
+     "targetHandle": null,
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 76,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 67,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 54,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 77,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 59,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 45,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 67,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 78,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": null,
+     "choices": [
+      [
+       19,
+       6
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 76,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 66,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 79,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 80,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 72,
+     "targetHandle": 3,
+     "choices": null
+    }
+   ],
+   "hostActions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": null,
+     "choices": [
+      [
+       11,
+       21
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 68,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 70,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 45,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 72,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 51,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 69,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 47,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 52,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "UsePotion",
+     "potionSlot": 0,
+     "potionId": "BlockPotion",
+     "targetHandle": 1,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 54,
+     "targetHandle": null,
+     "choices": [
+      [
+       4
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 66,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 64,
+     "targetHandle": 2,
+     "choices": [
+      [
+       1,
+       8,
+       18
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 45,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 70,
+     "targetHandle": null,
+     "choices": [
+      [
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 76,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 67,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": [
+      [
+       0
+      ]
+     ]
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 54,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 77,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 62,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 59,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 65,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": null,
+     "choices": [
+      [
+       1
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 45,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 67,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 78,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 40,
+     "targetHandle": null,
+     "choices": [
+      [
+       19,
+       6
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 76,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 66,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 79,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 80,
+     "targetHandle": 3,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 72,
+     "targetHandle": 3,
+     "choices": null
+    }
+   ]
   },
   {
    "tag": "Q014-O061",
@@ -25046,133 +28130,529 @@
    "csharpFolded": -18,
    "hotReplayOk": true,
    "root": {
-    "converted": false,
-    "convertedSteps": 8,
+    "converted": true,
+    "convertedSteps": 42,
     "total": 42,
-    "failStep": 8,
-    "failReason": "手牌里没有第 0 张 MINION_SACRIFICE",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 7,
-     "diffs": {
-      "hand": [
-       [
-        "SOVEREIGN_BLADE",
-        "MINION_SACRIFICE+1",
-        "MINION_SACRIFICE+1"
-       ],
-       [
-        "SOVEREIGN_BLADE",
-        "DEFEND_REGENT",
-        "WITHER"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 2,
-      "kind": "PlayCard",
-      "cardId": "GUARDS",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 1,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "GUARDS",
-        "sourcePile": "Hand",
-        "cards": [
-         {
-          "cardId": "DEFEND_REGENT",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "WITHER",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": false,
+    "finalHp": 0,
+    "potionsUsed": 0,
+    "adjustedFinalHp": -18,
+    "replayOk": true,
+    "matchesCsharp": true
    },
    "host": {
-    "converted": false,
-    "convertedSteps": 8,
+    "converted": true,
+    "convertedSteps": 42,
     "total": 42,
-    "failStep": 8,
-    "failReason": "手牌里没有第 0 张 MINION_SACRIFICE",
+    "failStep": null,
+    "failReason": null,
     "forcedChoices": 0,
     "skippedPrompts": 0,
-    "autoResolvedPrompts": 1,
-    "matchesCsharp": false,
-    "firstStateDivergence": {
-     "step": 7,
-     "diffs": {
-      "hand": [
-       [
-        "SOVEREIGN_BLADE",
-        "MINION_SACRIFICE+1",
-        "MINION_SACRIFICE+1"
-       ],
-       [
-        "SOVEREIGN_BLADE",
-        "DEFEND_REGENT",
-        "WITHER"
-       ]
-      ]
-     },
-     "trace": {
-      "turn": 2,
-      "kind": "PlayCard",
-      "cardId": "GUARDS",
-      "cardOccurrence": 0,
-      "cardUpgradeLevel": 1,
-      "cardEnchantmentId": "",
-      "targetIndex": -1,
-      "targetCombatId": null,
-      "potionId": "",
-      "potionSlot": -1,
-      "choices": [
-       {
-        "timing": "Action",
-        "sourceId": "GUARDS",
-        "sourcePile": "Hand",
-        "cards": [
-         {
-          "cardId": "DEFEND_REGENT",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         },
-         {
-          "cardId": "WITHER",
-          "upgradeLevel": 0,
-          "optionOccurrence": 0,
-          "sourceOccurrence": 0
-         }
-        ]
-       }
-      ],
-      "flashedRelicIds": [],
-      "killedEnemyCombatIds": []
-     }
-    }
+    "autoResolvedPrompts": 0,
+    "won": false,
+    "finalHp": 0,
+    "potionsUsed": 0,
+    "adjustedFinalHp": -18,
+    "replayOk": true,
+    "matchesCsharp": true
    },
-   "verified": false,
-   "hostVerified": false
+   "verified": true,
+   "hostVerified": true,
+   "actions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 25,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": [
+      [
+       1,
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 51,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 46,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 64,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 63,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 52,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 46,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 69,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 70,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    }
+   ],
+   "hostActions": [
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 25,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 31,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 34,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 35,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 32,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 36,
+     "targetHandle": null,
+     "choices": [
+      [
+       1,
+       2
+      ]
+     ]
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 51,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 37,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 39,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 43,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 46,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 58,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 30,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 61,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 27,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 64,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 41,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 48,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 53,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 28,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 63,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 52,
+     "targetHandle": null,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 38,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 46,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 57,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 69,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "PlayCard",
+     "cardHandle": 70,
+     "targetHandle": 2,
+     "choices": null
+    },
+    {
+     "kind": "EndTurn",
+     "choices": null
+    }
+   ]
   },
   {
    "tag": "Q014-O062",

@@ -1,0 +1,6098 @@
+[
+ {
+  "id": "INV-001",
+  "group": "X_non_heuristic_or_dead",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 58,
+  "line_end": 73,
+  "function": "weights (const)",
+  "entities": [
+   "Anger",
+   "SandpitPower",
+   "Boss enemies",
+   "GoldTheft/stolen resource"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "ANGER_COPY_BEAM_PENALTY",
+   "SANDPIT_TURN_BEAM_VALUE",
+   "BOSS_ENEMY_STRENGTH_SUPPRESSION_HORIZON"
+  ],
+  "effect": "按具体牌/能力/首领身份命名的束搜索权重常量（愤怒复制罚分、流沙回合价值、首领敌人削力/虚弱视野、被偷资源罚分）",
+  "stage": "other",
+  "values": [
+   "ANGER_COPY_BEAM_PENALTY=-15_000.0",
+   "SANDPIT_TURN_BEAM_VALUE=30_000.0",
+   "BOSS_ENEMY_STRENGTH_SUPPRESSION_HORIZON=8",
+   "STANDARD_ENEMY_STRENGTH_SUPPRESSION_HORIZON=4",
+   "BOSS_ENEMY_WEAK_EXPECTED_HP_SAVED=2",
+   "STANDARD_ENEMY_WEAK_EXPECTED_HP_SAVED=1",
+   "OUTSTANDING_STOLEN_RESOURCE_PENALTY=-1_000_000.0"
+  ],
+  "trigger": "无（仅定义）",
+  "intent": "为愤怒复制、流沙、首领、偷窃等内容定权重",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "全仓 grep -w（sts2-search/ffi/cli）这些常量只出现在定义处，未被任何代码引用，属死常量；weights 模块里另有约 30 个常量（RISK_PENALTY、*_BEAM_VALUE/CAP、*_ESCALAT* 等）同样未被引用，实际束权重应在别处（BeamWeightTerm）"
+ },
+ {
+  "id": "INV-002",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 113,
+  "line_end": 209,
+  "function": "RelicCounterId::{from_str_name,period,relic_id,read_counter}",
+  "entities": [
+   "HappyFlower",
+   "FakeHappyFlower",
+   "Pendulum",
+   "PollinousCore",
+   "PenNib",
+   "Nunchaku",
+   "TuningFork",
+   "JossPaper",
+   "IronClub",
+   "GalacticDust",
+   "MeatOnTheBone"
+  ],
+  "entity_count": 11,
+  "keywords": [
+   "HappyFlower._turnCounter",
+   "pub const fn period",
+   "MeatOnTheBone"
+  ],
+  "effect": "11 个计数型遗物的字符串名映射、周期表与私有字段读取，供遗物计数目标（结束战斗时计数落在指定区间）计算",
+  "stage": "objective",
+  "values": [
+   "HappyFlower/Pendulum=3",
+   "FakeHappyFlower/JossPaper=5",
+   "PollinousCore/IronClub=4",
+   "PenNib/Nunchaku/TuningFork/GalacticDust=10",
+   "MeatOnTheBone=2 (hp*100 <= max_hp*50)"
+  ],
+  "trigger": "拥有对应遗物且 policy.relic_counter_rules 中有启用规则",
+  "intent": "让战斗结束时遗物计数器停在对下场有利的位置",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "relic_strategy_enabled",
+  "suspect": null
+ },
+ {
+  "id": "INV-003",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 295,
+  "line_end": 344,
+  "function": "RelicCounterPolicy::evaluate",
+  "entities": [
+   "MeatOnTheBone"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "RelicCounterId::MeatOnTheBone",
+   "healing_hp_credit"
+  ],
+  "effect": "满足遗物计数目标给 hp_allowance 加分与优先级位；MeatOnTheBone 例外：不计 hp_allowance，改为胜利时按「阈值回血 12」折算为持久 HP 额外加分",
+  "stage": "objective",
+  "values": [
+   "1i32 << ((priority.clamp(1,3)-1)*4)",
+   "threshold_heal = heal_for - monotone_heal_for"
+  ],
+  "trigger": "存在活动遗物目标；Meat 位满足且 won",
+  "intent": "把战后 ≤50% 才触发的肉骨头回血计入目标价值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "relic_strategy_enabled",
+  "suspect": null
+ },
+ {
+  "id": "INV-004",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 359,
+  "line_end": 411,
+  "function": "GrowthOpportunityTargets::capture (is_target_card)",
+  "entities": [
+   "HandOfGreed",
+   "TheHunt",
+   "Feed",
+   "Royalties",
+   "Alchemize",
+   "ForbiddenGrimoire",
+   "MadScience(Power+Improvement)",
+   "GeneticAlgorithm",
+   "TheScythe",
+   "ShowOff",
+   "Enchantment Goopy"
+  ],
+  "entity_count": 11,
+  "keywords": [
+   "CardId::HandOfGreed",
+   "EnchantmentId::Goopy",
+   "MadScience._type"
+  ],
+  "effect": "认定哪些牌属于「长期成长机会」（斩杀得金/得最大 HP/永久成长等），决定是否存在成长目标；GeneticAlgorithm/TheScythe/ShowOff/Goopy 仅限牌组原牌",
+  "stage": "other",
+  "values": [
+   "MadScience._type == \"Power\" | Int(3)",
+   "Rider == \"Improvement\" | Int(9)"
+  ],
+  "trigger": "非消耗、非 Deck 堆中存在目标牌",
+  "intent": "有成长目标时不允许在 HP 目标处提前停止、药水改进判定保持开放",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-005",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 429,
+  "line_end": 479,
+  "function": "GrowthOpportunityTargets::capture (replay/copy → unbounded)",
+  "entities": [
+   "Burst",
+   "EchoForm",
+   "OneTwoPunch",
+   "SignalBoost",
+   "TagTeam",
+   "KiVerse",
+   "Nightmare",
+   "DualWield",
+   "HeirloomHammer",
+   "Juggling",
+   "ImitationLearning",
+   "HowlFromBeyond",
+   "DuplicationPower",
+   "EchoFormPower",
+   "ThrowingAxe"
+  ],
+  "entity_count": 25,
+  "keywords": [
+   "CardId::EchoForm",
+   "PowerId::DuplicationPower",
+   "RelicId::ThrowingAxe"
+  ],
+  "effect": "有可重放/复制的牌、能力、遗物（ThrowingAxe/BurningSticks）或复制药水 Duplicator 时，成长目标设为无界（is_bounded=false）",
+  "stage": "other",
+  "values": [
+   "is_bounded: false"
+  ],
+  "trigger": "存在成长目标牌且有任一重放/复制来源",
+  "intent": "重放可使成长次数无上限，不能按固定次数判定满足",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-006",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 487,
+  "line_end": 506,
+  "function": "GrowthOpportunityTargets::capture (fatal kinds)",
+  "entities": [
+   "HandOfGreed",
+   "TheHunt",
+   "Feed"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "fatal_kinds",
+   "CardId::TheHunt"
+  ],
+  "effect": "斩杀类成长牌：两种以上同时存在→无界；否则要求斩杀次数=存活敌人数（TheHunt/Feed 取 min(敌人数,张数)）",
+  "stage": "other",
+  "values": [
+   "required.hand_of_greed = enemy_count",
+   "required.the_hunt = enemy_count.min(n)",
+   "required.feed = enemy_count.min(n)"
+  ],
+  "trigger": "牌中存在 HandOfGreed/TheHunt/Feed",
+  "intent": "设定斩杀成长的完成标准",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-007",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 508,
+  "line_end": 542,
+  "function": "GrowthOpportunityTargets::capture (play counts)",
+  "entities": [
+   "Royalties",
+   "Alchemize",
+   "GeneticAlgorithm",
+   "TheScythe",
+   "Goopy",
+   "ForbiddenGrimoire",
+   "MadScience",
+   "ShowOff",
+   "ShowOffPower"
+  ],
+  "entity_count": 9,
+  "keywords": [
+   "CardId::ShowOff",
+   "PowerId::ShowOffPower",
+   "forbidden_grimoire"
+  ],
+  "effect": "按每张目标牌的打出次数（1+base_replay_count）设定成长计数要求；有 ShowOff（牌或能力）则无界",
+  "stage": "other",
+  "values": [
+   "1 + base_replay_count",
+   "is_bounded: show_off_plays == 0"
+  ],
+  "trigger": "存在对应成长牌",
+  "intent": "设定打出型成长牌的完成标准",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-008",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 546,
+  "line_end": 567,
+  "function": "mad_science_upgrade_capacity",
+  "entities": [
+   "MadScience",
+   "ImprovementPower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "PowerId::ImprovementPower"
+  ],
+  "effect": "疯狂科学 Improvement 型成长上限 = 牌组可升级张数 − 已挂 ImprovementPower 层数",
+  "stage": "other",
+  "values": [],
+  "trigger": "计算成长目标与根基线",
+  "intent": "避免要求超过可升级数量的 MadScience 成长",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-009",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 577,
+  "line_end": 628,
+  "function": "predict_potion_replacement_hp_credit",
+  "entities": [
+   "Sozu",
+   "WhiteBeastStatue",
+   "RoomType::Boss(act_index>=2)",
+   "GameMode::Blitz",
+   "RoomType::Elite"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "RelicId::WhiteBeastStatue",
+   "0.40f32",
+   "GameMode::Blitz"
+  ],
+  "effect": "药水栏满时预测战后掉药，给用药机会成本一个替换抵扣（9 HP）；Sozu/最终首领不抵扣，白兽雕像或 Blitz 首领/非弱怪战必掉，否则 40%(+12.5% 精英) 用 Rewards RNG 掷",
+  "stage": "objective",
+  "values": [
+   "POTION_MINIMUM_HP_SAVED=9",
+   "0.40f32",
+   "0.125",
+   "act_index >= 2"
+  ],
+  "trigger": "栏满且为战斗房",
+  "intent": "用药后若能补回药水则用药代价降低",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "predict_potion_reward",
+  "suspect": "开关只覆盖一半：predict_potion_reward=false 时第 623 行仍对 WhiteBeastStatue 给 9 HP 抵扣；40%/+12.5% 为固定基础概率，未读游戏的动态掉药概率累积状态（未在内核中找到对应实现，无法核实 v0.114.0 数值）"
+ },
+ {
+  "id": "INV-010",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 661,
+  "line_end": 684,
+  "function": "PostCombatRelicHealProfile::from_state",
+  "entities": [
+   "BurningBlood",
+   "BlackBlood",
+   "MeatOnTheBone"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "RelicId::BurningBlood",
+   "wounded_hp_percent = 50"
+  ],
+  "effect": "战后回血遗物计入结算：燃烧之血 +6、黑色之血 +12 无条件；肉骨头 HP≤50% 时 +12",
+  "stage": "objective",
+  "values": [
+   "BurningBlood +6",
+   "BlackBlood +12",
+   "MeatOnTheBone +12 @ <=50%"
+  ],
+  "trigger": "拥有对应遗物且未熔化",
+  "intent": "把战后必然回的血算进路线 HP 结果",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-011",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 707,
+  "line_end": 730,
+  "function": "ActEndingBossPolicy::{resolve_strategic_hp_relief,persistent_hp_scale}",
+  "entities": [
+   "Act1-2 Boss(ActClearHeal)",
+   "Final Boss(RunEnding)"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "BossHpRelief::ActClearHeal => 35",
+   "BossHpRelief::RunEnding => 20"
+  ],
+  "effect": "首领战 HP 折算比例：幕间首领（战后回满）HP 只值 35%，最终首领只值 20%，其余 100%；策略为 MinimizeHpLoss 时取消折算",
+  "stage": "objective",
+  "values": [
+   "ActClearHeal=35",
+   "RunEnding=20",
+   "None=100"
+  ],
+  "trigger": "BossHpRelief 非 None",
+  "intent": "幕末首领后会回血/通关，当前 HP 损失的持久价值打折",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy / final_boss_hp_strategy",
+  "suspect": null
+ },
+ {
+  "id": "INV-012",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 743,
+  "line_end": 783,
+  "function": "ActEndingBossPolicy::compute_net_persistent_hp_delta_centi",
+  "entities": [
+   "Final Boss(RunEnding)",
+   "Feed"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "MAX_HP_GAIN_WEIGHT_CENTI",
+   "BossHpRelief::RunEnding"
+  ],
+  "effect": "持久 HP 净变化：最大 HP 增长按 200 centi 计（扣除 Feed 部分），损失按 100 centi；最终首领战两者都不计；死亡保护回血加 900% 溢价扣分",
+  "stage": "objective",
+  "values": [
+   "MAX_HP_GAIN_WEIGHT_CENTI=200",
+   "MAX_HP_LOSS_WEIGHT_CENTI=100",
+   "DEATH_SAVE_PREMIUM_PERCENT=900"
+  ],
+  "trigger": "每次结算节点的持久 HP 价值",
+  "intent": "最终首领战后无后续，不再计最大 HP 价值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "final_boss_hp_strategy (RunEnding 分支) / ignore_long_term_rewards (增长分支)",
+  "suspect": null
+ },
+ {
+  "id": "INV-013",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 786,
+  "line_end": 808,
+  "function": "ActEndingBossPolicy::{raw_hp_required_for_persistent_value,persistent_value_of_recovered_hp}",
+  "entities": [
+   "Act1-2 Boss(ActClearHeal)",
+   "Final Boss(RunEnding)"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "persistent_hp_value.saturating_mul(5)",
+   "i32::MAX / 4"
+  ],
+  "effect": "持久 HP 与原始 HP 的换算：幕间首领需 5 倍原始 HP，最终首领视为无穷（回血不值钱）",
+  "stage": "objective",
+  "values": [
+   "ActClearHeal ×5",
+   "RunEnding i32::MAX/4",
+   "None ×1"
+  ],
+  "trigger": "药水 Smart 阈值、遗物回血折算",
+  "intent": "按首领类型换算回血/用药价值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy / final_boss_hp_strategy",
+  "suspect": "单位不一致：ActClearHeal 这里用 ×5（=20%），而 persistent_hp_scale 用 35%（≈×2.86），同一类首领两处折算比例不同"
+ },
+ {
+  "id": "INV-014",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 835,
+  "line_end": 848,
+  "function": "ActEndingBossPolicy::effective_optional_potion_burden",
+  "entities": [
+   "Act1-2 Boss(ActClearHeal)",
+   "Final Boss(RunEnding)"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "effective_optional_potion_burden"
+  ],
+  "effect": "可选用药负担按首领类型调整：最终首领 0，幕间首领 ×5",
+  "stage": "objective",
+  "values": [
+   "RunEnding=0",
+   "ActClearHeal ×5"
+  ],
+  "trigger": "—",
+  "intent": "—",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy / final_boss_hp_strategy",
+  "suspect": "全仓无调用者（死代码）"
+ },
+ {
+  "id": "INV-015",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 869,
+  "line_end": 892,
+  "function": "PotionValuationRegistry::strategic_hp_cost",
+  "entities": [
+   "PotionShapedRock",
+   "Ambergris",
+   "GlowwaterPotion",
+   "SwiftPotion",
+   "GamblersBrew",
+   "Duplicator",
+   "OrobicAcid",
+   "PotOfGhouls",
+   "DistilledChaos",
+   "Clarity",
+   "RadiantTincture",
+   "CureAll",
+   "LiquidMemories",
+   "BottledPotential",
+   "TouchOfInsanity"
+  ],
+  "entity_count": 15,
+  "keywords": [
+   "POTION_HIGH_VALUE_HP_SAVED",
+   "PotionId::PotOfGhouls",
+   "PotionId::PotionShapedRock"
+  ],
+  "effect": "药水战略代价表：石头药 0；7 种高价值 18 HP；7 种较高 14 HP；其余 9 HP",
+  "stage": "objective",
+  "values": [
+   "POTION_HIGH_VALUE_HP_SAVED=18",
+   "POTION_ELEVATED_VALUE_HP_SAVED=14",
+   "POTION_MINIMUM_HP_SAVED=9",
+   "PotionShapedRock=0"
+  ],
+  "trigger": "计价任一药水",
+  "intent": "用药的机会成本按药水稀缺度定价",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "potion_hp_threshold_overrides（按 ID 覆盖）",
+  "suspect": "第 870-871 行 `id == PotionShapedRock || (renewable && id == PotionShapedRock)` 后半句冗余，renewable_potion_shaped_rock 参数对结果无任何影响（石头药无论有无石化蟾蜍都为 0），疑似原意是别的条件"
+ },
+ {
+  "id": "INV-016",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 907,
+  "line_end": 933,
+  "function": "PotionValuationRegistry::strategic_hp_cost_for_root",
+  "entities": [
+   "Ambergris",
+   "BloodPotion",
+   "PotionShapedRock"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "ceil_40",
+   "PotionId::BloodPotion"
+  ],
+  "effect": "根节点药水代价：龙涎香 = max(18, ⌈40%最大HP⌉)，鲜血药水 = max(9, 20%最大HP+1)",
+  "stage": "objective",
+  "values": [
+   "(max_hp*4+9)/10",
+   "(initial_player_max_hp*20)/100 + 1"
+  ],
+  "trigger": "根节点每个药水栏",
+  "intent": "随最大 HP 缩放的回血药代价",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "potion_hp_threshold_overrides（按 ID 覆盖）",
+  "suspect": "同上 renewable 冗余；内容核对：鲜血药水实回 20% 一致；龙涎香实际回 50% 最大 HP 并给额外回合，此处用 40% 为策略阈值（与 C# 注释一致，非实现错误）"
+ },
+ {
+  "id": "INV-017",
+  "group": "H13_potion_noop_filter",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 936,
+  "line_end": 948,
+  "function": "PotionValuationRegistry::requires_opening_use",
+  "entities": [
+   "DexterityPotion",
+   "FocusPotion",
+   "FyshOil",
+   "LiquidBronze",
+   "MazalethsGift",
+   "PotionOfCapacity",
+   "SoldiersStew",
+   "StrengthPotion"
+  ],
+  "entity_count": 8,
+  "keywords": [
+   "requires_opening_use",
+   "PotionId::FyshOil"
+  ],
+  "effect": "标记应在开局使用的增益药水",
+  "stage": "other",
+  "values": [],
+  "trigger": "—",
+  "intent": "持续增益药越早用越值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "全仓（含 tests）无调用者，死代码"
+ },
+ {
+  "id": "INV-018",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 955,
+  "line_end": 992,
+  "function": "PotionUsePolicy::compute_net_potion_opportunity_cost_centi",
+  "entities": [
+   "Final Boss(RunEnding)",
+   "Sozu",
+   "Alchemize"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "RUN_ENDING_POTION_TIE_BREAK_CENTI",
+   "encounter_boss_hp_relief"
+  ],
+  "effect": "可选用药净机会成本：最终首领每瓶仅 50 centi 平局罚；否则原始代价减去掉药替换与炼制补药抵扣（Sozu 时无抵扣），下限 50 centi",
+  "stage": "objective",
+  "values": [
+   "RUN_ENDING_POTION_TIE_BREAK_CENTI=50",
+   "REPLACED_POTION_FLOOR_CENTI=50",
+   "alchemize refill = 9*100"
+  ],
+  "trigger": "节点结算/比较中计入用药代价",
+  "intent": "通关战药水几乎免费，可补回的药水代价更低",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "potion_policy（部分）",
+  "suspect": "用的是 encounter_boss_hp_relief（未经策略解析）而非 boss_hp_relief：final_boss_hp_strategy=MinimizeHpLoss 时 HP 折算已关闭，但最终首领药水仍按 50 centi 近似免费，开关被绕过 复核：C# HotPotionPolicy.cs:322 同样用 EncounterBossHpRelief（最终首领战后药水作废），属有意设计，非错误；原疑点保留供参考。"
+ },
+ {
+  "id": "INV-019",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 996,
+  "line_end": 1079,
+  "function": "PotionUsePolicy::can_any_paid_potion_improve_on",
+  "entities": [
+   "FruitJuice",
+   "EntropicBrew",
+   "heal potions"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "paid_fruit_juice_slot_mask",
+   "5 * weights::MAX_HP_GAIN_WEIGHT_CENTI"
+  ],
+  "effect": "判断剩余付费药水能否改进当前路线的上界：有回血药/熵酿/未知生成则 HP 增益上限到满血；果汁/熵酿额外加 +5 最大 HP 价值",
+  "stage": "pruning_dominance",
+  "values": [
+   "5 * MAX_HP_GAIN_WEIGHT_CENTI",
+   "5 * hp_scale"
+  ],
+  "trigger": "已有胜利路线、剩余付费药水",
+  "intent": "无法改进时停止药水搜索/剪枝",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-020",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 1113,
+  "line_end": 1151,
+  "function": "PotionUsePolicy::{ambergris_required_hp_saved,effective_strategic_hp_cost,meets_ambergris_restriction}",
+  "entities": [
+   "Ambergris"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "ambergris_required_hp_saved",
+   "meets_ambergris_restriction"
+  ],
+  "effect": "龙涎香使用限制：需比无药基线多省 ⌈40%最大HP⌉ HP 才允许",
+  "stage": "objective",
+  "values": [
+   "(maximum_hp*4+9)/10"
+  ],
+  "trigger": "—",
+  "intent": "防止浪费龙涎香",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "meets_ambergris_restriction 全仓无调用者，三个函数实际仅互相调用，死代码（龙涎香代价已改由 strategic_hp_cost_for_root 处理）"
+ },
+ {
+  "id": "INV-021",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 1209,
+  "line_end": 1239,
+  "function": "PowerCardValuationRegistry::admission",
+  "entities": [
+   "EchoForm",
+   "Corruption",
+   "BiasedCognition",
+   "Afterimage",
+   "DarkEmbrace",
+   "FeelNoPain",
+   "Barricade",
+   "DemonForm",
+   "Defragment",
+   "Footwork",
+   "Inflame",
+   "Accuracy",
+   "NoxiousFumes",
+   "Buffer",
+   "InfiniteBlades"
+  ],
+  "entity_count": 21,
+  "keywords": [
+   "CardId::EchoForm | CardId::Corruption",
+   "PowerRoutePriority::Dedicated"
+  ],
+  "effect": "21 张能力牌的路线优先级表（Dedicated/Core/Strong/Normal），全量评估中取手牌能力的最高优先级写入节点 best_power_priority",
+  "stage": "node_score",
+  "values": [
+   "Dedicated: EchoForm/Corruption/BiasedCognition",
+   "Core: Afterimage/DarkEmbrace/FeelNoPain/Barricade",
+   "Strong: 7 张",
+   "Normal: 7 张",
+   "minimum_projection=1"
+  ],
+  "trigger": "可打出的能力牌在表中",
+  "intent": "优先保留打出核心能力牌的路线",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-022",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 1241,
+  "line_end": 1246,
+  "function": "PowerCardValuationRegistry::has_reachable_power",
+  "entities": [
+   "(同 admission 表 21 张)"
+  ],
+  "entity_count": 21,
+  "keywords": [
+   "has_reachable_power"
+  ],
+  "effect": "根状态有表内能力牌时改变束宽组合（BeamWidthPortfolio::production_members 的 has_power 参数）",
+  "stage": "escalation",
+  "values": [],
+  "trigger": "coordinator.rs 根节点",
+  "intent": "给能力牌路线分配专门的组合成员",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-023",
+  "group": "X_non_heuristic_or_dead",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 1817,
+  "line_end": 1875,
+  "function": "compute_stand_pat",
+  "entities": [
+   "PoisonPower",
+   "DoomPower",
+   "stars(Regent)"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "PowerId::DoomPower",
+   "stars * 8"
+  ],
+  "effect": "站桩投影：模拟结束回合后统计敌方中毒+灾厄作为延迟伤害；资源值 = 能量×16 + 星×8",
+  "stage": "other",
+  "values": [
+   "energy * 16",
+   "stars * 8"
+  ],
+  "trigger": "—",
+  "intent": "估计不出牌时的威胁与延迟伤害",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "StandPatCache/compute_stand_pat 全仓无外部调用者（coordinator 的 stand_pat 走另一套），死代码"
+ },
+ {
+  "id": "INV-024",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2010,
+  "line_end": 2038,
+  "function": "detect_any_heal_or_unknown_generation (cards)",
+  "entities": [
+   "Abundance",
+   "Alchemize",
+   "BlotOutTheSky",
+   "BundleOfJoy",
+   "CreativeAi",
+   "Discovery",
+   "Distraction",
+   "Feed",
+   "HelloWorld",
+   "InfernalBlade",
+   "JackOfAllTrades",
+   "Jackpot",
+   "Largesse",
+   "MadScience",
+   "WhiteNoise"
+  ],
+  "entity_count": 24,
+  "keywords": [
+   "CardId::Abundance",
+   "CardId::WhiteNoise"
+  ],
+  "effect": "除 MAY_HEAL 标志外，这 24 张（会生成随机牌/药/成长）牌存在即视为可能回血或未知生成，关闭基于「HP 不能再升」的上界",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "非 Deck 堆中存在",
+  "intent": "保守：可能产生回血时不做激进剪枝/停止",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-025",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2041,
+  "line_end": 2053,
+  "function": "detect_any_heal_or_unknown_generation (powers)",
+  "entities": [
+   "RegenPower",
+   "ReattachPower",
+   "IllusionPower"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "PowerId::RegenPower",
+   "PowerId::IllusionPower"
+  ],
+  "effect": "任一生物带这些能力（含敌方复生/幻象）视为存在回血",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "任意生物身上",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-026",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2056,
+  "line_end": 2111,
+  "function": "detect_any_heal_or_unknown_generation (relics)",
+  "entities": [
+   "AlchemicalCoffer",
+   "ArcaneScroll",
+   "Astrolabe",
+   "BathRobes",
+   "BloodVial",
+   "Crossbow",
+   "DemonTongue",
+   "LizardTail",
+   "MeatOnTheBone",
+   "Ocarina",
+   "PandorasBox",
+   "SeaGlass",
+   "Toolbox",
+   "Wuppy",
+   "BurningBlood/BlackBlood(排除)"
+  ],
+  "entity_count": 38,
+  "keywords": [
+   "RelicId::BurningBlood | RelicId::BlackBlood",
+   "RelicId::Wuppy"
+  ],
+  "effect": "36 个遗物（+MAY_HEAL/HAS_GROWTH 标志）视为可能回血或未知生成；燃烧之血/黑色之血明确排除（已在战后回血中单独计入）",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "拥有且未熔化",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-027",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2113,
+  "line_end": 2137,
+  "function": "detect_any_heal_or_unknown_generation (potions)",
+  "entities": [
+   "Ambergris",
+   "AttackPotion",
+   "BloodPotion",
+   "BottledSong",
+   "ColorlessPotion",
+   "CosmicConcoction",
+   "DistilledChaos",
+   "EntropicBrew",
+   "FairyInABottle",
+   "FruitJuice",
+   "OrobicAcid",
+   "PowerPotion",
+   "RegenPotion",
+   "SkillPotion",
+   "SneckoOil"
+  ],
+  "entity_count": 15,
+  "keywords": [
+   "PotionId::SneckoOil",
+   "PotionId::FairyInABottle"
+  ],
+  "effect": "15 种药水（+may_heal）在栏中即视为可能回血或未知生成",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "药水栏中",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-028",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2158,
+  "line_end": 2173,
+  "function": "RootEvalBaseline::from_state_with_policy (boss relief)",
+  "entities": [
+   "RoomType::Boss",
+   "act_index<2",
+   "is_non_final_act3_boss"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "is_non_final_act3_boss",
+   "BossHpRelief::ActClearHeal"
+  ],
+  "effect": "首领房：第 1-2 幕→ActClearHeal，第 3 幕非最终首领→None，否则 RunEnding；再按策略解析",
+  "stage": "objective",
+  "values": [
+   "act_index < 2"
+  ],
+  "trigger": "根节点",
+  "intent": "决定首领战 HP 折算类别",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy / final_boss_hp_strategy / is_non_final_act3_boss",
+  "suspect": null
+ },
+ {
+  "id": "INV-029",
+  "group": "H08_damage_model_modifiers",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2180,
+  "line_end": 2200,
+  "function": "RootEvalBaseline::from_state_with_policy (relic flags)",
+  "entities": [
+   "PetrifiedToad",
+   "GoldPlatedCables",
+   "PaperKrane",
+   "Sozu",
+   "WhiteBeastStatue",
+   "ReptileTrinket",
+   "BeltBuckle"
+  ],
+  "entity_count": 7,
+  "keywords": [
+   "RelicId::PetrifiedToad",
+   "RelicId::GoldPlatedCables",
+   "RelicId::ReptileTrinket"
+  ],
+  "effect": "根节点记录遗物标志：蟾蜍→石头药可再生、金镀电缆/纸鹤供 rollout 伤害模拟、Sozu 禁补药、ReptileTrinket/BeltBuckle 使用药水有副作用（POR 不判药水无效）",
+  "stage": "other",
+  "values": [],
+  "trigger": "拥有且未熔化",
+  "intent": "为 rollout/POR/药水计价提供遗物上下文",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "has_white_beast_statue 字段写入后全仓无读取（predict 函数直接查遗物）"
+ },
+ {
+  "id": "INV-030",
+  "group": "H08_damage_model_modifiers",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2183,
+  "line_end": 2183,
+  "function": "RootEvalBaseline::from_state_with_policy (has_odd_mushroom)",
+  "entities": [
+   "OddMushroom"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "let has_odd_mushroom = false"
+  ],
+  "effect": "怪蘑菇标志写死为 false，rollout.rs:1550 的对应伤害分支永不触发",
+  "stage": "rollout",
+  "values": [
+   "false"
+  ],
+  "trigger": "永不",
+  "intent": "（STS1 遗物）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "条件永远不成立：RelicId 中不存在 OddMushroom（v0.114.0 无此遗物），rollout.rs:1550 的 has_odd_mushroom 分支是死代码"
+ },
+ {
+  "id": "INV-031",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2201,
+  "line_end": 2204,
+  "function": "RootEvalBaseline::from_state_with_policy (alchemize)",
+  "entities": [
+   "Alchemize"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "CardId::Alchemize"
+  ],
+  "effect": "牌中有炼制则用药可被补回（机会成本抵扣），且无 Sozu 时视为存在可用药水",
+  "stage": "objective",
+  "values": [],
+  "trigger": "任意堆有 Alchemize",
+  "intent": "炼制能补药，降低用药成本",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-032",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2238,
+  "line_end": 2244,
+  "function": "RootEvalBaseline::from_state_with_policy (fairy)",
+  "entities": [
+   "FairyInABottle"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "PotionId::FairyInABottle"
+  ],
+  "effect": "瓶中精灵不算可主动使用药水，也不计入可选付费药水",
+  "stage": "objective",
+  "values": [],
+  "trigger": "药水栏",
+  "intent": "精灵自动触发作为死亡保护，单独以 death_save 计价",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-033",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2251,
+  "line_end": 2276,
+  "function": "RootEvalBaseline::from_state_with_policy (paid potion classes)",
+  "entities": [
+   "BloodPotion",
+   "RegenPotion",
+   "Ambergris",
+   "FruitJuice",
+   "EntropicBrew",
+   "HeartOfIron(排除)"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "PotionId::HeartOfIron",
+   "paid_entropic_brew_slot_mask"
+  ],
+  "effect": "付费可选药水分类：回血药（4 种+may_heal 且非钢铁之心）、果汁、熵酿各建槽位掩码，供改进上界与剪枝",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "可选付费药水",
+  "intent": "区分能提升 HP/最大 HP 的药水",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-034",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2301,
+  "line_end": 2309,
+  "function": "RootEvalBaseline::from_state_with_policy (feed)",
+  "entities": [
+   "Feed"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "CardId::Feed && c.upgrade_level > 0"
+  ],
+  "effect": "Feed 每次斩杀最大 HP：任一 Feed 已升级则 4，否则 3（从最大 HP 增长加分中扣除，避免重复计入成长）",
+  "stage": "objective",
+  "values": [
+   "4",
+   "3"
+  ],
+  "trigger": "牌中有 Feed",
+  "intent": "Feed 的最大 HP 走成长计数不重复算",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "只要有一张升级 Feed 就对所有 Feed 斩杀按 4 扣除，混合升级/未升级时高估扣除量（数值 3/4 与内容一致）"
+ },
+ {
+  "id": "INV-035",
+  "group": "H05_card_quality_clutter",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2310,
+  "line_end": 2351,
+  "function": "RootEvalBaseline::from_state_with_policy (root_card_choice_quality)",
+  "entities": [
+   "card_generic_choice_quality 表（全部 CardId）"
+  ],
+  "entity_count": 0,
+  "keywords": [
+   "card_generic_choice_quality",
+   "-450"
+  ],
+  "effect": "按卡牌静态质量表（按费用 0/1/2+ 与升级加成）给根状态每张牌打选择质量分，不可打出 −450、标记 −400",
+  "stage": "other",
+  "values": [
+   "-450",
+   "-400",
+   "i16::MIN"
+  ],
+  "trigger": "content 提供 hook_mask_tables",
+  "intent": "牌选择分支排序",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": "root_card_choice_quality 字段全仓无读取，计算结果未被使用（死代码）"
+ },
+ {
+  "id": "INV-036",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2373,
+  "line_end": 2373,
+  "function": "RootEvalBaseline::from_state_with_policy (is_act_ending_boss)",
+  "entities": [
+   "RoomType::Boss"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "is_act_ending_boss: state.static_ctx.room_type == RoomType::Boss"
+  ],
+  "effect": "任意首领房都标记为幕末首领",
+  "stage": "other",
+  "values": [],
+  "trigger": "首领房",
+  "intent": "—",
+  "intent_source": "unknown",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "唯一读取处 eval.rs:4110 为 `let _ = (..., root.is_act_ending_boss, ...)` 丢弃，实际无效；且不区分最终首领/非最终第三幕首领"
+ },
+ {
+  "id": "INV-037",
+  "group": "H07_revive_reattach",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2451,
+  "line_end": 2500,
+  "function": "is_creature_reviving",
+  "entities": [
+   "ReattachPower",
+   "AdaptablePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "PowerId::ReattachPower",
+   "PowerId::AdaptablePower"
+  ],
+  "effect": "已死敌人若带 ReattachPower(>0)/AdaptablePower 且私有字段 IsReviving 为真，视为复生中（不算真正死亡）",
+  "stage": "node_score",
+  "values": [
+   "hot_keys::REATTACH_IS_REVIVING",
+   "hot_keys::ADAPTABLE_IS_REVIVING"
+  ],
+  "trigger": "敌人已死且战斗进行中",
+  "intent": "避免把会复活的敌人当成已击杀",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-038",
+  "group": "O5_theft",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2522,
+  "line_end": 2565,
+  "function": "evaluate_fast",
+  "entities": [
+   "PowerId::ThieveryPower",
+   "PowerId::SwipePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "ThieveryPower._goldStolen",
+   "SwipePower"
+  ],
+  "effect": "扫描活着的敌人身上 Thievery 私有字段 _goldStolen 与 Swipe 层数，累加为 outstanding_stolen（被偷金币/资源）",
+  "stage": "objective",
+  "values": [
+   "(*gold).max(0)",
+   "p.amount"
+  ],
+  "trigger": "敌人带 ThieveryPower/SwipePower（enemy_power_flags 含 GOLD_THEFT）",
+  "intent": "计量被偷资源以便目标函数扣分",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "theft_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-039",
+  "group": "O5_theft",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2571,
+  "line_end": 2577,
+  "function": "evaluate_fast",
+  "entities": [
+   "PowerId::ThieveryPower",
+   "PowerId::SwipePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "forfeits_gold",
+   "escaped_handles"
+  ],
+  "effect": "已逃跑的敌人若带 Thievery/Swipe 则标记 forfeits_gold（金币被带走）",
+  "stage": "objective",
+  "values": [],
+  "trigger": "escaped_handles 中有带偷窃能力的生物",
+  "intent": "识别偷窃怪逃跑导致资源永久损失",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "theft_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-040",
+  "group": "O6_terminal_and_final_compare",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2566,
+  "line_end": 2596,
+  "function": "evaluate_fast",
+  "entities": [
+   "PowerId::ReattachPower",
+   "PowerId::AdaptablePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "is_creature_reviving",
+   "all_enemies_dead"
+  ],
+  "effect": "死亡但会复活（Reattach/Adaptable 私有标志，判定函数在 2449-2500 段外）的敌人计入 reviving_enemy_count，并阻止 all_enemies_dead/胜利判定",
+  "stage": "objective",
+  "values": [],
+  "trigger": "敌人已死且 is_creature_reviving 为真",
+  "intent": "避免把会复活的敌人当作已击杀而误判胜利",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-041",
+  "group": "O6_terminal_and_final_compare",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2579,
+  "line_end": 2596,
+  "function": "evaluate_fast",
+  "entities": [
+   "Event:BattlewornDummy (state.battleworn_dummy_timed_out)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "battleworn_dummy_timed_out",
+   "is_event_defeat"
+  ],
+  "effect": "战损假人（Battleworn Dummy）事件超时视为事件失败：非死亡也非胜利，且把逃跑敌人 HP 计回敌方 HP",
+  "stage": "objective",
+  "values": [],
+  "trigger": "state.battleworn_dummy_timed_out",
+  "intent": "专门处理该事件遭遇的失败条件",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-042",
+  "group": "O6_terminal_and_final_compare",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2784,
+  "line_end": 2787,
+  "function": "evaluate_fast",
+  "entities": [
+   "Event:BattlewornDummy"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "is_event_defeat",
+   "-500_000_000_000.0"
+  ],
+  "effect": "事件失败基础分：-5e11 - 敌方HP*1e4 - 累计失血*5e4",
+  "stage": "objective",
+  "values": [
+   "-500_000_000_000.0",
+   "10_000.0",
+   "50_000.0"
+  ],
+  "trigger": "is_event_defeat",
+  "intent": "把假人事件超时定为接近死亡的极差结局",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-043",
+  "group": "H05_card_quality_clutter",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2606,
+  "line_end": 2732,
+  "function": "evaluate_fast",
+  "entities": [
+   "CardType::Status",
+   "CardType::Curse"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "live_deck_clutter",
+   "card_is_status_or_curse_bits"
+  ],
+  "effect": "统计手+抽+弃牌堆中状态/诅咒牌数量 live_deck_clutter（在 4250 行以 -4500/张扣分）",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "牌组中存在状态或诅咒牌",
+  "intent": "惩罚往牌组塞垃圾牌",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-044",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2744,
+  "line_end": 2747,
+  "function": "evaluate_fast",
+  "entities": [
+   "CardId::MadScience (growth_rewards.mad_science)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "mad_science_upgrade_capacity",
+   "mad_science"
+  ],
+  "effect": "Mad Science 成长计数增量被截断在 root.mad_science_upgrade_capacity 内",
+  "stage": "objective",
+  "values": [
+   "clamp(0, root.mad_science_upgrade_capacity)"
+  ],
+  "trigger": "semantic_history.growth_rewards.mad_science 增加",
+  "intent": "防止超出可升级容量的 Mad Science 成长被重复计价",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-045",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2738,
+  "line_end": 2755,
+  "function": "evaluate_fast",
+  "entities": [
+   "GrowthCounters:hand_of_greed",
+   "the_hunt",
+   "feed",
+   "royalties",
+   "alchemize",
+   "genetic_algorithm",
+   "the_scythe",
+   "goopy",
+   "forbidden_grimoire",
+   "mad_science"
+  ],
+  "entity_count": 10,
+  "keywords": [
+   "effective_growth_budgets.credit",
+   "ignore_long_term_rewards"
+  ],
+  "effect": "按成长类牌/遗物计数（贪婪之手、狩猎、喂食、炼金等）折算 growth_hp_credit 与 growth_reward_count；ignore_long_term_rewards 时清零",
+  "stage": "objective",
+  "values": [],
+  "trigger": "成长计数非零",
+  "intent": "把战斗内获得的长期收益折算成 HP 当量",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards,growth_budgets",
+  "suspect": null
+ },
+ {
+  "id": "INV-046",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2757,
+  "line_end": 2770,
+  "function": "evaluate_fast",
+  "entities": [
+   "RelicCounterTarget (policy.relic_counter_rules)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "RelicCounterPolicy::evaluate",
+   "active_relic_targets"
+  ],
+  "effect": "按遗物计数目标评估 relic_eval（hp_credit、satisfied_priority、distance、healing_hp_credit），并入 strategic_hp_credit",
+  "stage": "objective",
+  "values": [],
+  "trigger": "root.active_relic_targets 非空",
+  "intent": "把遗物计数器进度（如战后回血类）计入目标",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "relic_strategy_enabled",
+  "suspect": null
+ },
+ {
+  "id": "INV-047",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2803,
+  "line_end": 2808,
+  "function": "evaluate_fast",
+  "entities": [
+   "growth_hp_credit",
+   "RelicCounterEvaluation"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "relic_eval.satisfied_priority as f64 * 0.1",
+   "relic_eval.distance as f64 * 0.001"
+  ],
+  "effect": "快评分基础分：成长+遗物 HP 当量 * weights::HP，遗物满足优先级 *0.1、距离 *-0.001",
+  "stage": "node_score",
+  "values": [
+   "weights::HP",
+   "0.1",
+   "0.001"
+  ],
+  "trigger": "非死亡非事件失败",
+  "intent": "把成长/遗物目标纳入节点分",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "relic_strategy_enabled,ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-048",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2771,
+  "line_end": 2771,
+  "function": "evaluate_fast",
+  "entities": [
+   "CardId::BrightestFlame (semantic_history.brightest_flame_max_hp_spent)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "brightest_flame_spent"
+  ],
+  "effect": "记录本线路因 Brightest Flame 消耗的最大生命，供硬约束使用（本段只透传）",
+  "stage": "other",
+  "values": [],
+  "trigger": "每次快评分",
+  "intent": "追踪最大生命上限消耗以配合 brightest_flame_max_hp_loss_limit",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "brightest_flame_max_hp_loss_limit",
+  "suspect": null
+ },
+ {
+  "id": "INV-049",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2772,
+  "line_end": 2802,
+  "function": "evaluate_fast",
+  "entities": [
+   "CardId::Feed (growth_rewards.feed)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "feed_count",
+   "feed_max_hp_per_kill"
+  ],
+  "effect": "Feed 击杀获得的最大生命从 max_hp_gain 中扣除（feed_count*feed_max_hp_per_kill，Feed+ 为4否则3），其余最大生命增长 *2*HP，损失 *HP",
+  "stage": "objective",
+  "values": [
+   "2.0 * weights::HP",
+   "weights::HP",
+   "feed_max_hp_per_kill 3/4 (2301-2309行)"
+  ],
+  "trigger": "feed 成长计数>0",
+  "intent": "避免 Feed 最大生命被成长计数与最大生命项双重计价",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-050",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2778,
+  "line_end": 2803,
+  "function": "evaluate_fast",
+  "entities": [
+   "BossHpRelief::RunEnding",
+   "BossHpRelief::ActClearHeal"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "persistent_hp_scale",
+   "BossHpRelief::RunEnding"
+  ],
+  "effect": "首领战 HP 折算：当前 HP 增量乘 persistent_hp_scale（None 100%、ActClearHeal 35%、RunEnding 20%）；RunEnding 时最大生命项清零",
+  "stage": "objective",
+  "values": [
+   "hp_scale = persistent_hp_scale/100",
+   "35",
+   "20",
+   "100"
+  ],
+  "trigger": "root.boss_hp_relief（由 room_type==Boss、act_index<2、is_non_final_act3_boss 决定）",
+  "intent": "幕末首领战后回血/终局使 HP 不那么珍贵",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy,final_boss_hp_strategy,is_non_final_act3_boss",
+  "suspect": null
+ },
+ {
+  "id": "INV-051",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2815,
+  "line_end": 2822,
+  "function": "evaluate_fast",
+  "entities": [
+   "CardId::Alchemize (growth_rewards.alchemize)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "alchemize_count",
+   "empty_potion_slots"
+  ],
+  "effect": "记录 Alchemize 次数与空药水槽数，供药水机会成本计价",
+  "stage": "objective",
+  "values": [],
+  "trigger": "每次快评分",
+  "intent": "药水机会成本计入目标",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-052",
+  "group": "H01_power_setup_table",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 2991,
+  "line_end": 3040,
+  "function": "catalog_power_setup_weight",
+  "entities": [
+   "PowerId::AccuracyPower",
+   "AimPower",
+   "ArtifactPower",
+   "ChildOfTheStarsPower",
+   "CorruptionPower",
+   "CreativeAiPower",
+   "DanseMacabrePower",
+   "DarkEmbracePower",
+   "DemesnePower",
+   "DexterityPower",
+   "DoubleDamagePower",
+   "EnvenomPower",
+   "FeelNoPainPower",
+   "FocusPower",
+   "TheSealedThronePower"
+  ],
+  "entity_count": 45,
+  "keywords": [
+   "PowerId::CorruptionPower => 40",
+   "PowerId::TheSealedThronePower => 30"
+  ],
+  "effect": "45 个玩家能力的铺垫基础权重静态表（8~40），作为 explicit 表未命中时的后备",
+  "stage": "node_score",
+  "values": [
+   "Corruption 40",
+   "CreativeAi 32",
+   "TheSealedThrone 30",
+   "DarkEmbrace/Demesne/Genesis/Nightmare/Ritual 28",
+   "WellLaidPlans 26",
+   "Vigor 8",
+   "Rage 10",
+   "FlameBarrier 12"
+  ],
+  "trigger": "玩家身上有表内能力",
+  "intent": "给持续型增益能力赋铺垫价值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-053",
+  "group": "H01_power_setup_table",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3048,
+  "line_end": 3064,
+  "function": "compute_player_power_setup_weight",
+  "entities": [
+   "PowerId::WeakPower",
+   "VulnerablePower",
+   "FrailPower",
+   "MindRotPower",
+   "WraithFormPower",
+   "BiasedCognitionPower",
+   "ChainsOfBindingPower",
+   "NoBlockPower",
+   "NoDrawPower",
+   "BorrowedTimePower",
+   "TangledPower",
+   "SlothPower",
+   "ConstrictPower",
+   "SlowPower",
+   "TheGambitPower"
+  ],
+  "entity_count": 15,
+  "keywords": [
+   "PowerId::NoBlockPower => -mag * 4",
+   "PowerId::SlothPower => -4"
+  ],
+  "effect": "玩家身上负面能力的铺垫扣分表（mag=|amt| 夹 1..6）",
+  "stage": "node_score",
+  "values": [
+   "-mag*3",
+   "-mag*2",
+   "-mag*4",
+   "-3",
+   "-4",
+   "-amount.abs().min(12)",
+   "-2",
+   "-mag.min(3)"
+  ],
+  "trigger": "玩家能力 meta.power_type==Debuff",
+  "intent": "负面状态降低铺垫分",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-054",
+  "group": "H02_next_turn_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3066,
+  "line_end": 3074,
+  "function": "compute_player_power_setup_weight",
+  "entities": [
+   "PowerId::BlockNextTurnPower",
+   "SelfFormingClayPower",
+   "ToricToughnessPower",
+   "EnergyNextTurnPower",
+   "DrawCardsNextTurnPower",
+   "StarNextTurnPower",
+   "SummonNextTurnPower"
+  ],
+  "entity_count": 7,
+  "keywords": [
+   "PowerId::EnergyNextTurnPower => return (amount.max(0) * 3).min(12)"
+  ],
+  "effect": "下回合格挡/能量/抽牌/星/召唤类能力的铺垫权重",
+  "stage": "node_score",
+  "values": [
+   "(amt/4).min(14)",
+   "(amt*3).min(12)",
+   "(amt*2).min(10)",
+   "(amt*2).min(8)"
+  ],
+  "trigger": "玩家身上有一回合延续能力",
+  "intent": "奖励把资源推迟到下回合",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "与 compute_beam_rank_score_with_centi 4179-4184 的 carryover_bonus（14000/34000/18000 每点）重复计价：同一能力既进 persistent_buff_value→buff_term(*14000) 又进 carryover_bonus"
+ },
+ {
+  "id": "INV-055",
+  "group": "H01_power_setup_table",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3076,
+  "line_end": 3139,
+  "function": "compute_player_power_setup_weight",
+  "entities": [
+   "PowerId::VoidFormPower",
+   "SerpentFormPower",
+   "SpeedsterPower",
+   "SpiritOfAshPower",
+   "VeilpiercerPower",
+   "MayhemPower",
+   "AutomationPower",
+   "ReaperFormPower",
+   "FurnacePower",
+   "OrbitPower",
+   "PagestormPower",
+   "PlatingPower",
+   "ThornsPower",
+   "IntangiblePower",
+   "EchoFormPower"
+  ],
+  "entity_count": 59,
+  "keywords": [
+   "PowerId::VoidFormPower => pos_amt.min(3) * 14",
+   "explicit_weight.clamp(-24, 30)"
+  ],
+  "effect": "59 个能力的显式铺垫权重（按层数线性、带上限），结果夹到 [-24,30]",
+  "stage": "node_score",
+  "values": [
+   "VoidForm min3*14",
+   "SerpentForm min12*3",
+   "Intangible min4*16",
+   "EchoForm min3*16",
+   "ReaperForm min3*12",
+   "Orbit min4*12",
+   "Pagestorm min4*10",
+   "Barricade 14",
+   "HammerTime 12",
+   "FanOfKnives 8",
+   "clamp(-24,30)"
+  ],
+  "trigger": "玩家身上有表内能力",
+  "intent": "给具体能力按层数赋铺垫价值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "clamp(-24,30) 截断使多项表值失效：VoidForm(≥3层=42)、Intangible(≥2层=32~64)、EchoForm(≥2层=32~48)、ReaperForm(3层=36)、Orbit(≥3层)、Pagestorm(≥4层=40) 超过上限部分无效；且与 catalog 后备上限 28 不一致 复核：C# 现行 HotEvaluator.cs:2848 上限为 Math.Clamp(explicitWeight,-24,48)，Rust 为 30，是与现行上游的实际差异（旧版移植或改动未跟进）。"
+ },
+ {
+  "id": "INV-056",
+  "group": "H01_power_setup_table",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3141,
+  "line_end": 3148,
+  "function": "compute_player_power_setup_weight",
+  "entities": [
+   "catalog_power_setup_weight 表内能力",
+   "PowerStackType::Single"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "catalog_power_setup_weight(id)",
+   "PowerStackType::Single"
+  ],
+  "effect": "后备：catalog 表命中时，单层型能力取 w/2，否则 w*amount/3，夹 [-24,28]",
+  "stage": "node_score",
+  "values": [
+   "catalog_weight / 2",
+   "(catalog_weight * clamped_amt) / 3",
+   "clamp(-24, 28)"
+  ],
+  "trigger": "explicit 表未命中且 catalog 非零",
+  "intent": "按堆叠类型缩放能力权重",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-057",
+  "group": "H05_card_quality_clutter",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3154,
+  "line_end": 3170,
+  "function": "card_base_heuristic_value",
+  "entities": [
+   "CardId::Bash",
+   "CardId::Neutralize",
+   "CardId::Survivor",
+   "CardId::Bodyguard",
+   "CardId::Unleash",
+   "CardId::FallingStar",
+   "CardType::Attack",
+   "CardType::Skill",
+   "CardType::Power"
+  ],
+  "entity_count": 9,
+  "keywords": [
+   "CardId::Bash => 8 + upg",
+   "CardId::FallingStar => 7 + upg"
+  ],
+  "effect": "手牌基础启发值：6 张初始/特定牌单列，其余按类型 攻6/技5/能8，升级+3；供 reachable_hand_value、retained_attack_value、future_resource_value",
+  "stage": "other",
+  "values": [
+   "Bash 8",
+   "Neutralize 4",
+   "Survivor 8",
+   "Bodyguard 5",
+   "Unleash 6",
+   "FallingStar 7",
+   "Attack 6",
+   "Skill 5",
+   "Power 8",
+   "upg 3"
+  ],
+  "trigger": "评估手牌",
+  "intent": "粗估手牌潜力；不进 beam 分，消费者为 arena/early_turn/novelty/coordinator:5229",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-058",
+  "group": "H06_monster_encounter_specific",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3238,
+  "line_end": 3247,
+  "function": "IntentHitsCache::lookup_i32",
+  "entities": [
+   "MonsterId::WaterfallGiant",
+   "MonsterId::TestSubject",
+   "MonsterId::TheForgotten"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "MonsterId::WaterfallGiant",
+   "dyn_buf"
+  ],
+  "effect": "这三种怪物的攻击意图伤害不缓存，每次重新查询 monster_attack_intent_hits",
+  "stage": "other",
+  "values": [],
+  "trigger": "怪物 id 匹配",
+  "intent": "这些怪物意图伤害随状态动态变化，缓存键（monster+move）不足",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-059",
+  "group": "H02_next_turn_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3410,
+  "line_end": 3435,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::BlockNextTurnPower",
+   "SelfFormingClayPower",
+   "ToricToughnessPower",
+   "EnergyNextTurnPower",
+   "DrawCardsNextTurnPower",
+   "StarNextTurnPower",
+   "SummonNextTurnPower"
+  ],
+  "entity_count": 7,
+  "keywords": [
+   "future_resource_value += amt * 3",
+   "next_turn_summon"
+  ],
+  "effect": "汇总下回合格挡/能量/抽牌/星/召唤到 next_turn_*，并加 future_resource_value（格挡*2、能量*3、抽*2）；标为一回合延续不计 buff 层",
+  "stage": "node_score",
+  "values": [
+   "amt * 2",
+   "amt * 3",
+   "amt * 2"
+  ],
+  "trigger": "玩家身上有对应能力",
+  "intent": "为 carryover_bonus 提供输入",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-060",
+  "group": "H08_damage_model_modifiers",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3436,
+  "line_end": 3442,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::FurnacePower",
+   "VulnerablePower",
+   "IntangiblePower",
+   "AccelerantPower",
+   "BarricadePower",
+   "BlurPower",
+   "PlatingPower",
+   "FocusPower"
+  ],
+  "entity_count": 8,
+  "keywords": [
+   "PowerId::BarricadePower | PowerId::BlurPower => preserves_excess_block = true",
+   "PowerId::PlatingPower"
+  ],
+  "effect": "读取玩家能力作为下游输入：熔炉层、易伤/无实体（受伤计算）、催化（毒跳数）、壁垒/残影→保留格挡、镀甲→回合末格挡、集中→充能球",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "玩家身上有对应能力",
+  "intent": "把具体能力机制建模进受伤/格挡/球估值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-061",
+  "group": "X_non_heuristic_or_dead",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3443,
+  "line_end": 3447,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::RegenPower"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "expected_regen_heal",
+   "PowerId::RegenPower"
+  ],
+  "effect": "再生按三角数估算预期回血 expected_regen_heal（层数夹10、总量夹25与缺血+12）",
+  "stage": "other",
+  "values": [
+   "amt.min(10)",
+   "min(25)",
+   "regen_cap = 缺血+12"
+  ],
+  "trigger": "玩家有 RegenPower",
+  "intent": "估计再生回血",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "expected_regen_heal 写入 FullEvalDetails 后全仓无读取（grep .expected_regen_heal 无消费者），为死代码"
+ },
+ {
+  "id": "INV-062",
+  "group": "H01_power_setup_table",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3454,
+  "line_end": 3459,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerType::Buff"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "player_buff_stacks",
+   "PowerType::Buff"
+  ],
+  "effect": "玩家正面能力（非一回合延续）每个计 6+层数 进 board_investment",
+  "stage": "other",
+  "values": [
+   "6 + p.amount.min(10_000)"
+  ],
+  "trigger": "能力 meta 为 Buff 且层数>0",
+  "intent": "衡量场面投资（供 rollout/coordinator 的 board_investment）",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-063",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3464,
+  "line_end": 3545,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "OrbId::LightningOrb",
+   "OrbId::FrostOrb",
+   "OrbId::DarkOrb",
+   "OrbId::PlasmaOrb",
+   "OrbId::GlassOrb"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "OrbId::PlasmaOrb => 18",
+   "soft_cap_positive(orb_score / 3, 24, 72)"
+  ],
+  "effect": "充能球估值：闪电 被动*2+激发、冰 被动*3+激发、暗 激发+被动*2、等离子 18、玻璃 被动*2+激发（缺省值 3/8,2/5,6/6,4/8，加集中）；槽位*2 与 soft_cap(orb_score/3) 进 persistent_buff_value",
+  "stage": "node_score",
+  "values": [
+   "Lightning 3/8 passive*2+evoke",
+   "Frost 2/5 passive*3+evoke",
+   "Dark 6/6 evoke+passive*2",
+   "Plasma 18",
+   "Glass 4/8",
+   "orb_capacity*2",
+   "soft_cap(orb/3,24,72)"
+  ],
+  "trigger": "玩家有充能球/槽位（故障机器人）",
+  "intent": "为观者类球系角色赋铺垫值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-064",
+  "group": "H08_damage_model_modifiers",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3464,
+  "line_end": 3502,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "RelicId::GoldPlatedCables"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "has_gold_plated_cables",
+   "has_cables"
+  ],
+  "effect": "镀金电缆：首位冰球被动格挡按 2 倍计入 frost_passive_block（→回合末格挡/effective_defense）",
+  "stage": "node_score",
+  "values": [
+   "mult = 2"
+  ],
+  "trigger": "root.has_gold_plated_cables 且 o_idx==0 的冰球",
+  "intent": "建模遗物对冰球被动的翻倍",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-065",
+  "group": "H05_card_quality_clutter",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3559,
+  "line_end": 3562,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "CardType::Status",
+   "CardType::Curse"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "hand_clutter += 1"
+  ],
+  "effect": "手牌中状态/诅咒计 hand_clutter（4249 行 -4000/张）",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "手牌为状态或诅咒",
+  "intent": "惩罚手牌垃圾",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-066",
+  "group": "H05_card_quality_clutter",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3570,
+  "line_end": 3608,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "CardKeywords::RETAIN",
+   "CardTempFlags::TEMPORARY_RETAIN_TURN",
+   "CardType::Attack",
+   "CardType::Power",
+   "CardStaticFlags::HAS_GROWTH"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "CardKeywords::RETAIN",
+   "CardStaticFlags::HAS_GROWTH"
+  ],
+  "effect": "按关键词/类型分类手牌：保留牌计数并 future_resource_value+=val*2；攻击牌计 playable_attack_count、retained_attack_value；能力牌 latent_setup_value+=2；有成长标志 replay_potential_value+=1",
+  "stage": "other",
+  "values": [
+   "val * 2",
+   "latent_setup_value += 2",
+   "replay_potential_value += 1"
+  ],
+  "trigger": "手牌遍历",
+  "intent": "衡量手牌潜力（主要供 novelty/board_investment，不直接进 beam 分）",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-067",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3575,
+  "line_end": 3589,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "CardId::SovereignBlade",
+   "PowerId::FurnacePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "SovereignBlade._damage",
+   "retained_blade_bonus_base"
+  ],
+  "effect": "保留中的君权之刃且有熔炉：若敌方HP>刃伤*2，累加 min(刃伤+熔炉,70) 到 retained_blade_bonus_base",
+  "stage": "node_score",
+  "values": [
+   "unwrap_or(10)",
+   "saturating_mul(2)",
+   "min(70)"
+  ],
+  "trigger": "手中保留 SovereignBlade 且 furnace_power>0",
+  "intent": "奖励储蓄成长型君权之刃（储君）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-068",
+  "group": "H05_card_quality_clutter",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3595,
+  "line_end": 3602,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerCardValuationRegistry::admission(card.id)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "PowerCardValuationRegistry::admission",
+   "best_power_priority"
+  ],
+  "effect": "手中能力牌查注册表得到最高 PowerRoutePriority",
+  "stage": "other",
+  "values": [],
+  "trigger": "手中有能力牌",
+  "intent": "给能力牌路线优先级（供 early_turn/arena/coordinator:5232）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-069",
+  "group": "H03_enemy_debuff_poison_doom",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3684,
+  "line_end": 3702,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerType::Debuff",
+   "PowerId::PoisonPower",
+   "PowerId::DoomPower",
+   "PowerId::StrengthPower"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "enemy_debuff_stacks",
+   "is_dot"
+  ],
+  "effect": "敌方负面层数：毒/灾厄计全部层数，其他 debuff 每种夹 4，负力量夹 8 → board_investment",
+  "stage": "other",
+  "values": [
+   "min(10_000)",
+   "min(4)",
+   "min(8)"
+  ],
+  "trigger": "敌方有 debuff",
+  "intent": "衡量对敌投资",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-070",
+  "group": "H03_enemy_debuff_poison_doom",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3704,
+  "line_end": 3737,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::PoisonPower",
+   "PowerId::WeakPower",
+   "PowerId::VulnerablePower",
+   "PowerId::StrengthPower",
+   "PowerId::RitualPower"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "soft_cap_positive(amt, 40, 160) * 3",
+   "PowerId::RitualPower if p.amount > 0"
+  ],
+  "effect": "敌方能力估值：毒 soft_cap(40,160)*3、虚弱 min5*4、易伤 min5*5 进 enemy_debuff_value；正力量 min20*3、仪式 min10*5 进威胁惩罚；负力量记压制",
+  "stage": "node_score",
+  "values": [
+   "soft_cap(amt,40,160)*3",
+   "min(5)*4",
+   "min(5)*5",
+   "min(16)",
+   "min(20)*3",
+   "min(10)*5"
+  ],
+  "trigger": "敌方有对应能力",
+  "intent": "铺垫项 setup = buff+debuff-threat",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-071",
+  "group": "H03_enemy_debuff_poison_doom",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3711,
+  "line_end": 3716,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::DoomPower"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "PowerId::DoomPower if p.amount > 0",
+   "delayed_damage_value"
+  ],
+  "effect": "灾厄按 d²/hp 计 delayed_damage_value（仅 novelty 使用）",
+  "stage": "other",
+  "values": [
+   "(d*d)/cur_hp"
+  ],
+  "trigger": "敌方有灾厄",
+  "intent": "估计延迟伤害",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-072",
+  "group": "H06_monster_encounter_specific",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3738,
+  "line_end": 3740,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::SandpitPower"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "PowerId::SandpitPower",
+   "min_sandpit_turns"
+  ],
+  "effect": "记录敌方 Sandpit 最小剩余回合（供 sandpit_bonus）",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "敌方有 SandpitPower",
+  "intent": "特定怪物流沙倒计时建模",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-073",
+  "group": "H07_revive_reattach",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3657,
+  "line_end": 3665,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::ReattachPower"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "reviving_hp_penalty",
+   "15.max(ec.max_hp / 2)"
+  ],
+  "effect": "会复活的死亡敌人：复活 HP 取 Reattach 层数，否则 max(15, max_hp/2)，计 reviving_hp_penalty",
+  "stage": "node_score",
+  "values": [
+   "15.max(ec.max_hp / 2)"
+  ],
+  "trigger": "敌人已死且 is_creature_reviving",
+  "intent": "惩罚尚未真正击杀的复活怪",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-074",
+  "group": "H03_enemy_debuff_poison_doom",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3741,
+  "line_end": 3779,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::ReattachPower",
+   "PowerId::IntangiblePower",
+   "PowerId::BufferPower",
+   "PowerId::SlipperyPower",
+   "PowerId::HardToKillPower",
+   "PowerId::HardenedShellPower",
+   "PowerId::AccelerantPower"
+  ],
+  "entity_count": 7,
+  "keywords": [
+   "PowerId::HardenedShellPower",
+   "poison_lethal"
+  ],
+  "effect": "毒致死判定：毒跳 1+催化 次的累计伤害≥HP 且敌人无 Reattach 与伤害上限类能力时，忽略该敌人的意图伤害；同时算 focus_target_remaining_hp",
+  "stage": "node_score",
+  "values": [
+   "ticks = min(poison, 1+accelerant)"
+  ],
+  "trigger": "敌方毒层足以致死",
+  "intent": "预期毒死的敌人不会再造成伤害",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-075",
+  "group": "H07_revive_reattach",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3756,
+  "line_end": 3871,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::ReattachPower"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "reattach_alive_count",
+   "all_reattach_encounter"
+  ],
+  "effect": "全部存活敌人都带 Reattach（或复活中）时标记 all_reattach_encounter",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "reattach_alive_count+reviving>=alive",
+  "intent": "识别再生拼接类遭遇（如黏液/骸骨组）以改变集火策略",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-076",
+  "group": "H03_enemy_debuff_poison_doom",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3760,
+  "line_end": 3767,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::DoomPower",
+   "PowerId::ReattachPower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "doom_lethal_count",
+   "effective_doom_value"
+  ],
+  "effect": "灾厄≥当前HP 且无 Reattach 视为致死（doom_lethal_count+1，计全额 HP），否则 effective_doom_value 加 min(doom,hp)",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "敌方灾厄>0",
+  "intent": "把必然灾厄击杀计为击杀",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-077",
+  "group": "H08_damage_model_modifiers",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3781,
+  "line_end": 3810,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "PowerId::WeakPower",
+   "PowerId::VulnerablePower",
+   "PowerId::IntangiblePower",
+   "RelicId::PaperKrane",
+   "RelicId::OddMushroom"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "has_paper_krane",
+   "has_odd_mushroom"
+  ],
+  "effect": "意图伤害修正：敌虚弱 *0.75（纸鹤 *0.60）、玩家易伤 *1.5（怪蘑菇 *1.25）、玩家无实体 每击≤1",
+  "stage": "node_score",
+  "values": [
+   "*3>>2 (75%)",
+   "*60/100",
+   "*3>>1 (150%)",
+   "*5>>2 (125%)",
+   "per_hit = 1"
+  ],
+  "trigger": "敌人有虚弱/玩家易伤/无实体",
+  "intent": "估计下回合受到的伤害",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "has_odd_mushroom 在 RootEvalBaseline 构造（eval.rs:2183）硬编码为 false，且 sts2-types 中不存在 RelicId::OddMushroom（v0.114.0 无此遗物），125% 分支为死代码"
+ },
+ {
+  "id": "INV-078",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3831,
+  "line_end": 3841,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "Osty (Necrobinder pet, state.osty_handle)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "osty_handle",
+   "soft_cap_positive(o_hp / 4, 12, 48)"
+  ],
+  "effect": "亡灵契约师 Osty 存活 HP：soft_cap(hp/4,12,48) 进 persistent_buff_value，并计入 effective_defense",
+  "stage": "node_score",
+  "values": [
+   "soft_cap(o_hp/4,12,48)"
+  ],
+  "trigger": "有宠物且 Osty 存活",
+  "intent": "Osty 既是防御也是持续资产",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-079",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3842,
+  "line_end": 3849,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "MonsterId::Wuppy"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "MonsterId::Wuppy",
+   "w_hp"
+  ],
+  "effect": "存活 Wuppy 宠物的 HP 计入 effective_defense",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "pet_handles 中有 Wuppy",
+  "intent": "把挡刀宠物视为防御",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-080",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3851,
+  "line_end": 3865,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "Fool arrows (state.player.arrows)",
+   "melody_cards_finished_this_turn"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "ready_arrows",
+   "melody_cards_finished"
+  ],
+  "effect": "Fool 角色：可用箭数与本回合完成旋律牌数（供 fool_bonus 与 board_investment）",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "player.arrows 非空",
+  "intent": "建模 Fool 角色资源",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-081",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 3873,
+  "line_end": 3885,
+  "function": "evaluate_full_details_cached",
+  "entities": [
+   "orbs",
+   "dark_evoke_sum",
+   "osty_hp",
+   "melody_cards_finished"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "board_investment",
+   "dark_evoke_sum / 6"
+  ],
+  "effect": "board_investment 组成：buff层+debuff层+球数+球槽+暗球激发/6+Osty/4+保留牌*3+瘦牌组+旋律数",
+  "stage": "other",
+  "values": [
+   "dark_evoke_sum / 6",
+   "osty_hp / 4",
+   "retained_cards * 3",
+   "((raw_thin+1)>>1).min(6)"
+  ],
+  "trigger": "每次全评估",
+  "intent": "供 rollout/coordinator 的场面投资比较",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-082",
+  "group": "O6_terminal_and_final_compare",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4063,
+  "line_end": 4069,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "Event:BattlewornDummy"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "fast.is_event_defeat",
+   "-500_000_000_000.0"
+  ],
+  "effect": "事件失败 beam 分：-5e11 - 死亡救援*5e8 - 敌HP*1e4 - 失血*5e4 - 药水成本centi*300",
+  "stage": "objective",
+  "values": [
+   "-500_000_000_000.0",
+   "500_000_000.0",
+   "10_000.0",
+   "50_000.0",
+   "300.0"
+  ],
+  "trigger": "fast.is_event_defeat",
+  "intent": "同 2784 行，beam 分版本",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-083",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4071,
+  "line_end": 4088,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "PostCombatRelicHealProfile (BurningBlood 等战后回血遗物)",
+   "BossHpRelief",
+   "CardId::Feed"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "ranked_post_combat_relic_heal",
+   "compute_net_persistent_hp_delta_centi"
+  ],
+  "effect": "胜利分：战后遗物回血计入 HP；净持久 HP（centi，首领战按 relief 折算、Feed 最大生命排除、死亡救援溢价）",
+  "stage": "objective",
+  "values": [
+   "weights::MAX_HP_GAIN_WEIGHT_CENTI=200",
+   "MAX_HP_LOSS_WEIGHT_CENTI=100",
+   "persistent_hp_scale 100/35/20"
+  ],
+  "trigger": "fast.won",
+  "intent": "胜利终局按持久 HP 计价",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy,final_boss_hp_strategy,ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-084",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4096,
+  "line_end": 4098,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "GrowthCounters",
+   "RelicCounterEvaluation"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "fast.growth_reward_count as f64 * 5_000.0",
+   "fast.relic_eval.distance as f64 * 0.001"
+  ],
+  "effect": "胜利分附加：成长奖励数*5000、遗物满足优先级*0.1、距离*-0.001",
+  "stage": "objective",
+  "values": [
+   "5_000.0",
+   "0.1",
+   "0.001"
+  ],
+  "trigger": "fast.won",
+  "intent": "长期收益与遗物目标的胜利期 tie-break",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards,relic_strategy_enabled",
+  "suspect": null
+ },
+ {
+  "id": "INV-085",
+  "group": "O5_theft",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4099,
+  "line_end": 4104,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "PowerId::ThieveryPower",
+   "PowerId::SwipePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "SolverTheftPolicy::PreserveResources",
+   "fast.forfeits_gold"
+  ],
+  "effect": "胜利分偷窃惩罚：被偷资源*-1e6，偷窃怪逃跑再-2e6",
+  "stage": "objective",
+  "values": [
+   "1_000_000.0",
+   "2_000_000.0"
+  ],
+  "trigger": "theft_policy==PreserveResources",
+  "intent": "优先击杀偷窃怪保住金币",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "theft_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-086",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4108,
+  "line_end": 4115,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "root.is_act_ending_boss",
+   "boss_tempo_hp_pricing"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "boss_tempo_hp_pricing",
+   "root.is_act_ending_boss"
+  ],
+  "effect": "首领节奏定价参数与 is_act_ending_boss 等根基线字段被显式丢弃（let _ =）",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "总是",
+  "intent": "原为首领战 HP 定价/铺垫差分，现已停用",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "boss_tempo_hp_pricing 参数与 root.is_act_ending_boss/initial_persistent_buff_value/initial_retained_attack_value/initial_enemy_strength_suppression/initial_enemy_weak_turns 均为 no-op；调用方传 true 不改变分数"
+ },
+ {
+  "id": "INV-087",
+  "group": "H17_boss_relief_in_node_score",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4123,
+  "line_end": 4140,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "BossHpRelief",
+   "CardId::Feed",
+   "RelicCounterEvaluation"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "ongoing_net_hp_delta_centi",
+   "ongoing_hp_score"
+  ],
+  "effect": "进行中节点 HP 分：净持久 HP centi*300（首领战折算、Feed 排除）- 药水成本centi*300 - 死亡救援*5e8 + 遗物优先级*0.1 - 距离*0.001 + 敌HP*ENEMY_HP",
+  "stage": "node_score",
+  "values": [
+   "300.0",
+   "500_000_000.0",
+   "0.1",
+   "0.001",
+   "weights::ENEMY_HP=-10_000"
+  ],
+  "trigger": "未胜未死",
+  "intent": "生命项（嵌首领折算与 Feed/遗物特判）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy,final_boss_hp_strategy,relic_strategy_enabled",
+  "suspect": null
+ },
+ {
+  "id": "INV-088",
+  "group": "H17_boss_relief_in_node_score",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4143,
+  "line_end": 4160,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "BossHpRelief::RunEnding",
+   "BossHpRelief::ActClearHeal"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "BossHpRelief::ActClearHeal",
+   "(full.unblocked_incoming + 2) / 5"
+  ],
+  "effect": "未挡伤害按首领 relief 折算：非致死时 RunEnding /4、ActClearHeal /5、None 不变；再 *24000*defense_scale",
+  "stage": "node_score",
+  "values": [
+   "/ 4",
+   "(x+2)/5",
+   "24_000.0"
+  ],
+  "trigger": "unblocked_incoming>0 且首领战",
+  "intent": "首领战失血不那么重要",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy,final_boss_hp_strategy",
+  "suspect": "与 persistent_hp_scale 不一致：ActClearHeal 的 HP 折算为 35%（≈/2.9），这里用 /5(20%)；RunEnding 折算 20%（/5），这里用 /4(25%)，两档疑似对调"
+ },
+ {
+  "id": "INV-089",
+  "group": "H02_next_turn_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4174,
+  "line_end": 4184,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "StarNextTurnPower",
+   "SummonNextTurnPower",
+   "BlockNextTurnPower",
+   "EnergyNextTurnPower",
+   "DrawCardsNextTurnPower"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "carryover_bonus",
+   "full.next_turn_summon.clamp(0, 20) as f64 * 6_000.0"
+  ],
+  "effect": "下回合资源分：格挡 min60*14000、能量 min6*34000、抽牌 min6*18000（SetupAndSurvival *1.25）+ 星 min8*14000 + 召唤 min20*6000",
+  "stage": "node_score",
+  "values": [
+   "14_000.0",
+   "34_000.0",
+   "18_000.0",
+   "1.25",
+   "14_000.0",
+   "6_000.0"
+  ],
+  "trigger": "有一回合延续能力",
+  "intent": "奖励把资源存到下回合；星/召唤为储君/亡灵契约师专属",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-090",
+  "group": "H07_revive_reattach",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4186,
+  "line_end": 4191,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "PowerId::DoomPower (doom_lethal_count)",
+   "PowerId::ReattachPower (reviving_hp_penalty)"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "full.doom_lethal_count",
+   "9_200.0"
+  ],
+  "effect": "击杀项含灾厄必杀数（*85000）；复活怪 HP 惩罚 *9200*offense_scale",
+  "stage": "node_score",
+  "values": [
+   "85_000.0",
+   "9_200.0"
+  ],
+  "trigger": "有击杀/复活怪",
+  "intent": "击杀奖励嵌入灾厄与复活特判",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-091",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4203,
+  "line_end": 4213,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "OrbId (orb_score/orb_capacity)",
+   "Osty"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "orb_and_osty_bonus",
+   "soft_cap_positive(full.osty_hp, 80, 320) as f64 * 4_500.0"
+  ],
+  "effect": "球槽*18000 + soft_cap(orb_score,120,360)*2500 + soft_cap(Osty HP,80,320)*4500",
+  "stage": "node_score",
+  "values": [
+   "18_000.0",
+   "2_500.0",
+   "4_500.0",
+   "soft_cap(120,360)",
+   "soft_cap(80,320)"
+  ],
+  "trigger": "有球或 Osty",
+  "intent": "角色专属资产估值（与 persistent_buff_value 里的球/Osty 值重复叠加）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "球/Osty 已在 evaluate_full_details_cached 3540-3545/3839-3841 计入 persistent_buff_value→buff_term(*14000)，此处再加一次，疑似双计 复核：C# 现行 HotEvaluator.cs:1767-1768 同样既加 setup 又加 18000/槽，属上游同款设计，不是移植错误。"
+ },
+ {
+  "id": "INV-092",
+  "group": "H06_monster_encounter_specific",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4215,
+  "line_end": 4225,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "PowerId::ReattachPower (all_reattach_encounter)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "full.all_reattach_encounter",
+   "2_500.0"
+  ],
+  "effect": "多敌时：全 Reattach 遭遇按最高存活敌 HP*-2500（鼓励均匀压血），否则集火差距 min60*1200",
+  "stage": "node_score",
+  "values": [
+   "2_500.0",
+   "1_200.0",
+   "clamp(0, 60)"
+  ],
+  "trigger": "alive_enemy_count>1",
+  "intent": "Reattach 怪需同时击杀，改变集火策略",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-093",
+  "group": "H06_monster_encounter_specific",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4226,
+  "line_end": 4234,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "PowerId::SandpitPower"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "sandpit_bonus",
+   "140_000.0"
+  ],
+  "effect": "流沙剩余回合 min6*30000；剩≤1 回合且敌HP>60 再 -140000",
+  "stage": "node_score",
+  "values": [
+   "30_000.0",
+   "140_000.0",
+   "60"
+  ],
+  "trigger": "敌方有 SandpitPower",
+  "intent": "流沙倒计时将耗尽时警示",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-094",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4235,
+  "line_end": 4235,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "Fool arrows",
+   "melody"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "fool_bonus"
+  ],
+  "effect": "Fool：可用箭*6000 + 旋律完成数*5000",
+  "stage": "node_score",
+  "values": [
+   "6_000.0",
+   "5_000.0"
+  ],
+  "trigger": "有箭",
+  "intent": "Fool 角色资源分",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-095",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4236,
+  "line_end": 4245,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "CardId::SovereignBlade",
+   "PowerId::FurnacePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "retained_blade_bonus_base",
+   "6_500.0"
+  ],
+  "effect": "保留君权之刃奖励：base*4800（SetupAndSurvival 6500）",
+  "stage": "node_score",
+  "values": [
+   "4_800.0",
+   "6_500.0"
+  ],
+  "trigger": "retained_blade_bonus_base>0",
+  "intent": "储君刃+熔炉蓄力",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-096",
+  "group": "H05_card_quality_clutter",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4249,
+  "line_end": 4250,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "CardType::Status",
+   "CardType::Curse"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "full.hand_clutter as f64 * 4_000.0",
+   "fast.live_deck_clutter as f64 * 4_500.0"
+  ],
+  "effect": "手牌垃圾*-4000、牌组垃圾*-4500",
+  "stage": "node_score",
+  "values": [
+   "4_000.0",
+   "4_500.0"
+  ],
+  "trigger": "有状态/诅咒",
+  "intent": "惩罚垃圾牌",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-097",
+  "group": "H04_character_resource",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4256,
+  "line_end": 4256,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "Regent stars (player.stars)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "fast.stars.clamp(0, 8) as f64 * 18_000.0"
+  ],
+  "effect": "当前星数 min8*18000（储君专属资源）",
+  "stage": "node_score",
+  "values": [
+   "18_000.0"
+  ],
+  "trigger": "stars>0",
+  "intent": "储君星资源分",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-098",
+  "group": "H03_enemy_debuff_poison_doom",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4261,
+  "line_end": 4261,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "PowerId::DoomPower"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "full.effective_doom_value.max(0) as f64 * 5_500.0"
+  ],
+  "effect": "有效灾厄 *5500",
+  "stage": "node_score",
+  "values": [
+   "5_500.0"
+  ],
+  "trigger": "敌方灾厄",
+  "intent": "灾厄延迟伤害分",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-099",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4267,
+  "line_end": 4267,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "GrowthCounters"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "fast.growth_reward_count as f64 * 5_000.0"
+  ],
+  "effect": "进行中节点成长奖励数*5000",
+  "stage": "node_score",
+  "values": [
+   "5_000.0"
+  ],
+  "trigger": "growth_reward_count>0",
+  "intent": "鼓励拿成长",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-100",
+  "group": "O5_theft",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4271,
+  "line_end": 4276,
+  "function": "compute_beam_rank_score_with_centi",
+  "entities": [
+   "PowerId::ThieveryPower",
+   "PowerId::SwipePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "SolverTheftPolicy::PreserveResources",
+   "score -= 2_000_000.0"
+  ],
+  "effect": "进行中节点偷窃惩罚：被偷*-1e6，逃跑-2e6",
+  "stage": "node_score",
+  "values": [
+   "1_000_000.0",
+   "2_000_000.0"
+  ],
+  "trigger": "theft_policy==PreserveResources",
+  "intent": "保金币",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "theft_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-101",
+  "group": "O5_theft",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4368,
+  "line_end": 4381,
+  "function": "cmp_eval_cand",
+  "entities": [
+   "PowerId::ThieveryPower",
+   "PowerId::SwipePower"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "outstanding_stolen_resource",
+   "forfeits_encounter_gold"
+  ],
+  "effect": "最终比较：在死亡救援后、V 之前比较被偷资源与金币丢失",
+  "stage": "final_compare",
+  "values": [],
+  "trigger": "check_theft",
+  "intent": "偷窃优先级高于 HP",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "theft_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-102",
+  "group": "O4_growth_targets",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4387,
+  "line_end": 4408,
+  "function": "cmp_eval_cand",
+  "entities": [
+   "GrowthCounters",
+   "RelicCounterEvaluation"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "growth_hp_credit",
+   "raw_growth_reward_count"
+  ],
+  "effect": "最终比较 tie-break：成长/遗物 HP 当量、目标数（strategy_goal_*，含遗物满足），后段再比 raw_growth_reward_count",
+  "stage": "final_compare",
+  "values": [],
+  "trigger": "V 与净 HP 相同",
+  "intent": "长期收益 tie-break",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards,relic_strategy_enabled",
+  "suspect": null
+ },
+ {
+  "id": "INV-103",
+  "group": "O5_theft",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4441,
+  "line_end": 4454,
+  "function": "FinalPlanTracker::new",
+  "entities": [
+   "SolverTheftPolicy::PreserveResources"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "SolverPotionPolicy::Smart",
+   "check_theft"
+  ],
+  "effect": "PreserveResources 时药水策略强制 Smart 并开启偷窃比较",
+  "stage": "final_compare",
+  "values": [],
+  "trigger": "theft_policy==PreserveResources",
+  "intent": "打偷窃怪允许自由用药",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "theft_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-104",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4546,
+  "line_end": 4553,
+  "function": "FinalPlanTracker::evaluate_raw",
+  "entities": [
+   "PotionId::Ambergris"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "ambergris_count",
+   "optional_ambergris_count"
+  ],
+  "effect": "统计非强制使用的龙涎香药水数",
+  "stage": "final_compare",
+  "values": [],
+  "trigger": "使用了 Ambergris",
+  "intent": "报告可选龙涎香使用",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "optional_ambergris_count 只写入 FinalPlanSelection，不参与 cmp_eval_cand 比较（select_final_plan 注释称已无 Ambergris 否决）"
+ },
+ {
+  "id": "INV-105",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4566,
+  "line_end": 4583,
+  "function": "FinalPlanTracker::evaluate_raw",
+  "entities": [
+   "PostCombatRelicHealProfile",
+   "BossHpRelief",
+   "CardId::Feed"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "ranked_post_combat_relic_heal",
+   "feed_max_hp_per_kill"
+  ],
+  "effect": "最终比较的净持久 HP：战后遗物回血（仅完整胜利）、首领 relief 折算、Feed 最大生命排除",
+  "stage": "objective",
+  "values": [
+   "MAX_HP_GAIN_WEIGHT_CENTI=200",
+   "MAX_HP_LOSS_WEIGHT_CENTI=100"
+  ],
+  "trigger": "每个候选",
+  "intent": "最终路线按持久 HP 选",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "act_transition_boss_hp_strategy,final_boss_hp_strategy,ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-106",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/eval.rs",
+  "line_start": 4584,
+  "line_end": 4591,
+  "function": "FinalPlanTracker::evaluate_raw",
+  "entities": [
+   "CardId::Alchemize",
+   "empty_potion_slots"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "compute_net_potion_opportunity_cost_centi",
+   "f.alchemize_count"
+  ],
+  "effect": "药水机会成本（centi）：可选付费药水成本、Alchemize 次数、空槽数 → V = 净HP - 药水成本",
+  "stage": "objective",
+  "values": [],
+  "trigger": "每个候选",
+  "intent": "药水不是免费的",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-107",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1411,
+  "line_end": 1422,
+  "function": "compute_fast_turn_context_into",
+  "entities": [
+   "PowerId::StrengthPower",
+   "PowerId::DexterityPower",
+   "PowerId::FocusPower",
+   "PowerId::VulnerablePower",
+   "PowerId::WeakPower",
+   "PowerId::FrailPower",
+   "PowerId::FanOfKnivesPower",
+   "PowerId::SeekingEdgePower",
+   "PowerId::IntangiblePower",
+   "PowerId::AccelerantPower",
+   "PowerId::PlatingPower"
+  ],
+  "entity_count": 11,
+  "keywords": [
+   "PowerId::FanOfKnivesPower",
+   "PowerId::PlatingPower",
+   "PowerId::AccelerantPower"
+  ],
+  "effect": "影响 rollout 选牌：读取玩家能力折算伤害/格挡修正、弱/易伤/脆弱、无实体，以及刀扇/寻锋改变 Shiv/君王之刃目标、Plating 计入回合末防御",
+  "stage": "rollout",
+  "values": "无权重；Plating 计入 end_turn_block",
+  "trigger": "每次为 pilot 计算 FastTurnContext 时",
+  "intent": "给 rollout 启发式提供近似的伤害/格挡/防御数",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-108",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1425,
+  "line_end": 1442,
+  "function": "compute_fast_turn_context_into",
+  "entities": [
+   "PowerType::Debuff",
+   "state.player.orbs"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "has_active_scaling",
+   "PowerType::Debuff"
+  ],
+  "effect": "影响 rollout 选牌：SetupFirst 模式下若玩家已有任一非减益能力或有充能球，则视为已有成长，使保留牌 -420 惩罚生效",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "IS_SETUP 且玩家有非 Debuff 能力或 orbs 非空",
+  "intent": "已有成长引擎时不要再打保留牌里的输出",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-109",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1437,
+  "line_end": 1450,
+  "function": "compute_fast_turn_context_into",
+  "entities": [
+   "OrbId::FrostOrb",
+   "RelicId::GoldPlatedCables",
+   "PowerId::FocusPower"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "OrbId::FrostOrb",
+   "has_gold_plated_cables"
+  ],
+  "effect": "影响 rollout 选牌：冰霜球被动格挡 (2+集中) 计入防御，镀金线缆使第一颗冰球翻倍，从而减少未格挡伤害",
+  "stage": "rollout",
+  "values": "single=(2+focus).max(0); mult=2 if o_idx==0 && has_cables",
+  "trigger": "玩家有充能球",
+  "intent": "近似回合末冰球被动格挡",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-110",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1452,
+  "line_end": 1468,
+  "function": "compute_fast_turn_context_into",
+  "entities": [
+   "MonsterId::Wuppy",
+   "Osty(osty_handle)"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "MonsterId::Wuppy",
+   "osty_handle"
+  ],
+  "effect": "影响 rollout 选牌：存活的 Osty 与 Wuppy 宠物当前 HP 当作防御吸收量，减少未格挡伤害",
+  "stage": "rollout",
+  "values": "defense += osty_hp + wuppy_hp",
+  "trigger": "state.pet_handles 非空",
+  "intent": "宠物会替玩家挡伤害（亡灵契约师 Osty / Wuppy）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-111",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1507,
+  "line_end": 1533,
+  "function": "compute_fast_turn_context_into",
+  "entities": [
+   "PowerId::StrengthPower",
+   "PowerId::WeakPower",
+   "PowerId::VulnerablePower",
+   "PowerId::PoisonPower",
+   "PowerId::ReattachPower",
+   "PowerId::IntangiblePower",
+   "PowerId::BufferPower",
+   "PowerId::SlipperyPower",
+   "PowerId::HardToKillPower",
+   "PowerId::HardenedShellPower",
+   "PowerId::AccelerantPower"
+  ],
+  "entity_count": 11,
+  "keywords": [
+   "PowerId::ReattachPower",
+   "PowerId::HardenedShellPower",
+   "poison_lethal"
+  ],
+  "effect": "影响 rollout 选牌：敌人力量/虚弱进入来袭伤害；敌人中毒(含加速剂多跳)足以毙命且无重组/伤害上限类能力时，忽略其来袭伤害；易伤标记用于伤害估算",
+  "stage": "rollout",
+  "values": "ticks=min(poison,1+accelerant); poison_dmg=ticks*(2p-ticks+1)/2",
+  "trigger": "遍历存活敌人",
+  "intent": "把会被毒死的敌人视为不威胁；伤害封顶/复活类敌人不能依赖毒杀",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-112",
+  "group": "H08_damage_model_modifiers",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1539,
+  "line_end": 1561,
+  "function": "compute_fast_turn_context_into",
+  "entities": [
+   "RelicId::PaperKrane",
+   "RelicId::OddMushroom(root.has_odd_mushroom)"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "has_paper_krane",
+   "has_odd_mushroom"
+  ],
+  "effect": "影响 rollout 选牌：纸鹤使虚弱敌人伤害按 60% 计；奇怪蘑菇使玩家易伤按 125% 计（否则 75%/150%）",
+  "stage": "rollout",
+  "values": "60/100; 75/100; 125/100; 150/100",
+  "trigger": "敌人虚弱 / 玩家易伤",
+  "intent": "精确估算来袭伤害",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "has_odd_mushroom 在 sts2-search/src/eval.rs:2183 被写死为 let has_odd_mushroom = false 且从不赋值；sts2-types 中也不存在 RelicId::OddMushroom（v0.114.0 无此遗物），125% 分支永不成立，属死代码"
+ },
+ {
+  "id": "INV-113",
+  "group": "C2_rollout_legality_fastpath",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1759,
+  "line_end": 1784,
+  "function": "resolve_fast_query_and_hooks",
+  "entities": [
+   "PowerId::ChainsOfBindingPower",
+   "hot_keys::CHAINS_OF_BINDING_BOUND_PLAYED",
+   "AfflictionId::Bound"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "PowerId::ChainsOfBindingPower",
+   "CHAINS_OF_BINDING_BOUND_PLAYED"
+  ],
+  "effect": "影响 rollout 合法动作枚举：ShouldPlay 槽唯一监听者为束缚之链时走快路径（本回合已出过被束缚牌则禁出其余被束缚牌），否则退回慢路径",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "ShouldPlay 钩子仅有玩家的 ChainsOfBindingPower",
+  "intent": "性能快路径，语义复刻真实钩子（debug_assert 校验）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-114",
+  "group": "C2_rollout_legality_fastpath",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1786,
+  "line_end": 1819,
+  "function": "resolve_fast_query_and_hooks",
+  "entities": [
+   "PowerId::BorrowedTimePower",
+   "PowerId::VeilpiercerPower",
+   "PowerId::CorruptionPower",
+   "PowerId::FreeAttackPower",
+   "PowerId::FreeSkillPower",
+   "PowerId::FreePowerPower"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "PowerId::BorrowedTimePower",
+   "PowerId::VeilpiercerPower",
+   "FastEnergyHook::Corruption"
+  ],
+  "effect": "影响 rollout 合法动作枚举：能耗修改钩子只有这些能力之一时用快路径算费用，其余情况走 Fallback 慢路径",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "TryModifyEnergyCostInCombat(Late) 槽唯一监听者为上述能力",
+  "intent": "性能快路径，语义复刻真实费用钩子",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-115",
+  "group": "C2_rollout_legality_fastpath",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1836,
+  "line_end": 1854,
+  "function": "resolve_fast_energy_hook_cost",
+  "entities": [
+   "CardKeywords::ETHEREAL",
+   "AfflictionId::Hexed",
+   "CardType::Skill",
+   "CardType::Attack",
+   "CardType::Power"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "FastEnergyHook::Veilpiercer",
+   "AfflictionId::Hexed"
+  ],
+  "effect": "影响 rollout 合法动作枚举：按快路径能力把虚无/被诅咒(Hexed)牌、技能/攻击/能力牌费用置 0，或按 BorrowedTime 加减",
+  "stage": "rollout",
+  "values": "cost=0 或 local_e+delta",
+  "trigger": "fast_energy_hook 非 None",
+  "intent": "复刻 Veilpiercer/Corruption/Free* 的费用规则",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-116",
+  "group": "C2_rollout_legality_fastpath",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 2128,
+  "line_end": 2139,
+  "function": "resolve_fast_scan_meta",
+  "entities": [
+   "PowerId::HexPower",
+   "FastShouldPlayHook::ChainsOfBinding"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "PowerId::HexPower",
+   "bound_blocked"
+  ],
+  "effect": "影响 rollout 合法动作枚举：Veilpiercer 快路径下检测玩家是否有 Hex 能力（Hexed 牌视为虚无），并计算束缚牌是否被禁",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "fast_energy_hook==Veilpiercer 且有 TryModifyKeywordsInCombat",
+  "intent": "快路径语义复刻",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-117",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 1963,
+  "line_end": 2067,
+  "function": "try_extract_fast_playable_hand_card",
+  "entities": [
+   "card_rollout_profiles(table)",
+   "CardKeywords::UNPLAYABLE",
+   "AfflictionId::Bound",
+   "mf::HAS_CUSTOM_PLAYABILITY",
+   "CardKeywords::EXHAUST",
+   "CardKeywords::RETAIN"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "card_rollout_profiles",
+   "AfflictionId::Bound",
+   "HAS_CUSTOM_PLAYABILITY"
+  ],
+  "effect": "影响 rollout 合法动作枚举：经 rollout_profiles 表取卡牌类型/目标/X 费/星费与自定义可出标记；排除不可打出、被束缚禁出的牌；记录消耗/保留供打分",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "快路径扫描手牌",
+  "intent": "用静态表加速枚举可出牌",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-118",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 2287,
+  "line_end": 2367,
+  "function": "collect_rollout_playable_cards",
+  "entities": [
+   "card_rollout_profiles(table)",
+   "CardKeywords::UNPLAYABLE",
+   "AfflictionId::Bound",
+   "mf::HAS_CUSTOM_PLAYABILITY",
+   "CardKeywords::EXHAUST",
+   "CardKeywords::RETAIN"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "tables.card_rollout_profiles",
+   "AfflictionId::Bound"
+  ],
+  "effect": "影响 rollout 合法动作枚举：中速路径同上，费用改走真实钩子，但仍用 rollout_profiles 表的 X 费/星费/目标/自定义可出标记",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "fast_query_safe 但 energy hook 为 Fallback",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-119",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 2546,
+  "line_end": 2569,
+  "function": "compute_generic_choice_card_quality",
+  "entities": [
+   "CardKeywords::UNPLAYABLE",
+   "CardType::Curse",
+   "CardType::Status",
+   "CardTags::STRIKE",
+   "CardTags::DEFEND",
+   "CardType::Power",
+   "CardType::Skill",
+   "CardType::Attack",
+   "CardRarity::Rare",
+   "CardRarity::Ancient",
+   "CardRarity::Uncommon",
+   "CardRarity::Common",
+   "CardRarity::Event"
+  ],
+  "entity_count": 13,
+  "keywords": [
+   "CardTags::STRIKE | CardTags::DEFEND",
+   "CardRarity::Ancient"
+  ],
+  "effect": "影响 rollout 中的选牌弹窗决策：按不可打出/诅咒状态/打击防御标签/牌型/稀有度给候选牌质量分，手牌来源选最低，其他来源选最高",
+  "stage": "rollout",
+  "values": "Unplayable -450; Curse/Status -400; Strike/Defend 60; Power 280 Skill 200 Attack 190 其他 120; Rare/Ancient +90 Uncommon +50 Common/Event +20 其他 +10; 0费 +40 1费 +15; 升级 +35; 当前0费 +30",
+  "trigger": "rollout 中出牌/回合结束需要选牌 (NeedsChoice)",
+  "intent": "弃/消耗手牌时丢最差，从牌堆拿牌时拿最好",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-120",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 2570,
+  "line_end": 2571,
+  "function": "compute_generic_choice_card_quality",
+  "entities": [
+   "CardRolloutProfile.setup_weight"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "setup_weight * 4"
+  ],
+  "effect": "影响 rollout 中的选牌弹窗决策：rollout_profiles 表的 setup_weight 加到候选质量",
+  "stage": "rollout",
+  "values": "q += (setup_weight*4).min(140)",
+  "trigger": "非打击/防御的可打出牌",
+  "intent": "偏好拿到/保留成长型牌",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-121",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 2601,
+  "line_end": 2689,
+  "function": "fast_generic_choice_card_quality",
+  "entities": [
+   "card_generic_choice_quality(table)",
+   "root_card_choice_quality",
+   "GenericChoiceQualityEntry"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "q_cost2p",
+   "upg_bonus",
+   "root_choice_q"
+  ],
+  "effect": "影响 rollout 中的选牌弹窗决策：用按 CardId 预计算的选择质量表（q_cost0/1/2p、upg_bonus、flags）或根节点缓存快速取质量，结果与上一函数一致",
+  "stage": "rollout",
+  "values": "flags&1 -> -400; +40/+15/+35/+30 同上",
+  "trigger": "选牌候选打分",
+  "intent": "性能缓存，语义同 compute_generic_choice_card_quality",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-122",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3024,
+  "line_end": 3077,
+  "function": "pilot_finish_score",
+  "entities": [
+   "rollout_op_flags::HAS_SELF_HP_LOSS",
+   "rollout_op_flags::HAS_ENEMY_DEBUFF",
+   "rollout_op_flags::HAS_ATTACK"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "kill_inc_mult",
+   "420",
+   "retained_penalty_applies"
+  ],
+  "effect": "影响 rollout 选牌：终局击杀 1e6；低血时自伤牌 -500；DefensiveTempo 对有来袭的目标上减益 +420(否则+180)；SetupFirst 中纯减益牌偏好高血目标；保留牌输出 -420",
+  "stage": "rollout",
+  "values": "1_000_000+dmg*10-cost; -500; kill 1600; 420/180; dmg*45 / dmg*32; -420; hp.min(250); 200-hp",
+  "trigger": "每张候选牌的最终打分",
+  "intent": "按 profile 表中的减益/自伤/攻击标记决定目标与优先级",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-123",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3222,
+  "line_end": 3244,
+  "function": "score_status_or_curse_card",
+  "entities": [
+   "CardType::Status",
+   "CardType::Curse"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "status_prio"
+  ],
+  "effect": "影响 rollout 选牌：状态/诅咒牌只有可消耗且免费时 +80、可消耗且无压力有余费时 +25，否则 -200（基本不打）",
+  "stage": "rollout",
+  "values": "80; 25; -200",
+  "trigger": "卡牌类型为 Status/Curse（调用处 3382-3396）",
+  "intent": "避免把能量浪费在无用的状态/诅咒牌上",
+  "intent_source": "comment",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-124",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3330,
+  "line_end": 3342,
+  "function": "eval_and_update_best_pilot_card",
+  "entities": [
+   "op::HAS_DRAW",
+   "op::HAS_ENERGY_OR_STAR_GAIN",
+   "op::HAS_ENGINE_OP",
+   "op::HAS_SELF_BUFF",
+   "op::HAS_ENEMY_DEBUFF",
+   "op::HAS_SELF_HP_LOSS",
+   "op::HAS_BLOCK",
+   "op::HAS_ATTACK",
+   "mf::MAY_HEAL",
+   "mf::GAINS_BLOCK"
+  ],
+  "entity_count": 10,
+  "keywords": [
+   "op::HAS_ENGINE_OP",
+   "mf::MAY_HEAL"
+  ],
+  "effect": "影响 rollout 选牌：从 rollout_profiles 表解出每张牌的角色标记（抽牌/资源/引擎/自增益/减益/自伤/格挡/攻击/治疗）",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "每张候选牌",
+  "intent": "rollout 打分完全依赖这组按牌的静态角色标签",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-125",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3344,
+  "line_end": 3379,
+  "function": "eval_and_update_best_pilot_card",
+  "entities": [
+   "CardId::Shiv",
+   "CardId::SovereignBlade",
+   "CardId::MadScience",
+   "PowerId::FanOfKnivesPower",
+   "PowerId::SeekingEdgePower"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "CardId::SovereignBlade",
+   "CardId::MadScience"
+  ],
+  "effect": "影响 rollout 选牌：Shiv 有刀扇、君王之刃有寻锋时改为全体目标；疯狂科学查询实际目标类型",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "候选牌为这三张之一",
+  "intent": "复刻这些牌的动态目标（debug_assert 对照真实结果）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-126",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3295,
+  "line_end": 3405,
+  "function": "eval_and_update_best_pilot_card / read_genetic_algorithm_block",
+  "entities": [
+   "CardId::GeneticAlgorithm"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "CardId::GeneticAlgorithm",
+   "\"Block\""
+  ],
+  "effect": "影响 rollout 选牌：遗传算法的格挡从卡牌比较变量 \"Block\" 读取当前成长后的值，读不到退回表值",
+  "stage": "rollout",
+  "values": "read_comparison_var(..,\"Block\")",
+  "trigger": "候选牌为 GeneticAlgorithm 且有格挡操作",
+  "intent": "遗传算法格挡随成长变化，静态表无法表示",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-127",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3398,
+  "line_end": 3444,
+  "function": "eval_and_update_best_pilot_card",
+  "entities": [
+   "CardRolloutProfile.base_block/upg_block",
+   "CardRolloutProfile.base_damage/upg_damage",
+   "CardRolloutProfile.hits/upg_hits"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "profile.upg_damage",
+   "profile.upg_block"
+  ],
+  "effect": "影响 rollout 选牌：用 rollout_profiles 表中的伤害/段数/格挡（+力量/敏捷，虚弱/脆弱 75%）估算收益；表格挡为 0 时按 5 计",
+  "stage": "rollout",
+  "values": "block 默认 5; weak/frail *3>>2",
+  "trigger": "候选牌有攻击或格挡操作",
+  "intent": "静态表近似实际牌面数值",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-128",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3446,
+  "line_end": 3465,
+  "function": "eval_and_update_best_pilot_card",
+  "entities": [
+   "op::HAS_SELF_HP_LOSS",
+   "op::HAS_ENERGY_OR_STAR_GAIN",
+   "op::HAS_DRAW",
+   "CardType::Power",
+   "mf::MAY_HEAL"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "2_400",
+   "1_800",
+   "2_200"
+  ],
+  "effect": "影响 rollout 选牌：低血跳过非攻击自伤牌；0 费资源牌 +2400、0 费抽牌 +1800、0 费能力 +2200、其他 0 费 +250；≤1 费资源牌 +1300；治疗牌按缺血加分",
+  "stage": "rollout",
+  "values": "2400; 1800; 2200; 250; 1300; heal_bonus=min(missing,20)*35; common 基础 50",
+  "trigger": "候选牌费用/标记",
+  "intent": "先打免费的资源/抽牌/能力牌",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-129",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3473,
+  "line_end": 3502,
+  "function": "eval_and_update_best_pilot_card",
+  "entities": [
+   "CardType::Power",
+   "CardRolloutProfile.setup_weight",
+   "op::HAS_DRAW",
+   "op::HAS_ENGINE_OP",
+   "op::HAS_SELF_BUFF"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "DEFENSIVE_FLAG_BONUS",
+   "power_non_setup_base"
+  ],
+  "effect": "影响 rollout 选牌（DefensiveTempo）：有效格挡按 135/260 倍加分；能力牌按威胁给 520/240/100，无威胁再加 setup_weight*15；抽牌/引擎/自增益查表 +320/+340/+280；无威胁时费用*90",
+  "stage": "rollout",
+  "values": "block_mult 135/260 +450; est_block*15; min(15)*6; 520/240/100 + setup_weight*15; DEFENSIVE_FLAG_BONUS=[0,320,340,660,280,600,620,940]; cost*90",
+  "trigger": "PilotKind::DefensiveTempo",
+  "intent": "防守节奏型 pilot：先挡伤害，空闲时铺成长",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-130",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3503,
+  "line_end": 3528,
+  "function": "eval_and_update_best_pilot_card",
+  "entities": [
+   "CardType::Power",
+   "CardRolloutProfile.setup_weight",
+   "op::HAS_ENGINE_OP",
+   "op::HAS_SELF_BUFF",
+   "op::HAS_DRAW",
+   "op::HAS_ENEMY_DEBUFF",
+   "op::HAS_SELF_HP_LOSS"
+  ],
+  "entity_count": 7,
+  "keywords": [
+   "1_550",
+   "clamp(0, 30)",
+   "950"
+  ],
+  "effect": "影响 rollout 选牌（SetupFirst）：能力牌 +1550+setup_weight(封顶30)*25；引擎 +950、自增益 +900、抽牌 +820、减益 +800；致命威胁时格挡*240+1200；非致命格挡*70+220；自伤牌非致命时 -180",
+  "stage": "rollout",
+  "values": "1550 + clamp(sw,0,30)*25; 950; 900; 820; 800; 240/1200; 70/220; -180",
+  "trigger": "PilotKind::SetupFirst（-180 两种 pilot 都适用）",
+  "intent": "铺场优先型 pilot：先打成长/引擎牌",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "setup_weight 被 clamp 到 30，而表中 EchoForm 50/WraithForm 46/VoidForm 44/DemonForm 42/Corruption 40/BiasedCognition 36/ReaperForm 36/Barricade 34/Buffer 32/CreativeAi 32 这 10 张在 SetupFirst 中无法区分（可能有意）"
+ },
+ {
+  "id": "INV-131",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3562,
+  "line_end": 3644,
+  "function": "eval_and_update_best_pilot_card",
+  "entities": [
+   "op::HAS_ENEMY_DEBUFF",
+   "op::HAS_ATTACK"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "best_debuff_enemy_slot",
+   "debuff_unblocked"
+  ],
+  "effect": "影响 rollout 选牌目标：多敌时减益牌优先指向有来袭伤害的敌人（420/180 槽位预选），攻击牌按击杀/易伤/目标分选目标",
+  "stage": "rollout",
+  "values": "deb_sc=(inc>0?420:180)+t_bonus; kill 1600; dmg*45",
+  "trigger": "多敌人且 AnyEnemy 目标",
+  "intent": "减益打在正在攻击的敌人身上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-132",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 3837,
+  "line_end": 3866,
+  "function": "select_best_pilot_move_impl",
+  "entities": [
+   "CardType::Status",
+   "CardType::Curse",
+   "is_retained"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "has_non_retained"
+  ],
+  "effect": "影响 rollout 选牌（SetupFirst）：手里存在非保留、非状态诅咒的可出牌时，保留牌的输出惩罚才生效",
+  "stage": "rollout",
+  "values": "无（配合 -420）",
+  "trigger": "IS_SETUP",
+  "intent": "先打不会被留下的牌，保留牌留到以后",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-133",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 4108,
+  "line_end": 4150,
+  "function": "select_best_defensive_tempo_move_fast",
+  "entities": [
+   "CardType::Status",
+   "CardType::Curse",
+   "op::HAS_SELF_HP_LOSS",
+   "CardId::Shiv",
+   "CardId::SovereignBlade",
+   "CardId::MadScience"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "CardId::Shiv | CardId::SovereignBlade | CardId::MadScience"
+  ],
+  "effect": "影响 rollout 选牌：仅一张可出牌时，非状态/诅咒且非自伤就直接打（Shiv/君王之刃/疯狂科学先查真实目标类型）",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "DefensiveTempo 快路径且只有一张可出牌",
+  "intent": "性能捷径（结论应与完整打分一致，debug_assert 校验）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-134",
+  "group": "H11_rollout_pilot_rules",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 4184,
+  "line_end": 4237,
+  "function": "collect_and_select_pilot_move_slow",
+  "entities": [
+   "CardType::Status",
+   "CardType::Curse",
+   "op::HAS_SELF_HP_LOSS",
+   "CardId::Shiv",
+   "CardId::SovereignBlade",
+   "CardId::MadScience"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "fast_card_rollout_profile",
+   "CardId::MadScience"
+  ],
+  "effect": "影响 rollout 选牌：慢路径下同样的单牌捷径",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "DefensiveTempo、只有一张可出牌、无 blocked",
+  "intent": "性能捷径",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-135",
+  "group": "H06_monster_encounter_specific",
+  "file": "sts2-search/src/rollout.rs",
+  "line_start": 4305,
+  "line_end": 4313,
+  "function": "run_pilot_turns",
+  "entities": [
+   "battleworn_dummy_timed_out(Battleworn Dummy)"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "battleworn_dummy_timed_out"
+  ],
+  "effect": "改变 rollout 终止条件：战痕假人（训练木桩）计时结束即停止 rollout",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "state.battleworn_dummy_timed_out",
+  "intent": "该遭遇有回合上限，超时后不再模拟",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-136",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-content/src/rollout_profiles.rs",
+  "line_start": 14,
+  "line_end": 625,
+  "function": "card_profile_override",
+  "entities": [
+   "CardId::Bash",
+   "CardId::Bludgeon",
+   "CardId::Whirlwind",
+   "CardId::TwinStrike",
+   "CardId::SevenStars",
+   "CardId::Ricochet",
+   "CardId::Impervious",
+   "CardId::TheGambit",
+   "CardId::Stack",
+   "CardId::Shiv",
+   "CardId::SovereignBlade",
+   "CardId::DefendIronclad",
+   "CardId::StrikeSilent",
+   "CardId::IronWave",
+   "CardId::Dash"
+  ],
+  "entity_count": 607,
+  "keywords": [
+   "card_profile_override",
+   "CardId::GrandFinale => (60, 75"
+  ],
+  "effect": "影响 rollout 选牌与选择弹窗：每张牌静态的基础/升级伤害、段数、基础/升级格挡，用于 rollout 伤害/格挡/击杀估算",
+  "stage": "rollout",
+  "values": "607 条元组 (dmg,upg_dmg,hits,upg_hits,blk,upg_blk,..)，默认 (0,0,1,1,0,0,0,0)",
+  "trigger": "rollout 内任何牌被评估时",
+  "intent": "用静态牌面数值近似效果，避免模拟",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "CardId 枚举 717 个，表中 607 个，110 个落到默认 0 值；除状态/诅咒外含明显的攻击/格挡牌，如 Claw、Rend、PreciseCut、GoldAxe、KinglyPunch、DeathMarch、Murder、TheScythe、Supermassive、Armaments、Entrench、HarmonicShield、GeneticAlgorithm、StormOfSteel、InfernalBlade 等：攻击伤害按占位 6、格挡按占位 5、无角色标记（Claw 有比较变量 \"Damage\" 但 rollout 未读取）。需对照 v0.114.0 牌面核实是否遗漏"
+ },
+ {
+  "id": "INV-137",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-content/src/rollout_profiles.rs",
+  "line_start": 14,
+  "line_end": 625,
+  "function": "card_profile_override",
+  "entities": [
+   "CardId::EchoForm",
+   "CardId::WraithForm",
+   "CardId::VoidForm",
+   "CardId::DemonForm",
+   "CardId::Corruption",
+   "CardId::BiasedCognition",
+   "CardId::ReaperForm",
+   "CardId::Barricade",
+   "CardId::Buffer",
+   "CardId::CreativeAi",
+   "CardId::Inflame",
+   "CardId::Footwork",
+   "CardId::NoxiousFumes",
+   "CardId::FeelNoPain",
+   "CardId::DarkEmbrace"
+  ],
+  "entity_count": 140,
+  "keywords": [
+   "CardId::EchoForm => (0, 0, 1, 1, 0, 0, 50",
+   "CardId::Corruption => (0, 0, 1, 1, 0, 0, 40"
+  ],
+  "effect": "影响 rollout 选牌与选择弹窗：每张牌的 setup_weight（成长价值，0–50），在 pilot 打分中给能力牌加分，在选择弹窗中加质量",
+  "stage": "rollout",
+  "values": "140 张非零，大量为 14；最高 EchoForm 50",
+  "trigger": "pilot 打能力牌 / 选择弹窗",
+  "intent": "按经验给成长型牌排序",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "DualWield、MadScience、Nightmare、Quiver、Soulbound、WhiteNoise 有 setup_weight 但不是能力牌，pilot 中只对 CardType::Power 使用 setup_weight，这些值只在选择弹窗质量里起作用"
+ },
+ {
+  "id": "INV-138",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-content/src/rollout_profiles.rs",
+  "line_start": 4,
+  "line_end": 625,
+  "function": "card_profile_override",
+  "entities": [
+   "CardId::Adrenaline",
+   "CardId::Acrobatics",
+   "CardId::BattleTrance",
+   "CardId::BigBang",
+   "CardId::Bloodletting",
+   "CardId::Hemokinesis",
+   "CardId::Bash",
+   "CardId::Neutralize",
+   "CardId::BallLightning",
+   "CardId::Dualcast",
+   "CardId::Glow",
+   "CardId::Encore",
+   "CardId::BloodWall",
+   "CardId::NegativePulse",
+   "CardId::Offering"
+  ],
+  "entity_count": 600,
+  "keywords": [
+   "const DRAW: u8",
+   "const EDEB: u8",
+   "CardId::Bloodletting => (0, 0, 1, 1, 0, 0, 0, RES | HP)"
+  ],
+  "effect": "影响 rollout 选牌：每张牌的角色标记 DRAW/RES/ENG/SBUF/EDEB/HP/BLK，驱动 0 费优先、引擎/自增益/抽牌/减益加分、自伤惩罚与减益目标选择",
+  "stage": "rollout",
+  "values": "DRAW|RES|ENG|SBUF|EDEB|HP|ATK|BLK 位",
+  "trigger": "pilot 打分",
+  "intent": "人工标注卡牌功能类别",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "Offering（献祭：失去生命+能量+抽牌）标记为 0，无 RES/DRAW/HP，pilot 会低估且不触发自伤惩罚；BurningPact、Dredge、Squeeze、Putrefy、Unleash 等也为 0，建议核对"
+ },
+ {
+  "id": "INV-139",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-content/src/rollout_profiles.rs",
+  "line_start": 632,
+  "line_end": 638,
+  "function": "build_card_rollout_profile",
+  "entities": [
+   "CardType::Attack",
+   "CardTags::STRIKE"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "CardTags::STRIKE",
+   "base_damage = 6"
+  ],
+  "effect": "影响 rollout 选牌：攻击牌自动加 ATK 标记；带打击标签且表中伤害为 0 时默认 6/9",
+  "stage": "rollout",
+  "values": "6 / 9",
+  "trigger": "构建 profile 时",
+  "intent": "打击类默认伤害（如 PerfectedStrike）",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-140",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-content/src/rollout_profiles.rs",
+  "line_start": 639,
+  "line_end": 645,
+  "function": "build_card_rollout_profile",
+  "entities": [
+   "CardStaticFlags::GAINS_BLOCK",
+   "CardTags::DEFEND"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "CardTags::DEFEND",
+   "base_block = 5"
+  ],
+  "effect": "影响 rollout 选牌：有 GAINS_BLOCK 的牌加 BLK 标记；带防御标签且表中格挡为 0 时默认 5/8",
+  "stage": "rollout",
+  "values": "5 / 8",
+  "trigger": "构建 profile 时",
+  "intent": "防御类默认格挡",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-141",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-content/src/rollout_profiles.rs",
+  "line_start": 646,
+  "line_end": 648,
+  "function": "build_card_rollout_profile",
+  "entities": [
+   "CardType::Power"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "op_flags |= SBUF"
+  ],
+  "effect": "影响 rollout 选牌：所有能力牌自动带 SELF_BUFF 标记（DefensiveTempo +280，SetupFirst +900）",
+  "stage": "rollout",
+  "values": "SBUF",
+  "trigger": "构建 profile 时",
+  "intent": "能力牌视为自增益",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-142",
+  "group": "H10_rollout_card_profile_table",
+  "file": "sts2-content/src/rollout_profiles.rs",
+  "line_start": 655,
+  "line_end": 666,
+  "function": "build_card_rollout_profile",
+  "entities": [
+   "CardStaticFlags::IS_X_ENERGY_COST",
+   "CardStaticFlags::IS_X_STAR_COST",
+   "CardStaticFlags::MAY_HEAL",
+   "CardStaticFlags::GAINS_BLOCK"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "mf::MAY_HEAL",
+   "mf::IS_X_STAR_COST"
+  ],
+  "effect": "影响 rollout 选牌与合法性：把卡牌静态标志转成 meta 标志（X 费、X 星费、可能治疗、获得格挡）",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "构建 profile 时",
+  "intent": "费用计算与治疗/格挡加分",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-143",
+  "group": "C2_rollout_legality_fastpath",
+  "file": "sts2-content/src/rollout_profiles.rs",
+  "line_start": 668,
+  "line_end": 670,
+  "function": "build_card_rollout_profile",
+  "entities": [
+   "CardId::Clash",
+   "CardId::GrandFinale",
+   "CardId::HighFive"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "CardId::Clash | CardId::GrandFinale | CardId::HighFive",
+   "HAS_CUSTOM_PLAYABILITY"
+  ],
+  "effect": "影响 rollout 合法动作枚举：这三张牌标记为需要调用 card_is_playable 额外检查",
+  "stage": "rollout",
+  "values": "无",
+  "trigger": "构建 profile 时",
+  "intent": "与 sts2-content/src/cards/mod.rs card_is_playable 的特判列表保持一致（已核对一致）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-144",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/pruning.rs",
+  "line_start": 451,
+  "line_end": 460,
+  "function": "ClosureCertificate::certify",
+  "entities": [
+   "RelicId::BurningBlood",
+   "RelicId::BlackBlood",
+   "RelicId::MeatOnTheBone"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "RelicId::BurningBlood",
+   "MAY_HEAL"
+  ],
+  "effect": "白名单：这三件 MAY_HEAL 遗物视为只在战后回血，不撤销战斗内回血证书（其余 MAY_HEAL 遗物一律撤销）",
+  "stage": "pruning_dominance",
+  "values": "",
+  "trigger": "玩家持有未熔化且 RelicStaticFlags::MAY_HEAL 的遗物",
+  "intent": "让带燃烧之血类战后回血遗物的战斗仍能拿到 healing_certified，从而启用已证明下界的 incumbent 剪枝；战后回血另由 PostCombatRelicHealProfile 计入",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": "enable_closure_pruning",
+  "suspect": null
+ },
+ {
+  "id": "INV-145",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/pruning.rs",
+  "line_start": 472,
+  "line_end": 474,
+  "function": "ClosureCertificate::certify",
+  "entities": [
+   "PotionId::FruitJuice"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "PotionId::FruitJuice"
+  ],
+  "effect": "持有果汁时撤销回血证书（禁止依赖证书的剪枝）",
+  "stage": "pruning_dominance",
+  "values": "",
+  "trigger": "药水栏有 FruitJuice（或 potion_meta.may_heal）",
+  "intent": "果汁加最大生命，会改变 HP 上界，按回血处理以保证剪枝可靠",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "enable_closure_pruning",
+  "suspect": null
+ },
+ {
+  "id": "INV-146",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/pruning.rs",
+  "line_start": 475,
+  "line_end": 485,
+  "function": "ClosureCertificate::certify",
+  "entities": [
+   "PotionId::EntropicBrew",
+   "PotionId::AttackPotion",
+   "PotionId::ColorlessPotion",
+   "PotionId::DistilledChaos"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "PotionId::EntropicBrew",
+   "PotionId::ColorlessPotion"
+  ],
+  "effect": "持有这些生成类药水时同时撤销回血证书与零成长证书",
+  "stage": "pruning_dominance",
+  "values": "",
+  "trigger": "药水栏中有列出的药水",
+  "intent": "生成药水可能产出回血/成长牌，静态元数据无法给出上界",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": "enable_closure_pruning",
+  "suspect": "名单疑似不全：v0.114.0 PotionId 里还有 SkillPotion、PowerPotion、CosmicConcoction 等生成牌的药水，不在名单里。is_pruned 另外还查 root.has_any_heal_or_unknown_generation（eval.rs 2284）兜底，但 portfolio 提前停止、proven_zero_damage 只看 cert.healing_certified。DistilledChaos 只打出抽牌堆里已有的牌，那些牌已经在 state.cards 里扫描过，放进名单只是更保守"
+ },
+ {
+  "id": "INV-147",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/pruning.rs",
+  "line_start": 526,
+  "line_end": 539,
+  "function": "ClosureCertificate::certify",
+  "entities": [
+   "CardId::Alchemize",
+   "CardId::CreativeAi",
+   "CardId::HelloWorld",
+   "CardId::Discovery",
+   "CardId::WhiteNoise",
+   "CardId::Distraction",
+   "CardId::InfernalBlade"
+  ],
+  "entity_count": 7,
+  "keywords": [
+   "CardId::Alchemize",
+   "CardId::InfernalBlade"
+  ],
+  "effect": "牌组中（非消耗堆）有这些生成牌时撤销回血证书与零成长证书",
+  "stage": "pruning_dominance",
+  "values": "",
+  "trigger": "state.cards 里有列出的牌（未移除，也不在消耗堆）",
+  "intent": "生成牌可能产出回血或成长牌，无法静态证明上界",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": "enable_closure_pruning",
+  "suspect": "手写名单，疑似不全（其他会生成随机牌或复制牌的卡没有逐一核对），而且 CardStaticFlags 里没有通用的 GENERATES 标志可以替代。is_pruned 路径有 root.has_any_heal_or_unknown_generation 兜底，portfolio 提前停止路径没有"
+ },
+ {
+  "id": "INV-148",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/pruning.rs",
+  "line_start": 825,
+  "line_end": 833,
+  "function": "is_pruned_by_certified_incumbent",
+  "entities": [
+   "RelicCounterId::MeatOnTheBone"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "RelicCounterId::MeatOnTheBone"
+  ],
+  "effect": "有骨肉遗物计数目标时禁止 incumbent HP 下界剪枝",
+  "stage": "pruning_dominance",
+  "values": "",
+  "trigger": "active_relic_targets 中存在 hp_allowance>0 或 id==MeatOnTheBone",
+  "intent": "骨肉在低血量时触发战后回血，HP 下界不单调，不能剪",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "is_pruned_by_certified_incumbent 在 sts2-search/src 内没有任何调用点（只有定义），整函数是死代码；PrimaryIncumbentTable 只被构造，实际剪枝走 FrozenIncumbentBound::is_pruned"
+ },
+ {
+  "id": "INV-149",
+  "group": "H14_por_equivalence",
+  "file": "sts2-search/src/por.rs",
+  "line_start": 85,
+  "line_end": 93,
+  "function": "CombatOrderSensitivity::analyze",
+  "entities": [
+   "CardId::BodySlam",
+   "CardId::Finisher",
+   "CardId::Flechettes",
+   "CardId::Clash"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "CardId::BodySlam",
+   "CardId::Clash"
+  ],
+  "effect": "战斗中任意位置有这几张牌时整场 por_safe=false，关闭 POR 排序剪枝",
+  "stage": "por",
+  "values": "",
+  "trigger": "state.cards 中存在列出的牌（不论牌堆、不论是否已移除）",
+  "intent": "这些牌的效果依赖当前格挡、本回合已出牌或手牌类型，出牌顺序可能影响结果",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": "enable_por",
+  "suspect": "过度保守：这四张牌本身被归为 Barrier，不会参与交换；在它们之前交换相邻的 Strike/Defend，到它们结算时格挡、出牌数、手牌都一样，所以列出它们不会防止错误，只会让整场战斗失去 POR。另外这里没过滤 removed_from_state/消耗堆，已消耗的牌也会触发"
+ },
+ {
+  "id": "INV-150",
+  "group": "H14_por_equivalence",
+  "file": "sts2-search/src/por.rs",
+  "line_start": 140,
+  "line_end": 146,
+  "function": "classify_card_for_por",
+  "entities": [
+   "CardId::DefendIronclad",
+   "CardId::DefendSilent",
+   "CardId::DefendDefect",
+   "CardId::DefendRegent",
+   "CardId::DefendNecrobinder",
+   "CardId::DefendFool"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "CardId::DefendIronclad",
+   "PureBlock"
+  ],
+  "effect": "视为等价可交换：各角色初始防御归为 PureBlock，在 por_safe 窗口内强制排在 PureAttack 之前，逆序展开被跳过",
+  "stage": "por",
+  "values": "key = card_id<<40 | upgrade<<32 | target",
+  "trigger": "牌没有 ORDER_SENSITIVE/USES_RNG/X 费/苦难/附魔/消耗/IS_DUPE 等情况，且 id 在名单中",
+  "intent": "纯格挡牌与纯单体攻击可交换，去掉 Strike→Defend 这类重复排列",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": "enable_por",
+  "suspect": "正确性依赖两点：这些 ID 在 v0.114.0 确实只加格挡；敌我对加格挡的反应全都走 ORDER_SENSITIVE_HOOKS（AfterBlockGained 等）。如果有反应写在钩子之外，就会合并不等价的动作"
+ },
+ {
+  "id": "INV-151",
+  "group": "H14_por_equivalence",
+  "file": "sts2-search/src/por.rs",
+  "line_start": 147,
+  "line_end": 166,
+  "function": "classify_card_for_por",
+  "entities": [
+   "CardId::StrikeIronclad",
+   "CardId::StrikeSilent",
+   "CardId::StrikeDefect",
+   "CardId::StrikeRegent",
+   "CardId::StrikeNecrobinder",
+   "CardId::StrikeFool"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "CardId::StrikeIronclad",
+   "PureAttack"
+  ],
+  "effect": "视为等价可交换：各角色初始打击归为 PureAttack（按 id/升级/目标句柄排序），目标身上有顺序敏感钩子的能力时退回 Barrier",
+  "stage": "por",
+  "values": "key = card_id<<40 | upgrade<<32 | target",
+  "trigger": "同上，且目标生物没有 hook_mask 与 ORDER_SENSITIVE_HOOKS 相交的能力",
+  "intent": "纯单体伤害之间、伤害与格挡之间可交换（荆棘、蜷身这类反应式能力除外）",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": "enable_por",
+  "suspect": "对不同目标的两次打击会按目标句柄强制排序；如果敌人的阈值或阶段变化（半血分裂、换形态）、死亡连锁写在招式逻辑里而不是 AfterDamageReceived/AfterDeath 钩子里，就会把不等价的序列剪掉。全局 por_safe 已经检查过所有监听者的钩子，这里对目标能力的检查是重复保险"
+ },
+ {
+  "id": "INV-152",
+  "group": "O6_terminal_and_final_compare",
+  "file": "sts2-search/src/por.rs",
+  "line_start": 363,
+  "line_end": 365,
+  "function": "try_classify_potion_use_for_pass",
+  "entities": [
+   "PotionId::FairyInABottle"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "PotionId::FairyInABottle"
+  ],
+  "effect": "禁止展开：瓶中精灵从不作为主动用药动作生成",
+  "stage": "other",
+  "values": "",
+  "trigger": "药水 id 为 FairyInABottle",
+  "intent": "瓶中精灵是被动死亡复活，不应主动喝",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-153",
+  "group": "H13_potion_noop_filter",
+  "file": "sts2-search/src/por.rs",
+  "line_start": 460,
+  "line_end": 477,
+  "function": "is_provable_no_op_potion_use",
+  "entities": [
+   "PotionId::Fortifier",
+   "PotionId::BloodPotion",
+   "PotionId::DropletOfPrecognition",
+   "PotionId::LiquidMemories",
+   "PotionId::TouchOfInsanity",
+   "PotionId::GamblersBrew",
+   "PotionId::Ashwater",
+   "PotionId::SwiftPotion",
+   "PotionId::DistilledChaos",
+   "PotionId::BlessingOfTheForge",
+   "PotionId::EntropicBrew"
+  ],
+  "entity_count": 11,
+  "keywords": [
+   "PotionId::Fortifier",
+   "PotionId::BlessingOfTheForge"
+  ],
+  "effect": "剪掉可证明无效果的用药：按药水逐条判断（无格挡、满血、牌堆或手牌为空、手牌全满级、有 Sozu）",
+  "stage": "pruning_dominance",
+  "values": "Fortifier: block<=0; BloodPotion: hp>=max_hp && !any_heal_hook; Droplet: draw空; LiquidMemories: discard空; TouchOfInsanity/GamblersBrew/Ashwater: hand空; Swift/DistilledChaos: draw与discard都空; Forge: 手牌全满级; EntropicBrew: has_sozu",
+  "trigger": "非强制用药，且没有 OnPotionUsed 遗物",
+  "intent": "去掉白白浪费药水的分支；同时作用于 has_any_usable_potion_with_root，影响是否自动结束回合",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "低风险：用药会腾出药水栏，影响 empty_potion_slots/炼制 的净成本，也会触发 SurroundedPower 的 BeforePotionUsed；列出的药水都不需要目标，对后者影响应该很小"
+ },
+ {
+  "id": "INV-154",
+  "group": "H13_potion_noop_filter",
+  "file": "sts2-search/src/por.rs",
+  "line_start": 509,
+  "line_end": 530,
+  "function": "has_any_usable_potion_with_root",
+  "entities": [
+   "RelicId::ReptileTrinket",
+   "RelicId::BeltBuckle",
+   "RelicId::Sozu"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "RelicId::ReptileTrinket",
+   "RelicId::Sozu"
+  ],
+  "effect": "持有用药触发遗物时不判无效用药（保留展开）；持有 Sozu 时把熵酿判为无效",
+  "stage": "pruning_dominance",
+  "values": "",
+  "trigger": "root 为 None 时扫描遗物（有 root 时用 rb.has_on_potion_used_relic / rb.has_sozu）",
+  "intent": "这两件遗物在用药时有副作用，喝下就不是无效动作；Sozu 会阻止获得药水",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "已核对 sts2-content：只有 BeltBuckle、ReptileTrinket 两件遗物有 AfterPotionUsed 钩子，名单与当前内容一致"
+ },
+ {
+  "id": "INV-155",
+  "group": "H13_potion_noop_filter",
+  "file": "sts2-search/src/por.rs",
+  "line_start": 603,
+  "line_end": 624,
+  "function": "dedup_and_filter_potions_with_root",
+  "entities": [
+   "RelicId::ReptileTrinket",
+   "RelicId::BeltBuckle",
+   "RelicId::Sozu"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "RelicId::BeltBuckle",
+   "has_sozu"
+  ],
+  "effect": "同上（用药动作生成路径）：用药触发遗物豁免无效判断，Sozu 让熵酿判为无效",
+  "stage": "pruning_dominance",
+  "values": "",
+  "trigger": "root 为 None 时扫描遗物",
+  "intent": "与 has_any_usable_potion_with_root 保持一致",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-156",
+  "group": "H12_choice_ordering",
+  "file": "sts2-search/src/por.rs",
+  "line_start": 663,
+  "line_end": 719,
+  "function": "choice_candidate_quality",
+  "entities": [
+   "CardKeywords::UNPLAYABLE",
+   "CardType::Curse",
+   "CardType::Status",
+   "CardTags::STRIKE",
+   "CardTags::DEFEND",
+   "CardType::Power",
+   "CardType::Skill",
+   "CardType::Attack",
+   "CardRarity::Rare",
+   "CardRarity::Ancient",
+   "CardRarity::Uncommon",
+   "CardStaticFlags::HAS_GROWTH",
+   "fast_card_rollout_profile.setup_weight"
+  ],
+  "entity_count": 13,
+  "keywords": [
+   "CardTags::STRIKE",
+   "CardType::Power => 280"
+  ],
+  "effect": "改变展开顺序：选牌候选按质量分排序（手牌来源时高低交替），超过 max_branches 时决定哪些组合被截掉",
+  "stage": "other",
+  "values": "UNPLAYABLE -450; Curse/Status -400; STRIKE|DEFEND 标签 60; 否则 Power 280/Skill 200/Attack 190/其他 120 + 稀有度 Rare|Ancient 90/Uncommon 50/Common|Event 20/其他 10 + min(setup_weight*4,140) + 基础费0 +40/费1 +15; HAS_GROWTH +60; 已升级 +35; 当前本地费用为0且非X费 +30",
+  "trigger": "ChoiceRequest 候选数 > 1",
+  "intent": "让高价值候选优先进入有限的组合枚举（手牌选牌时高低交替，弃牌/消耗类也能先看到低价值牌）",
+  "intent_source": "comment",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-157",
+  "group": "X_non_heuristic_or_dead",
+  "file": "sts2-search/src/packer.rs",
+  "line_start": 1188,
+  "line_end": 1356,
+  "function": "decode_card_id/decode_power_id/decode_relic_id/decode_potion_id/decode_monster_id/decode_orb_id/decode_enchantment_id/decode_affliction_id/decode_card_type",
+  "entities": [
+   "CardId::COUNT",
+   "PowerId::COUNT",
+   "RelicId::COUNT",
+   "PotionId::COUNT",
+   "MonsterId::COUNT",
+   "OrbId::COUNT",
+   "EnchantmentId::COUNT",
+   "AfflictionId::COUNT",
+   "CardType::*"
+  ],
+  "entity_count": 15,
+  "keywords": [
+   "CardId::COUNT",
+   "fn decode_card_type"
+  ],
+  "effect": "纯状态编解码：ID 越界检查后 transmute，CardType 按数字映射；不影响搜索决策",
+  "stage": "state_hash",
+  "values": "",
+  "trigger": "解包状态时",
+  "intent": "打包状态的反序列化",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-158",
+  "group": "X_non_heuristic_or_dead",
+  "file": "sts2-search/src/packer.rs",
+  "line_start": 3587,
+  "line_end": 3589,
+  "function": "read_powers_into",
+  "entities": [
+   "PowerId::MinionPower"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "PowerId::MinionPower"
+  ],
+  "effect": "解包能力时重建生物的 has_minion_power 缓存字段（派生状态，不是权重）",
+  "stage": "state_hash",
+  "values": "",
+  "trigger": "解包到 MinionPower",
+  "intent": "恢复 creature.has_minion_power 冗余缓存，与内核状态保持一致",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-159",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 1836,
+  "line_end": 1862,
+  "function": "prepare_staged_candidate",
+  "entities": [
+   "PotionId::Ambergris",
+   "PotionValuationRegistry::strategic_hp_cost_for_root"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "PotionId::Ambergris",
+   "strategic_hp_cost_for_root"
+  ],
+  "effect": "使用药水时：强制药水按 PotionValuationRegistry 的按药水 ID 战略 HP 成本计价，龙涎香单独计数（ambergris_count/forced_ambergris_count），供终选/约束使用",
+  "stage": "node_score",
+  "values": [
+   "is_generated => cost 0"
+  ],
+  "trigger": "动作为 UsePotion 且非战斗内生成",
+  "intent": "药水战略成本与龙涎香特殊限制（终选里 meets_ambergris_restriction）",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "potion_hp_threshold_overrides",
+  "suspect": null
+ },
+ {
+  "id": "INV-160",
+  "group": "O1_potion_cost",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 4546,
+  "line_end": 4572,
+  "function": "replay_fixed_prefix",
+  "entities": [
+   "PotionId::Ambergris",
+   "PotionValuationRegistry::strategic_hp_cost_for_root",
+   "root_slot_costs"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "PotionId::Ambergris",
+   "root_slot_costs"
+  ],
+  "effect": "回放固定前缀（早回合/首领节奏续搜）时同样按药水 ID 计战略成本和龙涎香计数；优先用 root_slot_costs",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "存在 fixed_prefix 且前缀含 UsePotion",
+  "intent": "与主搜索一致的药水成本累计",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "potion_hp_threshold_overrides",
+  "suspect": "成本来源与 prepare_staged_candidate(1839-1845) 不一致：这里先查 root_slot_costs，那里强制药水直接调 strategic_hp_cost_for_root，同一药水前缀回放与在线展开成本可能不同"
+ },
+ {
+  "id": "INV-161",
+  "group": "X_non_heuristic_or_dead",
+  "file": "sts2-search/src/arena.rs",
+  "line_start": 296,
+  "line_end": 303,
+  "function": "CompactAction::kind",
+  "entities": [
+   "PotionId::BlockPotion",
+   "PotionId::COUNT"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "PotionId::BlockPotion",
+   "PotionId::COUNT"
+  ],
+  "effect": "压缩动作解码时药水 ID 越界回退为格挡药水",
+  "stage": "other",
+  "values": [
+   "PotionId::BlockPotion"
+  ],
+  "trigger": "raw >= PotionId::COUNT",
+  "intent": "解码防御",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": "越界 ID 静默变成 BlockPotion，会生成错误的计划动作而不是报错"
+ },
+ {
+  "id": "INV-162",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 1756,
+  "line_end": 1797,
+  "function": "prepare_staged_candidate",
+  "entities": [
+   "allows_brightest_flame",
+   "RootEvalBaseline::brightest_flame_spent"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "allows_brightest_flame",
+   "brightest_flame_max_hp_loss_limit"
+  ],
+  "effect": "「最亮的火焰」累计扣最大生命超过上限的候选直接丢弃（含强制结束回合压缩后再查一次）",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "policy.brightest_flame_max_hp_loss_limit.is_some()",
+  "intent": "限制最亮的火焰消耗的最大生命",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "brightest_flame_max_hp_loss_limit",
+  "suspect": null
+ },
+ {
+  "id": "INV-163",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 2680,
+  "line_end": 2684,
+  "function": "screen_high_branching_multi_pick",
+  "entities": [
+   "allows_brightest_flame"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "allows_brightest_flame"
+  ],
+  "effect": "多选筛选里需要继续选择时，超出最亮的火焰上限则不递归",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "NeedsChoice 且超上限",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "brightest_flame_max_hp_loss_limit",
+  "suspect": null
+ },
+ {
+  "id": "INV-164",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 3134,
+  "line_end": 3139,
+  "function": "resolve_choices_recursive",
+  "entities": [
+   "allows_brightest_flame"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "allows_brightest_flame",
+   "depth + 1 < 4"
+  ],
+  "effect": "嵌套选择递归时超出最亮的火焰上限则剪掉该分支",
+  "stage": "pruning_dominance",
+  "values": [
+   "depth + 1 < 4"
+  ],
+  "trigger": "NeedsChoice 且超上限",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "brightest_flame_max_hp_loss_limit",
+  "suspect": null
+ },
+ {
+  "id": "INV-165",
+  "group": "O3_relic_counter_postcombat_heal_brightest_flame",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 3927,
+  "line_end": 3933,
+  "function": "execute_action_from_parent",
+  "entities": [
+   "allows_brightest_flame"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "allows_brightest_flame"
+  ],
+  "effect": "动作后进入选择前，超出最亮的火焰上限则整个动作不产出候选",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "NeedsChoice 且超上限",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "brightest_flame_max_hp_loss_limit",
+  "suspect": null
+ },
+ {
+  "id": "INV-166",
+  "group": "H13_potion_noop_filter",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 1666,
+  "line_end": 1703,
+  "function": "enumerate_parent_tasks",
+  "entities": [
+   "dedup_and_filter_potions_with_root",
+   "PotionMeta.uses_rng",
+   "renewable_potion_shaped_rock"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "dedup_and_filter_potions_with_root",
+   "meta.uses_rng"
+  ],
+  "effect": "枚举药水动作：按 por.rs 的药水分类去重/过滤付费可选药水（含可再生的药水形石头），并跳过带随机性的药水",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "policy.allows_any_potion()",
+  "intent": "减少药水分支、避免随机药水",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "allow_random_cards",
+  "suspect": null
+ },
+ {
+  "id": "INV-167",
+  "group": "H13_potion_noop_filter",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 1766,
+  "line_end": 1785,
+  "function": "prepare_staged_candidate",
+  "entities": [
+   "has_any_usable_potion_with_root",
+   "renewable_potion_shaped_rock"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "enable_forced_end_turn_compression",
+   "has_any_usable_potion_with_root"
+  ],
+  "effect": "无可打牌且无可用药水时自动结束回合（压缩）；可用药水判定依赖药水分类",
+  "stage": "other",
+  "values": [],
+  "trigger": "enable_forced_end_turn_compression",
+  "intent": "压缩强制结束回合",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "enable_forced_end_turn_compression",
+  "suspect": null
+ },
+ {
+  "id": "INV-168",
+  "group": "H14_por_equivalence",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 1568,
+  "line_end": 1572,
+  "function": "enumerate_parent_tasks",
+  "entities": [
+   "dedup_playable_hand_cards"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "dedup_playable_hand_cards"
+  ],
+  "effect": "手牌按等价键去重后再枚举出牌",
+  "stage": "por",
+  "values": [],
+  "trigger": "PlayerTurnPhase::Play",
+  "intent": "同类牌只展开一次",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "enable_hand_potion_dedup",
+  "suspect": null
+ },
+ {
+  "id": "INV-169",
+  "group": "H14_por_equivalence",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 1595,
+  "line_end": 1607,
+  "function": "enumerate_parent_tasks",
+  "entities": [
+   "classify_card_for_por",
+   "por_should_skip",
+   "CombatOrderSensitivity.por_safe"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "classify_card_for_por",
+   "por_should_skip"
+  ],
+  "effect": "按牌的 POR 类别（por.rs 内容分类）和整场顺序敏感性跳过等价排列",
+  "stage": "por",
+  "values": [],
+  "trigger": "enable_por 且 por_safe",
+  "intent": "偏序约简",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "enable_por",
+  "suspect": null
+ },
+ {
+  "id": "INV-170",
+  "group": "H14_por_equivalence",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 2563,
+  "line_end": 2581,
+  "function": "screen_high_branching_multi_pick",
+  "entities": [
+   "card_equiv_key"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "card_equiv_key",
+   "enable_multiset_choice_dedup"
+  ],
+  "effect": "多选请求里把等价牌分组，按组做边际探测",
+  "stage": "por",
+  "values": [
+   "distinct_n > 6",
+   "distinct_n > 10"
+  ],
+  "trigger": "多选候选多",
+  "intent": "压缩多选分支",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "enable_multiset_choice_dedup",
+  "suspect": null
+ },
+ {
+  "id": "INV-171",
+  "group": "H14_por_equivalence",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 3036,
+  "line_end": 3044,
+  "function": "resolve_choices_recursive",
+  "entities": [
+   "enumerate_canonical_choices_with_scratch"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "enumerate_canonical_choices_with_scratch"
+  ],
+  "effect": "选择枚举时按多重集去重等价牌选择",
+  "stage": "por",
+  "values": [
+   "CHOICE_RESOLVED_CAPACITY"
+  ],
+  "trigger": "需要枚举选择",
+  "intent": "去重",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "enable_multiset_choice_dedup",
+  "suspect": null
+ },
+ {
+  "id": "INV-172",
+  "group": "X_non_heuristic_or_dead",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 3051,
+  "line_end": 3065,
+  "function": "resolve_choices_recursive",
+  "entities": [
+   "ContinuationFrame::AfterAutoPostPlayPowerResume",
+   "ContinuationFrame::AfterPlayerTurnStartResume",
+   "ContinuationFrame::EnemyTurnResume"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "AfterAutoPostPlayPowerResume",
+   "is_expensive_hook_resume"
+  ],
+  "effect": "挂起帧属于回合开始/自动打出能力/敌方回合等昂贵钩子时，不延迟打包（影响性能为主）",
+  "stage": "other",
+  "values": [
+   "max_branches * 2"
+  ],
+  "trigger": "pending.frames 含这些帧",
+  "intent": "避免重放昂贵钩子",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-173",
+  "group": "H12_choice_ordering",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 3263,
+  "line_end": 3283,
+  "function": "ChoiceSortKey::from_candidate",
+  "entities": [
+   "fast_eval.stars",
+   "optionality_cards",
+   "board_investment"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "fast_eval.stars",
+   "opt_cards"
+  ],
+  "effect": "选择候选排序的「余裕」键 = 能量 + 辉星(stars) + optionality_cards，判据 3 再按 board_investment",
+  "stage": "beam_retention",
+  "values": [],
+  "trigger": "选择分支超过上限时排序",
+  "intent": "保留留有资源的选择",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-174",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 6970,
+  "line_end": 7011,
+  "function": "run_beam_pass_with_resources_inner",
+  "entities": [
+   "max_dark_evoke",
+   "total_poison_and_doom",
+   "board_investment",
+   "reviving_enemy_count"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "best_seen_max_dark_evoke",
+   "best_seen_poison_and_doom",
+   "SETUP_VALUE_HORIZON_TURNS"
+  ],
+  "effect": "回合层进度判定：敌血降低、存活(含复活中)敌人减少、或黑暗球激发值/中毒+灾厄总量/场面投入创新高才算进展；连续无进展达 SETUP_VALUE_HORIZON_TURNS 层终止",
+  "stage": "escalation",
+  "values": [
+   "SETUP_VALUE_HORIZON_TURNS"
+  ],
+  "trigger": "每个回合层末",
+  "intent": "允许铺垫型构筑（故障机器人黑暗球、静默/亡灵毒与灾厄）多跑几回合",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-175",
+  "group": "H06_monster_encounter_specific",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 7012,
+  "line_end": 7020,
+  "function": "run_beam_pass_with_resources_inner",
+  "entities": [
+   "RoomType::Boss"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "RoomType::Boss",
+   "turn_layer + 1 >= 28"
+  ],
+  "effect": "首领战第 28 层后若敌血连续 >2 层未降则终止（TurnLimit）",
+  "stage": "escalation",
+  "values": [
+   "28",
+   "2"
+  ],
+  "trigger": "room_type == Boss",
+  "intent": "防止首领战无限拖延",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-176",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 4772,
+  "line_end": 4785,
+  "function": "record_victory_and_tighten_precomputed",
+  "entities": [
+   "paid_heal_potion_slot_mask",
+   "paid_fruit_juice_slot_mask",
+   "paid_entropic_brew_slot_mask",
+   "has_any_heal_or_unknown_generation",
+   "active_relic_targets",
+   "death_save_use_count"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "paid_fruit_juice_slot_mask",
+   "best_victory_clean_zero_cost"
+  ],
+  "effect": "判定最佳胜利是否「无损且无法再改进」：若有付费回血/果汁/混沌药剂、成长/遗物目标、死亡豁免、被盗等则不算；结果决定胜利后再搜 1 回合还是 4 回合",
+  "stage": "escalation",
+  "values": [
+   "1",
+   "4"
+  ],
+  "trigger": "记录新最佳胜利",
+  "intent": "可治疗/成长时多搜几回合",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-177",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 6168,
+  "line_end": 6176,
+  "function": "run_beam_pass_with_resources_inner",
+  "entities": [
+   "best_victory_clean_zero_cost"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "best_victory_clean_zero_cost",
+   "turn_cap"
+  ],
+  "effect": "已有胜利后回合上限 = 胜利回合 + (无损?1:4)，超出则停止（另见 6727-6735、6944-6952）",
+  "stage": "escalation",
+  "values": [
+   "1",
+   "4"
+  ],
+  "trigger": "has_victory",
+  "intent": "胜利后有限追加搜索",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-178",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8131,
+  "line_end": 8166,
+  "function": "has_reached_acceptable_battle_hp_loss_raw",
+  "entities": [
+   "death_save_use_count",
+   "outstanding_stolen",
+   "growth_target_satisfied",
+   "relic_targets_satisfied",
+   "RouteQualityPolicy::is_complete_victory"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "relic_targets_satisfied",
+   "outstanding_stolen"
+  ],
+  "effect": "达到可接受战损提前终止的节点级条件：无死亡豁免、无被盗（保留资源模式）、成长与遗物计数目标满足、无付费可选药水",
+  "stage": "escalation",
+  "values": [],
+  "trigger": "acceptable_battle_hp_loss",
+  "intent": "满足目标即停",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "stop_at_acceptable_battle_hp_loss",
+  "suspect": null
+ },
+ {
+  "id": "INV-179",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8188,
+  "line_end": 8208,
+  "function": "has_reached_acceptable_battle_hp_loss",
+  "entities": [
+   "death_save_use_count",
+   "outstanding_stolen",
+   "growth_target_satisfied",
+   "relic_targets_satisfied"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "relic_targets_satisfied",
+   "acceptable_battle_hp_loss"
+  ],
+  "effect": "同上，结果级版本：决定是否跳过早回合探索/新奇搜索/首领节奏/组合后续成员",
+  "stage": "escalation",
+  "values": [],
+  "trigger": "每个 pass 结束",
+  "intent": "满足目标即停",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "stop_at_acceptable_battle_hp_loss",
+  "suspect": null
+ },
+ {
+  "id": "INV-180",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 5407,
+  "line_end": 5435,
+  "function": "commit_one_accepted",
+  "entities": [
+   "has_reached_acceptable_battle_hp_loss_raw",
+   "PotionUsePolicy::can_any_paid_potion_improve_on"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "can_any_paid_potion_improve_on",
+   "hp_target_reached"
+  ],
+  "effect": "终局胜利节点满足战损目标且剩余付费药水（回血/果汁/混沌药剂）无法再改进时，整个 pass 以 HpTarget 终止",
+  "stage": "escalation",
+  "values": [],
+  "trigger": "非侦察 pass 中出现胜利终局",
+  "intent": "提前终止",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "stop_at_acceptable_battle_hp_loss",
+  "suspect": null
+ },
+ {
+  "id": "INV-181",
+  "group": "C1_certificates_and_stop_bounds",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 6902,
+  "line_end": 6922,
+  "function": "run_beam_pass_with_resources_inner",
+  "entities": [
+   "has_reached_acceptable_battle_hp_loss_node",
+   "PotionUsePolicy::can_any_paid_potion_improve_on"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "has_reached_acceptable_battle_hp_loss_node",
+   "can_any_paid_potion_improve_on"
+  ],
+  "effect": "rollout 推出的胜利同样触发 HpTarget 终止（setup 版见 6109-6136 无此判定）",
+  "stage": "escalation",
+  "values": [],
+  "trigger": "rollout promoted_victory",
+  "intent": "提前终止",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "stop_at_acceptable_battle_hp_loss",
+  "suspect": null
+ },
+ {
+  "id": "INV-182",
+  "group": "O2_boss_relief_settlement",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 4815,
+  "line_end": 4840,
+  "function": "record_victory_and_tighten",
+  "entities": [
+   "ActEndingBossPolicy::ranked_post_combat_relic_heal",
+   "ActEndingBossPolicy::compute_net_persistent_hp_delta_centi",
+   "boss_hp_relief",
+   "feed_max_hp_per_kill",
+   "death_save_hp_restored"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "ranked_post_combat_relic_heal",
+   "feed_max_hp_per_kill"
+  ],
+  "effect": "rollout 胜利收紧上界时按战后遗物回血、首领幕末回血折算、喂食(Feed)最大生命计算净持久 HP",
+  "stage": "pruning_dominance",
+  "values": [],
+  "trigger": "rollout 推出胜利",
+  "intent": "上界与终选同口径",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "ignore_long_term_rewards",
+  "suspect": null
+ },
+ {
+  "id": "INV-183",
+  "group": "O6_terminal_and_final_compare",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8282,
+  "line_end": 8322,
+  "function": "is_better_run_output_with_policy",
+  "entities": [
+   "death_save_use_count",
+   "is_event_defeat",
+   "outstanding_stolen",
+   "forfeits_gold",
+   "strategy_goal_hp_credit",
+   "net_persistent_hp_delta_centi",
+   "net_potion_opportunity_cost_centi"
+  ],
+  "entity_count": 7,
+  "keywords": [
+   "death_save_use_count",
+   "strategy_goal_hp_credit"
+  ],
+  "effect": "pass 间终选：胜>存活>非事件失败>死亡豁免次数少>(保留资源时)被盗少/不弃金>净持久HP-药水机会成本>净持久HP>成长目标HP>成长数",
+  "stage": "final_compare",
+  "values": [],
+  "trigger": "比较两个 BeamRunOutput",
+  "intent": "终选全序",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "theft_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-184",
+  "group": "O6_terminal_and_final_compare",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 7047,
+  "line_end": 7055,
+  "function": "run_beam_pass_with_resources_inner",
+  "entities": [
+   "select_final_plan",
+   "potion_replacement_hp_credit",
+   "SolverTheftPolicy"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "select_final_plan",
+   "potion_replacement_hp_credit"
+  ],
+  "effect": "pass 内终选委托 eval.rs select_final_plan/cmp_eval_cand（含龙涎香限制、药水替换信用、偷窃）",
+  "stage": "final_compare",
+  "values": [],
+  "trigger": "pass 结束",
+  "intent": "终选",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "predict_potion_reward",
+  "suspect": null
+ },
+ {
+  "id": "INV-185",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8339,
+  "line_end": 8373,
+  "function": "should_run_smart_potion_pass",
+  "entities": [
+   "PotionUsePolicy::can_any_paid_potion_improve_on",
+   "outstanding_stolen"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "can_any_paid_potion_improve_on",
+   "should_run_smart_potion_pass"
+  ],
+  "effect": "自适应阶段内是否跑 B 阶段（允许付费药水）：零药水基线未胜/死/被盗/强制未满足或付费药水可能改进时才跑",
+  "stage": "escalation",
+  "values": [],
+  "trigger": "Smart 药水策略且有付费可选药水",
+  "intent": "药水只在有用时搜",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "potion_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-186",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8427,
+  "line_end": 8448,
+  "function": "run_adaptive_stage",
+  "entities": [
+   "paid_optional_potion_count",
+   "SolverPotionPolicy::Smart"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "reserve_for_paid_potions",
+   "stage_available * 60 / 100"
+  ],
+  "effect": "有付费可选药水时把阶段预算拆成 A(无付费药水,60%节点/65%时间) 和 B(允许药水)",
+  "stage": "search_schedule",
+  "values": [
+   "60",
+   "100",
+   "500",
+   "65",
+   "50"
+  ],
+  "trigger": "Smart 且 paid_optional_potion_count>0",
+  "intent": "先无药水后药水",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-187",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8579,
+  "line_end": 8584,
+  "function": "run_adaptive_stage",
+  "entities": [
+   "paid_optional_potion_count"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "potion_width",
+   "(stage_width * 5) / 4"
+  ],
+  "effect": "B 阶段束宽 = 1.25×阶段束宽(上限 512)",
+  "stage": "search_schedule",
+  "values": [
+   "5",
+   "4",
+   "512"
+  ],
+  "trigger": "跑 B 阶段",
+  "intent": "药水分支更多",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-188",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8774,
+  "line_end": 8775,
+  "function": "solve_beam_or_portfolio",
+  "entities": [
+   "RoomType::Elite",
+   "RoomType::Boss"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "is_elite_or_boss"
+  ],
+  "effect": "定义精英/首领标志，用于阶段升级条件",
+  "stage": "escalation",
+  "values": [],
+  "trigger": "use_adaptive_stages",
+  "intent": "精英首领更严格",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-189",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8900,
+  "line_end": 8906,
+  "function": "solve_beam_or_portfolio",
+  "entities": [
+   "is_elite_or_boss",
+   "PotionUsePolicy::can_any_paid_potion_improve_on"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "stage1_early_exit",
+   "stage1_eff_loss <= 3"
+  ],
+  "effect": "阶段1提前退出：达标；或干净胜利且零损零付费；或非精英/首领时损失≤3且零付费且未触限",
+  "stage": "escalation",
+  "values": [
+   "0",
+   "3"
+  ],
+  "trigger": "阶段1 结束",
+  "intent": "普通战省时间",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-190",
+  "group": "H15_schedule_escalation",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8972,
+  "line_end": 8988,
+  "function": "solve_beam_or_portfolio",
+  "entities": [
+   "is_elite_or_boss"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "need_stage3",
+   "stage2_eff_loss >= 12"
+  ],
+  "effect": "阶段3触发：默认档、未达标且(未胜/不干净/损失≥18/损失≥初始HP的1/4/精英首领损失≥12或付费药水≥2)；未胜用 Offense 否则 Balanced",
+  "stage": "escalation",
+  "values": [
+   "18",
+   "4",
+   "12",
+   "2"
+  ],
+  "trigger": "阶段2 结束",
+  "intent": "精英首领更积极升级",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-191",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 9024,
+  "line_end": 9032,
+  "function": "solve_beam_or_portfolio",
+  "entities": [
+   "PowerCardValuationRegistry::has_reachable_power",
+   "CardId::EchoForm",
+   "CardId::Corruption",
+   "CardId::DemonForm"
+  ],
+  "entity_count": 4,
+  "keywords": [
+   "has_reachable_power",
+   "production_members"
+  ],
+  "effect": "牌堆里有登记的能力牌（回响形态/腐化/恶魔形态等 21 张）时，宽度组合加入 aggressive_power_commitment 成员",
+  "stage": "search_schedule",
+  "values": [],
+  "trigger": "use_beam_width_portfolio 且非自适应阶段",
+  "intent": "能力牌路线专门搜索",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-192",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 9110,
+  "line_end": 9111,
+  "function": "solve_beam_or_portfolio",
+  "entities": [
+   "PowerCommitmentPortfolioGate::reject"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "aggressive_power_commitment",
+   "PowerCommitmentPortfolioGate"
+  ],
+  "effect": "能力成员的拒绝门（has_power 为真时永不拒绝）",
+  "stage": "search_schedule",
+  "values": [],
+  "trigger": "成员 spec.aggressive_power_commitment",
+  "intent": "门控",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": "has_power 为假时 production_members 根本不加入该成员，门控在调用处恒为 None，属死代码"
+ },
+ {
+  "id": "INV-193",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/portfolio.rs",
+  "line_start": 228,
+  "line_end": 234,
+  "function": "BeamWidthPortfolio::production_members",
+  "entities": [
+   "include_power_commitment_member"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "include_power_commitment_member",
+   "aggressive_power_commitment: true"
+  ],
+  "effect": "按 has_power 插入同宽度的能力承诺成员",
+  "stage": "search_schedule",
+  "values": [],
+  "trigger": "include_power_commitment_member",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-194",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/portfolio.rs",
+  "line_start": 342,
+  "line_end": 346,
+  "function": "BeamWidthPortfolio::run",
+  "entities": [
+   "dedicated_power_node_reserve"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "dedicated_power_node_reserve"
+  ],
+  "effect": "能力成员至少保留共享节点预算的 1/5",
+  "stage": "search_schedule",
+  "values": [
+   "5"
+  ],
+  "trigger": "spec.aggressive_power_commitment",
+  "intent": "保证能力路线有预算",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-195",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/portfolio.rs",
+  "line_start": 410,
+  "line_end": 425,
+  "function": "BeamWidthPortfolio::run",
+  "entities": [
+   "aggressive_power_commitment"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "SKIPPED_POWER_MEMBER_NOT_TERMINAL"
+  ],
+  "effect": "能力成员只有到达终局才参与比较（触节点上限也不比）",
+  "stage": "final_compare",
+  "values": [],
+  "trigger": "spec.aggressive_power_commitment",
+  "intent": "避免未完成的铺垫路线被误选",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-196",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 6954,
+  "line_end": 6968,
+  "function": "run_beam_pass_with_resources_inner",
+  "entities": [
+   "BeamRetentionPolicy::prune_wave_with_rollout_into",
+   "aggressive_power_commitment"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "profile.aggressive_power_commitment",
+   "prune_wave_with_rollout_into"
+  ],
+  "effect": "回合边界保留把 aggressive_power_commitment 传给 pruning.rs（能力优先保留，逻辑在 pruning.rs）；同参还见 5972-5986、6143-6157、6347-6362、6745-6759",
+  "stage": "beam_retention",
+  "values": [],
+  "trigger": "profile.aggressive_power_commitment",
+  "intent": "能力路线保护",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_beam_width_portfolio",
+  "suspect": null
+ },
+ {
+  "id": "INV-197",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 5195,
+  "line_end": 5247,
+  "function": "push_worker_candidate_node",
+  "entities": [
+   "best_power_priority",
+   "PowerRoutePriority::Low",
+   "max_dark_evoke",
+   "total_poison_and_doom",
+   "persistent_buff_value"
+  ],
+  "entity_count": 5,
+  "keywords": [
+   "best_power_priority",
+   "PowerRoutePriority::Low"
+  ],
+  "effect": "节点存储内容派生特征（能力路线优先级、黑暗球激发、毒+灾厄、持续增益），供早回合分组与进度判定",
+  "stage": "other",
+  "values": [],
+  "trigger": "full_eval 存在",
+  "intent": "特征下传",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-198",
+  "group": "H16_aux_search_boss_novelty",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 9658,
+  "line_end": 9669,
+  "function": "CombatSearchCoordinator::solve",
+  "entities": [
+   "RoomType::Boss"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "use_boss_tempo_search",
+   "RoomType::Boss"
+  ],
+  "effect": "仅首领战且未达目标时运行首领节奏搜索（侦察 1 回合→最多 2 个前缀续搜→有偏差 DFS）",
+  "stage": "search_schedule",
+  "values": [
+   "take(2)"
+  ],
+  "trigger": "use_boss_tempo_search && room_type==Boss",
+  "intent": "首领战补充搜索",
+  "intent_source": "comment",
+  "semi_generic": false,
+  "switch": "use_boss_tempo_search",
+  "suspect": null
+ },
+ {
+  "id": "INV-199",
+  "group": "H16_aux_search_boss_novelty",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 7752,
+  "line_end": 7753,
+  "function": "run_boss_tempo_depth_first",
+  "entities": [
+   "boss_tempo_hp_pricing"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "boss_tempo_hp_pricing = true"
+  ],
+  "effect": "首领节奏 DFS 打开 boss_tempo_hp_pricing，改变 compute_beam_rank_score 的 HP 定价",
+  "stage": "node_score",
+  "values": [
+   "true"
+  ],
+  "trigger": "首领节奏 DFS",
+  "intent": "首领战按节奏定价",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_boss_tempo_search",
+  "suspect": null
+ },
+ {
+  "id": "INV-200",
+  "group": "H16_aux_search_boss_novelty",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 9367,
+  "line_end": 9373,
+  "function": "CombatSearchCoordinator::solve",
+  "entities": [
+   "RoomType::Boss",
+   "NoveltyPortfolioBudget::exploration"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "act_ending_boss",
+   "exploration"
+  ],
+  "effect": "首领战视为幕末首领，新奇探索预算时间除数至少 4（更少时间）；自适应细化同样传入(9487-9493)",
+  "stage": "search_schedule",
+  "values": [],
+  "trigger": "use_novelty_search",
+  "intent": "首领战把时间留给主搜索",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_novelty_search",
+  "suspect": "act_ending_boss 只看 room_type==Boss，不区分最后一幕/is_non_final_act3_boss"
+ },
+ {
+  "id": "INV-201",
+  "group": "H16_aux_search_boss_novelty",
+  "file": "sts2-search/src/novelty.rs",
+  "line_start": 84,
+  "line_end": 88,
+  "function": "NoveltyPortfolioBudget::exploration",
+  "entities": [
+   "act_ending_boss"
+  ],
+  "entity_count": 1,
+  "keywords": [
+   "act_ending_boss",
+   "time_divisor.max(4)"
+  ],
+  "effect": "首领战新奇探索时间除数 max(4)",
+  "stage": "search_schedule",
+  "values": [
+   "4"
+  ],
+  "trigger": "act_ending_boss",
+  "intent": "同上",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_novelty_search",
+  "suspect": null
+ },
+ {
+  "id": "INV-202",
+  "group": "H16_aux_search_boss_novelty",
+  "file": "sts2-search/src/novelty.rs",
+  "line_start": 412,
+  "line_end": 428,
+  "function": "capture_novelty_facts",
+  "entities": [
+   "fast.stars",
+   "latent_setup_value",
+   "replay_potential_value",
+   "enemy_strength_suppression",
+   "enemy_weak_turns",
+   "enemy_vulnerable_turns"
+  ],
+  "entity_count": 6,
+  "keywords": [
+   "fast.stars",
+   "latent_setup_value"
+  ],
+  "effect": "BFWS 新奇度标量特征取自 eval 的内容派生量（辉星、潜在铺垫、重放潜力、敌方力量压制/虚弱/易伤）",
+  "stage": "node_score",
+  "values": [
+   "7"
+  ],
+  "trigger": "新奇搜索",
+  "intent": "多样性",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "use_novelty_search",
+  "suspect": "注释外的分桶条件 i < 4 || i >= 14：索引 12/13（力量压制/虚弱回合）走对数桶而 14（易伤回合）走线性桶，不对称，疑似边界写错"
+ },
+ {
+  "id": "INV-203",
+  "group": "H16_aux_search_boss_novelty",
+  "file": "sts2-search/src/novelty.rs",
+  "line_start": 467,
+  "line_end": 521,
+  "function": "capture_novelty_facts",
+  "entities": [
+   "CardId",
+   "PowerId"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "PowerId",
+   "zone_counts"
+  ],
+  "effect": "按牌 ID+升级、各牌区计数、抽牌堆顶 3 张、每个能力 ID+层数生成新奇事实（ID 当特征键，不分支）",
+  "stage": "node_score",
+  "values": [
+   "3"
+  ],
+  "trigger": "新奇搜索",
+  "intent": "多样性",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "use_novelty_search",
+  "suspect": null
+ },
+ {
+  "id": "INV-204",
+  "group": "H09_power_route_portfolio",
+  "file": "sts2-search/src/early_turn.rs",
+  "line_start": 130,
+  "line_end": 137,
+  "function": "select_early_turn_frontier",
+  "entities": [
+   "persistent_buff_value",
+   "reachable_hand_value",
+   "best_power_priority"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "persistent_buff_band",
+   "power_priority"
+  ],
+  "effect": "早回合前沿按（首动作, 药水数, 持续增益/8, 手牌价值/8, 能力路线优先级）分组，每组留 2 个",
+  "stage": "beam_retention",
+  "values": [
+   "8",
+   "2",
+   "3"
+  ],
+  "trigger": "early_turn_exploration_depth>0",
+  "intent": "策略多样性",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": "early_turn_exploration_depth",
+  "suspect": null
+ },
+ {
+  "id": "INV-205",
+  "group": "O5_theft",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 8878,
+  "line_end": 8882,
+  "function": "solve_beam_or_portfolio",
+  "entities": [
+   "outstanding_stolen",
+   "forfeits_gold",
+   "SolverTheftPolicy::PreserveResources"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "stage1_clean",
+   "outstanding_stolen"
+  ],
+  "effect": "阶段干净判定在保留资源模式下要求无未夺回的被盗物/不弃金（阶段2 同 8947-8951）",
+  "stage": "escalation",
+  "values": [],
+  "trigger": "theft_policy==PreserveResources",
+  "intent": "小偷类敌人",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "theft_policy",
+  "suspect": null
+ },
+ {
+  "id": "INV-206",
+  "group": "X_non_heuristic_or_dead",
+  "file": "sts2-search/src/coordinator.rs",
+  "line_start": 9274,
+  "line_end": 9289,
+  "function": "CombatSearchCoordinator::solve",
+  "entities": [
+   "card_is_status_or_curse",
+   "CardType::Status",
+   "CardType::Curse"
+  ],
+  "entity_count": 3,
+  "keywords": [
+   "card_is_status_or_curse",
+   "CardType::Curse"
+  ],
+  "effect": "根状态压缩：按卡牌类型(状态/诅咒)建立杂牌索引，影响状态打包/哈希表示",
+  "stage": "state_hash",
+  "values": [],
+  "trigger": "根缺 clutter 索引",
+  "intent": "表示压缩",
+  "intent_source": "inferred",
+  "semi_generic": true,
+  "switch": null,
+  "suspect": null
+ },
+ {
+  "id": "INV-207",
+  "group": "H16_aux_search_boss_novelty",
+  "file": "sts2-search/src/boss_tempo.rs",
+  "line_start": 34,
+  "line_end": 49,
+  "function": "BossTempoSearchOptions::rank_base",
+  "entities": [
+   "weights::DEATH_PENALTY",
+   "weights::SOLD_HP_PENALTY"
+  ],
+  "entity_count": 2,
+  "keywords": [
+   "rank_base",
+   "SOLD_HP_PENALTY"
+  ],
+  "effect": "首领节奏排序基分（死亡惩罚、卖血惩罚）",
+  "stage": "node_score",
+  "values": [],
+  "trigger": "无调用",
+  "intent": "首领节奏排名",
+  "intent_source": "inferred",
+  "semi_generic": false,
+  "switch": "use_boss_tempo_search",
+  "suspect": "全仓库无调用者，死代码"
+ }
+]
