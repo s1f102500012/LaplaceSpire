@@ -42,7 +42,7 @@ target/debug/sts2 info
 target/debug/sts2 new scenarios/silent-two-enemies.json -o target/demo-root.json
 ```
 
-不加 `-o` 时输出到标准输出。
+不加 `-o` 时输出到标准输出。导出的根状态顶层另有 `actIndex`、`mapCol`、`mapRow`（来自场景）与 `nextCardHandle`、`nextPowerHandle`、`nextAttackId`（内核的分配计数），导入时还原；没有这些键的旧根状态文件照旧读取（幕与坐标为 0，计数按现存对象重算）。`diff-state --canonical` 不比较这 6 个键（抓取的状态没有它们）。
 
 ### solve：求解
 
@@ -83,7 +83,7 @@ python3 -c 'import json; s=json.load(open("target/demo-root.json")); json.dump({
 target/debug/sts2 step-host target/step-request.json
 ```
 
-请求是 `step` 的超集，另可带 `actIndex`、`mapCol`、`mapRow`（整数，均可省略）。`LiveStateJson` 没有这三个字段，`step` 导入后它们固定为 0；`step-host` 照求解入口（`sts2-ffi/src/host_wire.rs` 约 1622-1628 行）在导入后写进 `static_ctx`，再执行动作、导出。三个字段都省略时输出与 `step` 相同（单元测试比对）。响应在 `step` 的基础上多两个顶层键：`hostContext`（实际写入的三个值）和 `derived.costs`（hand/draw/discard/exhaust/play 每张牌的实际费用，`"E<能量>/S<星>"`，X 费写 `EX`；能量用 `ordering::resolve_energy_cost`，星用 `ordering::resolve_star_cost`）。锁步对拍器默认用它。
+请求是 `step` 的超集，另可带 `actIndex`、`mapCol`、`mapRow`（整数，均可省略）。`LiveStateJson` 里这三个字段只有 Rust 自己导出时才写（上游抓取器不写），缺省时导入后为 0；`step-host` 照求解入口（`sts2-ffi/src/host_wire.rs` 约 1622-1628 行）在导入后写进 `static_ctx`，再执行动作、导出。三个字段都省略时输出与 `step` 相同（单元测试比对）。响应在 `step` 的基础上多两个顶层键：`hostContext`（实际写入的三个值）和 `derived.costs`（hand/draw/discard/exhaust/play 每张牌的实际费用，`"E<能量>/S<星>"`，X 费写 `EX`；能量用 `ordering::resolve_energy_cost`，星用 `ordering::resolve_star_cost`）。锁步对拍器默认用它。
 
 ### bench：语料批跑
 

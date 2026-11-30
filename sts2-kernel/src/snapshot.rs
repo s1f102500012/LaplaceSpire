@@ -396,6 +396,20 @@ pub struct LiveStateJson {
     pub tarot_cards: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unlocked_potions: Vec<String>,
+    // 以下 6 项只有 Rust 自己导出时才写；上游 C# 抓取器不写（幕/地图坐标由宿主另行并入）。
+    // 缺省时导入行为与旧版相同：幕/坐标为 0，三个计数按现存对象重算。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act_index: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_col: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_row: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_card_handle: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_power_handle: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_attack_id: Option<u64>,
 }
 
 /// Complete 10 combat RNG stream words for oracle diff checks.
@@ -1365,9 +1379,9 @@ pub fn import_live_state(
         tarot_card_pool,
         potion_generation_pool,
         transformation_pools: Vec::new(),
-        map_col: 0,
-        map_row: 0,
-        act_index: 0,
+        map_col: dto.map_col.unwrap_or(0),
+        map_row: dto.map_row.unwrap_or(0),
+        act_index: dto.act_index.unwrap_or(0),
         total_floor: dto.total_floor,
         root_run_rng_string_seed: Arc::clone(&run_rngs.string_seed),
         root_deck_prefix_len,
@@ -1507,10 +1521,12 @@ pub fn import_live_state(
         } else {
             dto.enemy_handles.len()
         },
-        next_card_handle: max_card_handle.max(1),
+        // 导出时过滤掉的 removed_from_state 牌仍占着柄号，现存最大柄 + 1 可能偏小；
+        // 带了计数就取两者较大者，避免之后新牌柄号整体错位。
+        next_card_handle: max_card_handle.max(1).max(dto.next_card_handle.unwrap_or(0)),
         next_creature_handle: max_creature_handle.max(1),
-        next_power_handle,
-        next_attack_id: 1,
+        next_power_handle: next_power_handle.max(dto.next_power_handle.unwrap_or(0)),
+        next_attack_id: dto.next_attack_id.unwrap_or(1).max(1),
         run_rngs,
         player_rngs,
         player,
@@ -2008,6 +2024,12 @@ pub fn export_live_state(state: &BattleState) -> Result<LiveStateJson, KernelErr
             .iter()
             .map(|id| id.model_entry().to_owned())
             .collect(),
+        act_index: Some(state.static_ctx.act_index),
+        map_col: Some(state.static_ctx.map_col),
+        map_row: Some(state.static_ctx.map_row),
+        next_card_handle: Some(state.next_card_handle),
+        next_power_handle: Some(state.next_power_handle),
+        next_attack_id: Some(state.next_attack_id),
     })
 }
 

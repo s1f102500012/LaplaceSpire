@@ -673,6 +673,46 @@ mod tests {
         assert!(s.player.arrows.is_empty());
     }
 
+    // 导出带上幕/地图坐标与三个计数，往返后不变；不带这些字段的旧状态文件按旧规则导入。
+    #[test]
+    fn act_map_and_counters_round_trip_and_legacy_files_still_load() {
+        use sts2_kernel::snapshot::{export_live_state, import_live_state};
+        let mut v = base(json!(FILLER));
+        v["actIndex"] = json!(2);
+        let mut s = build_json(v).unwrap();
+        {
+            let ctx = Arc::make_mut(&mut s.static_ctx);
+            ctx.map_col = 3;
+            ctx.map_row = 5;
+        }
+        s.next_card_handle += 7;
+        s.next_power_handle += 4;
+        s.next_attack_id = 42;
+        let live = export_live_state(&s).unwrap();
+        let back = import_live_state(&live, &Sts2Content).unwrap();
+        let ctx = &back.static_ctx;
+        assert_eq!((ctx.act_index, ctx.map_col, ctx.map_row), (2, 3, 5));
+        assert_eq!(back.next_card_handle, s.next_card_handle);
+        assert_eq!(back.next_power_handle, s.next_power_handle);
+        assert_eq!(back.next_attack_id, 42);
+        // 再导出逐字相同
+        let again = serde_json::to_value(export_live_state(&back).unwrap()).unwrap();
+        assert_eq!(again, serde_json::to_value(&live).unwrap());
+
+        // 边界：旧文件（没有这 6 个键）照旧：幕/坐标为 0，柄号计数按现存对象重算，攻击编号从 1 起
+        let mut old = serde_json::to_value(&live).unwrap();
+        for k in ["actIndex", "mapCol", "mapRow", "nextCardHandle", "nextPowerHandle", "nextAttackId"] {
+            old.as_object_mut().unwrap().remove(k).expect("新导出应写这个键");
+        }
+        let old: sts2_kernel::snapshot::LiveStateJson = serde_json::from_value(old).unwrap();
+        let legacy = import_live_state(&old, &Sts2Content).unwrap();
+        let ctx = &legacy.static_ctx;
+        assert_eq!((ctx.act_index, ctx.map_col, ctx.map_row), (0, 0, 0));
+        let max_h = legacy.cards.iter().map(|c| c.handle.0).max().unwrap();
+        assert_eq!(legacy.next_card_handle, max_h + 1);
+        assert_eq!(legacy.next_attack_id, 1);
+    }
+
     #[test]
     fn string_form_has_no_extensions() {
         let s = build_json(base(json!(FILLER))).unwrap();

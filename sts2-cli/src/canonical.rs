@@ -216,6 +216,9 @@ pub fn canonicalize(top: &Map<String, Value>) -> Map<String, Value> {
                 }
                 out.insert(k.clone(), Value::Array(list));
             }
+            // 只有 Rust 自己导出时才写的宿主元数据与计数（上游抓取器不写）：幕/地图坐标由宿主另给，
+            // 柄号计数在规范化后没有意义（柄号本身已换成内容引用）。两边不可比，不进比较。
+            kk if HOST_ONLY_KEYS.contains(&kk) => {}
             _ => {
                 out.insert(k.clone(), v.clone());
             }
@@ -223,6 +226,10 @@ pub fn canonicalize(top: &Map<String, Value>) -> Map<String, Value> {
     }
     out
 }
+
+/// `LiveStateJson` 里只有 Rust 导出才会写的顶层键（见 `sts2_kernel::snapshot::LiveStateJson`）。
+pub const HOST_ONLY_KEYS: &[&str] =
+    &["actIndex", "mapCol", "mapRow", "nextCardHandle", "nextPowerHandle", "nextAttackId"];
 
 /// 牌上的关键词数组：游戏里是集合，抓取器按游戏内部顺序列出，Rust 按位标志的固定顺序导出，顺序无战斗含义。
 pub const KEYWORD_SETS: &[&str] = &["localKeywords", "keywordsAddedFromOutside", "keywordsRemovedFromOutside"];
@@ -473,6 +480,14 @@ mod tests {
 
     fn canon(v: &Value) -> Value {
         Value::Object(canonicalize(v.as_object().unwrap()))
+    }
+
+    #[test]
+    fn host_only_keys_are_dropped() {
+        let mut v = state(1, 1, false);
+        v["actIndex"] = json!(2);
+        v["nextCardHandle"] = json!(99);
+        assert_eq!(canon(&v), canon(&state(1, 1, false)));
     }
 
     #[test]

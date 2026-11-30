@@ -159,6 +159,6 @@ python3 tools/lockstep-host/versus_report.py target/lockstep/versus-t5/results.j
 
 ## 已知限制
 
-- `act_index/map_col/map_row`：`sts2 step` 传不进去（`LiveStateJson` 没有这三个字段，导入时固定为 0）。现在默认改用 `sts2 step-host` 写进静态上下文，20 场逐步对拍里新生成怪物 RNG 的差异（D 类，6 步）消失。`--step-cmd step` 仍是旧行为。
+- `act_index/map_col/map_row`：抓取的状态里没有这三个字段（`LiveStateJson` 现在有，但只有 Rust 导出才写），`sts2 step` 导入后为 0。现在默认改用 `sts2 step-host` 写进静态上下文，20 场逐步对拍里新生成怪物 RNG 的差异（D 类，6 步）消失。`--step-cmd step` 仍是旧行为。
 - 子进程方式每步约 20–60 ms，50 场大约 80 s。
 - 只覆盖上游模糊测试生成的单人场景，只走 HotKernel 选得出来的动作。
