@@ -398,6 +398,16 @@
      "adjustedFinalHpV2Literal": 85.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 85,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 85,
+     "adjustedFinalHpV2": 29.75,
+     "adjustedFinalHpV2Literal": 85.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -1028,6 +1038,16 @@
      "adjustedFinalHpV2Literal": 25.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 52,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 43,
+     "adjustedFinalHpV2": 9.9,
+     "adjustedFinalHpV2Literal": 43.0,
+     "nodesExpanded": 387311,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -1636,6 +1656,16 @@
      "adjustedFinalHpV2": -1.65,
      "adjustedFinalHpV2Literal": 12.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 23,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 14,
+     "adjustedFinalHpV2": -0.95,
+     "adjustedFinalHpV2Literal": 14.0,
+     "nodesExpanded": 414305,
      "replayVerified": true
     }
    },
@@ -2347,6 +2377,16 @@
      "adjustedFinalHpV2Literal": 31.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 61,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 52,
+     "adjustedFinalHpV2": 12.9,
+     "adjustedFinalHpV2Literal": 43.0,
+     "nodesExpanded": 146797,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -2905,6 +2945,16 @@
      "adjustedFinalHpV2": 39.0,
      "adjustedFinalHpV2Literal": 33.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 44,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 44,
+     "adjustedFinalHpV2": 50.0,
+     "adjustedFinalHpV2Literal": 44.0,
+     "nodesExpanded": 259713,
      "replayVerified": true
     }
    },
@@ -3868,6 +3918,16 @@
      "adjustedFinalHpV2Literal": 46.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 55,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 46,
+     "adjustedFinalHpV2": 52.0,
+     "adjustedFinalHpV2Literal": 46.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -4609,6 +4669,16 @@
      "adjustedFinalHpV2Literal": 27.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 43,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 43,
+     "adjustedFinalHpV2": 15.05,
+     "adjustedFinalHpV2Literal": 43.0,
+     "nodesExpanded": 618455,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -5031,6 +5101,16 @@
      "adjustedFinalHpV2Literal": 47.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 50,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 50,
+     "adjustedFinalHpV2": 50.0,
+     "adjustedFinalHpV2Literal": 50.0,
+     "nodesExpanded": 537462,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -5275,6 +5355,16 @@
      "replayVerified": true
     },
     "csharp-teacher": {
+     "won": true,
+     "finalHp": 35,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 35,
+     "adjustedFinalHpV2": 12.25,
+     "adjustedFinalHpV2Literal": 35.0,
+     "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
      "won": true,
      "finalHp": 35,
      "potionsUsed": 0,
@@ -5927,6 +6017,16 @@
      "adjustedFinalHpV2Literal": -13.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 5,
+     "potionsUsed": 1,
+     "adjustedFinalHp": -4,
+     "adjustedFinalHpV2": -16.25,
+     "adjustedFinalHpV2Literal": -13.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -6232,6 +6332,16 @@
      "adjustedFinalHpV2": 35.0,
      "adjustedFinalHpV2Literal": 29.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 33,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 33,
+     "adjustedFinalHpV2": 39.0,
+     "adjustedFinalHpV2Literal": 33.0,
+     "nodesExpanded": 24691,
      "replayVerified": true
     }
    },
@@ -6673,6 +6783,16 @@
      "adjustedFinalHpV2Literal": 10.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 33,
+     "potionsUsed": 2,
+     "adjustedFinalHp": 15,
+     "adjustedFinalHpV2": 13.15,
+     "adjustedFinalHpV2Literal": 24.0,
+     "nodesExpanded": 225566,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -6945,6 +7065,16 @@
      "adjustedFinalHpV2": 33.0,
      "adjustedFinalHpV2Literal": 33.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 35,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 35,
+     "adjustedFinalHpV2": 35.0,
+     "adjustedFinalHpV2Literal": 35.0,
+     "nodesExpanded": 62911,
      "replayVerified": true
     }
    },
@@ -7411,6 +7541,16 @@
      "adjustedFinalHpV2Literal": 5.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 18,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 18,
+     "adjustedFinalHpV2": 8.4,
+     "adjustedFinalHpV2Literal": 18.0,
+     "nodesExpanded": 125024,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -7670,6 +7810,16 @@
      "replayVerified": true
     },
     "csharp-teacher": {
+     "won": true,
+     "finalHp": 56,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 56,
+     "adjustedFinalHpV2": 62.0,
+     "adjustedFinalHpV2Literal": 56.0,
+     "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
      "won": true,
      "finalHp": 56,
      "potionsUsed": 0,
@@ -7986,6 +8136,16 @@
      "adjustedFinalHpV2": 29.0,
      "adjustedFinalHpV2Literal": 29.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 29,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 29,
+     "adjustedFinalHpV2": 29.0,
+     "adjustedFinalHpV2Literal": 29.0,
+     "nodesExpanded": 11881,
      "replayVerified": true
     }
    },
@@ -8354,6 +8514,16 @@
      "adjustedFinalHpV2Literal": 27.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 27,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 27,
+     "adjustedFinalHpV2": 27.0,
+     "adjustedFinalHpV2Literal": 27.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -8678,6 +8848,16 @@
      "adjustedFinalHpV2Literal": -1.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 17,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 8,
+     "adjustedFinalHpV2": -1.0,
+     "adjustedFinalHpV2Literal": -1.0,
+     "nodesExpanded": 23657,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -8900,6 +9080,16 @@
      "adjustedFinalHpV2": 7.0,
      "adjustedFinalHpV2Literal": 7.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 7,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 7,
+     "adjustedFinalHpV2": 7.0,
+     "adjustedFinalHpV2Literal": 7.0,
+     "nodesExpanded": 22405,
      "replayVerified": true
     }
    },
@@ -9396,6 +9586,16 @@
      "adjustedFinalHpV2Literal": 74.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 74,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 74,
+     "adjustedFinalHpV2": 74.0,
+     "adjustedFinalHpV2Literal": 74.0,
+     "nodesExpanded": 221486,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -9698,6 +9898,16 @@
      "adjustedFinalHpV2": 25.0,
      "adjustedFinalHpV2Literal": 25.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 25,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 25,
+     "adjustedFinalHpV2": 25.0,
+     "adjustedFinalHpV2Literal": 25.0,
+     "nodesExpanded": 49,
      "replayVerified": true
     }
    },
@@ -10068,6 +10278,16 @@
      "adjustedFinalHpV2Literal": 35.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 35,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 35,
+     "adjustedFinalHpV2": 35.0,
+     "adjustedFinalHpV2Literal": 35.0,
+     "nodesExpanded": 36000,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -10319,6 +10539,16 @@
      "adjustedFinalHpV2": 71.0,
      "adjustedFinalHpV2Literal": 67.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 76,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 67,
+     "adjustedFinalHpV2": 71.0,
+     "adjustedFinalHpV2Literal": 67.0,
+     "nodesExpanded": 29685,
      "replayVerified": true
     }
    },
@@ -10631,6 +10861,16 @@
      "replayVerified": true
     },
     "csharp-teacher": {
+     "won": true,
+     "finalHp": 55,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 55,
+     "adjustedFinalHpV2": 55.0,
+     "adjustedFinalHpV2Literal": 55.0,
+     "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
      "won": true,
      "finalHp": 55,
      "potionsUsed": 0,
@@ -10987,6 +11227,16 @@
      "adjustedFinalHpV2": 14.0,
      "adjustedFinalHpV2Literal": 14.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 19,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 19,
+     "adjustedFinalHpV2": 19.0,
+     "adjustedFinalHpV2Literal": 19.0,
+     "nodesExpanded": 100400,
      "replayVerified": true
     }
    },
@@ -11639,6 +11889,16 @@
      "adjustedFinalHpV2Literal": 49.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 49,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 49,
+     "adjustedFinalHpV2": 49.0,
+     "adjustedFinalHpV2Literal": 49.0,
+     "nodesExpanded": 340341,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -11947,6 +12207,16 @@
      "adjustedFinalHpV2": 18.0,
      "adjustedFinalHpV2Literal": 18.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 18,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 18,
+     "adjustedFinalHpV2": 18.0,
+     "adjustedFinalHpV2Literal": 18.0,
+     "nodesExpanded": 1616,
      "replayVerified": true
     }
    },
@@ -12312,6 +12582,16 @@
      "adjustedFinalHpV2Literal": 59.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 59,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 59,
+     "adjustedFinalHpV2": 53.0,
+     "adjustedFinalHpV2Literal": 59.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -12556,6 +12836,16 @@
      "adjustedFinalHpV2": 50.0,
      "adjustedFinalHpV2Literal": 50.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 50,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 50,
+     "adjustedFinalHpV2": 50.0,
+     "adjustedFinalHpV2Literal": 50.0,
+     "nodesExpanded": 5888,
      "replayVerified": true
     }
    },
@@ -12841,6 +13131,16 @@
      "adjustedFinalHpV2": 61.0,
      "adjustedFinalHpV2Literal": 61.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 61,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 61,
+     "adjustedFinalHpV2": 61.0,
+     "adjustedFinalHpV2Literal": 61.0,
+     "nodesExpanded": 9984,
      "replayVerified": true
     }
    },
@@ -13341,6 +13641,16 @@
      "adjustedFinalHpV2Literal": -11.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 4,
+     "potionsUsed": 1,
+     "adjustedFinalHp": -5,
+     "adjustedFinalHpV2": -7.6,
+     "adjustedFinalHpV2Literal": -5.0,
+     "nodesExpanded": 171381,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -13681,6 +13991,16 @@
      "adjustedFinalHpV2Literal": 52.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 52,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 52,
+     "adjustedFinalHpV2": 58.0,
+     "adjustedFinalHpV2Literal": 52.0,
+     "nodesExpanded": 543108,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -13989,6 +14309,16 @@
      "adjustedFinalHpV2": 72.0,
      "adjustedFinalHpV2Literal": 66.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 66,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 66,
+     "adjustedFinalHpV2": 72.0,
+     "adjustedFinalHpV2Literal": 66.0,
+     "nodesExpanded": 16744,
      "replayVerified": true
     }
    },
@@ -14335,6 +14665,16 @@
      "adjustedFinalHpV2": 71.0,
      "adjustedFinalHpV2Literal": 71.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 71,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 71,
+     "adjustedFinalHpV2": 71.0,
+     "adjustedFinalHpV2Literal": 71.0,
+     "nodesExpanded": 4468,
      "replayVerified": true
     }
    },
@@ -14703,6 +15043,16 @@
      "adjustedFinalHpV2": 65.0,
      "adjustedFinalHpV2Literal": 59.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 62,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 62,
+     "adjustedFinalHpV2": 68.0,
+     "adjustedFinalHpV2Literal": 62.0,
+     "nodesExpanded": 189330,
      "replayVerified": true
     }
    },
@@ -15437,6 +15787,16 @@
      "adjustedFinalHpV2Literal": 49.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 49,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 49,
+     "adjustedFinalHpV2": 9.8,
+     "adjustedFinalHpV2Literal": 49.0,
+     "nodesExpanded": 347335,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -15892,6 +16252,16 @@
      "adjustedFinalHpV2Literal": 4.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 43,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 43,
+     "adjustedFinalHpV2": 49.0,
+     "adjustedFinalHpV2Literal": 43.0,
+     "nodesExpanded": 50581,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -15906,312 +16276,315 @@
    "startPotions": 2,
    "best": {
     "won": true,
-    "finalHp": 19,
+    "finalHp": 24,
     "potionsUsed": 1,
-    "adjustedFinalHp": 10,
-    "adjustedFinalHpV2": -2.35,
-    "adjustedFinalHpV2Literal": 10.0,
+    "adjustedFinalHp": 15,
+    "adjustedFinalHpV2": -0.6,
+    "adjustedFinalHpV2Literal": 15.0,
     "beam": null,
-    "sourceLabel": "csharp-teacher",
+    "sourceLabel": "v2-legacy",
     "beamsAchievingBest": [
      null
     ],
-    "nodesExpanded": null,
+    "nodesExpanded": 106620,
     "replayVerified": true,
     "finalHpSource": "inProcessReplay",
     "actions": [
      {
+      "cardHandle": 20,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 19,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
       "kind": "UsePotion",
-      "potionSlot": 1,
-      "potionId": "PowerPotion",
-      "targetHandle": 1,
+      "potionId": "MazalethsGift",
+      "potionSlot": 0,
+      "targetHandle": 1
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 33,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 25,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 34,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 31,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 29,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 30,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 24,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 32,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 28,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 26,
+      "choices": [
+       [
+        3
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 31,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 21,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 21,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 33,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 23,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 24,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 26,
       "choices": [
        [
         1
        ]
-      ]
-     },
-     {
+      ],
       "kind": "PlayCard",
-      "cardHandle": 36,
-      "targetHandle": null,
-      "choices": null
+      "targetHandle": null
      },
      {
-      "kind": "PlayCard",
-      "cardHandle": 19,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 22,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 20,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 23,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 25,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 26,
-      "targetHandle": null,
-      "choices": [
-       [
-        0
-       ]
-      ]
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 19,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 24,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 28,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 29,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 31,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 34,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 21,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 19,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 25,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 22,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 29,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 26,
-      "targetHandle": null,
-      "choices": [
-       [
-        7
-       ]
-      ]
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 19,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 23,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 31,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 28,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 23,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 24,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 22,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 19,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 25,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 29,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 27,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 26,
-      "targetHandle": null,
-      "choices": [
-       [
-        7
-       ]
-      ]
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 22,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
       "cardHandle": 33,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
+      "choices": null,
       "kind": "PlayCard",
-      "cardHandle": 32,
-      "targetHandle": 2,
-      "choices": null
+      "targetHandle": null
      },
      {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 21,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 30,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
       "cardHandle": 34,
-      "targetHandle": null,
-      "choices": null
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
      },
      {
+      "cardHandle": 32,
+      "choices": null,
       "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 34,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
       "cardHandle": 25,
-      "targetHandle": null,
-      "choices": null
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
      },
      {
+      "cardHandle": 31,
+      "choices": null,
       "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 22,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 32,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 29,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 30,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 19,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 28,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 33,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 26,
+      "choices": [
+       [
+        6
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 23,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 22,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
       "cardHandle": 27,
-      "targetHandle": null,
-      "choices": null
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 27,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 28,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
      }
     ],
     "source": {
-     "label": "csharp-teacher",
-     "teacherFile": "corpus/restored/teacher-csharp.json",
-     "actionsField": "hostActions",
-     "verifiedFlag": "hostVerified",
-     "beamWidth": null
+     "benchFile": "target/v3/legacy/restored-v2-legacy.json",
+     "beamWidth": null,
+     "maxNodes": null,
+     "timeBudgetMs": null,
+     "dop": null,
+     "label": "v2-legacy"
     }
    },
    "candidates": {
@@ -16293,6 +16666,16 @@
      "adjustedFinalHpV2": -2.35,
      "adjustedFinalHpV2Literal": 10.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 24,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 15,
+     "adjustedFinalHpV2": -0.6,
+     "adjustedFinalHpV2Literal": 15.0,
+     "nodesExpanded": 106620,
      "replayVerified": true
     }
    },
@@ -16663,6 +17046,16 @@
      "adjustedFinalHpV2": 53.0,
      "adjustedFinalHpV2Literal": 53.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 62,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 53,
+     "adjustedFinalHpV2": 53.0,
+     "adjustedFinalHpV2Literal": 53.0,
+     "nodesExpanded": 72087,
      "replayVerified": true
     }
    },
@@ -17049,6 +17442,16 @@
      "adjustedFinalHpV2": 30.0,
      "adjustedFinalHpV2Literal": 30.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 37,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 37,
+     "adjustedFinalHpV2": 37.0,
+     "adjustedFinalHpV2Literal": 37.0,
+     "nodesExpanded": 76121,
      "replayVerified": true
     }
    },
@@ -17466,6 +17869,16 @@
      "adjustedFinalHpV2Literal": 17.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 17,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 17,
+     "adjustedFinalHpV2": 23.0,
+     "adjustedFinalHpV2Literal": 17.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -17762,6 +18175,16 @@
      "adjustedFinalHpV2Literal": 22.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 31,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 22,
+     "adjustedFinalHpV2": 22.0,
+     "adjustedFinalHpV2Literal": 22.0,
+     "nodesExpanded": 24027,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -17776,17 +18199,17 @@
    "startPotions": 2,
    "best": {
     "won": true,
-    "finalHp": 17,
+    "finalHp": 23,
     "potionsUsed": 1,
-    "adjustedFinalHp": 8,
-    "adjustedFinalHpV2": -3.05,
-    "adjustedFinalHpV2Literal": 8.0,
-    "beam": 96,
-    "sourceLabel": "prod-r3",
+    "adjustedFinalHp": 14,
+    "adjustedFinalHpV2": -0.95,
+    "adjustedFinalHpV2Literal": 14.0,
+    "beam": null,
+    "sourceLabel": "v2-legacy",
     "beamsAchievingBest": [
-     96
+     null
     ],
-    "nodesExpanded": 234475,
+    "nodesExpanded": 201323,
     "replayVerified": true,
     "finalHpSource": "inProcessReplay",
     "actions": [
@@ -17814,21 +18237,37 @@
       "kind": "EndTurn"
      },
      {
-      "cardHandle": 24,
+      "cardHandle": 22,
       "choices": null,
       "kind": "PlayCard",
-      "targetHandle": 2
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 25,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
      },
      {
       "cardHandle": 26,
       "choices": [
        [
-        2,
-        5
+        0,
+        4
        ]
       ],
       "kind": "PlayCard",
       "targetHandle": null
+     },
+     {
+      "cardHandle": 28,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
      },
      {
       "cardHandle": 21,
@@ -17843,7 +18282,72 @@
       "targetHandle": 2
      },
      {
+      "cardHandle": 26,
+      "choices": [
+       [
+        0,
+        9
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 29,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 24,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 30,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 32,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 19,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 34,
+      "choices": [
+       [
+        1
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
       "cardHandle": 18,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 30,
       "choices": null,
       "kind": "PlayCard",
       "targetHandle": 2
@@ -17861,18 +18365,6 @@
       "targetHandle": 2
      },
      {
-      "cardHandle": 30,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
-      "cardHandle": 32,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
       "choices": null,
       "kind": "EndTurn"
      },
@@ -17885,6 +18377,29 @@
       ],
       "kind": "PlayCard",
       "targetHandle": null
+     },
+     {
+      "cardHandle": 24,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 26,
+      "choices": [
+       [
+        0,
+        2
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 32,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
      },
      {
       "cardHandle": 25,
@@ -17893,37 +18408,8 @@
       "targetHandle": null
      },
      {
-      "cardHandle": 28,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
       "choices": null,
       "kind": "EndTurn"
-     },
-     {
-      "cardHandle": 26,
-      "choices": [
-       [
-        0,
-        8
-       ]
-      ],
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "cardHandle": 29,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
-      "cardHandle": 32,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
      },
      {
       "cardHandle": 24,
@@ -17932,85 +18418,26 @@
       "targetHandle": 2
      },
      {
-      "cardHandle": 30,
+      "cardHandle": 19,
       "choices": null,
       "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
-      "choices": null,
-      "kind": "EndTurn"
-     },
-     {
-      "cardHandle": 33,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
-      "choices": null,
-      "kind": "EndTurn"
-     },
-     {
-      "cardHandle": 18,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
+      "targetHandle": null
      },
      {
       "cardHandle": 34,
       "choices": [
        [
-        2
+        1
        ]
       ],
       "kind": "PlayCard",
       "targetHandle": null
      },
      {
-      "cardHandle": 20,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "choices": null,
-      "kind": "EndTurn"
-     },
-     {
-      "cardHandle": 26,
-      "choices": [
-       [
-        1,
-        3
-       ]
-      ],
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "cardHandle": 22,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "cardHandle": 24,
+      "cardHandle": 23,
       "choices": null,
       "kind": "PlayCard",
       "targetHandle": 2
-     },
-     {
-      "cardHandle": 32,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
-      "cardHandle": 28,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
      },
      {
       "choices": null,
@@ -18023,7 +18450,7 @@
       "targetHandle": null
      },
      {
-      "cardHandle": 29,
+      "cardHandle": 30,
       "choices": null,
       "kind": "PlayCard",
       "targetHandle": 2
@@ -18036,18 +18463,12 @@
       "cardHandle": 26,
       "choices": [
        [
-        2,
-        5
+        0,
+        2
        ]
       ],
       "kind": "PlayCard",
       "targetHandle": null
-     },
-     {
-      "cardHandle": 18,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
      },
      {
       "cardHandle": 22,
@@ -18056,7 +18477,13 @@
       "targetHandle": null
      },
      {
-      "cardHandle": 28,
+      "cardHandle": 30,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 25,
       "choices": null,
       "kind": "PlayCard",
       "targetHandle": null
@@ -18072,23 +18499,23 @@
       "targetHandle": 2
      },
      {
-      "cardHandle": 32,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
       "cardHandle": 34,
       "choices": [
        [
-        0
+        1
        ]
       ],
       "kind": "PlayCard",
       "targetHandle": null
      },
      {
-      "cardHandle": 25,
+      "cardHandle": 18,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 28,
       "choices": null,
       "kind": "PlayCard",
       "targetHandle": null
@@ -18111,102 +18538,12 @@
      }
     ],
     "source": {
-     "benchFile": "target/v3/restored/prod-r3.json",
-     "beamWidth": 96,
-     "maxNodes": 150000,
-     "timeBudgetMs": 0,
-     "dop": 1,
-     "policy": {
-      "accelerations": {
-       "enableClosurePruning": true,
-       "enableEndTurnPrefixReuse": true,
-       "enableForcedEndTurnCompression": false,
-       "enableHandPotionDedup": true,
-       "enableMultisetChoiceDedup": true,
-       "enablePor": true
-      },
-      "acceptableBattleHpLoss": 0,
-      "actTransitionBossHpStrategy": "ProgressionFirst",
-      "adaptiveExtraTiersUntilTarget": false,
-      "adaptiveNoveltyRefinement": false,
-      "allowPotions": true,
-      "allowRandomCards": true,
-      "beamWidth": 96,
-      "beamWidthPortfolioPlainBaselineMember": true,
-      "beamWidthPortfolioWidths": null,
-      "bossTempoOptions": {
-       "discrepancyAllowance": 3,
-       "scoutTurns": 1
-      },
-      "boundedOffensiveRefinementPortfolio": false,
-      "brightestFlameMaxHpLossLimit": null,
-      "defeatRescue": true,
-      "earlyTurnExplorationBudgetMs": 0,
-      "earlyTurnExplorationDepth": 0,
-      "finalBossHpStrategy": "ProgressionFirst",
-      "growthBudgets": {
-       "alchemize": 0,
-       "feed": 0,
-       "forbiddenGrimoire": 0,
-       "geneticAlgorithm": 0,
-       "goopy": 0,
-       "handOfGreed": 0,
-       "madScience": 0,
-       "royalties": 0,
-       "theHunt": 0,
-       "theScythe": 0
-      },
-      "ignoreLongTermRewards": false,
-      "initialBrightestFlameMaxHpSpent": 0,
-      "isNonFinalAct3Boss": false,
-      "maxCardBranchesPerNode": 64,
-      "maxDegreeOfParallelism": 1,
-      "maxHandChoiceBranchesPerAction": 24,
-      "maxNodes": 150000,
-      "maxPileChoiceBranchesPerAction": 18,
-      "maxTurns": 28,
-      "noveltyBudget": {
-       "maximumExpandedNodes": 2500,
-       "maximumMilliseconds": 5000,
-       "timeDivisor": 2
-      },
-      "noveltyOptions": {
-       "familiarAllowance": 2,
-       "maxActions": 48,
-       "maxNoveltyEntries": 65536,
-       "maxOpen": 2048,
-       "maxTurns": 16,
-       "width": 2
-      },
-      "offensiveRefinementPortfolio": false,
-      "portfolioSchedulingMode": "Sequential",
-      "postVictoryExtraTurns": 4,
-      "potionBeamWidth": null,
-      "potionDirectives": [],
-      "potionFreeBeamWidth": null,
-      "potionHpThresholdOverrides": {},
-      "potionPolicy": "Smart",
-      "potionRewardReplacementHpCredit": null,
-      "predictPotionReward": false,
-      "priorBattleHpLost": 0,
-      "reallocatedRefinementPortfolio": true,
-      "relicCounterRules": [],
-      "relicStrategyEnabled": true,
-      "stopAtAcceptableBattleHpLoss": true,
-      "stopPortfolioAtHpTarget": true,
-      "theftPolicy": "Ignore",
-      "timeBudgetMs": 0,
-      "transpositionEntryLimit": 1000000,
-      "useBeamWidthPortfolio": true,
-      "useBossTempoSearch": false,
-      "useNoveltySearch": false
-     },
-     "policyFile": "tools/policy-lab/policies/prod.json",
-     "bossPolicyFile": "tools/policy-lab/policies/prod-boss.json",
-     "refineTurns": 3,
-     "batchConfig": "--policy tools/policy-lab/policies/prod.json --boss-policy tools/policy-lab/policies/prod-boss.json --dop 1 --refine-turns 3",
-     "batchCorpus": "target/ref2/hostroots",
-     "label": "prod-r3"
+     "benchFile": "target/v3/legacy/restored-v2-legacy.json",
+     "beamWidth": null,
+     "maxNodes": null,
+     "timeBudgetMs": null,
+     "dop": null,
+     "label": "v2-legacy"
     }
    },
    "candidates": {
@@ -18288,6 +18625,16 @@
      "adjustedFinalHpV2": -3.05,
      "adjustedFinalHpV2Literal": 8.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 23,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 14,
+     "adjustedFinalHpV2": -0.95,
+     "adjustedFinalHpV2Literal": 14.0,
+     "nodesExpanded": 201323,
      "replayVerified": true
     }
    },
@@ -19118,6 +19465,16 @@
      "adjustedFinalHpV2Literal": 50.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 50,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 50,
+     "adjustedFinalHpV2": 50.0,
+     "adjustedFinalHpV2Literal": 50.0,
+     "nodesExpanded": 72284,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -19586,6 +19943,16 @@
      "adjustedFinalHpV2Literal": 36.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 36,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 36,
+     "adjustedFinalHpV2": 12.6,
+     "adjustedFinalHpV2Literal": 36.0,
+     "nodesExpanded": 51300,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -19600,173 +19967,340 @@
    "startPotions": 1,
    "best": {
     "won": true,
-    "finalHp": 67,
+    "finalHp": 73,
     "potionsUsed": 0,
-    "adjustedFinalHp": 67,
-    "adjustedFinalHpV2": 14.6,
-    "adjustedFinalHpV2Literal": 67.0,
+    "adjustedFinalHp": 73,
+    "adjustedFinalHpV2": 15.8,
+    "adjustedFinalHpV2Literal": 73.0,
     "beam": null,
-    "sourceLabel": "csharp-teacher",
+    "sourceLabel": "v2-legacy",
     "beamsAchievingBest": [
      null
     ],
-    "nodesExpanded": null,
+    "nodesExpanded": 176894,
     "replayVerified": true,
     "finalHpSource": "inProcessReplay",
     "actions": [
      {
-      "kind": "PlayCard",
       "cardHandle": 35,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
+      "choices": null,
       "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 39,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 38,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 43,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 44,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
       "cardHandle": 41,
-      "targetHandle": 2,
-      "choices": null
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
      },
      {
-      "kind": "PlayCard",
       "cardHandle": 47,
-      "targetHandle": null,
       "choices": [
        [
-        4
+        0
+       ],
+       [
+        3
+       ],
+       [
+        1
        ]
-      ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
      },
      {
+      "cardHandle": 46,
+      "choices": null,
       "kind": "PlayCard",
-      "cardHandle": 44,
-      "targetHandle": 2,
-      "choices": null
+      "targetHandle": null
      },
      {
-      "kind": "PlayCard",
-      "cardHandle": 50,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 48,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
       "cardHandle": 42,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
+      "choices": null,
       "kind": "PlayCard",
-      "cardHandle": 43,
-      "targetHandle": null,
-      "choices": null
+      "targetHandle": 2
      },
      {
-      "kind": "EndTurn",
-      "choices": null
+      "choices": null,
+      "kind": "EndTurn"
      },
      {
-      "kind": "PlayCard",
       "cardHandle": 52,
-      "targetHandle": null,
-      "choices": null
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
      },
      {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 54,
+      "choices": null,
       "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
       "cardHandle": 53,
-      "targetHandle": null,
       "choices": [
        [
         3
        ]
-      ]
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
+      ],
       "kind": "PlayCard",
-      "cardHandle": 56,
-      "targetHandle": null,
-      "choices": null
+      "targetHandle": null
      },
      {
-      "kind": "PlayCard",
-      "cardHandle": 60,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 61,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 50,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
-      "cardHandle": 58,
-      "targetHandle": 2,
-      "choices": null
-     },
-     {
-      "kind": "PlayCard",
       "cardHandle": 55,
-      "targetHandle": null,
-      "choices": null
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
      },
      {
+      "cardHandle": 60,
+      "choices": null,
       "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 61,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 59,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
       "cardHandle": 54,
-      "targetHandle": null,
-      "choices": null
-     },
-     {
-      "kind": "EndTurn",
-      "choices": null
-     },
-     {
+      "choices": null,
       "kind": "PlayCard",
-      "cardHandle": 56,
-      "targetHandle": null,
-      "choices": null
+      "targetHandle": null
      },
      {
+      "cardHandle": 63,
+      "choices": null,
       "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 59,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 74,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 76,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 78,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 77,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 47,
+      "choices": [
+       [
+        4
+       ],
+       [
+        0
+       ],
+       [
+        2
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 41,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 72,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 53,
+      "choices": [
+       [
+        2
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 60,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 39,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 47,
+      "choices": [
+       [
+        1
+       ],
+       [
+        0
+       ],
+       [
+        2
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 54,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 49,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
       "cardHandle": 44,
-      "targetHandle": 2,
-      "choices": null
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 53,
+      "choices": [
+       [
+        2
+       ]
+      ],
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 72,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "cardHandle": 48,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 38,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
+     },
+     {
+      "choices": null,
+      "kind": "EndTurn"
+     },
+     {
+      "cardHandle": 79,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": null
+     },
+     {
+      "cardHandle": 41,
+      "choices": null,
+      "kind": "PlayCard",
+      "targetHandle": 2
      }
     ],
     "source": {
-     "label": "csharp-teacher",
-     "teacherFile": "corpus/restored/teacher-csharp.json",
-     "actionsField": "hostActions",
-     "verifiedFlag": "hostVerified",
-     "beamWidth": null
+     "benchFile": "target/v3/legacy/restored-v2-legacy.json",
+     "beamWidth": null,
+     "maxNodes": null,
+     "timeBudgetMs": null,
+     "dop": null,
+     "label": "v2-legacy"
     }
    },
    "candidates": {
@@ -19848,6 +20382,16 @@
      "adjustedFinalHpV2": 14.6,
      "adjustedFinalHpV2Literal": 67.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 73,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 73,
+     "adjustedFinalHpV2": 15.8,
+     "adjustedFinalHpV2Literal": 73.0,
+     "nodesExpanded": 176894,
      "replayVerified": true
     }
    },
@@ -20318,6 +20862,16 @@
      "adjustedFinalHpV2Literal": 23.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 45,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 36,
+     "adjustedFinalHpV2": 31.0,
+     "adjustedFinalHpV2Literal": 31.0,
+     "nodesExpanded": 399672,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -20730,6 +21284,16 @@
      "adjustedFinalHpV2Literal": -5.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 2,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 2,
+     "adjustedFinalHpV2": 1.6,
+     "adjustedFinalHpV2Literal": 2.0,
+     "nodesExpanded": 47981,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -21101,6 +21665,16 @@
      "adjustedFinalHpV2": 78.0,
      "adjustedFinalHpV2Literal": 72.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 72,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 72,
+     "adjustedFinalHpV2": 78.0,
+     "adjustedFinalHpV2Literal": 72.0,
+     "nodesExpanded": 175965,
      "replayVerified": true
     }
    },
@@ -22167,6 +22741,16 @@
      "adjustedFinalHpV2Literal": -18.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 14,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 14,
+     "adjustedFinalHpV2": 14.0,
+     "adjustedFinalHpV2Literal": 14.0,
+     "nodesExpanded": 242820,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -22481,6 +23065,16 @@
      "adjustedFinalHpV2": 54.0,
      "adjustedFinalHpV2Literal": 48.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 57,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 48,
+     "adjustedFinalHpV2": 54.0,
+     "adjustedFinalHpV2Literal": 48.0,
+     "nodesExpanded": 74216,
      "replayVerified": true
     }
    },
@@ -23035,6 +23629,16 @@
      "adjustedFinalHpV2Literal": -1.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 21,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 12,
+     "adjustedFinalHpV2": 12.0,
+     "adjustedFinalHpV2Literal": 12.0,
+     "nodesExpanded": 219891,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -23364,6 +23968,16 @@
      "adjustedFinalHpV2": 33.0,
      "adjustedFinalHpV2Literal": 33.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 42,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 33,
+     "adjustedFinalHpV2": 33.0,
+     "adjustedFinalHpV2Literal": 33.0,
+     "nodesExpanded": 65886,
      "replayVerified": true
     }
    },
@@ -23824,6 +24438,16 @@
      "adjustedFinalHpV2Literal": 52.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 52,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 52,
+     "adjustedFinalHpV2": 18.2,
+     "adjustedFinalHpV2Literal": 52.0,
+     "nodesExpanded": 21371,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -24205,6 +24829,16 @@
      "adjustedFinalHpV2": 41.0,
      "adjustedFinalHpV2Literal": 41.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 41,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 41,
+     "adjustedFinalHpV2": 41.0,
+     "adjustedFinalHpV2Literal": 41.0,
+     "nodesExpanded": 131959,
      "replayVerified": true
     }
    },
@@ -24607,6 +25241,16 @@
      "adjustedFinalHpV2Literal": 29.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 33,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 33,
+     "adjustedFinalHpV2": 33.0,
+     "adjustedFinalHpV2Literal": 33.0,
+     "nodesExpanded": 100170,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -24881,6 +25525,16 @@
      "adjustedFinalHpV2": 57.0,
      "adjustedFinalHpV2Literal": 57.0,
      "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 57,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 57,
+     "adjustedFinalHpV2": 57.0,
+     "adjustedFinalHpV2Literal": 57.0,
+     "nodesExpanded": 2378,
      "replayVerified": true
     }
    },
@@ -25289,6 +25943,16 @@
      "replayVerified": true
     },
     "csharp-teacher": {
+     "won": true,
+     "finalHp": 63,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 63,
+     "adjustedFinalHpV2": 63.0,
+     "adjustedFinalHpV2Literal": 63.0,
+     "nodesExpanded": null,
+     "replayVerified": true
+    },
+    "v2-legacy": {
      "won": true,
      "finalHp": 63,
      "potionsUsed": 0,
@@ -25983,6 +26647,16 @@
      "adjustedFinalHpV2Literal": 56.0,
      "nodesExpanded": null,
      "replayVerified": true
+    },
+    "v2-legacy": {
+     "won": true,
+     "finalHp": 62,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 62,
+     "adjustedFinalHpV2": 62.0,
+     "adjustedFinalHpV2Literal": 62.0,
+     "nodesExpanded": 707943,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true,
@@ -26209,6 +26883,19 @@
     "q008-o034-ironclad-gremlin-merc-normal",
     "q010-o042-ironclad-thieving-hopper-weak"
    ]
+  },
+  "v2-legacy": {
+   "benchFile": "target/v3/legacy/restored-v2-legacy.json",
+   "beamWidth": null,
+   "maxNodes": null,
+   "timeBudgetMs": null,
+   "dop": null,
+   "label": "v2-legacy",
+   "summary": null,
+   "errors": {
+    "q001-q07-necrobinder-aeonglass-boss": "旧路线在当前内核上回放不通过（outcome Error，issues ['第 7 步回放失败: invalid action: card CardHandle(51) is not playable']）",
+    "q013-o060-regent-queen-boss": "旧路线在当前内核上回放不通过（outcome Error，issues ['第 13 步回放失败: invalid action: card CardHandle(69) is not playable']）"
+   }
   }
  },
  "split": {
@@ -27710,13 +28397,93 @@
     "q010-o042-ironclad-thieving-hopper-weak"
    ],
    "mergedOn": "2026-12-01"
+  },
+  {
+   "label": "v2-legacy",
+   "benchFile": "target/v3/legacy/restored-v2-legacy.json",
+   "replaced": [
+    {
+     "name": "q011-o048-defect-lagavulin-matriarch-boss",
+     "metric": "v2",
+     "from": {
+      "won": true,
+      "finalHp": 19,
+      "potionsUsed": 1,
+      "adjustedFinalHp": 10,
+      "adjustedFinalHpV2": -2.35,
+      "adjustedFinalHpV2Literal": 10.0,
+      "sourceLabel": "csharp-teacher"
+     },
+     "to": {
+      "won": true,
+      "finalHp": 24,
+      "potionsUsed": 1,
+      "adjustedFinalHp": 15,
+      "adjustedFinalHpV2": -0.6,
+      "adjustedFinalHpV2Literal": 15.0,
+      "sourceLabel": "v2-legacy"
+     }
+    },
+    {
+     "name": "q012-o053-silent-vantom-boss",
+     "metric": "v2",
+     "from": {
+      "won": true,
+      "finalHp": 17,
+      "potionsUsed": 1,
+      "adjustedFinalHp": 8,
+      "adjustedFinalHpV2": -3.05,
+      "adjustedFinalHpV2Literal": 8.0,
+      "sourceLabel": "prod-r3"
+     },
+     "to": {
+      "won": true,
+      "finalHp": 23,
+      "potionsUsed": 1,
+      "adjustedFinalHp": 14,
+      "adjustedFinalHpV2": -0.95,
+      "adjustedFinalHpV2Literal": 14.0,
+      "sourceLabel": "v2-legacy"
+     }
+    },
+    {
+     "name": "q013-o056-ironclad-aeonglass-boss",
+     "metric": "v2",
+     "from": {
+      "won": true,
+      "finalHp": 67,
+      "potionsUsed": 0,
+      "adjustedFinalHp": 67,
+      "adjustedFinalHpV2": 14.6,
+      "adjustedFinalHpV2Literal": 67.0,
+      "sourceLabel": "csharp-teacher"
+     },
+     "to": {
+      "won": true,
+      "finalHp": 73,
+      "potionsUsed": 0,
+      "adjustedFinalHp": 73,
+      "adjustedFinalHpV2": 15.8,
+      "adjustedFinalHpV2Literal": 73.0,
+      "sourceLabel": "v2-legacy"
+     }
+    }
+   ],
+   "added": [],
+   "skippedUnverified": [],
+   "errors": [
+    "q001-q07-necrobinder-aeonglass-boss",
+    "q013-o060-regent-queen-boss"
+   ],
+   "mergedOn": "2026-12-01"
   }
  ],
  "bestSourceCounts": {
   "prod-r0": 23,
-  "csharp-teacher": 14,
-  "prod-r3": 14,
+  "prod-r3": 13,
+  "csharp-teacher": 12,
   "prod-r5": 4,
+  "v2-legacy": 3,
   "prod300k-r3": 2,
   "prod2m-r0": 2,
   "prod300k-r0": 1,
