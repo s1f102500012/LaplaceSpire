@@ -31,6 +31,7 @@ const STEP_NEOWS_FURY_SELECT: u8 = 8;
 const STEP_THE_HERMIT_SELECT: u8 = 9;
 const STEP_THINKING_AHEAD_SELECT: u8 = 10;
 const STEP_WISH_SELECT: u8 = 11;
+const STEP_ABUNDANCE_SELECT: u8 = 12;
 
 pub const COLORLESS_SPECIAL_IDS: &[CardId] = &[
     CardId::Abundance,
@@ -618,6 +619,8 @@ pub fn on_play(
 
     match card.id {
         CardId::Abundance => {
+            // 原版 Abundance.OnPlay：3 张不同的能力牌全部升级后 FromChooseACardScreen（不可跳过）选 1 张，
+            // 选中的本回合免费、加入手牌；候选与发现 Discovery 一样先不进牌堆，借用同一个候选标记
             let pool = card_factory::character_combat_pool(state);
             let chosen_ids = card_factory::get_distinct_for_combat_filtered(
                 state,
@@ -626,25 +629,29 @@ pub fn on_play(
                 RunRngType::CombatCardGeneration,
                 |cid| generated_card_meta(cid).card_type == CardType::Power,
             );
-            let mut gen_handles = Vec::with_capacity(chosen_ids.len());
-            for (idx, cid) in chosen_ids.into_iter().enumerate() {
-                let h = card_pile::create_card_in_combat(state, content, cid, 1)?;
-                gen_handles.push(h.0 as i32);
-                if idx == 0 {
-                    set_to_free_this_turn(state, h);
-                    generate_existing_card_into_hand(content, state, h)?;
-                } else if let Some(c) = state.card_mut(h) {
-                    c.removed_from_state = true;
-                    state.invalidate_hook_cache();
+            let cands: SmallVec<[CardHandle; 16]> = chosen_ids
+                .into_iter()
+                .map(|cid| create_offer_card_instance(state, cid, 1, CardTempFlags::DISCOVERY_OFFER))
+                .collect();
+            match card_select::select_cards(
+                state,
+                &cands,
+                1,
+                1,
+                ChoiceTiming::Action,
+                "CARD.ABUNDANCE",
+                PileType::None,
+                false,
+                choice_queue,
+            )? {
+                SelectResult::Selected(sel) => {
+                    finish_offer_choice(content, state, &cands, &sel, CardTempFlags::DISCOVERY_OFFER)?;
+                    Ok(CardPlayOutcome::default())
+                }
+                SelectResult::NeedsChoice(req) => {
+                    Ok(CardPlayOutcome::with_choice(req, STEP_ABUNDANCE_SELECT))
                 }
             }
-            if let Some(ext) = state.card_ext_mut(ctx.card) {
-                ext.private_fields.insert(
-                    Cow::Borrowed("Abundance._generatedCandidates"),
-                    FieldValue::CardHandleArray(gen_handles),
-                );
-            }
-            Ok(CardPlayOutcome::default())
         }
         CardId::Alchemize => {
             if let Some(pid) = roll_alchemize_potion(state) {
@@ -2935,6 +2942,11 @@ pub fn on_play_resume(
     let upg = card.upgrade_level > 0;
     match (card.id, resume_step) {
         (CardId::Discovery, STEP_DISCOVERY_SELECT) => {
+            let cands = collect_marked_offer_cards(state, CardTempFlags::DISCOVERY_OFFER);
+            finish_offer_choice(content, state, &cands, selected, CardTempFlags::DISCOVERY_OFFER)?;
+            Ok(CardPlayOutcome::default())
+        }
+        (CardId::Abundance, STEP_ABUNDANCE_SELECT) => {
             let cands = collect_marked_offer_cards(state, CardTempFlags::DISCOVERY_OFFER);
             finish_offer_choice(content, state, &cands, selected, CardTempFlags::DISCOVERY_OFFER)?;
             Ok(CardPlayOutcome::default())

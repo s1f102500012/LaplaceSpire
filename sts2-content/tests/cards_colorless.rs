@@ -951,7 +951,7 @@ fn remaining_colorless_status_curse_and_token_cards_execute_cleanly() {
     ];
     play_hand_card(&mut state2, 0, None, vec![]).unwrap(); // Alchemize
     assert!(state2.player.potion_slots.iter().any(|s| s.is_some()));
-    play_hand_card(&mut state2, 0, None, vec![]).unwrap(); // Abundance -> adds Power to hand
+    play_hand_card(&mut state2, 0, None, vec![vec![0]]).unwrap(); // Abundance -> 选 1 张能力牌加入手牌
     play_hand_card(&mut state2, 0, None, vec![]).unwrap(); // JackOfAllTrades
     play_hand_card(&mut state2, 0, Some(enemies2[0]), vec![]).unwrap(); // Jackpot
     let mag_idx = state2
@@ -1305,4 +1305,54 @@ fn enlightenment_adds_reduce_only_modifier_to_every_hand_card() {
     play_hand_card(&mut state, 0, Some(enemies[0]), vec![]).unwrap();
     assert_eq!(state.player.energy, e - 1);
     assert_eq!(energy_cost(&mut state, bludgeon), 3);
+}
+
+#[test]
+fn abundance_offers_three_upgraded_powers_and_adds_the_chosen_one() {
+    let (mut state, _) = build_battle(
+        CharacterId::Defect,
+        &[CardId::Abundance, CardId::Zap],
+        &[CardId::StrikeDefect],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 120)],
+    );
+    Arc::make_mut(&mut state.static_ctx).card_generation_pools = vec![
+        CardId::Zap,
+        CardId::Defragment,
+        CardId::Capacitor,
+        CardId::Loop,
+        CardId::HelloWorld,
+    ];
+    let outcome = play_hand_card(&mut state, 0, None, vec![]).unwrap();
+    let StepOutcome::NeedsChoice(req) = outcome else { panic!("丰饶应停在选牌上: {outcome:?}") };
+    assert_eq!((req.min_count, req.max_count, req.can_skip, req.candidates.len()), (1, 1, false, 3));
+    for &h in &req.candidates {
+        let c = state.card(h).unwrap();
+        assert_eq!(c.upgrade_level, 1, "{:?}", c.id);
+        assert_eq!(Sts2Content.card_meta(c.id).unwrap().card_type, CardType::Power);
+    }
+    let picked = req.candidates[2];
+    CombatEngine::resume_choice(&mut state, &Sts2Content, &[2]).unwrap();
+    assert_eq!(*state.player.hand.last().unwrap(), picked);
+    assert_eq!(state.card(picked).unwrap().upgrade_level, 1);
+    assert_eq!(state.card(picked).unwrap().temp_cost_override_this_turn_or_until_played.get(), Some(0));
+    for &h in &req.candidates {
+        if h != picked {
+            assert!(state.card(h).unwrap().removed_from_state);
+        }
+    }
+
+    // 边界：只有 1 张能力牌可选时直接给这一张（不可跳过）
+    let (mut state, _) = build_battle(
+        CharacterId::Defect,
+        &[CardId::Abundance],
+        &[],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 120)],
+    );
+    Arc::make_mut(&mut state.static_ctx).card_generation_pools = vec![CardId::Zap, CardId::Loop];
+    let outcome = play_hand_card(&mut state, 0, None, vec![]).unwrap();
+    assert!(!matches!(outcome, StepOutcome::NeedsChoice(_)));
+    let h = *state.player.hand.last().unwrap();
+    assert_eq!((state.card(h).unwrap().id, state.card(h).unwrap().upgrade_level), (CardId::Loop, 1));
 }
