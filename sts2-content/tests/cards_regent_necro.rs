@@ -1557,3 +1557,67 @@ fn damage_results_and_post_hooks_follow_all_results_order() {
     assert_eq!(res.len(), 1);
     assert_eq!(res[0].receiver, enemies[0]);
 }
+
+// 原版 CreatureCmd.GetDamageResults：目标是宠物（Osty）、承伤者就是目标时，格挡用主人的，
+// 另建 blockRedirect（承伤者与 OriginalTarget 都是主人，BlockedDamage、WasBlockBroken 与原条目相同，
+// IntendedHpLoss 取原条目的溢出伤害），写进伤害记录并参与结算后钩子。
+#[test]
+fn damage_to_osty_adds_block_redirect_for_owner() {
+    let content = Sts2Content;
+    let (mut s, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    osty::summon(&mut s, &content, Dec::from_i32(10)).unwrap();
+    let pc = s.player.creature_handle;
+    let osty_h = s.osty_handle().unwrap();
+    s.creature_mut(pc).unwrap().block = 10;
+    s.player.block = 10;
+    s.invalidate_hook_cache();
+    let before = s.damage_history.len();
+    let res = sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[osty_h],
+        Dec::from_i32(6),
+        sts2_types::ValueProp::MOVE,
+        Some(enemies[0]),
+        None,
+        None,
+    )
+    .unwrap();
+    let recv: Vec<_> = res.iter().map(|r| r.receiver).collect();
+    assert_eq!(recv, vec![osty_h, pc]);
+    assert_eq!(res[0].blocked_damage, 6);
+    assert_eq!(res[1].blocked_damage, 6);
+    assert_eq!(res[1].unblocked_damage, 0);
+    assert_eq!(res[1].original_target, pc);
+    assert_eq!(res[1].was_block_broken, res[0].was_block_broken);
+    assert_eq!(s.creature(pc).unwrap().block, 4);
+    let hist: Vec<_> = s.damage_history[before..]
+        .iter()
+        .map(|e| (e.receiver_creature_handle, e.original_target_creature_handle))
+        .collect();
+    assert_eq!(hist, vec![(osty_h, osty_h), (pc, pc)]);
+
+    // 边界：目标不是宠物时没有 blockRedirect
+    let before = s.damage_history.len();
+    let res = sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[enemies[0]],
+        Dec::from_i32(2),
+        sts2_types::ValueProp::MOVE,
+        Some(pc),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(s.damage_history.len(), before + 1);
+}
