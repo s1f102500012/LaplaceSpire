@@ -29,14 +29,6 @@
   - 修复建议（只建议）：让缓存结果中性——键用精确状态哈希并只存与路径无关的量（步数修正等在取出后按本节点重算），或者在每个波次开头冻结一份只读快照、波次内不写、波次末按任务序号确定地合并写入（与 `FrozenIncumbentBound` 的做法相同），并行时不用 L1 或让 L1 只读快照。改完加一条「生产配置并行度 1 与 4 逐字相同」的回归（这两根）。
   - 规避：要逐字可复现（`sts2 compare --exact` 验收、建参照表、对拍回归）一律 `--dop 1`，同时跑多根用 `--jobs`；开了 `useBeamWidthPortfolio` 的配置（生产配置、自适应分级）实测受影响，其它配置在样本里没出现但机制相同，同样不保证。`sts2 compare --exact` 在任一边并行度大于 1 时提示。影响判断不变：差异只在节点数，125 根里没有出现动作或成绩变化（关掉全部加速开关的对照里也只是节点数）。
 
-### 痛打 BeatDown 停在选择上后续打的牌的目标次序（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` `CardId::BeatDown` 臂
-- **Rust 值**：某张被打出的牌停在选择上后，其余已选定的牌交给 AutoPlayResume 续打，AnyEnemy 目标在打出时随机取（CardCmd.AutoPlay 的做法），且在不可打出 / ShouldPlay 检查之后才取
-- **原版值**：`BeatDown.OnPlay` 每张都先用 CombatTargets 随机取目标再 `CardCmd.AutoPlay`，即使这张随后被 ShouldPlay 拦下也已消耗一次随机数
-- **影响判断**：大概率无影响，只在「停在选择上之后、剩余某张被拦下」时随机数消耗次序不同；没有停在选择上时逐张逻辑与原版相同
-- **来源**：第三轮修复循环自动出牌，2026-11-30；见 ddb5a64
-
 ### 「达到可接受掉血就停」不检查战斗中回血 has_reached_acceptable_battle_hp_loss（搜索）
 
 - **Rust 位置**：`sts2-search/src/coordinator.rs:8131-8166`（波内判定）、8188-8208（自适应各级提前退出）；对比 8210-8221 `can_finish_target_portfolio` 多了 `cert.healing_certified && out.recovered_hp == 0`
@@ -69,14 +61,6 @@
 - **影响判断**：不确定。第四轮实测的 StretchPower（合唱 + 哇奇，`cov-sweep-7002-a f58 s6`）已改为按牌句柄匹配（d9bb1bd）；其余按序号匹配的读取方（SongPath / Tune / ViolentChord 的「本回合首张」、Unmovable）在这个窗口里可能匹配错（读码推断，未构造实例）。根治要给 `CardPlayResume` 加出牌序号字段，搜索的打包器（`sts2-search/src/packer.rs`）逐字段编码这个帧，不在第四轮范围
 - **来源**：第四轮定位对拍未归因项，2026-11-30；见 `docs/FORK-FIXES-ROUND4-2026-11-30.md`
 
-### 钩子在改动能力列表的命令之后继续用旧的 power_idx（能力，同类风险）
-
-- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs`、`batch_n_z.rs` 各能力臂里，先 `power::apply` / `remove_*`（可能让同一生物的别的能力归零移除、下标前移）再用 `power_idx` 读写自己字段的写法
-- **Rust 值**：下标指到别的能力上，字段写错地方
-- **原版值**：能力对象引用不受影响
-- **影响判断**：不确定。第四轮实测并修了 MonologuePower（ba212f6，力量 -1 → 0 被移除后 `_strengthApplied` 写错）；其余能力没有逐个核对（读码推断）
-- **来源**：第四轮定位对拍未归因项 `cov-sweep-7002-b f107`，2026-11-30
-
 ### AfterCardPlayed 钩子里的选择在同一时机的其余监听者之后才问 engine.rs RESUME_AFTER_PLAYED_HOOKS（机制，近似）
 
 - **Rust 位置**：`sts2-kernel/src/engine.rs` `pause_after_played_hooks`（ef2d548）；`hooks::after_card_played` 的 `dispatch_void_combat_slot` 不在监听者之间检查待选项
@@ -85,22 +69,21 @@
 - **影响判断**：大概率无影响，只在同一次出牌有多个 AfterCardPlayed 监听者、且它们之间有先后依赖时不同。别的「不支持暂停」的钩子时机（回合结束、伤害后等）里留下的待选项是否同样被丢掉，没有逐个核对（读码推断）
 - **来源**：第四轮修 IronClub（对拍 `cov-sweep-7002-b f152 s10`），2026-11-30
 
-### 内核在出牌中途就把 is_in_progress 置假（机制，待核实）
+### 内核在出牌中途就把 is_in_progress 置假（机制）
 
-- **Rust 位置**：`sts2-kernel/src/engine.rs` `check_win_condition`（出牌中途也会调用）
-- **Rust 值**：最后一个敌人死后、同一张牌的效果还没做完时，`is_in_progress` 可能已为假，之后生成牌按「战斗不在进行中」处理（5b80488 起什么也不做）
-- **原版值**：`CombatManager.IsInProgress` 何时变假没有核对；如果原版在牌效果结束前一直是「进行中但正在结束」，那生成牌应记一笔生成、发钩子、不放进牌堆
-- **影响判断**：大概率无影响，差在 `cardsGeneratedThisCombat` 计数与生成钩子（战斗已在结束）
-- **来源**：第四轮修转译审计第 3 条（Stoke），2026-11-30
+- **Rust 位置**：`sts2-kernel/src/engine.rs` `check_win_condition`；出牌收尾里 `card_or_potion_effect_depth > 0` 或处在回合开始 / 结束的自动出牌阶段时也调用它（约 1323–1331 行），所以嵌套自动打出的牌一收尾就可能把 `is_in_progress` 置假
+- **Rust 值**：最后一个敌人死后、外层牌（或回合开始的自动出牌阶段）的效果还没做完时，`is_in_progress` 已为假，之后生成牌按「战斗不在进行中」处理（5b80488 起什么也不做），依赖 `is_in_progress` 的遗物（如 MusicBox）也不再触发
+- **原版值**（第五轮读码核实）：`IsInProgress` 只在 `CheckWinCondition` 里变假，而它只在「安全点」调用：每个 GameAction（整次出牌、用药）执行完之后、每个敌人行动之后、回合开始的自动出牌阶段整体做完之后等；`CardCmd.AutoPlay` 嵌套打出的牌收尾时不调用。所以外层效果做完之前一直是「进行中但正在结束」（`IsEnding` 为真），生成牌照样记一笔生成、发生成钩子，只是不放进牌堆
+- **影响判断**：大概率无影响，差在 `cardsGeneratedThisCombat` 计数、生成钩子与少数看「进行中」的遗物（战斗已在结束）。改法是去掉嵌套收尾处的胜负判定、只在动作边界判定，但牵涉出牌、用药、敌方回合等多条续行路径的提前返回，第五轮没有改
+- **来源**：第四轮修转译审计第 3 条（Stoke），2026-11-30；第五轮核实原版时机，2026-12-01
 
-### 洗牌时多张「完美契合」PerfectFit 置顶的先后次序 card_pile 洗牌（附魔）
+### Decimillipede 段死亡时切到 DEAD_MOVE 不检查当前招式能否切换（怪物）
 
-- **Rust 位置**：`sts2-kernel/src/commands/card_pile.rs` 洗牌（约 548–562 行）：按**洗好之后**的 `combined` 次序逐张调 `enchantment_modify_shuffle_order`
-- **Rust 值**：有两张以上带 PerfectFit 的牌时，洗好后次序靠后的那张最后被插到顶上
-- **原版值**：`Hook.ModifyShuffleOrder` 按 `CombatState.IterateHookListeners` 遍历，牌按各牌堆**当前**次序（洗牌时牌还在原牌堆里，弃牌堆按弃牌次序）列出；`PerfectFit.ModifyShuffleOrder` 每次把自己的牌移到列表首位，所以原牌堆里靠后的那张最终在顶上（读码）
-- **影响判断**：会改变战斗结果（抽到哪一张不同；两张若关键词、附魔外的状态不同，打出效果也不同）。只在同时有两张以上 PerfectFit 牌参与洗牌时出现
-- **来源**：选牌按身份映射后的重跑（`docs/LOCKSTEP-PICK-MAPPING-2026-12-01.md`），`pm-hr-4026-b f147 s11`：弃牌堆里两张 PerfectFit 的 SolarStrike（一张是复制出的、带外加 Ethereal），回合结束洗牌，真游戏抽到带 Ethereal 的那张，Rust 抽到另一张（实测，复现包 `target/lockstep/pm-hr-4026-b/repro/other/player.hand___.localKeywords/f147-s011`）。此前这类互换只表现为未分层的 `localKeywords` 差异，连走不重新对齐；新的出牌身份检查在第 13 步把它报成映射发散
-
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` `PowerId::ReattachPower` 的 AfterDeath 臂（`set_monster_move_immediate` 不看当前下一招的可切换标志）
+- **Rust 值**：段死亡时无条件把下一招改成 DEAD_MOVE
+- **原版值**：`MonsterModel.SetMoveImmediate` 只在当前下一招 `CanTransitionAway` 为真（或强制）时才换；段被眩晕（眩晕招式要求先执行一次）后再被打死时保留眩晕招式（读码）
+- **影响判断**：大概率无影响：只在同一回合先眩晕、再打死某一段时出现，之后原版那一段的行动顺序（眩晕 → 跟进招式）与 Rust（DEAD → REATTACH）不同；没有构造实例
+- **来源**：第五轮分诊 `nextMoveCanTransitionAway` 未分层差异时读码，2026-12-01
 ---
 
 ### 永噬者的流沙估值与上游 C# 不同 sandpit_bonus（搜索）
@@ -150,7 +133,7 @@
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），最后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），最后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条）。
 
 ### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
 
@@ -503,3 +486,93 @@
 - **影响判断**：会改变战斗结果（牌的去向不同）
 - **来源**：锁步对拍覆盖扩大 `cov-hr-4026-b f100 s0`、`f190 s2`（未归因第 4 项）；第四轮定位（实测），不是对拍器映射问题
 - **修复**：53ebbcd，内核新增 `card::discard_and_draw`，GamblersBrew 与 GamblingChip 改用它；两个复现包重放与真游戏 0 处差异
+
+### 洗牌时多张「完美契合」PerfectFit 置顶的先后次序 card_pile 洗牌（附魔）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card_pile.rs` 洗牌（约 548–562 行）：按**洗好之后**的 `combined` 次序逐张调 `enchantment_modify_shuffle_order`
+- **Rust 值**：有两张以上带 PerfectFit 的牌时，洗好后次序靠后的那张最后被插到顶上
+- **原版值**：`Hook.ModifyShuffleOrder` 按 `CombatState.IterateHookListeners` 遍历，牌按各牌堆**当前**次序（洗牌时牌还在原牌堆里，弃牌堆按弃牌次序）列出；`PerfectFit.ModifyShuffleOrder` 每次把自己的牌移到列表首位，所以原牌堆里靠后的那张最终在顶上（读码）
+- **影响判断**：会改变战斗结果（抽到哪一张不同；两张若关键词、附魔外的状态不同，打出效果也不同）。只在同时有两张以上 PerfectFit 牌参与洗牌时出现
+- **来源**：选牌按身份映射后的重跑（`docs/LOCKSTEP-PICK-MAPPING-2026-12-01.md`），`pm-hr-4026-b f147 s11`：弃牌堆里两张 PerfectFit 的 SolarStrike（一张是复制出的、带外加 Ethereal），回合结束洗牌，真游戏抽到带 Ethereal 的那张，Rust 抽到另一张（实测，复现包 `target/lockstep/pm-hr-4026-b/repro/other/player.hand___.localKeywords/f147-s011`）。此前这类互换只表现为未分层的 `localKeywords` 差异，连走不重新对齐；新的出牌身份检查在第 13 步把它报成映射发散
+- **修复**：ea2c07f，洗牌时按「抽牌堆当前次序 → 弃牌堆当前次序」逐张问 PerfectFit；复现包 `pm-hr-4026-b f147-s011` 重放后 `localKeywords` 差异消失（实测）
+
+### 痛打 BeatDown 停在选择上后续打的牌的目标次序（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` `CardId::BeatDown` 臂
+- **Rust 值**：某张被打出的牌停在选择上后，其余已选定的牌交给 AutoPlayResume 续打，AnyEnemy 目标在打出时随机取（CardCmd.AutoPlay 的做法），且在不可打出 / ShouldPlay 检查之后才取
+- **原版值**：`BeatDown.OnPlay` 每张都先用 CombatTargets 随机取目标再 `CardCmd.AutoPlay`，即使这张随后被 ShouldPlay 拦下也已消耗一次随机数
+- **影响判断**：大概率无影响，只在「停在选择上之后、剩余某张被拦下」时随机数消耗次序不同；没有停在选择上时逐张逻辑与原版相同
+- **来源**：第三轮修复循环自动出牌，2026-11-30；见 ddb5a64
+- **修复**：e93f447，照灾厄的做法改用续行步：剩余已选定的牌暂存在痛打自己的私有字段，选完回到痛打逐张继续，每张先取目标再检查能否打出（构造实例：被 ShouldPlay 拦下的牌也消耗一次 CombatTargets）；续行帧结构未改
+
+### 钩子在改动能力列表的命令之后继续用旧的 power_idx（能力，同类风险）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs`、`batch_n_z.rs` 各能力臂里，先 `power::apply` / `remove_*`（可能让同一生物的别的能力归零移除、下标前移）再用 `power_idx` 读写自己字段的写法
+- **Rust 值**：下标指到别的能力上，字段写错地方
+- **原版值**：能力对象引用不受影响
+- **影响判断**：不确定。第四轮实测并修了 MonologuePower（ba212f6，力量 -1 → 0 被移除后 `_strengthApplied` 写错）；其余能力没有逐个核对（读码推断）
+- **来源**：第四轮定位对拍未归因项 `cov-sweep-7002-b f107`，2026-11-30
+- **修复**：第五轮核实不需要再改。对 `powers/batch_a_m.rs`、`batch_n_z.rs`、`powers/mod.rs` 里所有在可能改动能力列表的命令之后出现 `power_idx` 的地方逐个对照（脚本列出 70 处，多数是同一能力的其他钩子臂、辅助函数定义或分发管线）：真正「先改列表、再用旧下标写回」的只有已修的 Monologue；AutomationPower 在 `gain_energy` 之后写字段，`gain_energy` 只调查询钩子、不增删能力；`batch_n_z.rs` 一律按句柄定位；分发入口每个监听者都按句柄重新解析下标；`power::modify_amount` 内部也按句柄重新定位（读码）
+
+### 降级时丢掉战斗中外加的关键词 card::downgrade（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card.rs` `downgrade_unchecked_not_ending`（DampenPower 去掉全部升级时调用）
+- **Rust 值**：本地关键词直接回到规范关键词，战斗中外加的虚无 / 固有 / 保留丢失
+- **原版值**：`CardModel.DowngradeInternal` 把本地关键词重建为「规范关键词 ∪ 外加 − 外减」
+- **影响判断**：会改变战斗结果（虚无、保留、固有决定牌的去留）。对拍 `pm-hr-4026-a f51`（MusicBox 复制品被降级后在消耗堆里丢了虚无）、`f81`（Venerate 丢了外加的固有 + 保留）表现为未分层 `localKeywords` 差异，原记为「带 Hexed 的牌离开手牌后丢了外加关键词」，实际与 Hexed 无关（实测：两局都有 MagiKnight 的 DampenPower）
+- **来源**：第五轮定位选牌映射文档 3.2 的未归因项，2026-12-01
+- **修复**：1a78f3d，照原版重建；另加 `card::apply_keyword`
+
+### 用 CardCmd.ApplyKeyword 加的关键词不记进「外加」（卡牌 / 能力 / 遗物）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs`（CallOfTheVoidPower、MasterPlannerPower）、`sts2-content/src/relics/batch_a_m.rs`（ChoicesParadox、MusicBox）
+- **Rust 值**：只写本地关键词
+- **原版值**：`CardCmd.ApplyKeyword` → `CardModel.AddKeyword`：同时加入本地与「外加」、从「外减」去掉
+- **影响判断**：会改变战斗结果（与上一条合起来：之后被降级时丢失）；单独看只差在记账层 `keywordsAddedFromOutside`
+- **来源**：同上
+- **修复**：f542cae，4 处改用 `card::apply_keyword`
+
+### KnowledgeDemon 的诅咒能力没有施加者（怪物）
+
+- **Rust 位置**：`sts2-content/src/monsters/act2.rs` KnowledgeDemon 选牌续行里的 `power::apply(.., applier = None, ..)`
+- **Rust 值**：DisintegrationPower / MindRotPower / SlothPower / WasteAwayPower 的施加者为空
+- **原版值**：四张诅咒牌的 `OnChosen` 以牌的主人（玩家）为施加者
+- **影响判断**：大概率无影响（没找到读这四个能力施加者的结算），但按施加者分发的钩子拿到的参数不同；对拍未分层差异「玩家能力的 applierCreatureHandle」（千场 391 步）全部来自这里
+- **来源**：第五轮未分层私有字段分诊，2026-12-01
+- **修复**：c4f88de
+
+### Fetch 记录的出牌阵营编码与抓取器不同（卡牌，导入口径）
+
+- **Rust 位置**：`sts2-content/src/cards/necrobinder.rs` `fetch_has_been_played_this_turn` / `fetch_record_play_finished`
+- **Rust 值**：阵营按 Player=0、Enemy=1 记
+- **原版值**：抓取器按原版 `CombatSide` 枚举（None=0、Player=1、Enemy=2）导出 `Fetch._finishedSide`
+- **影响判断**：会改变战斗结果，但只在回合中途导入、且本回合已打出过 Fetch 时：Rust 判成没打过，再打 Fetch 多抽一张（构造实例，实测）
+- **来源**：第五轮未分层私有字段分诊（`Fetch._finished*`），2026-12-01
+- **修复**：e9828c6，改用原版枚举值；语料里现有的 Fetch 字段都是「未打出」哨兵，不受影响
+
+### ChainsOfBindingPower 本回合已束缚张数在导入时丢失（能力，导入口径）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` `chains_of_binding_can_afflict_on_draw`（按 `BoundAfflicted` 事件计数）；`sts2-kernel/src/snapshot.rs` 导入
+- **Rust 值**：抓取器导出私有字段 `_cardsAfflictedThisTurn`、不导出事件，导入后计数为 0
+- **原版值**：每回合只给抽到的牌束缚 Amount 张，按战斗历史计数
+- **影响判断**：会改变战斗结果，但只在回合中途导入、且本回合已束缚过时：之后抽到的牌被多束缚（构造实例，实测）。连走对拍里的差异只是表示不同
+- **来源**：第五轮未分层私有字段分诊，2026-12-01
+- **修复**：a996628，导入时按字段补齐本回合缺的事件
+
+### ArtOfWar 重置能量时不清标志（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs` `RelicId::ArtOfWar`
+- **Rust 值**：只在本方回合结束时更新；重置能量时不清「本回合打过攻击」
+- **原版值**：第 2 回合起重置能量时判定完就把「上回合 / 本回合打过攻击」都清掉；「上回合打过攻击」为真时打出的攻击不记
+- **影响判断**：会改变战斗结果，但只在敌方回合（本方回合结束到下次重置能量之间）打出攻击时：Rust 把它算进下一回合，再下一回合少 1 能量（构造实例，实测）；其余时候只是回合中字段值不同（对拍 413 步）
+- **来源**：第五轮未分层私有字段分诊，2026-12-01
+- **修复**：3cc6eb8
+
+### Decimillipede 段死亡后 DEAD_MOVE 记为不可切换（怪物）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` `PowerId::ReattachPower` 的 AfterDeath
+- **Rust 值**：`next_move_can_transition_away = false`（招式滚动处另做了补偿）
+- **原版值**：DEAD_MOVE 是普通招式，可切换
+- **影响判断**：大概率无影响（其余读取方都要求生命 > 0）
+- **来源**：第五轮未分层私有字段分诊（`nextMoveCanTransitionAway`），2026-12-01
+- **修复**：b2aa615

@@ -105,7 +105,7 @@ pub fn downgrade_unchecked_not_ending(
         c.upgrade_level = 0;
         c.base_energy_cost = c.canonical_base_energy_cost;
         // 原版 CardModel.DowngradeInternal：本地关键词重建为「规范关键词 ∪ 外加 − 外减」，
-        // 战斗中外加的关键词（如八音盒复制品的虚无）不会因降级丢失。
+        // 战斗中外加的关键词（如 MusicBox 复制品的虚无）不会因降级丢失。
         c.local_keywords = (meta.base_keywords | c.keywords_added_from_outside)
             & !c.keywords_removed_from_outside;
     }
