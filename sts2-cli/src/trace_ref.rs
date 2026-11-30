@@ -53,7 +53,8 @@ struct PassSummary {
     /// 第一处丢失若是束截断：参照局面与入围线 / 第一名的分项比较。
     #[serde(skip_serializing_if = "Option::is_none")]
     explain: Option<String>,
-    #[serde(skip)]
+    /// 第一处丢失若是束截断：那条截断事件（关口、名次、束宽……），供脚本统计。
+    #[serde(skip_serializing_if = "Option::is_none")]
     cut_event: Option<RefEvent>,
 }
 
