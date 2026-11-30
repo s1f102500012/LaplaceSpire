@@ -1456,7 +1456,7 @@ pub fn on_play(
             Ok(CardPlayOutcome::default())
         }
         CardId::SeekingEdge => {
-            apply_self_power(content, state, ctx, PowerId::SeekingEdgePower, if upg { 5 } else { 1 })?;
+            apply_self_power(content, state, ctx, PowerId::SeekingEdgePower, 1)?;
             forge::forge(state, content, Dec::from_i32(if upg { 11 } else { 7 }))?;
             Ok(CardPlayOutcome::default())
         }

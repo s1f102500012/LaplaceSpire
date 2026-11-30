@@ -478,7 +478,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(13),
                 ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -490,7 +490,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(6),
                 ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -502,7 +502,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(2),
                 ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -521,7 +521,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(3),
                 ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -534,7 +534,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(cards_in_hand),
                 ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -550,7 +550,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(5),
                 ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -564,7 +564,7 @@ pub fn on_turn_end_in_hand(
                 &[owner],
                 Dec::from_i32(dmg),
                 ValueProp::UNPOWERED | ValueProp::MOVE,
-                None,
+                Some(owner),
                 Some(card),
                 None,
             )?;
@@ -1028,15 +1028,21 @@ pub fn on_play(
             }
         }
         CardId::Enlightenment => {
+            // 原版对全部手牌加 reduceOnly 的绝对修正，不看当前费用：之后费用被抬高时仍封顶 1，
+            // 低于 1 的不受影响。reduceOnly 不是无条件覆盖，所以不写覆盖值字段。
+            let kind = if upg {
+                LocalEnergyModifierKind::SetThisCombat
+            } else {
+                LocalEnergyModifierKind::SetThisTurnOrUntilPlayed
+            };
             let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
             for h in hand {
-                let cost = ordering::resolve_energy_cost(state, content, h)?;
-                if cost > 1 {
-                    if upg {
-                        set_temporary_cost_override_this_combat(state, h, 1);
-                    } else {
-                        set_temporary_cost_override_this_turn_or_until_played(state, h, 1);
-                    }
+                if let Some(ext) = state.card_ext_mut(h) {
+                    ext.push_local_energy_modifier(LocalEnergyModifier {
+                        kind,
+                        amount: 1,
+                        is_reduce_only: true,
+                    });
                 }
             }
             Ok(CardPlayOutcome::default())
@@ -3562,40 +3568,6 @@ fn make_free_this_combat(state: &mut BattleState, handle: CardHandle) {
         ext.push_local_energy_modifier(LocalEnergyModifier {
             kind: LocalEnergyModifierKind::FreeThisCombat,
             amount: 0,
-            is_reduce_only: false,
-        });
-    }
-}
-
-fn set_temporary_cost_override_this_turn_or_until_played(
-    state: &mut BattleState,
-    handle: CardHandle,
-    cost: i32,
-) {
-    if let Some(c) = state.card_mut(handle) {
-        c.temp_cost_override_this_turn_or_until_played = OptI16::some_clamped(cost);
-    }
-    if let Some(ext) = state.card_ext_mut(handle) {
-        ext.push_local_energy_modifier(LocalEnergyModifier {
-            kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-            amount: cost,
-            is_reduce_only: false,
-        });
-    }
-}
-
-fn set_temporary_cost_override_this_combat(
-    state: &mut BattleState,
-    handle: CardHandle,
-    cost: i32,
-) {
-    if let Some(c) = state.card_mut(handle) {
-        c.temp_cost_override_this_combat = OptI16::some_clamped(cost);
-    }
-    if let Some(ext) = state.card_ext_mut(handle) {
-        ext.push_local_energy_modifier(LocalEnergyModifier {
-            kind: LocalEnergyModifierKind::SetThisCombat,
-            amount: cost,
             is_reduce_only: false,
         });
     }

@@ -1475,3 +1475,95 @@ fn history_course_replays_mad_science_attack_on_next_turn() {
     // HistoryCourse autoplays MadScience Attack dupe at Turn 2 AutoPrePlay (12 more dmg)
     assert_eq!(state.creature(enemy).unwrap().current_hp, hp_after_t1 - 12);
 }
+
+// 原版 Hook.ModifyStarCost：originalCost < 0（没有星费）时直接返回，不交给监听者。
+#[test]
+fn star_cost_hook_skips_cards_without_star_cost() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad, CardId::DefendIronclad];
+    let (mut state, _pc, _enemy) =
+        build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::BrilliantScarf], 100);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let r = state
+        .player
+        .relics
+        .iter_mut()
+        .find(|r| r.id == RelicId::BrilliantScarf)
+        .unwrap();
+    r.private_fields
+        .insert(std::borrow::Cow::Borrowed("BrilliantScarf._cardsPlayed"), FieldValue::Int(5));
+    let strike = find_hand_card(&state, CardId::StrikeIronclad);
+    // 辉煌围巾第 6 张：能量费照常改成 0，星费 -1 保持 -1
+    assert_eq!(
+        sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, strike).unwrap(),
+        0
+    );
+    assert_eq!(
+        sts2_kernel::ordering::resolve_star_cost(&mut state, &content, strike).unwrap(),
+        -1
+    );
+    // 边界：有星费的牌仍被改成 0
+    let star_id = *sts2_types::CARD_POOL_REGENT
+        .iter()
+        .find(|&&id| sts2_types::generated_card_meta(id).canonical_star_cost > 0)
+        .unwrap();
+    let h = sts2_kernel::commands::card_pile::create_card_in_combat(&mut state, &content, star_id, 0)
+        .unwrap();
+    sts2_kernel::commands::card_pile::add_sync(
+        &mut state,
+        h,
+        PileType::Hand,
+        sts2_types::CardPilePosition::Bottom,
+    );
+    assert_eq!(
+        sts2_kernel::ordering::resolve_star_cost(&mut state, &content, h).unwrap(),
+        0
+    );
+}
+
+// 原版 GhostSeed.AfterCardEnteredCombat：战斗中途进入战斗、本地关键词里没有虚无的基础打击/防御获得虚无
+// （CardCmd.ApplyKeyword → AddKeyword：加入本地与外加集合，并从外部移除集合里去掉）。
+#[test]
+fn ghost_seed_makes_basic_strike_defend_entering_mid_combat_ethereal() {
+    use sts2_kernel::commands::card_pile;
+    use sts2_types::CardPilePosition;
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad, CardId::DefendIronclad, CardId::Bash];
+    let (mut state, pc, _enemy) =
+        build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::GhostSeed], 100);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+
+    let strike = card_pile::add_generated_card_to_combat(
+        &mut state, &content, CardId::StrikeIronclad, PileType::Hand, CardPilePosition::Bottom, 0, Some(pc),
+    )
+    .unwrap();
+    let defend = card_pile::add_generated_card_to_combat(
+        &mut state, &content, CardId::DefendIronclad, PileType::Draw, CardPilePosition::Top, 0, Some(pc),
+    )
+    .unwrap();
+    assert!(state.card(strike).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
+    assert!(state.card(defend).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
+    assert!(state
+        .card(strike)
+        .unwrap()
+        .keywords_added_from_outside
+        .contains(CardKeywords::ETHEREAL));
+
+    // 先被外部去掉虚无的打击再次进入战斗：重新获得
+    let h = card_pile::create_card_in_combat(&mut state, &content, CardId::StrikeIronclad, 0).unwrap();
+    state
+        .card_mut(h)
+        .unwrap()
+        .keywords_removed_from_outside
+        .insert(CardKeywords::ETHEREAL);
+    card_pile::enter_combat(&mut state, &content, h, PileType::Hand, CardPilePosition::Bottom, true)
+        .unwrap();
+    assert!(state.card(h).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
+
+    // 边界：基础但不是打击/防御的 Bash 不受影响
+    let bash = card_pile::add_generated_card_to_combat(
+        &mut state, &content, CardId::Bash, PileType::Hand, CardPilePosition::Bottom, 0, Some(pc),
+    )
+    .unwrap();
+    assert!(!state.card(bash).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
+}

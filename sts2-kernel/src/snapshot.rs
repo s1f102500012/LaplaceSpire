@@ -611,6 +611,12 @@ fn local_energy_mod_kind_to_str(kind: LocalEnergyModifierKind) -> &'static str {
     }
 }
 
+/// 抓取器把 C# 的 null 牌引用写成没有 intValue 的 `CardHandle`。内核里「空引用」的表示是字段缺失
+/// （与 `remove_field` 一致），所以导入时跳过；若导成柄 0，不判 `> 0` 的读取方会把它当成一张牌。
+fn is_null_card_handle(dto: &FieldValueDto) -> bool {
+    dto.kind == "CardHandle" && dto.int_value.is_none()
+}
+
 fn parse_field_value(dto: &FieldValueDto) -> Result<FieldValue, KernelError> {
     match dto.kind.as_str() {
         "Int" => Ok(FieldValue::Int(dto.int_value.unwrap_or(0))),
@@ -974,6 +980,9 @@ pub fn import_live_state(
                 })?;
                 let mut pf = FieldMap::new();
                 for (pk, pv) in &e.private_fields {
+                    if is_null_card_handle(pv) {
+                        continue;
+                    }
                     pf.insert(sym_cow(pk), parse_field_value(pv)?);
                 }
                 Some(EnchantmentInst {
@@ -1012,6 +1021,9 @@ pub fn import_live_state(
         }
         ext.enchantment = enchantment;
         for (pk, pv) in &c.private_fields {
+            if is_null_card_handle(pv) {
+                continue;
+            }
             ext.private_fields.insert(sym_cow(pk), parse_field_value(pv)?);
         }
         let ext_index = if ext.local_energy_modifiers.is_empty()
@@ -1085,6 +1097,9 @@ pub fn import_live_state(
         let _ = content.relic_meta(rid)?;
         let mut pf = FieldMap::new();
         for (pk, pv) in &r.private_fields {
+            if is_null_card_handle(pv) {
+                continue;
+            }
             pf.insert(sym_cow(pk), parse_field_value(pv)?);
         }
         relics.push(RelicInst {
@@ -1169,10 +1184,16 @@ pub fn import_live_state(
                 let _ = content.monster_meta(mid)?;
                 let mut setup_fields = FieldMap::new();
                 for (k, v) in &m.setup_fields {
+                    if is_null_card_handle(v) {
+                        continue;
+                    }
                     setup_fields.insert(sym_cow(k), parse_field_value(v)?);
                 }
                 let mut private_fields = FieldMap::new();
                 for (k, v) in &m.private_fields {
+                    if is_null_card_handle(v) {
+                        continue;
+                    }
                     private_fields.insert(sym_cow(k), parse_field_value(v)?);
                 }
                 Some(Box::new(MonsterInst {
@@ -1203,6 +1224,9 @@ pub fn import_live_state(
             let _ = content.power_meta(pid)?;
             let mut pf = FieldMap::new();
             for (k, v) in &p.private_fields {
+                if is_null_card_handle(v) {
+                    continue;
+                }
                 pf.insert(sym_cow(k), parse_field_value(v)?);
             }
             let ext_index = if pid == PowerId::ImpaledPower || !pf.is_empty() {

@@ -1209,3 +1209,100 @@ fn mad_science_decodes_int_type_and_rider_private_fields() {
     assert_eq!(improvement, 1);
     assert!(state.card(ms_pwr).unwrap().removed_from_state || state.card(ms_pwr).unwrap().pile == PileType::None);
 }
+
+// 原版这些牌调 CreatureCmd.Damage(ctx, Owner.Creature, .., this, null)，该重载把来源设为 cardSource.Owner.Creature。
+#[test]
+fn self_damaging_turn_end_cards_record_player_as_dealer() {
+    let content = Sts2Content;
+    let cards = [
+        CardId::BadLuck,
+        CardId::Beckon,
+        CardId::Burn,
+        CardId::Decay,
+        CardId::Infection,
+        CardId::Toxic,
+        CardId::Regret,
+        CardId::Wither,
+    ];
+    let (mut state, _) = build_battle(
+        CharacterId::Ironclad,
+        &cards,
+        &[],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 50)],
+    );
+    let owner = state.player.creature_handle;
+    let regret_h = state.player.hand[6];
+    state.card_ext_mut(regret_h).unwrap().private_fields.insert(
+        "Regret._cardsInHand".to_owned(),
+        FieldValue::Int(3),
+    );
+    for i in 0..cards.len() {
+        let h = state.player.hand[i];
+        let before = state.damage_history.len();
+        on_turn_end_in_hand(&content, &mut state, h).unwrap();
+        assert_eq!(state.damage_history.len(), before + 1, "{:?}", cards[i]);
+        let e = state.damage_history.last().unwrap();
+        assert_eq!(e.receiver_creature_handle, owner);
+        assert_eq!(e.dealer_creature_handle, Some(owner), "{:?}", cards[i]);
+        assert_eq!(e.card_source_handle, Some(h));
+    }
+}
+
+fn energy_cost(state: &mut BattleState, h: CardHandle) -> i32 {
+    sts2_kernel::ordering::resolve_energy_cost(state, &Sts2Content, h).unwrap()
+}
+
+// 原版 Enlightenment.OnPlay：对全部手牌加 reduceOnly 的绝对修正 1（升级版 SetThisCombat，
+// 否则 SetThisTurnOrUntilPlayed），不看当前费用。
+#[test]
+fn enlightenment_adds_reduce_only_modifier_to_every_hand_card() {
+    use sts2_types::LocalEnergyModifierKind as K;
+    // 升级版：当前费用已是 1 的牌也拿到修正；之后基础费用被抬高时仍封顶 1
+    let (mut state, _) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::Enlightenment, CardId::StrikeIronclad, CardId::Bludgeon, CardId::Anger],
+        &[],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 50)],
+    );
+    state.player.energy = 10;
+    let en = state.player.hand[0];
+    card_cmd::upgrade(&mut state, &Sts2Content, en).unwrap();
+    let strike = state.player.hand[1];
+    let bludgeon = state.player.hand[2];
+    let anger = state.player.hand[3];
+    play_hand_card(&mut state, 0, None, vec![]).unwrap();
+    for h in [strike, bludgeon, anger] {
+        let ext = state.card_ext(state.card(h).unwrap().ext_index).unwrap();
+        assert_eq!(ext.local_energy_modifiers.len(), 1);
+        let m = ext.local_energy_modifiers[0];
+        assert_eq!((m.kind, m.amount, m.is_reduce_only), (K::SetThisCombat, 1, true));
+    }
+    assert_eq!(energy_cost(&mut state, strike), 1);
+    assert_eq!(energy_cost(&mut state, bludgeon), 1);
+    // reduceOnly：0 费的牌不被抬到 1
+    assert_eq!(energy_cost(&mut state, anger), 0);
+    state.card_mut(strike).unwrap().base_energy_cost = 3;
+    assert_eq!(energy_cost(&mut state, strike), 1);
+
+    // 未升级：本回合或打出前；打出后清除
+    let (mut state, enemies) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::Enlightenment, CardId::Bludgeon],
+        &[],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 50)],
+    );
+    state.player.energy = 10;
+    let bludgeon = state.player.hand[1];
+    play_hand_card(&mut state, 0, None, vec![]).unwrap();
+    let ext = state.card_ext(state.card(bludgeon).unwrap().ext_index).unwrap();
+    let m = ext.local_energy_modifiers[0];
+    assert_eq!((m.kind, m.amount, m.is_reduce_only), (K::SetThisTurnOrUntilPlayed, 1, true));
+    assert_eq!(energy_cost(&mut state, bludgeon), 1);
+    let e = state.player.energy;
+    play_hand_card(&mut state, 0, Some(enemies[0]), vec![]).unwrap();
+    assert_eq!(state.player.energy, e - 1);
+    assert_eq!(energy_cost(&mut state, bludgeon), 3);
+}

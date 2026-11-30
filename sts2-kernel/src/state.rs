@@ -6631,7 +6631,9 @@ impl BattleState {
             pile,
             PileType::Hand | PileType::Draw | PileType::Discard | PileType::Exhaust | PileType::Play
         ) {
-            Some(self.insert_card_into_pile_vec_only(handle, pile, index))
+            let pos = self.insert_card_into_pile_vec_only(handle, pile, index);
+            crate::commands::arrow::gain_arrow_slot_if_shoot_card_entered(self, handle);
+            Some(pos)
         } else {
             let _ = self.insert_card_into_pile_vec_only(handle, pile, index);
             None

@@ -846,3 +846,68 @@ fn tarot_growth_showoff_bounce_florescence_mourning_and_all_remaining_cards() {
     fool::on_play(&content, &mut state, &enr_ctx, &mut cq, 0).unwrap();
     assert!(power_amount(&state, pc, PowerId::VigorPower) >= 6);
 }
+
+fn as_character(state: &mut BattleState, character: CharacterId) {
+    let mut ctx = (*state.static_ctx).clone();
+    ctx.character_id = character;
+    state.static_ctx = Arc::new(ctx);
+}
+
+// 原版 CardPile.AddInternal：战斗中射击牌进入战斗牌堆、角色基础箭位为 0、当前没有箭位时补一个。
+#[test]
+fn shoot_card_entering_combat_pile_grants_arrow_slot_for_non_fool() {
+    let content = Sts2Content;
+
+    // 非愚者、没有箭位：射击牌进手牌就补一个 Retrieved 箭位，打出后能射箭
+    let (mut state, enemies) = build_fool_battle(&[100], &[], &[], &[]);
+    let enemy = enemies[0];
+    as_character(&mut state, CharacterId::Defect);
+    state.player.arrows.clear();
+    let heavy = add_card_to_hand(&mut state, &content, CardId::HeavyShot, 0);
+    assert_eq!(state.player.arrows.len(), 1);
+    assert_eq!(state.player.arrows[0].status, ArrowStatus::Retrieved);
+    play_hand_card(&mut state, &content, heavy, Some(enemy));
+    assert!(state.creature(enemy).unwrap().current_hp < 100);
+    assert_eq!(power_amount(&state, enemy, PowerId::ImpaledPower), 1);
+    // 已有箭位（即使是 Away）就不再补
+    let heavy2 = add_card_to_hand(&mut state, &content, CardId::HeavyShot, 0);
+    assert_eq!(state.player.arrows.len(), 1);
+    let _ = heavy2;
+
+    // 洗牌（弃牌堆→抽牌堆）也算入堆
+    let (mut state, _) = build_fool_battle(&[100], &[], &[], &[CardId::TrickShot]);
+    as_character(&mut state, CharacterId::Silent);
+    state.player.arrows.clear();
+    card_pile::draw(&mut state, &content, 1, false).unwrap();
+    assert_eq!(state.player.arrows.len(), 1);
+
+    // 抽牌（抽牌堆→手牌）
+    let (mut state, _) = build_fool_battle(&[100], &[], &[CardId::BlossomShot], &[]);
+    as_character(&mut state, CharacterId::Regent);
+    state.player.arrows.clear();
+    card_pile::draw(&mut state, &content, 1, false).unwrap();
+    assert_eq!(state.player.arrows.len(), 1);
+
+    // 非射击牌不补
+    let (mut state, _) = build_fool_battle(&[100], &[], &[CardId::Nock], &[]);
+    as_character(&mut state, CharacterId::Ironclad);
+    state.player.arrows.clear();
+    card_pile::draw(&mut state, &content, 1, false).unwrap();
+    let _ = add_card_to_hand(&mut state, &content, CardId::Nock, 0);
+    assert!(state.player.arrows.is_empty());
+
+    // 愚者基础箭位为 1：即使箭位被清空也不补
+    let (mut state, _) = build_fool_battle(&[100], &[], &[], &[]);
+    state.player.arrows.clear();
+    let _ = add_card_to_hand(&mut state, &content, CardId::HeavyShot, 0);
+    assert!(state.player.arrows.is_empty());
+
+    // 战斗未开始（is_in_progress 为假）时不补
+    let (mut state, _) = build_fool_battle(&[100], &[], &[CardId::HeavyShot], &[]);
+    as_character(&mut state, CharacterId::Defect);
+    state.player.arrows.clear();
+    state.is_in_progress = false;
+    let h = state.player.draw[0];
+    card_pile::add_sync(&mut state, h, PileType::Hand, CardPilePosition::Bottom);
+    assert!(state.player.arrows.is_empty());
+}
