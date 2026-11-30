@@ -1,0 +1,48 @@
+{
+  "seed": "VUY2R1CJS6XR",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "SKULKING_COLONY_ELITE",
+  "actIndex": 0,
+  "totalFloor": 13,
+  "currentHp": 45,
+  "maxHp": 70,
+  "maxEnergy": 3,
+  "gold": 228,
+  "deck": [
+    "Survivor",
+    "Prepared",
+    "Neutralize",
+    "StrikeSilent+",
+    "StrikeSilent",
+    "DefendSilent",
+    "Ricochet+",
+    "DaggerThrow",
+    "DefendSilent",
+    "DefendSilent",
+    "StrikeSilent",
+    "DefendSilent",
+    "DefendSilent",
+    "HandTrick+",
+    "AscendersBane",
+    "StrikeSilent"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "PhialHolster",
+    "LastingCandy",
+    "Candelabra",
+    "BagOfMarbles"
+  ],
+  "potions": [
+    "DexterityPotion"
+  ],
+  "potionSlots": 3,
+  "enemies": [
+    {
+      "id": "SkulkingColony",
+      "hp": 80
+    }
+  ]
+}

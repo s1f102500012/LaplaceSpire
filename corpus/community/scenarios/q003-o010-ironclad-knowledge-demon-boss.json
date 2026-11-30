@@ -1,0 +1,66 @@
+{
+  "seed": "WQVGPWDNEJXR",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "KNOWLEDGE_DEMON_BOSS",
+  "actIndex": 1,
+  "totalFloor": 33,
+  "currentHp": 60,
+  "maxHp": 109,
+  "maxEnergy": 3,
+  "gold": 41,
+  "deck": [
+    "DefendIronclad",
+    "Bully+",
+    "MoltenFist",
+    "Bloodletting",
+    "BurningPact",
+    "StrikeIronclad",
+    "StrikeIronclad",
+    "StrikeIronclad",
+    "ShrugItOff",
+    "Armaments+",
+    "Tremble",
+    "Impervious+",
+    "Alchemize+",
+    "DefendIronclad+",
+    "Headbutt",
+    "MoltenFist",
+    "Cruelty+",
+    "Taunt",
+    "StrikeIronclad",
+    "Bash",
+    "UltimateDefend",
+    "Tremble",
+    "AscendersBane",
+    "Thunderclap",
+    "BloodWall"
+  ],
+  "relics": [
+    "BurningBlood",
+    "StoneHumidifier",
+    "ChosenCheese",
+    "ReptileTrinket",
+    "Chandelier",
+    "RedSkull",
+    "LetterOpener",
+    "VeryHotCocoa",
+    "JossPaper",
+    "Anchor",
+    "WarPaint",
+    "MealTicket",
+    "Lantern"
+  ],
+  "potions": [
+    "BlessingOfTheForge",
+    "BeetleJuice"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "KnowledgeDemon",
+      "hp": 399
+    }
+  ]
+}

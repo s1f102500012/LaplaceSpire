@@ -1,0 +1,69 @@
+{
+  "seed": "MP5MYJNET3WR",
+  "character": "Regent",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "AEONGLASS_BOSS",
+  "actIndex": 2,
+  "totalFloor": 48,
+  "currentHp": 50,
+  "maxHp": 87,
+  "maxEnergy": 3,
+  "gold": 50,
+  "deck": [
+    "DefendRegent",
+    "DefendRegent+",
+    "BigBang+",
+    "GatherLight+",
+    "AscendersBane",
+    "Parry",
+    "Arsenal",
+    "DefendRegent",
+    "Convergence+",
+    "SpectrumShift+",
+    "Guards+",
+    "Orbit+",
+    "FallingStar+",
+    "SpectrumShift+",
+    "CloakOfStars+",
+    "GuidingStar+",
+    "SpectrumShift+",
+    "Furnace+",
+    "SpectrumShift+",
+    "Venerate+",
+    "CollisionCourse+",
+    "Orbit+",
+    "DefendRegent+",
+    "KnockoutBlow+"
+  ],
+  "relics": [
+    "DivineRight",
+    "SilverCrucible",
+    "Vajra",
+    "GalacticDust",
+    "MiniatureTent",
+    "YummyCookie",
+    "RegalPillow",
+    "BloodVial",
+    "IceCream",
+    "RedMask",
+    "Strawberry",
+    "EmptyCage",
+    "FencingManual",
+    "MercuryHourglass",
+    "HornCleat",
+    "Anchor",
+    "BronzeScales"
+  ],
+  "potions": [
+    "StarPotion",
+    "StarPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Aeonglass",
+      "hp": 535
+    }
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "seed": "DCW60N7AV5G4",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "SCROLLS_OF_BITING_NORMAL",
+  "actIndex": 2,
+  "totalFloor": 38,
+  "currentHp": 68,
+  "maxHp": 82,
+  "maxEnergy": 3,
+  "gold": 394,
+  "deck": [
+    "Footwork+",
+    "Backflip",
+    "DefendSilent",
+    "Prepared+",
+    "Backflip",
+    "Survivor",
+    "DefendSilent",
+    "BubbleBubble+",
+    "BladeOfInk+",
+    "TheHunt",
+    "Footwork+",
+    "DefendSilent",
+    "StrikeSilent",
+    "UpMySleeve",
+    "Prepared",
+    "DefendSilent",
+    "Expose",
+    "DefendSilent",
+    "Clumsy",
+    "StrikeSilent",
+    "Backflip",
+    "Neutralize+",
+    "Folly",
+    "AscendersBane",
+    "Accuracy+",
+    "NoxiousFumes+"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "BoomingConch",
+    "Orichalcum",
+    "HappyFlower",
+    "RedMask",
+    "SneckoSkull",
+    "CentennialPuzzle",
+    "Kifuda",
+    "AlchemicalCoffer",
+    "BronzeScales",
+    "ParryingShield",
+    "LuckyFysh",
+    "MealTicket",
+    "PreservedFog",
+    "Mango"
+  ],
+  "potions": [
+    "LiquidMemories",
+    "FlexPotion",
+    "BlockPotion",
+    "EntropicBrew",
+    "GamblersBrew",
+    "SwiftPotion"
+  ],
+  "potionSlots": 6,
+  "enemies": [
+    {
+      "id": "ScrollOfBiting",
+      "hp": 33
+    },
+    {
+      "id": "ScrollOfBiting",
+      "hp": 37
+    },
+    {
+      "id": "ScrollOfBiting",
+      "hp": 34
+    },
+    {
+      "id": "ScrollOfBiting",
+      "hp": 39
+    }
+  ]
+}

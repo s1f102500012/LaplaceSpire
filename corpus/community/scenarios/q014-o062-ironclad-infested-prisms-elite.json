@@ -1,0 +1,63 @@
+{
+  "seed": "1GB71T77MBNW",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "INFESTED_PRISMS_ELITE",
+  "actIndex": 1,
+  "totalFloor": 31,
+  "currentHp": 68,
+  "maxHp": 80,
+  "maxEnergy": 3,
+  "gold": 244,
+  "deck": [
+    "Taunt+",
+    "StrikeIronclad",
+    "Greed",
+    "SecondWind+",
+    "StrikeIronclad",
+    "Squash",
+    "FiendFire",
+    "Vicious+",
+    "StrikeIronclad",
+    "MoltenFist",
+    "Armaments+",
+    "DefendIronclad+",
+    "Greed",
+    "StrikeIronclad",
+    "Stampede+",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "AscendersBane",
+    "StoneArmor+",
+    "PrimalForce+",
+    "Tremble",
+    "Bash",
+    "Inferno",
+    "DefendIronclad",
+    "Colossus"
+  ],
+  "relics": [
+    "BurningBlood",
+    "CursedPearl",
+    "BloodVial",
+    "Pendulum",
+    "PrayerWheel",
+    "RedSkull",
+    "Permafrost",
+    "VeryHotCocoa",
+    "RedMask",
+    "VenerableTeaSet",
+    "TuningFork"
+  ],
+  "potions": [
+    "ColorlessPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "InfestedPrism",
+      "hp": 171
+    }
+  ]
+}

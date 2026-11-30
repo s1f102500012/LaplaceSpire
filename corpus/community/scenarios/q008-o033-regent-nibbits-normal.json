@@ -1,0 +1,55 @@
+{
+  "seed": "52703XMBM3LP",
+  "character": "Regent",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "NIBBITS_NORMAL",
+  "actIndex": 0,
+  "totalFloor": 15,
+  "currentHp": 28,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 127,
+  "deck": [
+    "DefendRegent",
+    "AscendersBane",
+    "DefendRegent",
+    "StrikeRegent",
+    "StrikeRegent",
+    "CrushUnder+",
+    "RoyalGamble",
+    "Venerate",
+    "DefendRegent",
+    "Hegemony",
+    "Glow",
+    "FallingStar",
+    "HeavenlyDrill+",
+    "StrikeRegent",
+    "Convergence",
+    "Guards"
+  ],
+  "relics": [
+    "DivineRight",
+    "PrecariousShears",
+    "BookOfFiveRings",
+    "WhiteStar",
+    "Regalite"
+  ],
+  "potions": [
+    "PowerPotion",
+    "StrengthPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Nibbit",
+      "hp": 47,
+      "slot": "front"
+    },
+    {
+      "id": "Nibbit",
+      "hp": 48,
+      "slot": "back"
+    }
+  ]
+}

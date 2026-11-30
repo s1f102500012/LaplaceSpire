@@ -1,0 +1,67 @@
+{
+  "seed": "4KZ3X1LMFMCB",
+  "character": "Regent",
+  "ascension": 1,
+  "roomType": "Monster",
+  "encounterId": "SLUMBERING_BEETLE_NORMAL",
+  "actIndex": 1,
+  "totalFloor": 28,
+  "currentHp": 71,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 250,
+  "deck": [
+    "SpoilsOfBattle+",
+    "FallingStar",
+    "StrikeRegent",
+    "Glimmer+",
+    "NeowsFury",
+    "DefendRegent",
+    "Glow+",
+    "Parry+",
+    "Resonance+",
+    "Orbit+",
+    "ParticleWall",
+    "Genesis+",
+    "DefendRegent",
+    "Venerate",
+    "PaleBlueDot+",
+    "DefendRegent",
+    "RoyalGamble",
+    "Stardust+",
+    "PrepTime",
+    "DefendRegent",
+    "StrikeRegent"
+  ],
+  "relics": [
+    "DivineRight",
+    "NeowsTorment",
+    "AmethystAubergine",
+    "TinyMailbox",
+    "ElectricShrymp",
+    "HornCleat",
+    "MealTicket"
+  ],
+  "potions": [
+    "Fortifier",
+    "GlowwaterPotion"
+  ],
+  "potionSlots": 3,
+  "enemies": [
+    {
+      "id": "BowlbugRock",
+      "hp": 45,
+      "slot": "first"
+    },
+    {
+      "id": "BowlbugSilk",
+      "hp": 42,
+      "slot": "second"
+    },
+    {
+      "id": "SlumberingBeetle",
+      "hp": 86,
+      "slot": "third"
+    }
+  ]
+}

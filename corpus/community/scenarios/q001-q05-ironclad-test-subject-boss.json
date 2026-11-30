@@ -1,0 +1,72 @@
+{
+  "seed": "9BUBS0BS2UL2",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "TEST_SUBJECT_BOSS",
+  "actIndex": 2,
+  "totalFloor": 49,
+  "currentHp": 38,
+  "maxHp": 89,
+  "maxEnergy": 4,
+  "gold": 28,
+  "deck": [
+    "AscendersBane",
+    "StrikeIronclad",
+    "BurningPact+",
+    "HowlFromBeyond",
+    "DarkEmbrace+",
+    "Bloodletting+",
+    "Bully",
+    "DefendIronclad",
+    "Armaments+",
+    "FiendFire+",
+    "StrikeIronclad",
+    "Uppercut",
+    "TrueGrit+",
+    "Cruelty+",
+    "Enthralled",
+    "SecondWind",
+    "FeelNoPain+",
+    "DefendIronclad",
+    "MadScience",
+    "FiendFire",
+    "DefendIronclad",
+    "Bash",
+    "Vicious+",
+    "DefendIronclad",
+    "FlameBarrier"
+  ],
+  "relics": [
+    "BurningBlood",
+    "NeowsBones",
+    "NutritiousOyster",
+    "SilkenTress",
+    "Chandelier",
+    "BagOfPreparation",
+    "OrnamentalFan",
+    "RegalPillow",
+    "PaelsEye",
+    "Pendulum",
+    "LizardTail",
+    "RedSkull",
+    "TinyMailbox",
+    "DaughterOfTheWind",
+    "ArtOfWar",
+    "BloodSoakedRose",
+    "Gorget",
+    "BloodVial",
+    "HappyFlower",
+    "BagOfMarbles"
+  ],
+  "potions": [
+    "BloodPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "TestSubject",
+      "hp": 111
+    }
+  ]
+}

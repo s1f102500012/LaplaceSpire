@@ -1,0 +1,50 @@
+{
+  "seed": "52703XMBM3LP",
+  "character": "Regent",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "CEREMONIAL_BEAST_BOSS",
+  "actIndex": 0,
+  "totalFloor": 17,
+  "currentHp": 50,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 142,
+  "deck": [
+    "StrikeRegent",
+    "Hegemony",
+    "DefendRegent",
+    "HeavenlyDrill+",
+    "DefendRegent",
+    "StrikeRegent",
+    "DefendRegent",
+    "Venerate",
+    "Convergence",
+    "StrikeRegent",
+    "Glow",
+    "RoyalGamble",
+    "Guards",
+    "CrushUnder+",
+    "FallingStar",
+    "Patter",
+    "AscendersBane"
+  ],
+  "relics": [
+    "DivineRight",
+    "PrecariousShears",
+    "BookOfFiveRings",
+    "WhiteStar",
+    "Regalite"
+  ],
+  "potions": [
+    "AttackPotion",
+    "StrengthPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "CeremonialBeast",
+      "hp": 262
+    }
+  ]
+}

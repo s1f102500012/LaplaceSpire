@@ -1,0 +1,45 @@
+{
+  "seed": "6UAZQPRPMLGW",
+  "character": "Necrobinder",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "PHROG_PARASITE_ELITE",
+  "actIndex": 0,
+  "totalFloor": 8,
+  "currentHp": 52,
+  "maxHp": 73,
+  "maxEnergy": 3,
+  "gold": 19,
+  "deck": [
+    "StrikeNecrobinder",
+    "Invoke+",
+    "StrikeNecrobinder",
+    "DefendNecrobinder",
+    "StrikeNecrobinder",
+    "DefendNecrobinder",
+    "Dirge",
+    "StrikeNecrobinder",
+    "DefendNecrobinder",
+    "AscendersBane",
+    "DefendNecrobinder",
+    "Reap+",
+    "Clumsy",
+    "Bodyguard",
+    "Unleash"
+  ],
+  "relics": [
+    "BoundPhylactery",
+    "GoldenPearl",
+    "GhostSeed",
+    "Strawberry"
+  ],
+  "potions": [],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "PhrogParasite",
+      "hp": 67,
+      "slot": "phrog"
+    }
+  ]
+}

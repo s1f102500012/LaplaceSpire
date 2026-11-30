@@ -1,0 +1,70 @@
+{
+  "seed": "ZS2AYTLKHB3K",
+  "character": "Silent",
+  "ascension": 3,
+  "roomType": "Monster",
+  "encounterId": "EXOSKELETONS_NORMAL",
+  "actIndex": 1,
+  "totalFloor": 23,
+  "currentHp": 61,
+  "maxHp": 70,
+  "maxEnergy": 3,
+  "gold": 175,
+  "deck": [
+    "Tracking+",
+    "DefendSilent",
+    "StrikeSilent+",
+    "EchoingSlash",
+    "DefendSilent",
+    "DefendSilent",
+    "BubbleBubble",
+    "DeadlyPoison",
+    "StrikeSilent+",
+    "Adrenaline",
+    "Footwork",
+    "StrikeSilent",
+    "Survivor",
+    "WraithForm+",
+    "Neutralize+",
+    "Expertise+",
+    "Accelerant",
+    "ByrdSwoop"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "PrecariousShears",
+    "Byrdpip",
+    "Whetstone",
+    "Anchor",
+    "StrikeDummy",
+    "DustyTome"
+  ],
+  "potions": [
+    "BlockPotion",
+    "EnergyPotion",
+    "SwiftPotion"
+  ],
+  "potionSlots": 3,
+  "enemies": [
+    {
+      "id": "Exoskeleton",
+      "hp": 25,
+      "slot": "first"
+    },
+    {
+      "id": "Exoskeleton",
+      "hp": 26,
+      "slot": "second"
+    },
+    {
+      "id": "Exoskeleton",
+      "hp": 24,
+      "slot": "third"
+    },
+    {
+      "id": "Exoskeleton",
+      "hp": 28,
+      "slot": "fourth"
+    }
+  ]
+}

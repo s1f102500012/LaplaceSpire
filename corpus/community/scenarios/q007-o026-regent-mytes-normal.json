@@ -1,0 +1,76 @@
+{
+  "seed": "W7BWZXRSYYY0",
+  "character": "Regent",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "MYTES_NORMAL",
+  "actIndex": 1,
+  "totalFloor": 23,
+  "currentHp": 17,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 173,
+  "deck": [
+    "StrikeRegent",
+    "Supermassive",
+    "CollisionCourse",
+    "CloakOfStars",
+    "StrikeRegent",
+    "StrikeRegent",
+    "DefendRegent",
+    "Venerate",
+    "StrikeRegent",
+    "SpoilsMap",
+    "SummonForth",
+    "GatherLight",
+    "CrashLanding",
+    "RefineBlade",
+    "DefendRegent",
+    "AscendersBane",
+    "GuidingStar",
+    "Convergence",
+    "PaleBlueDot",
+    "CosmicIndifference",
+    "GammaBlast",
+    "StrikeRegent",
+    "DefendRegent",
+    "DefendRegent",
+    "FallingStar",
+    "DefendRegent",
+    "Glow+",
+    "SwordSage",
+    "Arsenal"
+  ],
+  "relics": [
+    "DivineRight",
+    "LargeCapsule",
+    "RazorTooth",
+    "TinyMailbox",
+    "BagOfPreparation",
+    "LastingCandy",
+    "Kusarigama",
+    "EternalFeather",
+    "PotionBelt",
+    "BronzeScales",
+    "GlassEye"
+  ],
+  "potions": [
+    "GlowwaterPotion",
+    "FoulPotion",
+    "FoulPotion",
+    "FoulPotion"
+  ],
+  "potionSlots": 4,
+  "enemies": [
+    {
+      "id": "Myte",
+      "hp": 64,
+      "slot": "first"
+    },
+    {
+      "id": "Myte",
+      "hp": 69,
+      "slot": "second"
+    }
+  ]
+}

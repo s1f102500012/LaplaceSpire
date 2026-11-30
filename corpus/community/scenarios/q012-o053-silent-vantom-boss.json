@@ -1,0 +1,53 @@
+{
+  "seed": "ANGCGGMYM7DB",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "VANTOM_BOSS",
+  "actIndex": 0,
+  "totalFloor": 17,
+  "currentHp": 38,
+  "maxHp": 77,
+  "maxEnergy": 3,
+  "gold": 254,
+  "deck": [
+    "StrikeSilent",
+    "DefendSilent",
+    "DefendSilent",
+    "Adrenaline+",
+    "DefendSilent",
+    "StrikeSilent",
+    "Neutralize",
+    "DefendSilent",
+    "Prepared+",
+    "Ricochet",
+    "DefendSilent",
+    "StrikeSilent",
+    "StrikeSilent",
+    "AscendersBane",
+    "StrikeSilent",
+    "LegSweep",
+    "Survivor"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "HeftyTablet",
+    "LetterOpener",
+    "BronzeScales",
+    "AmethystAubergine",
+    "BloodVial",
+    "CentennialPuzzle",
+    "Orichalcum"
+  ],
+  "potions": [
+    "FirePotion",
+    "StableSerum"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Vantom",
+      "hp": 183
+    }
+  ]
+}

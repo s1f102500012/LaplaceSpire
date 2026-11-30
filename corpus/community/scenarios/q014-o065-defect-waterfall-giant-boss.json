@@ -1,0 +1,53 @@
+{
+  "seed": "R09XE8PC2WEC",
+  "character": "Defect",
+  "ascension": 0,
+  "roomType": "Boss",
+  "encounterId": "WATERFALL_GIANT_BOSS",
+  "actIndex": 0,
+  "totalFloor": 17,
+  "currentHp": 62,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 335,
+  "deck": [
+    "Greed",
+    "Refract+",
+    "DefendDefect+",
+    "DefendDefect",
+    "Zap",
+    "Clumsy",
+    "StrikeDefect",
+    "Leap",
+    "WhiteNoise+",
+    "GoForTheEyes",
+    "DefendDefect",
+    "StrikeDefect",
+    "Hologram",
+    "DefendDefect",
+    "Hologram",
+    "Loop+",
+    "ShadowShield",
+    "SpoilsMap",
+    "Dualcast+",
+    "StrikeDefect"
+  ],
+  "relics": [
+    "CrackedCore",
+    "SilkenTress",
+    "OddlySmoothStone",
+    "WarPaint",
+    "JossPaper"
+  ],
+  "potions": [
+    "SpeedPotion",
+    "Fortifier"
+  ],
+  "potionSlots": 3,
+  "enemies": [
+    {
+      "id": "WaterfallGiant",
+      "hp": 240
+    }
+  ]
+}

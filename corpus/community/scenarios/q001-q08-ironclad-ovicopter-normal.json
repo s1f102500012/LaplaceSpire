@@ -1,0 +1,57 @@
+{
+  "seed": "03H5BENTQD85",
+  "character": "Ironclad",
+  "ascension": 6,
+  "roomType": "Monster",
+  "encounterId": "OVICOPTER_NORMAL",
+  "actIndex": 1,
+  "totalFloor": 22,
+  "currentHp": 76,
+  "maxHp": 80,
+  "maxEnergy": 3,
+  "gold": 159,
+  "deck": [
+    "Tremble",
+    "StrikeIronclad",
+    "ShrugItOff",
+    "Dowsing",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "ShrugItOff+",
+    "StrikeIronclad",
+    "BloodWall+",
+    "OneTwoPunch",
+    "Bash",
+    "DefendIronclad",
+    "StrikeIronclad",
+    "Bloodletting",
+    "DefendIronclad",
+    "AscendersBane",
+    "PommelStrike",
+    "StrikeIronclad",
+    "FightMe",
+    "Unmovable",
+    "DefendIronclad"
+  ],
+  "relics": [
+    "BurningBlood",
+    "DowsingRod",
+    "RegalPillow",
+    "ReptileTrinket",
+    "SwordOfStone",
+    "HornCleat",
+    "BlackStar",
+    "Anchor"
+  ],
+  "potions": [
+    "ExplosiveAmpoule"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Ovicopter",
+      "hp": 127,
+      "slot": "ovicopter"
+    }
+  ]
+}

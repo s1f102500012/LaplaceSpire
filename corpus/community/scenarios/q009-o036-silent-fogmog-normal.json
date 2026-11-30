@@ -1,0 +1,44 @@
+{
+  "seed": "JFK0R1FTET6T",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "FOGMOG_NORMAL",
+  "actIndex": 0,
+  "totalFloor": 7,
+  "currentHp": 19,
+  "maxHp": 70,
+  "maxEnergy": 3,
+  "gold": 151,
+  "deck": [
+    "BubbleBubble",
+    "DefendSilent",
+    "Survivor",
+    "AscendersBane",
+    "DefendSilent",
+    "StrikeSilent",
+    "StrikeSilent",
+    "Neutralize",
+    "DefendSilent",
+    "Backflip",
+    "DefendSilent",
+    "DefendSilent",
+    "Snakebite",
+    "StrikeSilent"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "PrecariousShears"
+  ],
+  "potions": [
+    "TouchOfInsanity"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Fogmog",
+      "hp": 78,
+      "slot": "fogmog"
+    }
+  ]
+}

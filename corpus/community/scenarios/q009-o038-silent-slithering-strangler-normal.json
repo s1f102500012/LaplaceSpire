@@ -1,0 +1,55 @@
+{
+  "seed": "EDYTFS8PVM96",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "SLITHERING_STRANGLER_NORMAL",
+  "actIndex": 0,
+  "totalFloor": 13,
+  "currentHp": 50,
+  "maxHp": 70,
+  "maxEnergy": 3,
+  "gold": 189,
+  "deck": [
+    "Survivor",
+    "Backflip",
+    "AscendersBane",
+    "DefendSilent",
+    "DefendSilent",
+    "SpoilsMap",
+    "Neutralize+",
+    "DefendSilent",
+    "DefendSilent",
+    "Prepared+",
+    "StrikeSilent",
+    "Accuracy",
+    "CalculatedGamble",
+    "StrikeSilent",
+    "StrikeSilent",
+    "DefendSilent",
+    "Discovery+",
+    "StrikeSilent"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "GoldenPearl",
+    "Anchor",
+    "VenerableTeaSet",
+    "Gorget"
+  ],
+  "potions": [
+    "VulnerablePotion",
+    "StrengthPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "TwigSlimeM",
+      "hp": 28
+    },
+    {
+      "id": "SlitheringStrangler",
+      "hp": 55
+    }
+  ]
+}

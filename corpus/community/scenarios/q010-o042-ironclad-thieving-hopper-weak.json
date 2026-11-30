@@ -1,0 +1,50 @@
+{
+  "seed": "FJH95H99LN5H",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "THIEVING_HOPPER_WEAK",
+  "actIndex": 1,
+  "totalFloor": 24,
+  "currentHp": 57,
+  "maxHp": 87,
+  "maxEnergy": 3,
+  "gold": 47,
+  "deck": [
+    "Breakthrough+",
+    "Cinder+",
+    "DefendIronclad",
+    "TearAsunder",
+    "Rupture",
+    "ShrugItOff",
+    "StrikeIronclad+",
+    "Taunt",
+    "FeelNoPain",
+    "Brand+",
+    "Alchemize",
+    "DefendIronclad",
+    "DefendIronclad",
+    "AscendersBane",
+    "DefendIronclad",
+    "FightMe"
+  ],
+  "relics": [
+    "BurningBlood",
+    "PrecariousShears",
+    "BronzeScales",
+    "Whetstone",
+    "Strawberry",
+    "StrikeDummy",
+    "PaelsEye",
+    "Bread",
+    "PollinousCore"
+  ],
+  "potions": [],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "ThievingHopper",
+      "hp": 84
+    }
+  ]
+}

@@ -1,0 +1,5722 @@
+{
+  "schemaVersion": 1,
+  "source": {
+    "repository": "https://github.com/Torch1230/CombatSolver",
+    "license": "MIT（上游仓库）",
+    "releaseTag": "community-tasks-2026-10-02",
+    "material": "发布页公开的社区任务资料：路线优化批次包 Q*.zip、community-task-index.json、optimization-ranking.csv"
+  },
+  "kernelGameVersion": "v0.114.0",
+  "notes": [
+    "每个场景是「同阵容的新局面」：开战快照没有随机数流状态，内核按场景种子重新洗牌、重新决定敌人首招，不是原局逐位复现。",
+    "originalProjection 是 CombatSolver 在原游戏原局上的预测战损，仅供参考，不可与本内核结果直接比较。",
+    "场景格式不能表达：附魔、苦痛、卡牌私有状态、遗物中途计数、开战时已有的能力与星数、敌人指定首招、牌的入组层数；这些按条目列在 distortions 里。",
+    "带 *KernelOnly / kernel 字样的差异来自内核根状态（已过第 1 回合开始）与开战快照（回合开始前）的时点差，未必是失真。"
+  ],
+  "funnel": {
+    "batchZips": 23,
+    "reportArchives": 80,
+    "readableReports": 80,
+    "uniqueSessions": 65,
+    "withCombatStart": 65,
+    "allIdsMapped": 64,
+    "buildable": 64
+  },
+  "outerProblems": [],
+  "entries": [
+    {
+      "scenario": "scenarios/q001-q01-defect-the-insatiable-boss.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q01",
+        "reportId": "be3cf3410d4444188ca98ef79b2052f6",
+        "sessionId": "54f21063bfa444a993b9b89a5deb77da",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q002",
+            "entry": "O001",
+            "reportId": "be3cf3410d4444188ca98ef79b2052f6"
+          },
+          {
+            "batch": "Q01",
+            "entry": "Q01",
+            "reportId": "be3cf3410d4444188ca98ef79b2052f6"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.0",
+      "character": "DEFECT",
+      "encounterId": "THE_INSATIABLE_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "be3cf3410d4444188ca98ef79b2052f6",
+            "rank": 1,
+            "beforeProjectedHpLoss": 85,
+            "afterProjectedHpLoss": 9,
+            "projectedReduction": 76
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 7,
+      "actIndex": 1,
+      "totalFloor": 33,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FLAK_CANNON",
+            "enchantment": "PERFECT_FIT",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "LAVA_ROCK",
+            "fields": {
+              "LavaRock._hasTriggered": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "LASTING_CANDY",
+            "fields": {
+              "LastingCandy._combatRewardsSeen": 10
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "JOSS_PAPER",
+            "fields": {
+              "JossPaper._cardsExhausted": 2
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "VENERABLE_TEA_SET",
+            "fields": {
+              "VenerableTeaSet._gainEnergyInNextCombat": true
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": null,
+      "source": {
+        "batch": "Q001",
+        "entry": "Q02",
+        "reportId": "8fbb4f7f7d1b4e30832296d73e7a114d",
+        "sessionId": "072ae783bb714af4b48d8f2bc3a16f9a",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q002",
+            "entry": "O002",
+            "reportId": "8fbb4f7f7d1b4e30832296d73e7a114d"
+          },
+          {
+            "batch": "Q02",
+            "entry": "Q02",
+            "reportId": "8fbb4f7f7d1b4e30832296d73e7a114d"
+          }
+        ]
+      },
+      "skipped": true,
+      "skipReason": "v0.114.0 映射表里找不到的 ID: relic:ANCIENT_AFFECTION_RELIC_DEVOTED_BOOMING_CONCH",
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "REGENT",
+      "encounterId": "QUEEN_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "8fbb4f7f7d1b4e30832296d73e7a114d",
+            "rank": 2,
+            "beforeProjectedHpLoss": 123,
+            "afterProjectedHpLoss": 55,
+            "projectedReduction": 68
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 1,
+      "actIndex": 2,
+      "totalFloor": 48,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "COLLISION_COURSE",
+            "enchantment": "MOMENTUM",
+            "amount": 5,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "MONARCHS_GAZE",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "TOY_BOX",
+            "fields": {
+              "ToyBox._combatsSeen": 14
+            }
+          }
+        },
+        {
+          "kind": "relicMelted",
+          "detail": "KUNAI"
+        },
+        {
+          "kind": "relicWax",
+          "detail": "KUNAI"
+        },
+        {
+          "kind": "relicMelted",
+          "detail": "REPTILE_TRINKET"
+        },
+        {
+          "kind": "relicWax",
+          "detail": "REPTILE_TRINKET"
+        },
+        {
+          "kind": "relicMelted",
+          "detail": "BLOOD_VIAL"
+        },
+        {
+          "kind": "relicWax",
+          "detail": "BLOOD_VIAL"
+        },
+        {
+          "kind": "relicMelted",
+          "detail": "RED_MASK"
+        },
+        {
+          "kind": "relicWax",
+          "detail": "RED_MASK"
+        },
+        {
+          "kind": "relicWax",
+          "detail": "HAPPY_FLOWER"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "HAPPY_FLOWER",
+            "fields": {
+              "HappyFlower._turnsSeen": 1
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "GIRYA",
+            "fields": {
+              "Girya._timesLifted": 2
+            }
+          }
+        }
+      ],
+      "unmappedIds": [
+        "relic:ANCIENT_AFFECTION_RELIC_DEVOTED_BOOMING_CONCH"
+      ],
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicMelted",
+        "relicPrivateState",
+        "relicWax"
+      ]
+    },
+    {
+      "scenario": "scenarios/q001-q03-silent-aeonglass-boss.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q03",
+        "reportId": "c5e305b95ff444fea1949a58c0b17b04",
+        "sessionId": "4052e28b38544018ab6f3f9b2acd8c8e",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q002",
+            "entry": "O003",
+            "reportId": "c5e305b95ff444fea1949a58c0b17b04"
+          },
+          {
+            "batch": "Q03",
+            "entry": "Q03",
+            "reportId": "c5e305b95ff444fea1949a58c0b17b04"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "SILENT",
+      "encounterId": "AEONGLASS_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "c5e305b95ff444fea1949a58c0b17b04",
+            "rank": 3,
+            "beforeProjectedHpLoss": 55,
+            "afterProjectedHpLoss": 2,
+            "projectedReduction": 53
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 49,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "SIDESTEP",
+            "enchantment": "ADROIT",
+            "amount": 3,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "CLOAK_AND_DAGGER",
+            "enchantment": "ADROIT",
+            "amount": 3,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "NEUTRALIZE",
+            "enchantment": "ADROIT",
+            "amount": 3,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "ACCURACY",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "AEONGLASS",
+            "recordedOnly": {},
+            "kernelOnly": {},
+            "recordedVsKernel": {
+              "ARTIFACT_POWER": [
+                3,
+                2
+              ]
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyPowersDiffer",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q001-q04-silent-lagavulin-matriarch-boss.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q04",
+        "reportId": "b76f10234d8b435286083ae1e614646d",
+        "sessionId": "0352057bfd8947a9949017314c99f78d",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q002",
+            "entry": "O004",
+            "reportId": "b76f10234d8b435286083ae1e614646d"
+          },
+          {
+            "batch": "Q04",
+            "entry": "Q04",
+            "reportId": "b76f10234d8b435286083ae1e614646d"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.0",
+      "character": "SILENT",
+      "encounterId": "LAGAVULIN_MATRIARCH_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "b76f10234d8b435286083ae1e614646d",
+            "rank": 4,
+            "beforeProjectedHpLoss": 51,
+            "afterProjectedHpLoss": 5,
+            "projectedReduction": 46
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 17,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q001-q05-ironclad-test-subject-boss.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q05",
+        "reportId": "93133dcfdb114695b08aec08c36716c4",
+        "sessionId": "3fdc1b553e5048c3b6ba445e84a91f67",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q002",
+            "entry": "O005",
+            "reportId": "93133dcfdb114695b08aec08c36716c4"
+          },
+          {
+            "batch": "Q05",
+            "entry": "Q05",
+            "reportId": "93133dcfdb114695b08aec08c36716c4"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "IRONCLAD",
+      "encounterId": "TEST_SUBJECT_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "93133dcfdb114695b08aec08c36716c4",
+            "rank": 5,
+            "beforeProjectedHpLoss": 55,
+            "afterProjectedHpLoss": 10,
+            "projectedReduction": 45
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 49,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BULLY",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FIEND_FIRE",
+            "enchantment": "CORRUPTED",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "fields": [
+              "MadScience._tinkerTimeRider",
+              "MadScience._tinkerTimeType"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "props": {
+              "ints": [
+                {
+                  "name": "TinkerTimeType",
+                  "value": 2
+                },
+                {
+                  "name": "TinkerTimeRider",
+                  "value": 4
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILKEN_TRESS",
+            "fields": {
+              "SilkenTress._isUsed": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PAELS_EYE",
+            "fields": {
+              "PaelsEye._wasOwnerPartOfLastPlayerTurn": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PENDULUM",
+            "fields": {
+              "Pendulum._turnsSeen": 1
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "RED_SKULL",
+            "fields": {
+              "RedSkull._strengthApplied": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "HAPPY_FLOWER",
+            "fields": {
+              "HappyFlower._turnsSeen": 2
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "TEST_SUBJECT",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "VULNERABLE_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardPrivateState",
+        "cardSavedProps",
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q001-q06-ironclad-aeonglass-boss.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q06",
+        "reportId": "d56fc7d749304554a1cc193cff6a4d6b",
+        "sessionId": "e5b40db9b09f40a2875ec488376bd738",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q06",
+            "entry": "Q06",
+            "reportId": "d56fc7d749304554a1cc193cff6a4d6b"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "IRONCLAD",
+      "encounterId": "AEONGLASS_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "d56fc7d749304554a1cc193cff6a4d6b",
+            "rank": 6,
+            "beforeProjectedHpLoss": 81,
+            "afterProjectedHpLoss": 43,
+            "projectedReduction": 38
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 48,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BULLY",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "fields": [
+              "MadScience._tinkerTimeRider",
+              "MadScience._tinkerTimeType"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "props": {
+              "ints": [
+                {
+                  "name": "TinkerTimeType",
+                  "value": 2
+                },
+                {
+                  "name": "TinkerTimeRider",
+                  "value": 4
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FIEND_FIRE",
+            "enchantment": "CORRUPTED",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILKEN_TRESS",
+            "fields": {
+              "SilkenTress._isUsed": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PAELS_EYE",
+            "fields": {
+              "PaelsEye._wasOwnerPartOfLastPlayerTurn": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PENDULUM",
+            "fields": {
+              "Pendulum._turnsSeen": 2
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "AEONGLASS",
+            "recordedOnly": {},
+            "kernelOnly": {},
+            "recordedVsKernel": {
+              "ARTIFACT_POWER": [
+                3,
+                2
+              ]
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardPrivateState",
+        "cardSavedProps",
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q001-q07-necrobinder-aeonglass-boss.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q07",
+        "reportId": "b7efa7bd6dd247e097a07ae1cde2de3d",
+        "sessionId": "e556b161d1e4466bb9aedbe442241222",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q07",
+            "entry": "Q07",
+            "reportId": "b7efa7bd6dd247e097a07ae1cde2de3d"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "NECROBINDER",
+      "encounterId": "AEONGLASS_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "b7efa7bd6dd247e097a07ae1cde2de3d",
+            "rank": 7,
+            "beforeProjectedHpLoss": 46,
+            "afterProjectedHpLoss": 9,
+            "projectedReduction": 37
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 48,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "DIRGE",
+            "enchantment": "SOULS_POWER",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "REAP",
+            "enchantment": "SLITHER",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "VENERABLE_TEA_SET",
+            "fields": {
+              "VenerableTeaSet._gainEnergyInNextCombat": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "HAPPY_FLOWER",
+            "fields": {
+              "HappyFlower._turnsSeen": 2
+            }
+          }
+        },
+        {
+          "kind": "cardKeywordsDiffer",
+          "detail": [
+            {
+              "card": "DIRGE",
+              "recorded": [],
+              "kernel": [
+                "Exhaust"
+              ]
+            }
+          ]
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardKeywordsDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q001-q08-ironclad-ovicopter-normal.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q08",
+        "reportId": "ca56e9d39e514a44ab3bb0dd2c8296e6",
+        "sessionId": "c131eae98aab4db38a4dd153def9d160",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q08",
+            "entry": "Q08",
+            "reportId": "ca56e9d39e514a44ab3bb0dd2c8296e6"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "IRONCLAD",
+      "encounterId": "OVICOPTER_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "ca56e9d39e514a44ab3bb0dd2c8296e6",
+            "rank": 8,
+            "beforeProjectedHpLoss": 54,
+            "afterProjectedHpLoss": 22,
+            "projectedReduction": 32
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 6,
+      "actIndex": 1,
+      "totalFloor": 22,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "DOWSING",
+            "fields": [
+              "Dowsing._roomsEntered"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "DOWSING",
+            "props": {
+              "ints": [
+                {
+                  "name": "RoomsEntered",
+                  "value": 4
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SWORD_OF_STONE",
+            "fields": {
+              "SwordOfStone._elitesDefeated": 1
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardPrivateState",
+        "cardSavedProps",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q001-q09-silent-knowledge-demon-boss.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q09",
+        "reportId": "2d9ae9a2094840f3a7a38505235710d4",
+        "sessionId": "ae39fd8c429440a1a64e1f214daa96d9",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q09",
+            "entry": "Q09",
+            "reportId": "2d9ae9a2094840f3a7a38505235710d4"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.46.4",
+      "character": "SILENT",
+      "encounterId": "KNOWLEDGE_DEMON_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "2d9ae9a2094840f3a7a38505235710d4",
+            "rank": 9,
+            "beforeProjectedHpLoss": 36,
+            "afterProjectedHpLoss": 5,
+            "projectedReduction": 31
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 33,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FAN_OF_KNIVES",
+            "enchantment": "SOWN",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "WELL_LAID_PLANS",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "KNOWLEDGE_DEMON",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "VULNERABLE_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyPowersDiffer",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q001-q10-defect-knights-elite.json",
+      "source": {
+        "batch": "Q001",
+        "entry": "Q10",
+        "reportId": "d3351a24df2e4031a0764be55e9be7e8",
+        "sessionId": "5aeb9abd49c6486db74b27bfc7a6d69a",
+        "issueNumber": 150,
+        "alsoIn": [
+          {
+            "batch": "Q10",
+            "entry": "Q10",
+            "reportId": "d3351a24df2e4031a0764be55e9be7e8"
+          }
+        ]
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "DEFECT",
+      "encounterId": "KNIGHTS_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "d3351a24df2e4031a0764be55e9be7e8",
+            "rank": 10,
+            "beforeProjectedHpLoss": 31,
+            "afterProjectedHpLoss": 0,
+            "projectedReduction": 31
+          }
+        ]
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 40,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "HOLOGRAM",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "playerPowersKernelOnly",
+          "detail": {
+            "kernelOnly": {
+              "BLUR_POWER": 1
+            },
+            "note": "内核根状态（已过第 1 回合开始）有、开战快照没有；多半是回合开始效果，仅提示"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "playerPowersKernelOnly"
+      ]
+    },
+    {
+      "scenario": "scenarios/q003-o006-regent-soul-nexus-elite.json",
+      "source": {
+        "batch": "Q003",
+        "entry": "O006",
+        "reportId": "f0b95f7e77a14cb789e09384f371829a",
+        "sessionId": "a82c5f61aa5647158dd586da52ee3f29",
+        "issueNumber": 183,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "REGENT",
+      "encounterId": "SOUL_NEXUS_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "f0b95f7e77a14cb789e09384f371829a",
+            "rank": 16,
+            "beforeProjectedHpLoss": 19,
+            "afterProjectedHpLoss": 0,
+            "projectedReduction": 19
+          }
+        ]
+      },
+      "roomType": "Elite",
+      "ascension": 1,
+      "actIndex": 2,
+      "totalFloor": 43,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "PILLAR_OF_CREATION",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "REFLECT",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILKEN_TRESS",
+            "fields": {
+              "SilkenTress._isUsed": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "VENERABLE_TEA_SET",
+            "fields": {
+              "VenerableTeaSet._gainEnergyInNextCombat": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "FAKE_HAPPY_FLOWER",
+            "fields": {
+              "FakeHappyFlower._turnsSeen": 4
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q003-o007-regent-ceremonial-beast-boss.json",
+      "source": {
+        "batch": "Q003",
+        "entry": "O007",
+        "reportId": "173d0857dd004072a8dac415706240dd",
+        "sessionId": "c27972f452d845f7ba3dfaa77ee3c873",
+        "issueNumber": 183,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "REGENT",
+      "encounterId": "CEREMONIAL_BEAST_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "173d0857dd004072a8dac415706240dd",
+            "rank": 18,
+            "beforeProjectedHpLoss": 33,
+            "afterProjectedHpLoss": 15,
+            "projectedReduction": 18
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 17,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "HEGEMONY",
+            "enchantment": "SLITHER",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "BOOK_OF_FIVE_RINGS",
+            "fields": {
+              "BookOfFiveRings._cardsAdded": 3
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q003-o008-defect-kaiser-crab-boss.json",
+      "source": {
+        "batch": "Q003",
+        "entry": "O008",
+        "reportId": "29663bc0e94849febefa59892e89c8de",
+        "sessionId": "9a3541d8ef3b4a27b04626ea32f958d3",
+        "issueNumber": 183,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "DEFECT",
+      "encounterId": "KAISER_CRAB_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "29663bc0e94849febefa59892e89c8de",
+            "rank": 20,
+            "beforeProjectedHpLoss": 70,
+            "afterProjectedHpLoss": 52,
+            "projectedReduction": 18
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 7,
+      "actIndex": 1,
+      "totalFloor": 33,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "GENETIC_ALGORITHM",
+            "fields": [
+              "GeneticAlgorithm._currentBlock",
+              "GeneticAlgorithm._increasedBlock"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "GENETIC_ALGORITHM",
+            "props": {
+              "ints": [
+                {
+                  "name": "CurrentBlock",
+                  "value": 22
+                },
+                {
+                  "name": "IncreasedBlock",
+                  "value": 21
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "DUSTY_TOME",
+            "fields": {
+              "DustyTome._ancientCard": "CARD.BIASED_COGNITION",
+              "DustyTome._extraHoverTips": [
+                {
+                  "<CanonicalModel>k__BackingField": null,
+                  "<Description>k__BackingField": "提升充能球的效力。",
+                  "<Id>k__BackingField": "POWER.FOCUS_POWER",
+                  "<IsDebuff>k__BackingField": false,
+                  "<IsInstanced>k__BackingField": false,
+                  "<IsSmart>k__BackingField": false,
+                  "<ShouldOverrideTextOverflow>k__BackingField": false,
+                  "<Title>k__BackingField": "集中"
+                },
+                {
+                  "<Card>k__BackingField": {
+                    "id": "BIASED_COGNITION",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.BiasedCognition"
+                  },
+                  "<Id>k__BackingField": "CARD.BIASED_COGNITION+"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "LASTING_CANDY",
+            "fields": {
+              "LastingCandy._combatRewardsSeen": 2
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "NUNCHAKU",
+            "fields": {
+              "Nunchaku._attacksPlayed": 9
+            }
+          }
+        },
+        {
+          "kind": "playerPowersKernelOnly",
+          "detail": {
+            "kernelOnly": {
+              "VIGOR_POWER": 8
+            },
+            "note": "内核根状态（已过第 1 回合开始）有、开战快照没有；多半是回合开始效果，仅提示"
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "ROCKET",
+            "recorded": "TARGETING_RETICLE_MOVE",
+            "kernel": "CALCULATING_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardPrivateState",
+        "cardSavedProps",
+        "enemyNextMoveDiffers",
+        "gameVersion",
+        "playerPowersKernelOnly",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q003-o009-ironclad-decimillipede-elite.json",
+      "source": {
+        "batch": "Q003",
+        "entry": "O009",
+        "reportId": "ae7639e24b2749f49d0aa3830c265152",
+        "sessionId": "53d5a0f3205844c0ae10a919cf904e46",
+        "issueNumber": 183,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "IRONCLAD",
+      "encounterId": "DECIMILLIPEDE_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "ae7639e24b2749f49d0aa3830c265152",
+            "rank": 23,
+            "beforeProjectedHpLoss": 91,
+            "afterProjectedHpLoss": 74,
+            "projectedReduction": 17
+          }
+        ]
+      },
+      "roomType": "Elite",
+      "ascension": 6,
+      "actIndex": 1,
+      "totalFloor": 30,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PAELS_WING",
+            "fields": {
+              "PaelsWing._rewardsSacrificed": 3
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "VENERABLE_TEA_SET",
+            "fields": {
+              "VenerableTeaSet._gainEnergyInNextCombat": true
+            }
+          }
+        },
+        {
+          "kind": "potionSlotOrder",
+          "detail": "有空栏位排在药水前面，场景把药水依次放进前几个栏位"
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "DECIMILLIPEDE_SEGMENT_FRONT",
+            "recorded": "CONSTRICT_MOVE",
+            "kernel": "WRITHE_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "DECIMILLIPEDE_SEGMENT_BACK",
+            "recorded": "BULK_MOVE",
+            "kernel": "WRITHE_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "enemyNextMoveDiffers",
+        "gameVersion",
+        "potionSlotOrder",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q003-o010-ironclad-knowledge-demon-boss.json",
+      "source": {
+        "batch": "Q003",
+        "entry": "O010",
+        "reportId": "e4d1776875df467ea81ec81b9e63e123",
+        "sessionId": "84ed4afa0f954cfb98bd6b24c39c5b78",
+        "issueNumber": 183,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "IRONCLAD",
+      "encounterId": "KNOWLEDGE_DEMON_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O010",
+          "before": 47,
+          "after": 32,
+          "reduction": 15,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 15
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 33,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "JOSS_PAPER",
+            "fields": {
+              "JossPaper._cardsExhausted": 1
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q006-o021-silent-tunneler-weak.json",
+      "source": {
+        "batch": "Q006",
+        "entry": "O021",
+        "reportId": "293f87ea0067408697affdb18cef10e1",
+        "sessionId": "ac300db6edba4d3fa0261e2cd5f0986b",
+        "issueNumber": 186,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "SILENT",
+      "encounterId": "TUNNELER_WEAK",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "293f87ea0067408697affdb18cef10e1",
+            "rank": 54,
+            "beforeProjectedHpLoss": 19,
+            "afterProjectedHpLoss": 10,
+            "projectedReduction": 9
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 19,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "SNAKEBITE",
+            "enchantment": "SOWN",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "WINGED_BOOTS",
+            "fields": {
+              "WingedBoots._timesUsed": 1
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PAELS_TOOTH",
+            "fields": {
+              "PaelsTooth._serializableCards": [
+                {
+                  "<CurrentUpgradeLevel>k__BackingField": 0,
+                  "<Enchantment>k__BackingField": null,
+                  "<FloorAddedToDeck>k__BackingField": 17,
+                  "<Id>k__BackingField": "CARD.AFTERIMAGE",
+                  "<Props>k__BackingField": null
+                },
+                {
+                  "<CurrentUpgradeLevel>k__BackingField": 0,
+                  "<Enchantment>k__BackingField": null,
+                  "<FloorAddedToDeck>k__BackingField": 6,
+                  "<Id>k__BackingField": "CARD.ECHOING_SLASH",
+                  "<Props>k__BackingField": null
+                },
+                {
+                  "<CurrentUpgradeLevel>k__BackingField": 0,
+                  "<Enchantment>k__BackingField": null,
+                  "<FloorAddedToDeck>k__BackingField": 13,
+                  "<Id>k__BackingField": "CARD.PREPARED",
+                  "<Props>k__BackingField": null
+                },
+                {
+                  "<CurrentUpgradeLevel>k__BackingField": 0,
+                  "<Enchantment>k__BackingField": null,
+                  "<FloorAddedToDeck>k__BackingField": 14,
+                  "<Id>k__BackingField": "CARD.RICOCHET",
+                  "<Props>k__BackingField": null
+                },
+                {
+                  "<CurrentUpgradeLevel>k__BackingField": 0,
+                  "<Enchantment>k__BackingField": null,
+                  "<FloorAddedToDeck>k__BackingField": 1,
+                  "<Id>k__BackingField": "CARD.SURVIVOR",
+                  "<Props>k__BackingField": null
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "weakEncounterFlag",
+          "detail": "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）"
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "TUNNELER",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "VULNERABLE_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState",
+        "weakEncounterFlag"
+      ]
+    },
+    {
+      "scenario": "scenarios/q006-o022-ironclad-waterfall-giant-boss.json",
+      "source": {
+        "batch": "Q006",
+        "entry": "O022",
+        "reportId": "4ba79941b1924bb7acba5eded84dcab7",
+        "sessionId": "2f3ca9cd0d8844968c064744a472873b",
+        "issueNumber": 186,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "IRONCLAD",
+      "encounterId": "WATERFALL_GIANT_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "4ba79941b1924bb7acba5eded84dcab7",
+            "rank": 55,
+            "beforeProjectedHpLoss": 51,
+            "afterProjectedHpLoss": 42,
+            "projectedReduction": 9
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 17,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SWORD_OF_STONE",
+            "fields": {
+              "SwordOfStone._elitesDefeated": 3
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q006-o023-ironclad-entomancer-elite.json",
+      "source": {
+        "batch": "Q006",
+        "entry": "O023",
+        "reportId": "f9145411ceae439a8e1c866eef9d6758",
+        "sessionId": "87d57be6a28d43faa60fa340cfea6dde",
+        "issueNumber": 186,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "IRONCLAD",
+      "encounterId": "ENTOMANCER_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "f9145411ceae439a8e1c866eef9d6758",
+            "rank": 59,
+            "beforeProjectedHpLoss": 18,
+            "afterProjectedHpLoss": 10,
+            "projectedReduction": 8
+          }
+        ]
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 31,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PENDULUM",
+            "fields": {
+              "Pendulum._turnsSeen": 2
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PAELS_EYE",
+            "fields": {
+              "PaelsEye._wasOwnerPartOfLastPlayerTurn": true
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q006-o024-regent-inklets-normal.json",
+      "source": {
+        "batch": "Q006",
+        "entry": "O024",
+        "reportId": "b8afaf43b4be40548f2b258205555201",
+        "sessionId": "6e08fc74407f4871a8d6728d99078535",
+        "issueNumber": 186,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "REGENT",
+      "encounterId": "INKLETS_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "b8afaf43b4be40548f2b258205555201",
+            "rank": 61,
+            "beforeProjectedHpLoss": 15,
+            "afterProjectedHpLoss": 7,
+            "projectedReduction": 8
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 9,
+      "actIndex": 0,
+      "totalFloor": 6,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "INKLET",
+            "recorded": "WHIRLWIND_MOVE",
+            "kernel": "JAB_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "enemyNextMoveDiffers",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q006-o025-necrobinder-knights-elite.json",
+      "source": {
+        "batch": "Q006",
+        "entry": "O025",
+        "reportId": "e86e7a3502f64e19b1c493e174a85cc4",
+        "sessionId": "99cbc24bef204cd88a8bd61d29cbdb20",
+        "issueNumber": 186,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "NECROBINDER",
+      "encounterId": "KNIGHTS_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "e86e7a3502f64e19b1c493e174a85cc4",
+            "rank": 58,
+            "beforeProjectedHpLoss": 29,
+            "afterProjectedHpLoss": 21,
+            "projectedReduction": 8
+          }
+        ]
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 43,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "BOOK_OF_FIVE_RINGS",
+            "fields": {
+              "BookOfFiveRings._cardsAdded": 2
+            }
+          }
+        },
+        {
+          "kind": "playerPowersKernelOnly",
+          "detail": {
+            "kernelOnly": {
+              "VIGOR_POWER": 8
+            },
+            "note": "内核根状态（已过第 1 回合开始）有、开战快照没有；多半是回合开始效果，仅提示"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "playerPowersKernelOnly",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q007-o026-regent-mytes-normal.json",
+      "source": {
+        "batch": "Q007",
+        "entry": "O026",
+        "reportId": "b403a3eada4f4ab4821e2b01bfb362ae",
+        "sessionId": "7a0c49d4894843acb9776a42c583ab1a",
+        "issueNumber": 187,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "REGENT",
+      "encounterId": "MYTES_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "b403a3eada4f4ab4821e2b01bfb362ae",
+            "rank": 60,
+            "beforeProjectedHpLoss": 17,
+            "afterProjectedHpLoss": 9,
+            "projectedReduction": 8
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 23,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "SPOILS_MAP",
+            "fields": [
+              "SpoilsMap.<SpoilsCoord>k__BackingField",
+              "SpoilsMap._spoilsActIndex"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "SPOILS_MAP",
+            "props": {
+              "ints": [
+                {
+                  "name": "SpoilsActIndex",
+                  "value": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "DEFEND_REGENT",
+            "enchantment": "SPIRAL",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "LASTING_CANDY",
+            "fields": {
+              "LastingCandy._combatRewardsSeen": 7
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "KUSARIGAMA",
+            "fields": {
+              "Kusarigama._attacksPlayedThisTurn": 4
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardPrivateState",
+        "cardSavedProps",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q007-o027-regent-terror-eel-elite.json",
+      "source": {
+        "batch": "Q007",
+        "entry": "O027",
+        "reportId": "fa3213e6c5ac4f16aaa07d444014192a",
+        "sessionId": "e263ed87d03b40aa8bc772ee8841630a",
+        "issueNumber": 187,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "REGENT",
+      "encounterId": "TERROR_EEL_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "fa3213e6c5ac4f16aaa07d444014192a",
+            "rank": 56,
+            "beforeProjectedHpLoss": 13,
+            "afterProjectedHpLoss": 5,
+            "projectedReduction": 8
+          }
+        ]
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 14,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "COLLISION_COURSE",
+            "enchantment": "SHARP",
+            "amount": 2,
+            "status": "Normal"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q007-o028-defect-axebots-normal.json",
+      "source": {
+        "batch": "Q007",
+        "entry": "O028",
+        "reportId": "07cf331c24dc4bada2b3c868363cc350",
+        "sessionId": "b44004ec04274a83b93e3ffb38c3769f",
+        "issueNumber": 187,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "DEFECT",
+      "encounterId": "AXEBOTS_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "07cf331c24dc4bada2b3c868363cc350",
+            "rank": 67,
+            "beforeProjectedHpLoss": 12,
+            "afterProjectedHpLoss": 5,
+            "projectedReduction": 7
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 9,
+      "actIndex": 2,
+      "totalFloor": 37,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "WINGED_BOOTS",
+            "fields": {
+              "WingedBoots._timesUsed": 3
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "AXEBOT",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1,
+              "VULNERABLE_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q007-o029-defect-sewer-clam-normal.json",
+      "source": {
+        "batch": "Q007",
+        "entry": "O029",
+        "reportId": "e5e178066fd9485387c2bdf3d6eecc6c",
+        "sessionId": "fcdd1b8763c341bfb8e5c4348b4d4383",
+        "issueNumber": 187,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.1",
+      "character": "DEFECT",
+      "encounterId": "SEWER_CLAM_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "e5e178066fd9485387c2bdf3d6eecc6c",
+            "rank": 64,
+            "beforeProjectedHpLoss": 7,
+            "afterProjectedHpLoss": 0,
+            "projectedReduction": 7
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 9,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "SWEEPING_BEAM",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILKEN_TRESS",
+            "fields": {
+              "SilkenTress._isUsed": true
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q007-o030-silent-skulking-colony-elite.json",
+      "source": {
+        "batch": "Q007",
+        "entry": "O030",
+        "reportId": "ec10f6479c3a461ba96c7025d34809ad",
+        "sessionId": "5f113d52074247588f88f4c19cf8e565",
+        "issueNumber": 187,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.1",
+      "character": "SILENT",
+      "encounterId": "SKULKING_COLONY_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "ec10f6479c3a461ba96c7025d34809ad",
+            "rank": 70,
+            "beforeProjectedHpLoss": 7,
+            "afterProjectedHpLoss": 0,
+            "projectedReduction": 7
+          }
+        ]
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 13,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "RICOCHET",
+            "enchantment": "SHARP",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "LASTING_CANDY",
+            "fields": {
+              "LastingCandy._combatRewardsSeen": 1
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "SKULKING_COLONY",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "VULNERABLE_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q008-o031-ironclad-turret-operator-weak.json",
+      "source": {
+        "batch": "Q008",
+        "entry": "O031",
+        "reportId": "630463289bdc4dd28e9f11f405928a6c",
+        "sessionId": "2c5d5037ee1d47439c517d0302b7281e",
+        "issueNumber": 208,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.48.0",
+      "character": "IRONCLAD",
+      "encounterId": "TURRET_OPERATOR_WEAK",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O031",
+          "before": 9,
+          "after": 0,
+          "reduction": 9,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 9
+        }
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 35,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "ARCHAIC_TOOTH",
+            "fields": {
+              "ArchaicTooth._extraHoverTips": [
+                {
+                  "<CanonicalModel>k__BackingField": null,
+                  "<Description>k__BackingField": "易伤的生物从攻击中受到的伤害增加[blue]50%[/blue]。",
+                  "<Id>k__BackingField": "POWER.VULNERABLE_POWER",
+                  "<IsDebuff>k__BackingField": true,
+                  "<IsInstanced>k__BackingField": false,
+                  "<IsSmart>k__BackingField": false,
+                  "<ShouldOverrideTextOverflow>k__BackingField": false,
+                  "<Title>k__BackingField": "易伤"
+                },
+                {
+                  "<Card>k__BackingField": {
+                    "id": "BASH",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Bash"
+                  },
+                  "<Id>k__BackingField": "CARD.BASH+"
+                },
+                {
+                  "<CanonicalModel>k__BackingField": null,
+                  "<Description>k__BackingField": "易伤的生物从攻击中受到的伤害增加[blue]50%[/blue]。",
+                  "<Id>k__BackingField": "POWER.VULNERABLE_POWER",
+                  "<IsDebuff>k__BackingField": true,
+                  "<IsInstanced>k__BackingField": false,
+                  "<IsSmart>k__BackingField": false,
+                  "<ShouldOverrideTextOverflow>k__BackingField": false,
+                  "<Title>k__BackingField": "易伤"
+                },
+                {
+                  "<Card>k__BackingField": {
+                    "id": "BREAK",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Break"
+                  },
+                  "<Id>k__BackingField": "CARD.BREAK+"
+                }
+              ],
+              "ArchaicTooth._serializableAncientCard": {
+                "<CurrentUpgradeLevel>k__BackingField": 1,
+                "<Enchantment>k__BackingField": null,
+                "<FloorAddedToDeck>k__BackingField": null,
+                "<Id>k__BackingField": "CARD.BREAK",
+                "<Props>k__BackingField": null
+              },
+              "ArchaicTooth._serializableStarterCard": {
+                "<CurrentUpgradeLevel>k__BackingField": 1,
+                "<Enchantment>k__BackingField": null,
+                "<FloorAddedToDeck>k__BackingField": 1,
+                "<Id>k__BackingField": "CARD.BASH",
+                "<Props>k__BackingField": null
+              }
+            }
+          }
+        },
+        {
+          "kind": "weakEncounterFlag",
+          "detail": "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）"
+        },
+        {
+          "kind": "playerPowersKernelOnly",
+          "detail": {
+            "kernelOnly": {
+              "VIGOR_POWER": 8
+            },
+            "note": "内核根状态（已过第 1 回合开始）有、开战快照没有；多半是回合开始效果，仅提示"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "LIVING_SHIELD",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "TURRET_OPERATOR",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "enemyPowersDiffer",
+        "gameVersion",
+        "playerPowersKernelOnly",
+        "relicPrivateState",
+        "weakEncounterFlag"
+      ]
+    },
+    {
+      "scenario": "scenarios/q008-o032-defect-mysterious-knight-event-encounter.json",
+      "source": {
+        "batch": "Q008",
+        "entry": "O032",
+        "reportId": "42e8af7403e94f58b9a05309bbf5c0f7",
+        "sessionId": "00ddb5a8e7cc40fb96964281a2bb5513",
+        "issueNumber": 208,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.48.0",
+      "character": "DEFECT",
+      "encounterId": "MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O032",
+          "before": 13,
+          "after": 5,
+          "reduction": 8,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 8
+        }
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 25,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FLASH_OF_STEEL",
+            "enchantment": "CLONE",
+            "amount": 4,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "DEFEND_DEFECT",
+            "enchantment": "SPIRAL",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FLASH_OF_STEEL",
+            "enchantment": "CLONE",
+            "amount": 4,
+            "status": "Normal"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q008-o033-regent-nibbits-normal.json",
+      "source": {
+        "batch": "Q008",
+        "entry": "O033",
+        "reportId": "ef0609b147064dda8851705a9e858a96",
+        "sessionId": "39a487f3baeb4de5a9887016fd4a60f1",
+        "issueNumber": 208,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "REGENT",
+      "encounterId": "NIBBITS_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "ef0609b147064dda8851705a9e858a96",
+            "rank": 94,
+            "beforeProjectedHpLoss": 6,
+            "afterProjectedHpLoss": 0,
+            "projectedReduction": 6
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 15,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "HEGEMONY",
+            "enchantment": "SLITHER",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "BOOK_OF_FIVE_RINGS",
+            "fields": {
+              "BookOfFiveRings._cardsAdded": 2
+            }
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "NIBBIT",
+            "recorded": "SLICE_MOVE",
+            "kernel": "HISS_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyNextMoveDiffers",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q008-o034-ironclad-gremlin-merc-normal.json",
+      "source": {
+        "batch": "Q008",
+        "entry": "O034",
+        "reportId": "bac565acc9004dda9e7d2cd5bb42fcc0",
+        "sessionId": "96a18b93c9634de99712f01a600cae8f",
+        "issueNumber": 208,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.45.0",
+      "character": "IRONCLAD",
+      "encounterId": "GREMLIN_MERC_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "bac565acc9004dda9e7d2cd5bb42fcc0",
+            "rank": 84,
+            "beforeProjectedHpLoss": 16,
+            "afterProjectedHpLoss": 10,
+            "projectedReduction": 6
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 9,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q008-o035-silent-fabricator-normal.json",
+      "source": {
+        "batch": "Q008",
+        "entry": "O035",
+        "reportId": "ad442f69de5e40838c16e9de636a670d",
+        "sessionId": "68bfe9e19f47403693b7a314451c827a",
+        "issueNumber": 208,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.48.0",
+      "character": "SILENT",
+      "encounterId": "FABRICATOR_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O035",
+          "before": 5,
+          "after": 0,
+          "reduction": 5,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 5
+        }
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 45,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BACKFLIP",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "DEFLECT",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BACKFLIP",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BLUR",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "NOXIOUS_FUMES",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BACKFLIP",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BLUR",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "CLOAK_AND_DAGGER",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "BOOK_OF_FIVE_RINGS",
+            "fields": {
+              "BookOfFiveRings._cardsAdded": 11
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PENDULUM",
+            "fields": {
+              "Pendulum._turnsSeen": 1
+            }
+          }
+        },
+        {
+          "kind": "playerPowersKernelOnly",
+          "detail": {
+            "kernelOnly": {
+              "RETAIN_HAND_POWER": 1
+            },
+            "note": "内核根状态（已过第 1 回合开始）有、开战快照没有；多半是回合开始效果，仅提示"
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "FABRICATOR",
+            "recorded": "FABRICATE_MOVE",
+            "kernel": "FABRICATING_STRIKE_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyNextMoveDiffers",
+        "gameVersion",
+        "playerPowersKernelOnly",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q009-o036-silent-fogmog-normal.json",
+      "source": {
+        "batch": "Q009",
+        "entry": "O036",
+        "reportId": "26fd23b7213d4aa988736ddd428f485e",
+        "sessionId": "1ffcf02ebb304dfebb302865a6cff136",
+        "issueNumber": 209,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "SILENT",
+      "encounterId": "FOGMOG_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "26fd23b7213d4aa988736ddd428f485e",
+            "rank": 129,
+            "beforeProjectedHpLoss": 10,
+            "afterProjectedHpLoss": 5,
+            "projectedReduction": 5
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 7,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "potionSlotOrder",
+          "detail": "有空栏位排在药水前面，场景把药水依次放进前几个栏位"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "potionSlotOrder"
+      ]
+    },
+    {
+      "scenario": "scenarios/q009-o037-silent-scrolls-of-biting-normal.json",
+      "source": {
+        "batch": "Q009",
+        "entry": "O037",
+        "reportId": "721e17a8d7fa4f9283ed4714310a494b",
+        "sessionId": "f2ee8d4a3f244016a82e9715767f3fb4",
+        "issueNumber": 209,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.46.3",
+      "character": "SILENT",
+      "encounterId": "SCROLLS_OF_BITING_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "721e17a8d7fa4f9283ed4714310a494b",
+            "rank": 97,
+            "beforeProjectedHpLoss": 7,
+            "afterProjectedHpLoss": 2,
+            "projectedReduction": 5
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 38,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FOOTWORK",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "PREPARED",
+            "enchantment": "ADROIT",
+            "amount": 3,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BACKFLIP",
+            "enchantment": "ADROIT",
+            "amount": 3,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "NEUTRALIZE",
+            "enchantment": "ADROIT",
+            "amount": 3,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "SCROLL_OF_BITING",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "SCROLL_OF_BITING",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "SCROLL_OF_BITING",
+            "recorded": "CHEW",
+            "kernel": "CHOMP",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "SCROLL_OF_BITING",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "SCROLL_OF_BITING",
+            "recorded": "MORE_TEETH",
+            "kernel": "CHOMP",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "SCROLL_OF_BITING",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "SCROLL_OF_BITING",
+            "recorded": "MORE_TEETH",
+            "kernel": "CHOMP",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyNextMoveDiffers",
+        "enemyPowersDiffer",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q009-o038-silent-slithering-strangler-normal.json",
+      "source": {
+        "batch": "Q009",
+        "entry": "O038",
+        "reportId": "42f86b66b9c3464eabf986f03461fa48",
+        "sessionId": "73a07fbcbc454ada82520cd9608a496d",
+        "issueNumber": 209,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.46.2",
+      "character": "SILENT",
+      "encounterId": "SLITHERING_STRANGLER_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "42f86b66b9c3464eabf986f03461fa48",
+            "rank": 112,
+            "beforeProjectedHpLoss": 23,
+            "afterProjectedHpLoss": 18,
+            "projectedReduction": 5
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 13,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "SPOILS_MAP",
+            "fields": [
+              "SpoilsMap._spoilsActIndex"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "SPOILS_MAP",
+            "props": {
+              "ints": [
+                {
+                  "name": "SpoilsActIndex",
+                  "value": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "VENERABLE_TEA_SET",
+            "fields": {
+              "VenerableTeaSet._gainEnergyInNextCombat": true
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardPrivateState",
+        "cardSavedProps",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q009-o039-silent-exoskeletons-normal.json",
+      "source": {
+        "batch": "Q009",
+        "entry": "O039",
+        "reportId": "e4460d3a3b894444922b712e43346c41",
+        "sessionId": "1732f581f36e4888a874f770bb693556",
+        "issueNumber": 209,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.46.0",
+      "character": "SILENT",
+      "encounterId": "EXOSKELETONS_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "e4460d3a3b894444922b712e43346c41",
+            "rank": 131,
+            "beforeProjectedHpLoss": 5,
+            "afterProjectedHpLoss": 0,
+            "projectedReduction": 5
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 3,
+      "actIndex": 1,
+      "totalFloor": 23,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FOOTWORK",
+            "enchantment": "SOWN",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "BYRDPIP",
+            "fields": {
+              "Byrdpip._skin": "version1"
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "DUSTY_TOME",
+            "fields": {
+              "DustyTome._ancientCard": "CARD.WRAITH_FORM",
+              "DustyTome._extraHoverTips": [
+                {
+                  "<CanonicalModel>k__BackingField": null,
+                  "<Description>k__BackingField": "将本回合受到的所有伤害和生命减少效果降低为[blue]1[/blue]。",
+                  "<Id>k__BackingField": "POWER.INTANGIBLE_POWER",
+                  "<IsDebuff>k__BackingField": false,
+                  "<IsInstanced>k__BackingField": false,
+                  "<IsSmart>k__BackingField": false,
+                  "<ShouldOverrideTextOverflow>k__BackingField": false,
+                  "<Title>k__BackingField": "无实体"
+                },
+                {
+                  "<CanonicalModel>k__BackingField": null,
+                  "<Description>k__BackingField": "敏捷会增加从卡牌中获得的[gold]格挡[/gold]。",
+                  "<Id>k__BackingField": "POWER.DEXTERITY_POWER",
+                  "<IsDebuff>k__BackingField": false,
+                  "<IsInstanced>k__BackingField": false,
+                  "<IsSmart>k__BackingField": false,
+                  "<ShouldOverrideTextOverflow>k__BackingField": false,
+                  "<Title>k__BackingField": "敏捷"
+                },
+                {
+                  "<Card>k__BackingField": {
+                    "id": "WRAITH_FORM",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.WraithForm"
+                  },
+                  "<Id>k__BackingField": "CARD.WRAITH_FORM+"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "EXOSKELETON",
+            "recorded": "SKITTER_MOVE",
+            "kernel": "MANDIBLES_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyNextMoveDiffers",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q009-o040-silent-the-kin-boss.json",
+      "source": {
+        "batch": "Q009",
+        "entry": "O040",
+        "reportId": "e6609669f8f04a148086dfaf9c04b990",
+        "sessionId": "4635c9c5a27f4d0c83691648e21c30f9",
+        "issueNumber": 209,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.45.0",
+      "character": "SILENT",
+      "encounterId": "THE_KIN_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "e6609669f8f04a148086dfaf9c04b990",
+            "rank": 124,
+            "beforeProjectedHpLoss": 18,
+            "afterProjectedHpLoss": 13,
+            "projectedReduction": 5
+          }
+        ]
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 17,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "WELL_LAID_PLANS",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "KIN_FOLLOWER",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "KIN_FOLLOWER",
+            "recorded": "POWER_DANCE_MOVE",
+            "kernel": "QUICK_SLASH_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "KIN_FOLLOWER",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "KIN_PRIEST",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "cardKeywordsDiffer",
+          "detail": [
+            {
+              "card": "MEMENTO_MORI",
+              "recorded": [],
+              "kernel": [
+                "Sly"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "cardCostDiffer",
+          "detail": [
+            {
+              "card": "MEMENTO_MORI",
+              "recorded": 1,
+              "kernel": 3
+            }
+          ]
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardCostDiffer",
+        "cardEnchantment",
+        "cardKeywordsDiffer",
+        "enemyNextMoveDiffers",
+        "enemyPowersDiffer",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q010-o041-ironclad-hunter-killer-normal.json",
+      "source": {
+        "batch": "Q010",
+        "entry": "O041",
+        "reportId": "7113e143fecf424ab8419924a649d2e1",
+        "sessionId": "bea35bc404c94089afb451e59d533133",
+        "issueNumber": 210,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.44.0",
+      "character": "IRONCLAD",
+      "encounterId": "HUNTER_KILLER_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "7113e143fecf424ab8419924a649d2e1",
+            "rank": 101,
+            "beforeProjectedHpLoss": 17,
+            "afterProjectedHpLoss": 12,
+            "projectedReduction": 5
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 23,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "INFERNAL_BLADE",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILKEN_TRESS",
+            "fields": {
+              "SilkenTress._isUsed": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "LIZARD_TAIL",
+            "fields": {
+              "LizardTail._wasUsed": true
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q010-o042-ironclad-thieving-hopper-weak.json",
+      "source": {
+        "batch": "Q010",
+        "entry": "O042",
+        "reportId": "85ef4e1d1bb04f7e93a126c05ffc2cdd",
+        "sessionId": "b1d68583384c4ead81bb566bb4191683",
+        "issueNumber": 210,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.2",
+      "character": "IRONCLAD",
+      "encounterId": "THIEVING_HOPPER_WEAK",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "85ef4e1d1bb04f7e93a126c05ffc2cdd",
+            "rank": 144,
+            "beforeProjectedHpLoss": 5,
+            "afterProjectedHpLoss": 1,
+            "projectedReduction": 4
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 24,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "CINDER",
+            "enchantment": "SLITHER",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PAELS_EYE",
+            "fields": {
+              "PaelsEye._wasOwnerPartOfLastPlayerTurn": true
+            }
+          }
+        },
+        {
+          "kind": "weakEncounterFlag",
+          "detail": "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState",
+        "weakEncounterFlag"
+      ]
+    },
+    {
+      "scenario": "scenarios/q010-o043-ironclad-spiny-toad-normal.json",
+      "source": {
+        "batch": "Q010",
+        "entry": "O043",
+        "reportId": "e87d5139cbc94eafb8b8de07334f80a7",
+        "sessionId": "6fddf9d339354589ae8bd4420037e113",
+        "issueNumber": 210,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.1",
+      "character": "IRONCLAD",
+      "encounterId": "SPINY_TOAD_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "e87d5139cbc94eafb8b8de07334f80a7",
+            "rank": 151,
+            "beforeProjectedHpLoss": 12,
+            "afterProjectedHpLoss": 8,
+            "projectedReduction": 4
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 24,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "INFLAME",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "BLUDGEON",
+            "enchantment": "SLITHER",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "ARMAMENTS",
+            "enchantment": "SOWN",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "ARCHAIC_TOOTH",
+            "fields": {
+              "ArchaicTooth._extraHoverTips": [
+                {
+                  "<CanonicalModel>k__BackingField": null,
+                  "<Description>k__BackingField": "易伤的生物从攻击中受到的伤害增加[blue]50%[/blue]。",
+                  "<Id>k__BackingField": "POWER.VULNERABLE_POWER",
+                  "<IsDebuff>k__BackingField": true,
+                  "<IsInstanced>k__BackingField": false,
+                  "<IsSmart>k__BackingField": false,
+                  "<ShouldOverrideTextOverflow>k__BackingField": false,
+                  "<Title>k__BackingField": "易伤"
+                },
+                {
+                  "<Card>k__BackingField": {
+                    "id": "BASH",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Bash"
+                  },
+                  "<Id>k__BackingField": "CARD.BASH"
+                },
+                {
+                  "<CanonicalModel>k__BackingField": null,
+                  "<Description>k__BackingField": "易伤的生物从攻击中受到的伤害增加[blue]50%[/blue]。",
+                  "<Id>k__BackingField": "POWER.VULNERABLE_POWER",
+                  "<IsDebuff>k__BackingField": true,
+                  "<IsInstanced>k__BackingField": false,
+                  "<IsSmart>k__BackingField": false,
+                  "<ShouldOverrideTextOverflow>k__BackingField": false,
+                  "<Title>k__BackingField": "易伤"
+                },
+                {
+                  "<Card>k__BackingField": {
+                    "id": "BREAK",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Break"
+                  },
+                  "<Id>k__BackingField": "CARD.BREAK"
+                }
+              ],
+              "ArchaicTooth._serializableAncientCard": {
+                "<CurrentUpgradeLevel>k__BackingField": 0,
+                "<Enchantment>k__BackingField": null,
+                "<FloorAddedToDeck>k__BackingField": null,
+                "<Id>k__BackingField": "CARD.BREAK",
+                "<Props>k__BackingField": null
+              },
+              "ArchaicTooth._serializableStarterCard": {
+                "<CurrentUpgradeLevel>k__BackingField": 0,
+                "<Enchantment>k__BackingField": null,
+                "<FloorAddedToDeck>k__BackingField": 1,
+                "<Id>k__BackingField": "CARD.BASH",
+                "<Props>k__BackingField": null
+              }
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q010-o044-regent-slumbering-beetle-normal.json",
+      "source": {
+        "batch": "Q010",
+        "entry": "O044",
+        "reportId": "4dc0ba71acec4d1499eaeea48cd29458",
+        "sessionId": "2b121d8db37a4dba8d5db3a1096e511f",
+        "issueNumber": 210,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.47.3",
+      "character": "REGENT",
+      "encounterId": "SLUMBERING_BEETLE_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "4dc0ba71acec4d1499eaeea48cd29458",
+            "rank": 193,
+            "beforeProjectedHpLoss": 8,
+            "afterProjectedHpLoss": 5,
+            "projectedReduction": 3
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 1,
+      "actIndex": 1,
+      "totalFloor": 28,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "RESONANCE",
+            "enchantment": "IMBUED",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardStarCostModified",
+          "detail": {
+            "card": "STARDUST",
+            "canonical": -1,
+            "withModifiers": 3
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardStarCostModified",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q010-o045-ironclad-louse-progenitor-normal.json",
+      "source": {
+        "batch": "Q010",
+        "entry": "O045",
+        "reportId": "38d72af359ba4163abd73e297cb6727a",
+        "sessionId": "dc3b7d570c9c4213a64f182f1427b1b6",
+        "issueNumber": 210,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.46.4",
+      "character": "IRONCLAD",
+      "encounterId": "LOUSE_PROGENITOR_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [
+          {
+            "reportId": "38d72af359ba4163abd73e297cb6727a",
+            "rank": 38,
+            "beforeProjectedHpLoss": 13,
+            "afterProjectedHpLoss": 1,
+            "projectedReduction": 12
+          }
+        ]
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 23,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PAELS_WING",
+            "fields": {
+              "PaelsWing._rewardsSacrificed": 2
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q011-o046-regent-test-subject-boss.json",
+      "source": {
+        "batch": "Q011",
+        "entry": "O046",
+        "reportId": "0312158218e7402ca348841dc06d74fe",
+        "sessionId": "5c85ce02ea534cc0bf78fc0cd053f414",
+        "issueNumber": 218,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.1",
+      "character": "REGENT",
+      "encounterId": "TEST_SUBJECT_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O046",
+          "before": 42,
+          "after": 0,
+          "reduction": 42,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 42
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 49,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "PATTER",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "TEST_SUBJECT",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "VULNERABLE_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "cardKeywordsDiffer",
+          "detail": [
+            {
+              "card": "DEFEND_REGENT",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "DEFEND_REGENT",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "STRIKE_REGENT",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "DEFEND_REGENT",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            }
+          ]
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardKeywordsDiffer",
+        "enemyPowersDiffer",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q011-o047-ironclad-phrog-parasite-elite.json",
+      "source": {
+        "batch": "Q011",
+        "entry": "O047",
+        "reportId": "87045dced16d4990a5483765461801d3",
+        "sessionId": "d35a003002474d94a57f353b0d209621",
+        "issueNumber": 218,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "IRONCLAD",
+      "encounterId": "PHROG_PARASITE_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O047",
+          "before": 77,
+          "after": 59,
+          "reduction": 18,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 18
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 15,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "SPOILS_MAP",
+            "fields": [
+              "SpoilsMap._spoilsActIndex"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "SPOILS_MAP",
+            "props": {
+              "ints": [
+                {
+                  "name": "SpoilsActIndex",
+                  "value": 1
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardPrivateState",
+        "cardSavedProps",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q011-o048-defect-lagavulin-matriarch-boss.json",
+      "source": {
+        "batch": "Q011",
+        "entry": "O048",
+        "reportId": "70a2682df4b446d79df41fff44ed2ba1",
+        "sessionId": "d31eb45c13b74849912fbb264bcd01cd",
+        "issueNumber": 218,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.1",
+      "character": "DEFECT",
+      "encounterId": "LAGAVULIN_MATRIARCH_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O048",
+          "before": 26,
+          "after": 13,
+          "reduction": 13,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 13
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 6,
+      "actIndex": 0,
+      "totalFloor": 17,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "FIGHT_THROUGH",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q011-o049-necrobinder-construct-menagerie-normal.json",
+      "source": {
+        "batch": "Q011",
+        "entry": "O049",
+        "reportId": "b62fcb0d35ed477083973cb270798753",
+        "sessionId": "fa53fbc829f94ea9a35b3a6447bd7e3b",
+        "issueNumber": 218,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.4",
+      "character": "NECROBINDER",
+      "encounterId": "CONSTRUCT_MENAGERIE_NORMAL",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O049",
+          "before": 21,
+          "after": 0,
+          "reduction": 21,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 12
+        }
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 37,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "DEFEND_NECROBINDER",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "BOOK_OF_FIVE_RINGS",
+            "fields": {
+              "BookOfFiveRings._cardsAdded": 16
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "PUNCH_CONSTRUCT",
+            "recordedOnly": {
+              "ARTIFACT_POWER": 1
+            },
+            "kernelOnly": {},
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "CUBEX_CONSTRUCT",
+            "recordedOnly": {
+              "ARTIFACT_POWER": 1
+            },
+            "kernelOnly": {},
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "CUBEX_CONSTRUCT",
+            "recordedOnly": {
+              "ARTIFACT_POWER": 1
+            },
+            "kernelOnly": {},
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q011-o050-necrobinder-phrog-parasite-elite.json",
+      "source": {
+        "batch": "Q011",
+        "entry": "O050",
+        "reportId": "0ac8de5845564bceb6c51a5d784a1975",
+        "sessionId": "3a62cad21e4746639d4c7136bd88ab9a",
+        "issueNumber": 218,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.4",
+      "character": "NECROBINDER",
+      "encounterId": "PHROG_PARASITE_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O050",
+          "before": 40,
+          "after": 31,
+          "reduction": 9,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 9
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 8,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardKeywordsDiffer",
+          "detail": [
+            {
+              "card": "STRIKE_NECROBINDER",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "STRIKE_NECROBINDER",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "DEFEND_NECROBINDER",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "STRIKE_NECROBINDER",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "DEFEND_NECROBINDER",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "STRIKE_NECROBINDER",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "DEFEND_NECROBINDER",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            },
+            {
+              "card": "DEFEND_NECROBINDER",
+              "recorded": [
+                "Ethereal"
+              ],
+              "kernel": []
+            }
+          ]
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardKeywordsDiffer",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q012-o051-ironclad-phrog-parasite-elite.json",
+      "source": {
+        "batch": "Q012",
+        "entry": "O051",
+        "reportId": "588441120d3d4d59a26a8c792228081e",
+        "sessionId": "c393c44322494b278f562384e0304f20",
+        "issueNumber": 219,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "IRONCLAD",
+      "encounterId": "PHROG_PARASITE_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O051",
+          "before": 91,
+          "after": 63,
+          "reduction": 28,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 28
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 15,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q012-o052-necrobinder-terror-eel-elite.json",
+      "source": {
+        "batch": "Q012",
+        "entry": "O052",
+        "reportId": "e401cd2b9e7947f1b42691c5fa594105",
+        "sessionId": "9a1306b25b0a4a95b26bd34ca35c2333",
+        "issueNumber": 219,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.1",
+      "character": "NECROBINDER",
+      "encounterId": "TERROR_EEL_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O052",
+          "before": 20,
+          "after": 2,
+          "reduction": 18,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 9
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 15,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PENDULUM",
+            "fields": {
+              "Pendulum._turnsSeen": 1
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SWORD_OF_STONE",
+            "fields": {
+              "SwordOfStone._elitesDefeated": 2
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "ORNAMENTAL_FAN",
+            "fields": {
+              "OrnamentalFan._attacksPlayedThisTurn": 1
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q012-o053-silent-vantom-boss.json",
+      "source": {
+        "batch": "Q012",
+        "entry": "O053",
+        "reportId": "85ebdbc6636f4e0a8c61038818cd1e28",
+        "sessionId": "61a407a37de54a4da71fa87bb4e3b313",
+        "issueNumber": 219,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "SILENT",
+      "encounterId": "VANTOM_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O053",
+          "before": 37,
+          "after": 11,
+          "reduction": 26,
+          "additionalPotionCount": 2,
+          "potionAdjustedHpReduction": 8
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 17,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "LEG_SWEEP",
+            "enchantment": "SLITHER",
+            "amount": 1,
+            "status": "Normal"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q012-o054-defect-test-subject-boss.json",
+      "source": {
+        "batch": "Q012",
+        "entry": "O054",
+        "reportId": "d71ccb46909e4c74a68bf4ae629aef9f",
+        "sessionId": "5ec4aaf2da4d41aaab881fa9d84f7aea",
+        "issueNumber": 219,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.4",
+      "character": "DEFECT",
+      "encounterId": "TEST_SUBJECT_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O054",
+          "before": 7,
+          "after": 0,
+          "reduction": 7,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 7
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 48,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "ORBIT",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "HOLOGRAM",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "ORBIT",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILKEN_TRESS",
+            "fields": {
+              "SilkenTress._isUsed": true
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "TEST_SUBJECT",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q012-o055-regent-the-insatiable-boss.json",
+      "source": {
+        "batch": "Q012",
+        "entry": "O055",
+        "reportId": "0b0feb3f7a6f4e499a7295e3103b0469",
+        "sessionId": "565cf29d2aba42a2ac6aafc4e7a5832f",
+        "issueNumber": 219,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.1",
+      "character": "REGENT",
+      "encounterId": "THE_INSATIABLE_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O055",
+          "before": 13,
+          "after": 6,
+          "reduction": 7,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 7
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 33,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardStarCostModified",
+          "detail": {
+            "card": "STARDUST",
+            "canonical": -1,
+            "withModifiers": 3
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "KUSARIGAMA",
+            "fields": {
+              "Kusarigama._attacksPlayedThisTurn": 2
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardStarCostModified",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q013-o056-ironclad-aeonglass-boss.json",
+      "source": {
+        "batch": "Q013",
+        "entry": "O056",
+        "reportId": "837d5e68074e4f0ab7df9efe56dfcfd9",
+        "sessionId": "286ad69445f24e01a7a955c0334637be",
+        "issueNumber": 220,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "IRONCLAD",
+      "encounterId": "AEONGLASS_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O056",
+          "before": 63,
+          "after": 32,
+          "reduction": 31,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 22
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 49,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "NUNCHAKU",
+            "fields": {
+              "Nunchaku._attacksPlayed": 162
+            }
+          }
+        },
+        {
+          "kind": "potionSlotOrder",
+          "detail": "有空栏位排在药水前面，场景把药水依次放进前几个栏位"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "potionSlotOrder",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q013-o057-defect-decimillipede-elite.json",
+      "source": {
+        "batch": "Q013",
+        "entry": "O057",
+        "reportId": "94c22bac17d64d2fb376653b6a91faae",
+        "sessionId": "33a4802d71a94193b1aaee0837afd148",
+        "issueNumber": 220,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.50.0",
+      "character": "DEFECT",
+      "encounterId": "DECIMILLIPEDE_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O057",
+          "before": 37,
+          "after": 22,
+          "reduction": 15,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 6
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 29,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "HAPPY_FLOWER",
+            "fields": {
+              "HappyFlower._turnsSeen": 1
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "JOSS_PAPER",
+            "fields": {
+              "JossPaper._cardsExhausted": 4
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "DECIMILLIPEDE_SEGMENT_FRONT",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "DECIMILLIPEDE_SEGMENT_MIDDLE",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "DECIMILLIPEDE_SEGMENT_MIDDLE",
+            "recorded": "BULK_MOVE",
+            "kernel": "WRITHE_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "DECIMILLIPEDE_SEGMENT_BACK",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyNextMoveDiffers",
+          "detail": {
+            "monster": "DECIMILLIPEDE_SEGMENT_BACK",
+            "recorded": "CONSTRICT_MOVE",
+            "kernel": "WRITHE_MOVE",
+            "note": "首招由内核按场景种子重新决定"
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "enemyNextMoveDiffers",
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q013-o058-ironclad-queen-boss.json",
+      "source": {
+        "batch": "Q013",
+        "entry": "O058",
+        "reportId": "764b1b7856f448efab85b13538c67cd8",
+        "sessionId": "0b9f718c60384a1ab469d906a02dbc83",
+        "issueNumber": 220,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.4",
+      "character": "IRONCLAD",
+      "encounterId": "QUEEN_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O058",
+          "before": 63,
+          "after": 57,
+          "reduction": 6,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 6
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 49,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "PERFECTED_STRIKE",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "ABUNDANCE",
+            "enchantment": "SOULS_POWER",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILKEN_TRESS",
+            "fields": {
+              "SilkenTress._isUsed": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "ORNAMENTAL_FAN",
+            "fields": {
+              "OrnamentalFan._attacksPlayedThisTurn": 5
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "TUNING_FORK",
+            "fields": {
+              "TuningFork._skillsPlayed": 5
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "NUNCHAKU",
+            "fields": {
+              "Nunchaku._attacksPlayed": 21
+            }
+          }
+        },
+        {
+          "kind": "cardKeywordsDiffer",
+          "detail": [
+            {
+              "card": "ABUNDANCE",
+              "recorded": [],
+              "kernel": [
+                "Exhaust"
+              ]
+            }
+          ]
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardKeywordsDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q013-o059-ironclad-infested-prisms-elite.json",
+      "source": {
+        "batch": "Q013",
+        "entry": "O059",
+        "reportId": "6b865d22c24d4b0890dd0e79a03d82a9",
+        "sessionId": "9b80ba1b4f25421bab4dc7eb3cb097bc",
+        "issueNumber": 220,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "IRONCLAD",
+      "encounterId": "INFESTED_PRISMS_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O059",
+          "before": 30,
+          "after": 24,
+          "reduction": 6,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 6
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 29,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "STRIKE_IRONCLAD",
+            "enchantment": "SPIRAL",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "DUSTY_TOME",
+            "fields": {
+              "DustyTome._ancientCard": "CARD.CORRUPTION",
+              "DustyTome._extraHoverTips": [
+                {
+                  "<CanonicalModel>k__BackingField": null,
+                  "<Description>k__BackingField": "在战斗结束前移除。",
+                  "<Id>k__BackingField": "LocString with Title=card_keywords.EXHAUST.title and Description=card_keywords.EXHAUST.description",
+                  "<IsDebuff>k__BackingField": false,
+                  "<IsInstanced>k__BackingField": false,
+                  "<IsSmart>k__BackingField": false,
+                  "<ShouldOverrideTextOverflow>k__BackingField": false,
+                  "<Title>k__BackingField": "消耗"
+                },
+                {
+                  "<Card>k__BackingField": {
+                    "id": "CORRUPTION",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Corruption"
+                  },
+                  "<Id>k__BackingField": "CARD.CORRUPTION+"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q013-o060-regent-queen-boss.json",
+      "source": {
+        "batch": "Q013",
+        "entry": "O060",
+        "reportId": "f5425cbe14a543c7b8edebad7de5d941",
+        "sessionId": "b3914c6cf6414750aa8f9d58a3f53b4e",
+        "issueNumber": 220,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "REGENT",
+      "encounterId": "QUEEN_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O060",
+          "before": 43,
+          "after": 28,
+          "reduction": 15,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 6
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 48,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "STARDUST",
+            "enchantment": "VIGOROUS",
+            "amount": 8,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardStarCostModified",
+          "detail": {
+            "card": "STARDUST",
+            "canonical": -1,
+            "withModifiers": 3
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "CLOAK_OF_STARS",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "PARTICLE_WALL",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "MANIFEST_AUTHORITY",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "COSMIC_INDIFFERENCE",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "fields": [
+              "MadScience._tinkerTimeRider",
+              "MadScience._tinkerTimeType"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "props": {
+              "ints": [
+                {
+                  "name": "TinkerTimeType",
+                  "value": 2
+                },
+                {
+                  "name": "TinkerTimeRider",
+                  "value": 5
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "LASTING_CANDY",
+            "fields": {
+              "LastingCandy._combatRewardsSeen": 17
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "NUNCHAKU",
+            "fields": {
+              "Nunchaku._attacksPlayed": 84
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "KUSARIGAMA",
+            "fields": {
+              "Kusarigama._attacksPlayedThisTurn": 4
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PENDULUM",
+            "fields": {
+              "Pendulum._turnsSeen": 1
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "TORCH_HEAD_AMALGAM",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "VULNERABLE_POWER": 1,
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "QUEEN",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "VULNERABLE_POWER": 1,
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardPrivateState",
+        "cardSavedProps",
+        "cardStarCostModified",
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q014-o061-regent-aeonglass-boss.json",
+      "source": {
+        "batch": "Q014",
+        "entry": "O061",
+        "reportId": "8f972f15c0ea4cba8433301efe2c45e9",
+        "sessionId": "54dd4ac6ed2b4482af78773a9fd8a7ca",
+        "issueNumber": 221,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.4",
+      "character": "REGENT",
+      "encounterId": "AEONGLASS_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O061",
+          "before": 47,
+          "after": 27,
+          "reduction": 20,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 20
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 48,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILVER_CRUCIBLE",
+            "fields": {
+              "SilverCrucible._timesUsed": 3,
+              "SilverCrucible._treasureRoomsEntered": 3
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "GALACTIC_DUST",
+            "fields": {
+              "GalacticDust._starsSpent": 8
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "AEONGLASS",
+            "recordedOnly": {},
+            "kernelOnly": {},
+            "recordedVsKernel": {
+              "ARTIFACT_POWER": [
+                3,
+                2
+              ]
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q014-o062-ironclad-infested-prisms-elite.json",
+      "source": {
+        "batch": "Q014",
+        "entry": "O062",
+        "reportId": "80c6c6a3c1594889ba52f8aff9e26bb4",
+        "sessionId": "25efa8df802e487881a907b0383d3251",
+        "issueNumber": 221,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "IRONCLAD",
+      "encounterId": "INFESTED_PRISMS_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O062",
+          "before": 22,
+          "after": 7,
+          "reduction": 15,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 6
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 31,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "PENDULUM",
+            "fields": {
+              "Pendulum._turnsSeen": 2
+            }
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "INFESTED_PRISM",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "WEAK_POWER": 1
+            },
+            "recordedVsKernel": {}
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "enemyPowersDiffer",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q014-o063-silent-phantasmal-gardeners-elite.json",
+      "source": {
+        "batch": "Q014",
+        "entry": "O063",
+        "reportId": "45aecb509dd2479db2c781b284cf0e4e",
+        "sessionId": "767bfc5a53cb484d952bbf637613a926",
+        "issueNumber": 221,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.2",
+      "character": "SILENT",
+      "encounterId": "PHANTASMAL_GARDENERS_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O063",
+          "before": 50,
+          "after": 44,
+          "reduction": 6,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 6
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 8,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q014-o064-silent-terror-eel-elite.json",
+      "source": {
+        "batch": "Q014",
+        "entry": "O064",
+        "reportId": "46cde55aacf444a586dcbce771f61ae9",
+        "sessionId": "dd79a5298aa141a8b127709f0849db3f",
+        "issueNumber": 221,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.1",
+      "character": "SILENT",
+      "encounterId": "TERROR_EEL_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O064",
+          "before": 29,
+          "after": 14,
+          "reduction": 15,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 6
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 7,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q014-o065-defect-waterfall-giant-boss.json",
+      "source": {
+        "batch": "Q014",
+        "entry": "O065",
+        "reportId": "88e11da8b51e400b8c1afec753cfa055",
+        "sessionId": "d8c83d41ade641eba0f2468e123dafda",
+        "issueNumber": 221,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.1",
+      "character": "DEFECT",
+      "encounterId": "WATERFALL_GIANT_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O065",
+          "before": 9,
+          "after": 3,
+          "reduction": 6,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 6
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 0,
+      "actIndex": 0,
+      "totalFloor": 17,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "REFRACT",
+            "enchantment": "GLAM",
+            "amount": 1,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "SPOILS_MAP",
+            "fields": [
+              "SpoilsMap._spoilsActIndex"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "SPOILS_MAP",
+            "props": {
+              "ints": [
+                {
+                  "name": "SpoilsActIndex",
+                  "value": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILKEN_TRESS",
+            "fields": {
+              "SilkenTress._isUsed": true
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "JOSS_PAPER",
+            "fields": {
+              "JossPaper._cardsExhausted": 1
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardPrivateState",
+        "cardSavedProps",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q015-o066-regent-phrog-parasite-elite.json",
+      "source": {
+        "batch": "Q015",
+        "entry": "O066",
+        "reportId": "488b952ad66f4c5dbed59264ae7361f2",
+        "sessionId": "03b561868c6d4ceea599655def8da459",
+        "issueNumber": 222,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.4",
+      "character": "REGENT",
+      "encounterId": "PHROG_PARASITE_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O066",
+          "before": 17,
+          "after": 3,
+          "reduction": 14,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 5
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 1,
+      "actIndex": 0,
+      "totalFloor": 13,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "LASTING_CANDY",
+            "fields": {
+              "LastingCandy._combatRewardsSeen": 1
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q015-o067-silent-infested-prisms-elite.json",
+      "source": {
+        "batch": "Q015",
+        "entry": "O067",
+        "reportId": "cc243a922beb4965995c911f8ff9fb60",
+        "sessionId": "3e88aff1627f423e8a26c4fb2fd9b652",
+        "issueNumber": 222,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "SILENT",
+      "encounterId": "INFESTED_PRISMS_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O067",
+          "before": 12,
+          "after": 7,
+          "reduction": 5,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 5
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 1,
+      "totalFloor": 24,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion"
+      ]
+    },
+    {
+      "scenario": "scenarios/q015-o068-regent-seapunk-weak.json",
+      "source": {
+        "batch": "Q015",
+        "entry": "O068",
+        "reportId": "1b49315484e242cf8604815953f82a6d",
+        "sessionId": "37c2b7a8552141f1aeae8735dc84fc36",
+        "issueNumber": 222,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "REGENT",
+      "encounterId": "SEAPUNK_WEAK",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O068",
+          "before": 8,
+          "after": 3,
+          "reduction": 5,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 5
+        }
+      },
+      "roomType": "Monster",
+      "ascension": 10,
+      "actIndex": 0,
+      "totalFloor": 2,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "weakEncounterFlag",
+          "detail": "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "gameVersion",
+        "weakEncounterFlag"
+      ]
+    },
+    {
+      "scenario": "scenarios/q015-o069-necrobinder-soul-nexus-elite.json",
+      "source": {
+        "batch": "Q015",
+        "entry": "O069",
+        "reportId": "c1185416b35446cfaa685e41f0876e50",
+        "sessionId": "44abdd695aca454dab8065a93b82e0f0",
+        "issueNumber": 222,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "NECROBINDER",
+      "encounterId": "SOUL_NEXUS_ELITE",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O069",
+          "before": 46,
+          "after": 32,
+          "reduction": 14,
+          "additionalPotionCount": 1,
+          "potionAdjustedHpReduction": 5
+        }
+      },
+      "roomType": "Elite",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 40,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "SACRIFICE",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "GRAVE_WARDEN",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "WISP",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "DEFEND_NECROBINDER",
+            "enchantment": "SWIFT",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILVER_CRUCIBLE",
+            "fields": {
+              "SilverCrucible._timesUsed": 3,
+              "SilverCrucible._treasureRoomsEntered": 2
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "ARCHAIC_TOOTH",
+            "fields": {
+              "ArchaicTooth._extraHoverTips": [
+                {
+                  "<Card>k__BackingField": {
+                    "id": "UNLEASH",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Unleash"
+                  },
+                  "<Id>k__BackingField": "CARD.UNLEASH"
+                },
+                {
+                  "<Card>k__BackingField": {
+                    "id": "PROTECTOR",
+                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Protector"
+                  },
+                  "<Id>k__BackingField": "CARD.PROTECTOR"
+                }
+              ],
+              "ArchaicTooth._serializableAncientCard": {
+                "<CurrentUpgradeLevel>k__BackingField": 0,
+                "<Enchantment>k__BackingField": null,
+                "<FloorAddedToDeck>k__BackingField": null,
+                "<Id>k__BackingField": "CARD.PROTECTOR",
+                "<Props>k__BackingField": null
+              },
+              "ArchaicTooth._serializableStarterCard": {
+                "<CurrentUpgradeLevel>k__BackingField": 0,
+                "<Enchantment>k__BackingField": null,
+                "<FloorAddedToDeck>k__BackingField": 1,
+                "<Id>k__BackingField": "CARD.UNLEASH",
+                "<Props>k__BackingField": null
+              }
+            }
+          }
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "gameVersion",
+        "relicPrivateState"
+      ]
+    },
+    {
+      "scenario": "scenarios/q015-o070-defect-aeonglass-boss.json",
+      "source": {
+        "batch": "Q015",
+        "entry": "O070",
+        "reportId": "acdd30c74a154131abb6c01e68340674",
+        "sessionId": "745949047c544bb28d0edb785f42e0b5",
+        "issueNumber": 222,
+        "alsoIn": []
+      },
+      "skipped": false,
+      "skipReason": null,
+      "gameVersion": "v0.111.0",
+      "solverVersion": "0.49.3",
+      "character": "DEFECT",
+      "encounterId": "AEONGLASS_BOSS",
+      "originalProjection": {
+        "note": "仅供参考：CombatSolver 在原游戏原局上的预测战损，不可与本内核结果直接比较",
+        "rows": [],
+        "indexHpLoss": {
+          "from": "community-task-index.json 条目 O070",
+          "before": 25,
+          "after": 20,
+          "reduction": 5,
+          "additionalPotionCount": 0,
+          "potionAdjustedHpReduction": 5
+        }
+      },
+      "roomType": "Boss",
+      "ascension": 10,
+      "actIndex": 2,
+      "totalFloor": 48,
+      "distortions": [
+        {
+          "kind": "gameVersion",
+          "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
+        },
+        {
+          "kind": "cardEnchantment",
+          "detail": {
+            "card": "HOLOGRAM",
+            "enchantment": "NIMBLE",
+            "amount": 2,
+            "status": "Normal"
+          }
+        },
+        {
+          "kind": "cardPrivateState",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "fields": [
+              "MadScience._tinkerTimeRider",
+              "MadScience._tinkerTimeType"
+            ]
+          }
+        },
+        {
+          "kind": "cardSavedProps",
+          "detail": {
+            "card": "MAD_SCIENCE",
+            "props": {
+              "ints": [
+                {
+                  "name": "TinkerTimeType",
+                  "value": 2
+                },
+                {
+                  "name": "TinkerTimeRider",
+                  "value": 4
+                }
+              ]
+            }
+          }
+        },
+        {
+          "kind": "relicPrivateState",
+          "detail": {
+            "relic": "SILVER_CRUCIBLE",
+            "fields": {
+              "SilverCrucible._timesUsed": 3,
+              "SilverCrucible._treasureRoomsEntered": 3
+            }
+          }
+        },
+        {
+          "kind": "potionSlotOrder",
+          "detail": "有空栏位排在药水前面，场景把药水依次放进前几个栏位"
+        }
+      ],
+      "build": {
+        "ok": true
+      },
+      "distortionKinds": [
+        "cardEnchantment",
+        "cardPrivateState",
+        "cardSavedProps",
+        "gameVersion",
+        "potionSlotOrder",
+        "relicPrivateState"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "seed": "A5MYVFR66R3J",
+  "character": "Necrobinder",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "CONSTRUCT_MENAGERIE_NORMAL",
+  "actIndex": 2,
+  "totalFloor": 37,
+  "currentHp": 62,
+  "maxHp": 66,
+  "maxEnergy": 3,
+  "gold": 261,
+  "deck": [
+    "BorrowedTime+",
+    "Bodyguard",
+    "DefendNecrobinder",
+    "Panache",
+    "StrikeNecrobinder+",
+    "GraveWarden",
+    "Dirge+",
+    "StrikeNecrobinder+",
+    "AscendersBane",
+    "Seance+",
+    "SoulStorm+",
+    "Reap+",
+    "Undeath",
+    "SculptingStrike",
+    "EnfeeblingTouch",
+    "DanseMacabre",
+    "DefendNecrobinder",
+    "DefendNecrobinder",
+    "StrikeNecrobinder",
+    "Snap+",
+    "Sacrifice",
+    "SleightOfFlesh",
+    "Scourge+",
+    "StrikeNecrobinder",
+    "Dirge+",
+    "Clumsy",
+    "Dredge",
+    "EndOfDays",
+    "Cleanse+",
+    "Unleash",
+    "Countdown",
+    "DefendNecrobinder",
+    "DeathsDoor"
+  ],
+  "relics": [
+    "BoundPhylactery",
+    "SmallCapsule",
+    "TheCourier",
+    "BagOfMarbles",
+    "PotionBelt",
+    "Gorget",
+    "BookOfFiveRings",
+    "PaelsFlesh",
+    "OddlySmoothStone",
+    "Whetstone",
+    "TinyMailbox",
+    "Sai"
+  ],
+  "potions": [
+    "AttackPotion",
+    "PowerPotion",
+    "ColorlessPotion",
+    "RadiantTincture"
+  ],
+  "potionSlots": 4,
+  "enemies": [
+    {
+      "id": "PunchConstruct",
+      "hp": 60
+    },
+    {
+      "id": "CubexConstruct",
+      "hp": 70
+    },
+    {
+      "id": "CubexConstruct",
+      "hp": 70
+    }
+  ]
+}

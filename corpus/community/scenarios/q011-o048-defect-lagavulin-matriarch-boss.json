@@ -1,0 +1,51 @@
+{
+  "seed": "YH2NSMP33CG0",
+  "character": "Defect",
+  "ascension": 6,
+  "roomType": "Boss",
+  "encounterId": "LAGAVULIN_MATRIARCH_BOSS",
+  "actIndex": 0,
+  "totalFloor": 17,
+  "currentHp": 30,
+  "maxHp": 69,
+  "maxEnergy": 3,
+  "gold": 91,
+  "deck": [
+    "AscendersBane",
+    "FlashOfSteel",
+    "Capacitor+",
+    "DefendDefect",
+    "FightThrough",
+    "StrikeDefect",
+    "DefendDefect",
+    "Turbo",
+    "Hologram+",
+    "Dualcast+",
+    "StrikeDefect",
+    "DefendDefect",
+    "StrikeDefect",
+    "GoForTheEyes+",
+    "Claw",
+    "Zap+",
+    "Skim"
+  ],
+  "relics": [
+    "CrackedCore",
+    "PrecariousShears",
+    "FresnelLens",
+    "MeatOnTheBone",
+    "StoneCracker",
+    "ChosenCheese"
+  ],
+  "potions": [
+    "MazalethsGift",
+    "PowerPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "LagavulinMatriarch",
+      "hp": 222
+    }
+  ]
+}

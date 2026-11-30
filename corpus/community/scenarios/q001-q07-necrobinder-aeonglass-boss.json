@@ -1,0 +1,73 @@
+{
+  "seed": "EKCVYQYPP6K1",
+  "character": "Necrobinder",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "AEONGLASS_BOSS",
+  "actIndex": 2,
+  "totalFloor": 48,
+  "currentHp": 50,
+  "maxHp": 50,
+  "maxEnergy": 3,
+  "gold": 121,
+  "deck": [
+    "Fetch",
+    "Delay+",
+    "Fetch",
+    "Dirge+",
+    "Misery",
+    "Wish",
+    "Graveblast+",
+    "DefendNecrobinder",
+    "DefendNecrobinder",
+    "Graveblast+",
+    "Friendship",
+    "AscendersBane",
+    "Dirge+",
+    "Bodyguard",
+    "Snap",
+    "DefendNecrobinder",
+    "Wish",
+    "Wish",
+    "Reap+",
+    "Parse+",
+    "StrikeNecrobinder+",
+    "Decay",
+    "BorrowedTime+",
+    "BorrowedTime+",
+    "Unleash+",
+    "GraveWarden",
+    "PullAggro",
+    "Defy",
+    "Entropy+",
+    "Lethality+",
+    "Putrefy+",
+    "Invoke",
+    "BlightStrike",
+    "DefendNecrobinder"
+  ],
+  "relics": [
+    "BoundPhylactery",
+    "ScrollBoxes",
+    "Whetstone",
+    "MealTicket",
+    "VenerableTeaSet",
+    "LuckyFysh",
+    "ToastyMittens",
+    "HappyFlower",
+    "BloodVial",
+    "SereTalon",
+    "RegalPillow"
+  ],
+  "potions": [
+    "RegenPotion",
+    "GigantificationPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Aeonglass",
+      "hp": 535
+    }
+  ]
+}

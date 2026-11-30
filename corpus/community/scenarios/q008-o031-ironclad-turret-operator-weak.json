@@ -1,0 +1,65 @@
+{
+  "seed": "X5128EKLED6X",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "TURRET_OPERATOR_WEAK",
+  "actIndex": 2,
+  "totalFloor": 35,
+  "currentHp": 76,
+  "maxHp": 80,
+  "maxEnergy": 3,
+  "gold": 483,
+  "deck": [
+    "AscendersBane",
+    "Tremble",
+    "StrikeIronclad",
+    "Headbutt",
+    "DefendIronclad",
+    "FightMe+",
+    "AshenStrike+",
+    "NeowsFury",
+    "DefendIronclad",
+    "Vicious+",
+    "SwordBoomerang+",
+    "DefendIronclad",
+    "StrikeIronclad",
+    "HowlFromBeyond+",
+    "DefendIronclad",
+    "StrikeIronclad",
+    "Thunderclap",
+    "Stoke",
+    "Vicious+",
+    "Dismantle",
+    "Break+",
+    "Stoke+"
+  ],
+  "relics": [
+    "BurningBlood",
+    "NeowsTorment",
+    "Akabeko",
+    "Gorget",
+    "FestivePopper",
+    "ArchaicTooth",
+    "Orichalcum",
+    "MiniatureCannon",
+    "RedMask",
+    "LetterOpener",
+    "WarHammer"
+  ],
+  "potions": [
+    "BloodPotion",
+    "SkillPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "LivingShield",
+      "hp": 65
+    },
+    {
+      "id": "TurretOperator",
+      "hp": 51
+    }
+  ]
+}

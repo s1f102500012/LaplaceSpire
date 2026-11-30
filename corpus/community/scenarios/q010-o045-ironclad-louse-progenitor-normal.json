@@ -1,0 +1,58 @@
+{
+  "seed": "T3NDR7S6HYD8",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "LOUSE_PROGENITOR_NORMAL",
+  "actIndex": 1,
+  "totalFloor": 23,
+  "currentHp": 69,
+  "maxHp": 87,
+  "maxEnergy": 3,
+  "gold": 665,
+  "deck": [
+    "Conflagration",
+    "StrikeIronclad",
+    "PommelStrike+",
+    "StrikeIronclad",
+    "BurningPact",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "DefendIronclad",
+    "Bash",
+    "StrikeIronclad",
+    "Stoke+",
+    "Vicious",
+    "StrikeIronclad",
+    "ForgottenRitual",
+    "Pyre",
+    "DefendIronclad",
+    "Thunderclap",
+    "AscendersBane",
+    "Taunt+",
+    "Armaments+",
+    "DefendIronclad"
+  ],
+  "relics": [
+    "BurningBlood",
+    "HeftyTablet",
+    "Lantern",
+    "PotionBelt",
+    "OldCoin",
+    "PaelsWing",
+    "VexingPuzzlebox"
+  ],
+  "potions": [
+    "SwiftPotion",
+    "EnergyPotion",
+    "SwiftPotion",
+    "SwiftPotion"
+  ],
+  "potionSlots": 4,
+  "enemies": [
+    {
+      "id": "LouseProgenitor",
+      "hp": 141
+    }
+  ]
+}

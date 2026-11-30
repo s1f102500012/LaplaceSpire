@@ -1,0 +1,46 @@
+{
+  "seed": "QD616K85EC6C",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "PHROG_PARASITE_ELITE",
+  "actIndex": 0,
+  "totalFloor": 15,
+  "currentHp": 48,
+  "maxHp": 87,
+  "maxEnergy": 3,
+  "gold": 313,
+  "deck": [
+    "Bloodletting+",
+    "StrikeIronclad",
+    "BodySlam+",
+    "AscendersBane",
+    "StrikeIronclad",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "DefendIronclad",
+    "Bash",
+    "DefendIronclad",
+    "StrikeIronclad",
+    "ShrugItOff",
+    "Colossus",
+    "DefendIronclad",
+    "TrueGrit+"
+  ],
+  "relics": [
+    "BurningBlood",
+    "NewLeaf",
+    "Vambrace",
+    "LizardTail",
+    "Kusarigama"
+  ],
+  "potions": [],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "PhrogParasite",
+      "hp": 67,
+      "slot": "phrog"
+    }
+  ]
+}

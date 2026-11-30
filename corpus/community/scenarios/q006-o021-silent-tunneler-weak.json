@@ -1,0 +1,52 @@
+{
+  "seed": "H1S2GKU2DCSK",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "TUNNELER_WEAK",
+  "actIndex": 1,
+  "totalFloor": 19,
+  "currentHp": 58,
+  "maxHp": 70,
+  "maxEnergy": 3,
+  "gold": 146,
+  "deck": [
+    "StrikeSilent",
+    "DefendSilent",
+    "NoxiousFumes+",
+    "DaggerThrow",
+    "DefendSilent",
+    "DefendSilent",
+    "AscendersBane",
+    "StrikeSilent",
+    "DefendSilent",
+    "DeadlyPoison+",
+    "Neutralize+",
+    "StrikeSilent",
+    "StrikeSilent",
+    "DefendSilent",
+    "StrikeSilent",
+    "Snakebite+"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "WingedBoots",
+    "BagOfMarbles",
+    "LuckyFysh",
+    "LizardTail",
+    "AmethystAubergine",
+    "MiniatureTent",
+    "PaelsTooth"
+  ],
+  "potions": [
+    "SpeedPotion",
+    "Clarity"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Tunneler",
+      "hp": 92
+    }
+  ]
+}

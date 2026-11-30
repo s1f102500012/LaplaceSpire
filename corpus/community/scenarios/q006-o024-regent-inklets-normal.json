@@ -1,0 +1,47 @@
+{
+  "seed": "GSP5MV8FVENA",
+  "character": "Regent",
+  "ascension": 9,
+  "roomType": "Monster",
+  "encounterId": "INKLETS_NORMAL",
+  "actIndex": 0,
+  "totalFloor": 6,
+  "currentHp": 39,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 36,
+  "deck": [
+    "DefendRegent",
+    "Furnace",
+    "StrikeRegent",
+    "StrikeRegent",
+    "FallingStar",
+    "DefendRegent",
+    "DefendRegent",
+    "Venerate",
+    "AscendersBane"
+  ],
+  "relics": [
+    "DivineRight",
+    "PrecariousShears"
+  ],
+  "potions": [
+    "DexterityPotion",
+    "CureAll"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Inklet",
+      "hp": 18
+    },
+    {
+      "id": "Inklet",
+      "hp": 13
+    },
+    {
+      "id": "Inklet",
+      "hp": 12
+    }
+  ]
+}

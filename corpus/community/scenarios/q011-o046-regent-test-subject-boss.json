@@ -1,0 +1,71 @@
+{
+  "seed": "ENBJ4VEAZ2SZ",
+  "character": "Regent",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "TEST_SUBJECT_BOSS",
+  "actIndex": 2,
+  "totalFloor": 49,
+  "currentHp": 49,
+  "maxHp": 63,
+  "maxEnergy": 3,
+  "gold": 279,
+  "deck": [
+    "AscendersBane",
+    "ManifestAuthority+",
+    "Reflect",
+    "SpectrumShift+",
+    "HeavenlyDrill+",
+    "SpectrumShift+",
+    "Production",
+    "BeatIntoShape",
+    "DefendRegent",
+    "Patter",
+    "RefineBlade",
+    "HiddenCache+",
+    "Bulwark+",
+    "DefendRegent",
+    "ForegoneConclusion+",
+    "SpectrumShift+",
+    "FallingStar",
+    "StrikeRegent",
+    "DefendRegent",
+    "Venerate+",
+    "PillarOfCreation+",
+    "Orbit+",
+    "Convergence",
+    "SummonForth",
+    "MakeItSo",
+    "Glimmer+",
+    "MakeItSo+",
+    "PillarOfCreation+",
+    "Glow+",
+    "KnowThyPlace"
+  ],
+  "relics": [
+    "DivineRight",
+    "LeafyPoultice",
+    "CloakClasp",
+    "Anchor",
+    "VeryHotCocoa",
+    "GhostSeed",
+    "Lantern",
+    "StoneCracker",
+    "BagOfPreparation",
+    "JeweledMask",
+    "BagOfMarbles",
+    "RegalPillow",
+    "HornCleat"
+  ],
+  "potions": [
+    "FoulPotion",
+    "FoulPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "TestSubject",
+      "hp": 111
+    }
+  ]
+}

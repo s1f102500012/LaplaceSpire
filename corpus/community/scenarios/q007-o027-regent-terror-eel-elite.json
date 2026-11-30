@@ -1,0 +1,51 @@
+{
+  "seed": "LTEWKJ8HWUZN",
+  "character": "Regent",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "TERROR_EEL_ELITE",
+  "actIndex": 0,
+  "totalFloor": 14,
+  "currentHp": 20,
+  "maxHp": 87,
+  "maxEnergy": 3,
+  "gold": 287,
+  "deck": [
+    "StrikeRegent",
+    "StrikeRegent",
+    "GuidingStar",
+    "DefendRegent",
+    "Venerate",
+    "CrescentSpear+",
+    "Bulwark",
+    "Glow+",
+    "StrikeRegent",
+    "Patter",
+    "DefendRegent",
+    "FallingStar",
+    "DefendRegent",
+    "CollisionCourse",
+    "StrikeRegent",
+    "DefendRegent",
+    "AscendersBane"
+  ],
+  "relics": [
+    "DivineRight",
+    "LostCoffer",
+    "EternalFeather",
+    "GremlinHorn",
+    "HornCleat",
+    "AmethystAubergine"
+  ],
+  "potions": [
+    "PowerPotion",
+    "EnergyPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "TerrorEel",
+      "hp": 150
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "seed": "NSY1T9BFELTQSX",
+  "character": "Necrobinder",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "SOUL_NEXUS_ELITE",
+  "actIndex": 2,
+  "totalFloor": 40,
+  "currentHp": 73,
+  "maxHp": 84,
+  "maxEnergy": 3,
+  "gold": 169,
+  "deck": [
+    "Invoke",
+    "Sacrifice",
+    "Spur",
+    "StrikeNecrobinder",
+    "GraveWarden+",
+    "PullFromBelow+",
+    "BorrowedTime+",
+    "Eradicate+",
+    "Defy",
+    "Severance+",
+    "Wisp",
+    "Wisp+",
+    "Reap+",
+    "Reave+",
+    "DefendNecrobinder+",
+    "Flatten+",
+    "Debilitate",
+    "DramaticEntrance",
+    "Delay+",
+    "Dredge+",
+    "StrikeNecrobinder",
+    "DefendNecrobinder",
+    "StrikeNecrobinder",
+    "BoneShards",
+    "Melancholy",
+    "Protector+",
+    "DefendNecrobinder",
+    "DefendNecrobinder",
+    "AscendersBane",
+    "Defy+",
+    "Bodyguard"
+  ],
+  "relics": [
+    "BoundPhylactery",
+    "SilverCrucible",
+    "BoneFlute",
+    "ArchaicTooth",
+    "WarPaint",
+    "BagOfPreparation",
+    "BeautifulBracelet",
+    "BigMushroom"
+  ],
+  "potions": [
+    "BlockPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "SoulNexus",
+      "hp": 254
+    }
+  ]
+}

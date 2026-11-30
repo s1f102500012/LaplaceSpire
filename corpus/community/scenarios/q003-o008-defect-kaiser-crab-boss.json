@@ -1,0 +1,67 @@
+{
+  "seed": "7X1WC30KPYUD",
+  "character": "Defect",
+  "ascension": 7,
+  "roomType": "Boss",
+  "encounterId": "KAISER_CRAB_BOSS",
+  "actIndex": 1,
+  "totalFloor": 33,
+  "currentHp": 63,
+  "maxHp": 79,
+  "maxEnergy": 3,
+  "gold": 757,
+  "deck": [
+    "Thunder",
+    "Supercritical",
+    "Synthesis+",
+    "AscendersBane",
+    "BiasedCognition+",
+    "Turbo",
+    "Peck",
+    "DefendDefect",
+    "DefendDefect",
+    "GeneticAlgorithm",
+    "Coolheaded+",
+    "DefendDefect",
+    "Dualcast",
+    "Glacier",
+    "WhiteNoise+",
+    "MachineLearning",
+    "StrikeDefect",
+    "DefendDefect",
+    "StrikeDefect",
+    "SweepingBeam+",
+    "Compact",
+    "Zap+",
+    "Hologram"
+  ],
+  "relics": [
+    "CrackedCore",
+    "ArcaneScroll",
+    "Anchor",
+    "RegalPillow",
+    "Akabeko",
+    "DustyTome",
+    "ChosenCheese",
+    "LastingCandy",
+    "BowlerHat",
+    "CentennialPuzzle",
+    "Nunchaku"
+  ],
+  "potions": [
+    "SwiftPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Crusher",
+      "hp": 209,
+      "slot": "crusher"
+    },
+    {
+      "id": "Rocket",
+      "hp": 199,
+      "slot": "rocket"
+    }
+  ]
+}

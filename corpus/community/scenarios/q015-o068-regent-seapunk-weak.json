@@ -1,0 +1,38 @@
+{
+  "seed": "9VKR0SG9P3N2",
+  "character": "Regent",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "SEAPUNK_WEAK",
+  "actIndex": 0,
+  "totalFloor": 2,
+  "currentHp": 60,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 99,
+  "deck": [
+    "FallingStar",
+    "StrikeRegent",
+    "DefendRegent",
+    "DefendRegent",
+    "DefendRegent",
+    "Venerate",
+    "AscendersBane",
+    "StrikeRegent",
+    "StrikeRegent",
+    "DefendRegent",
+    "StrikeRegent"
+  ],
+  "relics": [
+    "DivineRight",
+    "LavaRock"
+  ],
+  "potions": [],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Seapunk",
+      "hp": 47
+    }
+  ]
+}

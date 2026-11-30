@@ -1,0 +1,44 @@
+{
+  "seed": "8WDV0ULHACY1",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "GREMLIN_MERC_NORMAL",
+  "actIndex": 0,
+  "totalFloor": 9,
+  "currentHp": 47,
+  "maxHp": 80,
+  "maxEnergy": 3,
+  "gold": 52,
+  "deck": [
+    "ShrugItOff",
+    "PommelStrike+",
+    "ShrugItOff",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "StrikeIronclad",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "AscendersBane",
+    "Bash",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "DefendIronclad"
+  ],
+  "relics": [
+    "BurningBlood",
+    "BoomingConch"
+  ],
+  "potions": [
+    "RadiantTincture",
+    "DexterityPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "GremlinMerc",
+      "hp": 51,
+      "slot": "merc"
+    }
+  ]
+}

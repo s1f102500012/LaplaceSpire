@@ -1,0 +1,74 @@
+{
+  "seed": "9C3SJMGEYPJ2",
+  "character": "Defect",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "DECIMILLIPEDE_ELITE",
+  "actIndex": 1,
+  "totalFloor": 29,
+  "currentHp": 60,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 268,
+  "deck": [
+    "DefendDefect",
+    "Capacitor",
+    "Dualcast+",
+    "StrikeDefect",
+    "DefendDefect",
+    "StrikeDefect",
+    "Buffer+",
+    "Defragment+",
+    "ChargeBattery",
+    "Zap",
+    "Coolheaded+",
+    "Null+",
+    "GoForTheEyes",
+    "Chaos+",
+    "StrikeDefect",
+    "Hotfix+",
+    "DefendDefect",
+    "Compact",
+    "StrikeDefect",
+    "Turbo+",
+    "Coolheaded+",
+    "GoForTheEyes",
+    "Fusion",
+    "DefendDefect",
+    "Smokestack",
+    "AscendersBane"
+  ],
+  "relics": [
+    "CrackedCore",
+    "GoldenPearl",
+    "HappyFlower",
+    "ReptileTrinket",
+    "JossPaper",
+    "RedMask",
+    "YummyCookie",
+    "BingBong",
+    "OddlySmoothStone"
+  ],
+  "potions": [
+    "BottledPotential",
+    "ExplosiveAmpoule"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "DecimillipedeSegmentFront",
+      "hp": 46,
+      "slot": "segment1"
+    },
+    {
+      "id": "DecimillipedeSegmentMiddle",
+      "hp": 48,
+      "slot": "segment2"
+    },
+    {
+      "id": "DecimillipedeSegmentBack",
+      "hp": 52,
+      "slot": "segment3"
+    }
+  ]
+}

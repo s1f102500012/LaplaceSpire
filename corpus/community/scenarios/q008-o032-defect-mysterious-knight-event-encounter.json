@@ -1,0 +1,55 @@
+{
+  "seed": "S9FFESVQKVR3",
+  "character": "Defect",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+  "actIndex": 1,
+  "totalFloor": 25,
+  "currentHp": 60,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 88,
+  "deck": [
+    "MultiCast",
+    "BootSequence+",
+    "DefendDefect",
+    "Zap",
+    "FlashOfSteel+",
+    "StrikeDefect",
+    "Turbo",
+    "StrikeDefect",
+    "Hologram",
+    "Coolheaded",
+    "DefendDefect",
+    "GoForTheEyes",
+    "DefendDefect",
+    "BoostAway+",
+    "StrikeDefect",
+    "DefendDefect",
+    "Dualcast+",
+    "AscendersBane",
+    "ShadowShield",
+    "FlashOfSteel+"
+  ],
+  "relics": [
+    "CrackedCore",
+    "BoomingConch",
+    "BronzeScales",
+    "ReptileTrinket",
+    "StrikeDummy",
+    "PaelsGrowth",
+    "MembershipCard"
+  ],
+  "potions": [
+    "EnergyPotion",
+    "SwiftPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "MysteriousKnight",
+      "hp": 108
+    }
+  ]
+}

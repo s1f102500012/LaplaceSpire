@@ -1,0 +1,65 @@
+{
+  "seed": "DPNK2JR30H8M",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "KNOWLEDGE_DEMON_BOSS",
+  "actIndex": 1,
+  "totalFloor": 33,
+  "currentHp": 68,
+  "maxHp": 77,
+  "maxEnergy": 3,
+  "gold": 27,
+  "deck": [
+    "StrikeSilent",
+    "Tactician+",
+    "DefendSilent",
+    "Survivor",
+    "Neutralize+",
+    "Prepared+",
+    "Speedster",
+    "Accuracy+",
+    "FanOfKnives",
+    "DefendSilent",
+    "Footwork+",
+    "StrikeSilent",
+    "Tracking+",
+    "Prepared+",
+    "StrikeSilent",
+    "DefendSilent",
+    "WellLaidPlans+",
+    "Clumsy",
+    "DefendSilent",
+    "HiddenDaggers",
+    "StrikeSilent",
+    "InfiniteBlades",
+    "UpMySleeve",
+    "AscendersBane",
+    "DefendSilent",
+    "PiercingWail"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "HeftyTablet",
+    "MealTicket",
+    "Permafrost",
+    "ReptileTrinket",
+    "BloodVial",
+    "Driftwood",
+    "Bellows",
+    "Pendulum",
+    "RippleBasin",
+    "FestivePopper",
+    "BagOfMarbles"
+  ],
+  "potions": [
+    "FyshOil"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "KnowledgeDemon",
+      "hp": 399
+    }
+  ]
+}

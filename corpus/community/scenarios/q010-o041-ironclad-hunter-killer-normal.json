@@ -1,0 +1,61 @@
+{
+  "seed": "8X5MFZSQ4J3L",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "HUNTER_KILLER_NORMAL",
+  "actIndex": 1,
+  "totalFloor": 23,
+  "currentHp": 61,
+  "maxHp": 80,
+  "maxEnergy": 3,
+  "gold": 59,
+  "deck": [
+    "StrikeIronclad",
+    "ShrugItOff",
+    "Uppercut+",
+    "StrikeIronclad",
+    "SecondWind",
+    "InfernalBlade+",
+    "DefendIronclad",
+    "ShrugItOff",
+    "Bash",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "DefendIronclad",
+    "BurningPact",
+    "Stoke+",
+    "Distraction",
+    "StrikeIronclad",
+    "HiddenGem",
+    "Bloodletting",
+    "DefendIronclad",
+    "Anger",
+    "StrikeIronclad",
+    "AscendersBane"
+  ],
+  "relics": [
+    "BurningBlood",
+    "SilkenTress",
+    "LizardTail",
+    "GremlinHorn",
+    "OrnamentalFan",
+    "AmethystAubergine",
+    "Lantern",
+    "TeaOfDiscourtesy",
+    "PaelsFlesh",
+    "PotionBelt"
+  ],
+  "potions": [
+    "DexterityPotion",
+    "WeakPotion",
+    "BloodPotion"
+  ],
+  "potionSlots": 4,
+  "enemies": [
+    {
+      "id": "HunterKiller",
+      "hp": 126
+    }
+  ]
+}

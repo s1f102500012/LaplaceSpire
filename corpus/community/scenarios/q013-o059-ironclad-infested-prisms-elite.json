@@ -1,0 +1,58 @@
+{
+  "seed": "4FRTH7LNJNFS",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "INFESTED_PRISMS_ELITE",
+  "actIndex": 1,
+  "totalFloor": 29,
+  "currentHp": 96,
+  "maxHp": 96,
+  "maxEnergy": 3,
+  "gold": 296,
+  "deck": [
+    "FiendFire",
+    "DefendIronclad",
+    "Bash",
+    "Uppercut+",
+    "Rampage",
+    "DefendIronclad",
+    "DefendIronclad",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "SecondWind",
+    "BurningPact",
+    "Corruption+",
+    "BladeOfInk",
+    "PommelStrike+",
+    "Stoke+",
+    "AscendersBane",
+    "Expose",
+    "Rage+",
+    "BladeDance",
+    "HowlFromBeyond+",
+    "EvilEye+"
+  ],
+  "relics": [
+    "BurningBlood",
+    "NewLeaf",
+    "ChosenCheese",
+    "Strawberry",
+    "BronzeScales",
+    "JuzuBracelet",
+    "TeaOfDiscourtesy",
+    "DustyTome",
+    "BookOfFiveRings"
+  ],
+  "potions": [
+    "StrengthPotion",
+    "ExplosiveAmpoule"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "InfestedPrism",
+      "hp": 171
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "seed": "FE2P8W791J8X",
+  "character": "Ironclad",
+  "ascension": 6,
+  "roomType": "Elite",
+  "encounterId": "DECIMILLIPEDE_ELITE",
+  "actIndex": 1,
+  "totalFloor": 30,
+  "currentHp": 79,
+  "maxHp": 90,
+  "maxEnergy": 3,
+  "gold": 79,
+  "deck": [
+    "StrikeIronclad",
+    "DefendIronclad",
+    "Offering+",
+    "MoltenFist",
+    "DefendIronclad",
+    "NotYet",
+    "Bash",
+    "DefendIronclad",
+    "AscendersBane",
+    "PommelStrike+",
+    "TrueGrit+",
+    "Armaments+",
+    "Colossus",
+    "StrikeIronclad",
+    "Vicious+",
+    "SetupStrike",
+    "Tremble",
+    "DefendIronclad+",
+    "StrikeIronclad+",
+    "Rampage",
+    "Rupture",
+    "Offering+",
+    "PommelStrike"
+  ],
+  "relics": [
+    "BurningBlood",
+    "NeowsBones",
+    "NeowsTalisman",
+    "NewLeaf",
+    "CentennialPuzzle",
+    "AmethystAubergine",
+    "Pear",
+    "Bellows",
+    "PaelsWing",
+    "VenerableTeaSet",
+    "BeatingRemnant",
+    "TinyMailbox",
+    "JuzuBracelet"
+  ],
+  "potions": [
+    "FairyInABottle"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "DecimillipedeSegmentFront",
+      "hp": 42,
+      "slot": "segment1"
+    },
+    {
+      "id": "DecimillipedeSegmentMiddle",
+      "hp": 46,
+      "slot": "segment2"
+    },
+    {
+      "id": "DecimillipedeSegmentBack",
+      "hp": 40,
+      "slot": "segment3"
+    }
+  ]
+}

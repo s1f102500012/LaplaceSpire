@@ -1,0 +1,64 @@
+{
+  "seed": "YP86W8TBLETE",
+  "character": "Regent",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "THE_INSATIABLE_BOSS",
+  "actIndex": 1,
+  "totalFloor": 33,
+  "currentHp": 36,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 167,
+  "deck": [
+    "Glow+",
+    "Venerate",
+    "CollisionCourse",
+    "GuidingStar+",
+    "FallingStar",
+    "DefendRegent",
+    "RoyalGamble+",
+    "Stardust",
+    "Resonance+",
+    "PaleBlueDot",
+    "Orbit",
+    "CrashLanding",
+    "CloakOfStars",
+    "StrikeRegent",
+    "Tyranny",
+    "DefendRegent",
+    "Catastrophe+",
+    "Reflect",
+    "DefendRegent",
+    "ThinkingAhead+",
+    "Guards",
+    "StrikeRegent",
+    "DefendRegent",
+    "AscendersBane",
+    "CosmicIndifference",
+    "PillarOfCreation"
+  ],
+  "relics": [
+    "DivineRight",
+    "LeadPaperweight",
+    "MercuryHourglass",
+    "BronzeScales",
+    "Kusarigama",
+    "Vambrace",
+    "PaelsTears",
+    "Permafrost",
+    "BagOfPreparation",
+    "IntimidatingHelmet",
+    "AmethystAubergine"
+  ],
+  "potions": [
+    "TouchOfInsanity"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "TheInsatiable",
+      "hp": 341
+    }
+  ]
+}

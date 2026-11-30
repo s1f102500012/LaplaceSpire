@@ -1,0 +1,56 @@
+{
+  "seed": "WDLAR1SSTW5B",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "ENTOMANCER_ELITE",
+  "actIndex": 1,
+  "totalFloor": 31,
+  "currentHp": 66,
+  "maxHp": 80,
+  "maxEnergy": 3,
+  "gold": 46,
+  "deck": [
+    "UltimateStrike",
+    "Taunt+",
+    "Bash",
+    "PommelStrike+",
+    "DefendIronclad",
+    "BloodWall+",
+    "Cinder",
+    "Impervious",
+    "Armaments+",
+    "Headbutt",
+    "Taunt",
+    "PommelStrike+",
+    "BodySlam+",
+    "AscendersBane",
+    "TrueGrit+",
+    "Tremble",
+    "Greed",
+    "DefendIronclad+"
+  ],
+  "relics": [
+    "BurningBlood",
+    "NeowsBones",
+    "CursedPearl",
+    "PrecariousShears",
+    "BagOfPreparation",
+    "Pendulum",
+    "AmethystAubergine",
+    "WarPaint",
+    "PaelsEye",
+    "RegalPillow"
+  ],
+  "potions": [
+    "Ashwater",
+    "ExplosiveAmpoule"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Entomancer",
+      "hp": 165
+    }
+  ]
+}

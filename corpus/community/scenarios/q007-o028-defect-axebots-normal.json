@@ -1,0 +1,66 @@
+{
+  "seed": "UY3KCMY05KR6",
+  "character": "Defect",
+  "ascension": 9,
+  "roomType": "Monster",
+  "encounterId": "AXEBOTS_NORMAL",
+  "actIndex": 2,
+  "totalFloor": 37,
+  "currentHp": 78,
+  "maxHp": 100,
+  "maxEnergy": 4,
+  "gold": 316,
+  "deck": [
+    "BeamCell+",
+    "Iteration",
+    "Overclock+",
+    "Apparition",
+    "StrikeDefect",
+    "StrikeDefect",
+    "StrikeDefect",
+    "Writhe",
+    "DefendDefect",
+    "AscendersBane",
+    "SignalBoost",
+    "DefendDefect",
+    "Apparition",
+    "Compact+",
+    "Leap",
+    "Hologram+",
+    "Apparition",
+    "Production",
+    "Zap+",
+    "BulkUp+",
+    "Overclock+",
+    "DefendDefect",
+    "DefendDefect",
+    "Dualcast+",
+    "Turbo+",
+    "BoostAway",
+    "ColdSnap",
+    "Regret"
+  ],
+  "relics": [
+    "CrackedCore",
+    "WingedBoots",
+    "EternalFeather",
+    "PetrifiedToad",
+    "ChosenCheese",
+    "Sozu",
+    "MrStruggles",
+    "RedMask",
+    "BagOfMarbles",
+    "DistinguishedCape"
+  ],
+  "potions": [
+    "EnergyPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Axebot",
+      "hp": 81,
+      "slot": "front"
+    }
+  ]
+}

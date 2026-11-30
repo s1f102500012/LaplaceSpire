@@ -1,0 +1,50 @@
+{
+  "seed": "MV6SJH1YTSCN",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "WATERFALL_GIANT_BOSS",
+  "actIndex": 0,
+  "totalFloor": 17,
+  "currentHp": 52,
+  "maxHp": 86,
+  "maxEnergy": 3,
+  "gold": 159,
+  "deck": [
+    "DefendIronclad",
+    "FlameBarrier+",
+    "Bash",
+    "Fisticuffs+",
+    "AscendersBane",
+    "DefendIronclad",
+    "Unrelenting",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "StrikeIronclad",
+    "DefendIronclad",
+    "BodySlam+",
+    "ShrugItOff",
+    "StrikeIronclad",
+    "StrikeIronclad",
+    "FiendFire"
+  ],
+  "relics": [
+    "BurningBlood",
+    "ArcaneScroll",
+    "SwordOfStone",
+    "TheCourier",
+    "BloodVial",
+    "Orichalcum",
+    "GamePiece"
+  ],
+  "potions": [
+    "LiquidMemories"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "WaterfallGiant",
+      "hp": 250
+    }
+  ]
+}

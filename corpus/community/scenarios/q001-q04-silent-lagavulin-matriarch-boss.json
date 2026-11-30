@@ -1,0 +1,54 @@
+{
+  "seed": "ZQR5EUZDF43Z",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "LAGAVULIN_MATRIARCH_BOSS",
+  "actIndex": 0,
+  "totalFloor": 17,
+  "currentHp": 51,
+  "maxHp": 77,
+  "maxEnergy": 3,
+  "gold": 264,
+  "deck": [
+    "StrikeSilent",
+    "DefendSilent",
+    "Deflect+",
+    "DefendSilent",
+    "Pounce",
+    "DefendSilent",
+    "LeadingStrike",
+    "StrikeSilent",
+    "AscendersBane",
+    "DefendSilent",
+    "DefendSilent",
+    "FlickFlack",
+    "StrikeSilent",
+    "StrikeSilent",
+    "Prepared+",
+    "Neutralize+",
+    "Survivor",
+    "CloakAndDagger+",
+    "Acrobatics",
+    "Footwork+"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "ScrollBoxes",
+    "BronzeScales",
+    "Strawberry",
+    "CentennialPuzzle",
+    "Vambrace"
+  ],
+  "potions": [
+    "GlowwaterPotion",
+    "PowerPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "LagavulinMatriarch",
+      "hp": 233
+    }
+  ]
+}

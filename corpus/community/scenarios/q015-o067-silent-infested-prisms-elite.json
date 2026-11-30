@@ -1,0 +1,57 @@
+{
+  "seed": "WTSY8FP1ZQUJ",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "INFESTED_PRISMS_ELITE",
+  "actIndex": 1,
+  "totalFloor": 24,
+  "currentHp": 56,
+  "maxHp": 77,
+  "maxEnergy": 3,
+  "gold": 460,
+  "deck": [
+    "DefendSilent",
+    "NoxiousFumes+",
+    "Neutralize+",
+    "DefendSilent",
+    "Greed",
+    "Predator",
+    "Afterimage",
+    "Prepared",
+    "DefendSilent",
+    "StrikeSilent",
+    "Survivor",
+    "AscendersBane",
+    "StrikeSilent",
+    "Abrasive",
+    "Footwork",
+    "DefendSilent",
+    "NoxiousFumes+",
+    "Expose",
+    "Backflip",
+    "StrikeSilent",
+    "DefendSilent",
+    "Snakebite"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "CursedPearl",
+    "WhiteStar",
+    "BowlerHat",
+    "OddlySmoothStone",
+    "BagOfPreparation",
+    "PaelsBlood"
+  ],
+  "potions": [
+    "SwiftPotion",
+    "DexterityPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "InfestedPrism",
+      "hp": 171
+    }
+  ]
+}

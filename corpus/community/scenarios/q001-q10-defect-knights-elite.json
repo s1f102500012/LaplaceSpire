@@ -1,0 +1,77 @@
+{
+  "seed": "HMDXSTETYTLK",
+  "character": "Defect",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "KNIGHTS_ELITE",
+  "actIndex": 2,
+  "totalFloor": 40,
+  "currentHp": 51,
+  "maxHp": 90,
+  "maxEnergy": 3,
+  "gold": 288,
+  "deck": [
+    "Synchronize",
+    "Dualcast+",
+    "Scavenge",
+    "Supercritical",
+    "Glacier",
+    "Capacitor",
+    "AscendersBane",
+    "BulkUp+",
+    "Skim",
+    "Hologram",
+    "DefendDefect",
+    "Chill",
+    "DefendDefect",
+    "Darkness",
+    "Darkness",
+    "Skim",
+    "Hologram+",
+    "DefendDefect",
+    "FightThrough+",
+    "Chaos+",
+    "StrikeDefect",
+    "Zap",
+    "CompileDriver+",
+    "Coolheaded+",
+    "DefendDefect+",
+    "Turbo+"
+  ],
+  "relics": [
+    "CrackedCore",
+    "NewLeaf",
+    "DreamCatcher",
+    "MercuryHourglass",
+    "PaelsBlood",
+    "DataDisk",
+    "Strawberry",
+    "MiniatureCannon",
+    "PrayerWheel",
+    "RegalPillow",
+    "DiamondDiadem",
+    "FragrantMushroom"
+  ],
+  "potions": [
+    "RadiantTincture",
+    "FlexPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "FlailKnight",
+      "hp": 108,
+      "slot": "first"
+    },
+    {
+      "id": "SpectralKnight",
+      "hp": 97,
+      "slot": "second"
+    },
+    {
+      "id": "MagiKnight",
+      "hp": 89,
+      "slot": "third"
+    }
+  ]
+}

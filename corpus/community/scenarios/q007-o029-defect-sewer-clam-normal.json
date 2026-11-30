@@ -1,0 +1,46 @@
+{
+  "seed": "A7ARAL3C1H1X",
+  "character": "Defect",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "SEWER_CLAM_NORMAL",
+  "actIndex": 0,
+  "totalFloor": 9,
+  "currentHp": 25,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 52,
+  "deck": [
+    "DefendDefect",
+    "Dualcast",
+    "BulkUp+",
+    "LightningRod",
+    "StrikeDefect",
+    "Turbo",
+    "StrikeDefect",
+    "BoostAway",
+    "DefendDefect",
+    "StrikeDefect",
+    "SweepingBeam",
+    "Zap",
+    "DefendDefect",
+    "StrikeDefect",
+    "DefendDefect",
+    "AscendersBane",
+    "BootSequence"
+  ],
+  "relics": [
+    "CrackedCore",
+    "SilkenTress"
+  ],
+  "potions": [
+    "RadiantTincture"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "SewerClam",
+      "hp": 58
+    }
+  ]
+}

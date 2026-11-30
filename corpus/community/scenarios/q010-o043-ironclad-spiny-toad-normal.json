@@ -1,0 +1,59 @@
+{
+  "seed": "8UQ2WU86XMR2",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Monster",
+  "encounterId": "SPINY_TOAD_NORMAL",
+  "actIndex": 1,
+  "totalFloor": 24,
+  "currentHp": 74,
+  "maxHp": 94,
+  "maxEnergy": 3,
+  "gold": 231,
+  "deck": [
+    "Headbutt",
+    "AscendersBane",
+    "StrikeIronclad",
+    "Feed",
+    "DefendIronclad",
+    "Inflame+",
+    "ShrugItOff",
+    "Stomp",
+    "FanOfKnives",
+    "BurningPact+",
+    "DefendIronclad",
+    "StrikeIronclad",
+    "StrikeIronclad",
+    "PommelStrike",
+    "DefendIronclad",
+    "CosmicIndifference",
+    "Break",
+    "DefendIronclad",
+    "Bludgeon+",
+    "BurningPact",
+    "StrikeIronclad",
+    "Armaments+",
+    "Juggling"
+  ],
+  "relics": [
+    "BurningBlood",
+    "Kaleidoscope",
+    "RippleBasin",
+    "Vajra",
+    "PotionBelt",
+    "ArchaicTooth"
+  ],
+  "potions": [
+    "FlexPotion",
+    "BottledPotential",
+    "EnergyPotion",
+    "SpeedPotion"
+  ],
+  "potionSlots": 4,
+  "enemies": [
+    {
+      "id": "SpinyToad",
+      "hp": 123
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "seed": "8JLXCL815UY5",
+  "character": "Regent",
+  "ascension": 1,
+  "roomType": "Elite",
+  "encounterId": "PHROG_PARASITE_ELITE",
+  "actIndex": 0,
+  "totalFloor": 13,
+  "currentHp": 41,
+  "maxHp": 75,
+  "maxEnergy": 3,
+  "gold": 28,
+  "deck": [
+    "StrikeRegent",
+    "Venerate+",
+    "BigBang",
+    "DefendRegent",
+    "FallingStar",
+    "StrikeRegent",
+    "ParticleWall",
+    "StrikeRegent",
+    "Glow+",
+    "GatherLight",
+    "DefendRegent",
+    "DefendRegent",
+    "DyingStar",
+    "DefendRegent",
+    "GammaBlast"
+  ],
+  "relics": [
+    "DivineRight",
+    "ArcaneScroll",
+    "LastingCandy",
+    "UnsettlingLamp"
+  ],
+  "potions": [
+    "FyshOil",
+    "Duplicator"
+  ],
+  "potionSlots": 3,
+  "enemies": [
+    {
+      "id": "PhrogParasite",
+      "hp": 61,
+      "slot": "phrog"
+    }
+  ]
+}

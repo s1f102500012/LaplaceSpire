@@ -1,0 +1,47 @@
+{
+  "seed": "KGNK2CGKSYW4",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "TERROR_EEL_ELITE",
+  "actIndex": 0,
+  "totalFloor": 7,
+  "currentHp": 54,
+  "maxHp": 70,
+  "maxEnergy": 3,
+  "gold": 38,
+  "deck": [
+    "DefendSilent",
+    "FlickFlack",
+    "Prepared",
+    "DefendSilent",
+    "StrikeSilent",
+    "StrikeSilent",
+    "StrikeSilent",
+    "DefendSilent",
+    "AscendersBane",
+    "DefendSilent",
+    "DefendSilent",
+    "Neutralize",
+    "Shockwave",
+    "StrikeSilent",
+    "Survivor",
+    "StrikeSilent",
+    "BouncingFlask"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "WingedBoots",
+    "SwordOfStone"
+  ],
+  "potions": [
+    "HeartOfIron"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "TerrorEel",
+      "hp": 150
+    }
+  ]
+}

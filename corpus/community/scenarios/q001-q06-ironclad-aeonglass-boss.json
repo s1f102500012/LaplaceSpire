@@ -1,0 +1,72 @@
+{
+  "seed": "9BUBS0BS2UL2",
+  "character": "Ironclad",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "AEONGLASS_BOSS",
+  "actIndex": 2,
+  "totalFloor": 48,
+  "currentHp": 61,
+  "maxHp": 89,
+  "maxEnergy": 4,
+  "gold": 28,
+  "deck": [
+    "DefendIronclad",
+    "Bloodletting+",
+    "Uppercut",
+    "Bash",
+    "Enthralled",
+    "HowlFromBeyond",
+    "Vicious+",
+    "DefendIronclad",
+    "SecondWind",
+    "BurningPact+",
+    "TrueGrit+",
+    "DefendIronclad",
+    "FiendFire",
+    "Bully",
+    "DefendIronclad",
+    "FlameBarrier",
+    "FeelNoPain+",
+    "DarkEmbrace+",
+    "Cruelty+",
+    "MadScience",
+    "AscendersBane",
+    "Armaments+",
+    "FiendFire+",
+    "StrikeIronclad",
+    "StrikeIronclad"
+  ],
+  "relics": [
+    "BurningBlood",
+    "NeowsBones",
+    "NutritiousOyster",
+    "SilkenTress",
+    "Chandelier",
+    "BagOfPreparation",
+    "OrnamentalFan",
+    "RegalPillow",
+    "PaelsEye",
+    "Pendulum",
+    "LizardTail",
+    "RedSkull",
+    "TinyMailbox",
+    "DaughterOfTheWind",
+    "ArtOfWar",
+    "BloodSoakedRose",
+    "Gorget",
+    "BloodVial",
+    "HappyFlower",
+    "BagOfMarbles"
+  ],
+  "potions": [
+    "BloodPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "Aeonglass",
+      "hp": 535
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "seed": "7JE6VCRMGGS1",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Boss",
+  "encounterId": "THE_KIN_BOSS",
+  "actIndex": 0,
+  "totalFloor": 17,
+  "currentHp": 19,
+  "maxHp": 65,
+  "maxEnergy": 3,
+  "gold": 341,
+  "deck": [
+    "DeadlyPoison",
+    "BladeDance",
+    "DefendSilent",
+    "AscendersBane",
+    "StrikeSilent",
+    "Survivor",
+    "DefendSilent",
+    "Neutralize",
+    "DefendSilent",
+    "NoxiousFumes",
+    "PhantomBlades",
+    "StrikeSilent",
+    "Accuracy",
+    "Prepared",
+    "DefendSilent",
+    "CloakAndDagger+",
+    "WellLaidPlans+",
+    "StrikeSilent",
+    "MementoMori",
+    "StrikeSilent",
+    "Flechettes+"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "LeafyPoultice",
+    "AmethystAubergine",
+    "Strawberry",
+    "Lantern",
+    "RedMask"
+  ],
+  "potions": [
+    "PowerPotion",
+    "DistilledChaos"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "KinFollower",
+      "hp": 63,
+      "slot": "slot1"
+    },
+    {
+      "id": "KinFollower",
+      "hp": 62,
+      "slot": "slot2"
+    },
+    {
+      "id": "KinPriest",
+      "hp": 199,
+      "slot": "leaderSlot"
+    }
+  ]
+}

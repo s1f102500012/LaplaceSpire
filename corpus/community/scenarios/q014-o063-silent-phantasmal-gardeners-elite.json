@@ -1,0 +1,63 @@
+{
+  "seed": "GLXY4QEHXQBR",
+  "character": "Silent",
+  "ascension": 10,
+  "roomType": "Elite",
+  "encounterId": "PHANTASMAL_GARDENERS_ELITE",
+  "actIndex": 0,
+  "totalFloor": 8,
+  "currentHp": 50,
+  "maxHp": 70,
+  "maxEnergy": 3,
+  "gold": 132,
+  "deck": [
+    "Survivor",
+    "StrikeSilent",
+    "DefendSilent",
+    "StrikeSilent",
+    "Clumsy",
+    "StrikeSilent",
+    "CloakAndDagger",
+    "AscendersBane",
+    "DefendSilent",
+    "StrikeSilent",
+    "InfiniteBlades",
+    "DefendSilent",
+    "Neutralize+",
+    "DefendSilent",
+    "DeadlyPoison",
+    "StrikeSilent",
+    "DefendSilent"
+  ],
+  "relics": [
+    "RingOfTheSnake",
+    "BoomingConch",
+    "SneckoSkull"
+  ],
+  "potions": [
+    "EnergyPotion"
+  ],
+  "potionSlots": 2,
+  "enemies": [
+    {
+      "id": "PhantasmalGardener",
+      "hp": 32,
+      "slot": "first"
+    },
+    {
+      "id": "PhantasmalGardener",
+      "hp": 27,
+      "slot": "second"
+    },
+    {
+      "id": "PhantasmalGardener",
+      "hp": 28,
+      "slot": "third"
+    },
+    {
+      "id": "PhantasmalGardener",
+      "hp": 30,
+      "slot": "fourth"
+    }
+  ]
+}
