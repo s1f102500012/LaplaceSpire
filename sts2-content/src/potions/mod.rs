@@ -550,8 +550,8 @@ pub fn gamblers_brew_resume(
     if selected.is_empty() || hooks::is_over_or_ending_checked(state, content)? {
         return Ok(());
     }
-    card::discard_batch(state, content, selected)?;
-    let _ = card_pile::draw(state, content, selected.len() as i32, false)?;
+    // 原版 CardCmd.DiscardAndDraw：先弃、再抽，最后才自动打出被弃的奇巧牌
+    card::discard_and_draw(state, content, selected, selected.len() as i32)?;
     Ok(())
 }
 

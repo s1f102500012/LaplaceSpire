@@ -708,3 +708,16 @@ fn blade_symphony_gives_each_living_player_two_shivs() {
         .count();
     assert_eq!(shivs, 2);
 }
+
+// 原版 GamblersBrew → CardCmd.DiscardAndDraw：先弃、再抽，最后才自动打出被弃的奇巧牌。
+// 手 [Reflex, Strike]、抽牌堆 [Defend]：抽 2（Defend，再洗牌抽 1）之后 Reflex 才自动打出，最后落在弃牌堆。
+// Rust 原来先自动打出 Reflex（抽走 Defend 与 Strike）再抽 2，又把 Reflex 抽回手里。
+#[test]
+fn gamblers_brew_draws_before_sly_autoplay() {
+    let (mut state, hand, _enemies) =
+        build_combat(&[CardId::Reflex, CardId::StrikeSilent], &[CardId::DefendSilent], &[100], 5);
+    let reflex = hand[0];
+    sts2_content::potions::gamblers_brew_resume(&Sts2Content, &mut state, &hand).unwrap();
+    assert!(state.player.discard.contains(&reflex), "Reflex should end in discard");
+    assert!(!state.player.hand.contains(&reflex));
+}
