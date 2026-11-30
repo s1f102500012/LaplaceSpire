@@ -104,6 +104,32 @@
 - **影响判断**：大概率无影响：这张牌是 `CardMultiplayerConstraint.MultiplayerOnly`，单人局正常拿不到（只在定向补漏强行塞进牌组时出现）
 - **来源**：锁步对拍定向补漏，2026-11-30。复现包 `target/lockstep/cov-tgt1-4026/repro/subst/player.hand/f04-s000/`
 
+### 「达到可接受掉血就停」不检查战斗中回血 has_reached_acceptable_battle_hp_loss（搜索）
+
+- **Rust 位置**：`sts2-search/src/coordinator.rs:8131-8166`（波内判定）、8188-8208（自适应各级提前退出）；对比 8210-8221 `can_finish_target_portfolio` 多了 `cert.healing_certified && out.recovered_hp == 0`
+- **Rust 值**：只看本场累计受伤 ≤ `acceptable_battle_hp_loss`（生产 0）、未付费用药等，不看能否在战斗中回血、最大生命是否减少；满足即停止本段并跳过后续加宽
+- **原版值**：不是原版行为问题；按求解目标 V（用终局生命），根上生命未满且有战斗中回血时，零受伤不等于 V 最优
+- **影响判断**：不确定。条件读码确认；社区 64 场里 3 场 HpTarget 终止，用往牌组加 NotYet 的方式构造实例 3 次都因抽牌次序改变而没有触发（实测），未证明语料里发生过
+- **来源**：现任解剪枝分析，2026-11-30；见 `docs/BOUND-PRUNING-2026-11-30.md` 1.6
+
+### 胜利后只再搜 4 回合的截断（搜索）
+
+- **Rust 位置**：`sts2-search/src/coordinator.rs:6168-6176`、6727-6735、6945 起（`turn_cap = win_turn + 4`，干净零代价时 +1）
+- **Rust 值**：找到 V 最好的胜利后，超过其结束回合 4 回合的分支全部停止展开，与上界无关
+- **原版值**：不是原版行为问题；V 不惩罚回合数（只作平局键），更慢但掉血更少的路线可能更好
+- **影响判断**：不确定。没有策略开关，不改内核无法对照
+- **来源**：现任解剪枝分析，2026-11-30；见 `docs/BOUND-PRUNING-2026-11-30.md` 1.7
+
+### 现任解分桶表与认证剪枝函数是死代码，统计口径含恒零项（搜索）
+
+- **Rust 位置**：`sts2-search/src/pruning.rs:583-632`（`PrimaryIncumbentTable`）、802-869（`is_pruned_by_certified_incumbent`，无调用者）、557-565（`max_possible_healing_credit`，只被前者调用）；`coordinator.rs:9600`（`let _ = select_early_turn_continuation_incumbent(...)`）、9816-9817（统计相加）
+- **Rust 值**：表只写不读，`branches_pruned` 恒为 0；`closureHealingCertified` 为真不代表剪枝生效（还要过 `has_any_heal_or_unknown_generation` 等门槛）
+- **原版值**：不是原版行为问题
+- **影响判断**：大概率无影响（不改结果），但会误导分析：社区 64 场里 11 场两证都成立，实际只有 6 场在剪（实测）
+- **来源**：现任解剪枝分析，2026-11-30
+
+---
+
 ## 抓取器与内核的接口约定问题
 
 两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。
