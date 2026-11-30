@@ -137,11 +137,46 @@ python3 tools/lockstep-host/versus_report.py target/lockstep/versus-t5/results.j
 | `--best-beam W` / `--best-nodes N` | 90 / 2000000 | `rust-best` 的两个值（POLICY-LAB 的最佳） |
 | `--fights` `--seed` `--phase` `--max-turns` | 50 / 4026 / all / 30 | 同 `--lockstep` |
 | `--only-fight I` | 无 | 只跑第 I 场（取证用，另存该场的生产策略） |
+| `--bundles DIR` | 无 | 改用恢复出的原局：DIR 下每个子目录是一个已解开的社区对局包（见下一节），每场先恢复再对比；此时 `--fights/--seed/--phase` 不起作用 |
+| `--only TAG,...` | 无 | 配合 `--bundles`，只跑这些子目录 |
 
-产物：`results.jsonl` 每场一行（开战生命/药水、各配置的状态、耗时、节点、裁判结局 `judge*`、Rust 自称结局 `claim*`、自回放结局 `replay*`、拒绝原因），`policy-prod-f00.json` 是第 0 场的生产策略，`work/` 是最近一次的请求与响应，`logs/` 是模组日志。
+产物：`results.jsonl` 每场一行（开战生命/药水、各配置的状态、耗时、节点、裁判结局 `judge*`、与包里记录同口径的 `projectedBattleHpLost`、Rust 自称结局 `claim*`、自回放结局 `replay*`、拒绝原因；`--bundles` 时另有 `restoreStage1/2`、`turn1PilesMatch`），`policy-prod-f00.json` 是第 0 场的生产策略，`work/` 是最近一次的请求与响应，`logs/` 是模组日志。
 
 - 离线宿主里不能调 `InCombatRustKernelEligibility.AssessHostEligibility`（段错误），所以没做游戏内的准入检查。
 - 设环境变量 `VERSUS_TRACE=1` 会在标准错误打印每场的进度点（定位崩溃用）。
+- 原局上的汇总加 `--manifest corpus/restored/manifest.json`，多一段与包里旧求解器/更优路线预测的并排（仅供参考）。
+
+## 恢复社区对局包（`--restore-bundle`）
+
+把社区公开的对局包恢复成原局第 1 回合可操作的真游戏战斗，逐场核对并导出根。设计与实测见 `docs/RESTORED-CORPUS-2026-11-30.md`，导出的语料见 `corpus/restored/README.md`。
+
+```bash
+# 1) 解包（去重到 65 场，每场一个新目录；目标目录必须不存在）
+python3 -I tools/restore_bundles.py extract .local/community-tasks/dl . target/restore/bundles
+# 2) 恢复 + 抓取 + 导出
+tools/lockstep-host/run.sh restore-all --restore-bundle $PWD/target/restore/bundles --out $PWD/target/restore/all
+# 3) 逐字段核对、Rust 导入检查、写语料
+python3 -I tools/restore_bundles.py report target/restore/all target/restore/bundles > target/restore/all-report.json
+python3 -I tools/restore_bundles.py import-check $PWD/target/release/sts2 target/restore/all target/restore/import-check.json
+python3 -I tools/restore_bundles.py manifest target/restore/all-report.json target/restore/all target/restore/bundles/index.json corpus/restored target/restore/import-check.json
+```
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| `<目录>...` | — | 对局包目录（含 `replay/checkpoint.json`），或含多个这种子目录的目录；不接受 zip |
+| `--out DIR` | `restore-out` | 每场一个子目录 |
+| `--only TAG,...` | 无 | 只跑这些子目录 |
+| `--no-fix` | 关 | 只走上游恢复，不还原牌序/洗牌流（对照用） |
+| `--no-stage2` | 关 | 不做第 1 回合的第二级纠正 |
+| `--budget-s T` / `--dop N` | 30 / 4 | 导出的宿主请求里的预算与并行度（模组默认设置） |
+
+每场产物：`result.json`（恢复报告：各级重排/纠正记录、上游对账、导出状态）、`restored-replay-state.json` 与 `restored-combat-start.json`（模组自己的 replay-state 抓取器在第 1 回合可操作时、开战时抓的状态，与包里同格式）、`restored-stamp.txt`（续用戳）、`root.json`（`sts2 solve`/`bench` 读的根）、`host-request.json`（`sts2 solve-host` 请求）。
+
+恢复流程：反射调用上游宿主的 `LoadBundle` + `RestoreBundleToTurn1Playable`（不改上游）。存档层是 `GameBootstrap` 装的 `MemorySaveStore`，`ShouldSave=false`；本模式新写的部分只读包内文件、只往 `--out` 写，不碰存档目录，不往上游副本写日志（模组日志改到 `--out/logs`）。在其上补：
+
+- `CombatSetUp`（开战洗牌之后、开战钩子之前）与 `CombatBegan`（开战钩子之后、第 1 回合抽牌之前）各按包里 `combat_start` 的有序抽牌堆重排一次，并覆盖洗牌随机数流；`CombatBegan` 时另按 `combat_start` 的 run-state 覆盖全部跑局随机数流，并按位置对齐开战钩子随机升级的牌（`STONE_CRACKER`）。
+- 第 1 回合可操作时手牌/各牌堆仍与包里第 1 回合检查点不一致才做第二级：跨堆挪牌、替换战斗中生成的牌、按第 1 回合 run-state 覆盖随机数流、按录制恢复费用修正。每一项都记在 `result.json`，汇总进 `manifest.json` 的 `corrections`。
+- v0.111.0 的自定义模式存档（`game_mode=custom`，无修饰）在 v0.114.0 反序列化不了：改成 `standard` 写一份副本到 `--out/<场>/` 再恢复（原包不动），记为存档迁移。
 
 ## 动作与选牌怎么映射
 
