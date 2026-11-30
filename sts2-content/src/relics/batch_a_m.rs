@@ -1734,9 +1734,7 @@ pub(crate) fn dispatch_hook_at(
                 let mut candidates = SmallVec::<[CardHandle; 16]>::new();
                 for cid in cids {
                     let h = create_offer_card_instance(state, cid, CHOICES_PARADOX_OFFER_MARKER);
-                    if let Some(c) = state.card_mut(h) {
-                        c.local_keywords.insert(CardKeywords::RETAIN);
-                    }
+                    card::apply_keyword(state, h, CardKeywords::RETAIN);
                     candidates.push(h);
                 }
                 if !candidates.is_empty() {
@@ -3322,9 +3320,7 @@ pub(crate) fn dispatch_hook_at(
                             && state.is_in_progress
                         {
                             let copy = create_clone(state, ctx.card)?;
-                            if let Some(c) = state.card_mut(copy) {
-                                c.local_keywords.insert(CardKeywords::ETHEREAL);
-                            }
+                            card::apply_keyword(state, copy, CardKeywords::ETHEREAL);
                             enter_generated_into_hand_with_creator(content, state, copy, Some(pc))?;
                             set_bool_at(
                                 state,

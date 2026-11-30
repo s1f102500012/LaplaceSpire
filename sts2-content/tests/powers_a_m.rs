@@ -1408,3 +1408,20 @@ fn dampen_downgrade_keeps_keywords_added_from_outside() {
     assert!(c.local_keywords.contains(CardKeywords::RETAIN));
 }
 
+// 原版 MasterPlannerPower 用 CardCmd.ApplyKeyword 给打出的技能牌加奇巧：本地与「外加」都要记上，
+// 之后降级才不会丢。
+#[test]
+fn master_planner_sly_is_recorded_as_added_from_outside() {
+    let content = Sts2Content;
+    let deck = [CardId::DefendIronclad; 6];
+    let (mut state, pc, _enemy) = build_test_battle(CharacterId::Ironclad, &deck, 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    power::apply(&mut state, &content, PowerId::MasterPlannerPower, pc, Dec::ONE, Some(pc), None)
+        .unwrap();
+    let defend = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, defend, None, &mut choices).unwrap();
+    let c = state.card(defend).unwrap();
+    assert!(c.local_keywords.contains(CardKeywords::SLY));
+    assert!(c.keywords_added_from_outside.contains(CardKeywords::SLY));
+}

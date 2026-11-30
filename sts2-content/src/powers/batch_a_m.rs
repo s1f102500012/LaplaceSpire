@@ -1578,9 +1578,7 @@ fn dispatch_hook_cold(
                         );
                         if let Some(&cid) = picked.first() {
                             let ch = card_pile::create_card_in_combat(state, content, cid, 0)?;
-                            if let Some(c) = state.card_mut(ch) {
-                                c.local_keywords.insert(CardKeywords::ETHEREAL);
-                            }
+                            card::apply_keyword(state, ch, CardKeywords::ETHEREAL);
                             created.push(ch);
                         }
                     }
@@ -4599,9 +4597,7 @@ fn dispatch_hook_cold(
                     if creature == state.player.creature_handle
                         && is_card_type(state, content, ctx.card, CardType::Skill)?
                     {
-                        if let Some(c) = state.card_mut(ctx.card) {
-                            c.local_keywords.insert(CardKeywords::SLY);
-                        }
+                        card::apply_keyword(state, ctx.card, CardKeywords::SLY);
                     }
                 }
             }
