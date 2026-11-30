@@ -3333,8 +3333,9 @@ fn dispatch_hook_cold(
 
         PowerId::GigantificationPower => match slot {
             HookSlot::BeforeAttack => {
+                // 原版看的是牌的主人（cardModel.Owner.Creature），不是攻击者：Osty 打出的牌也算
                 if let HookArgs::Attack { info, .. } = args {
-                    if info.attacker == creature && info.damage_props.is_powered_attack() {
+                    if creature == state.player.creature_handle && info.damage_props.is_powered_attack() {
                         if let Some(ch) = info.card_source {
                             if is_card_type(state, content, ch, CardType::Attack)? {
                                 let ext_idx = ensure_power_ext(state, creature, power_idx);
@@ -3363,10 +3364,13 @@ fn dispatch_hook_cold(
                         ext.attack_command_id
                             .map(|_| CardHandle(ext.amount_when_attack_started as u32))
                     });
-                    if *dealer == Some(creature)
+                    // 原版：来源牌的主人是拥有者、强化攻击，且尚未认领攻击（commandToModify 为空）
+                    // 或来源牌就是认领的那张时 ×3；不看伤害来源是谁。
+                    let _ = dealer;
+                    if card_source.is_some()
+                        && creature == state.player.creature_handle
                         && props.is_powered_attack()
-                        && claimed_card.is_some()
-                        && *card_source == claimed_card
+                        && (claimed_card.is_none() || *card_source == claimed_card)
                     {
                         return Ok(dec_result(Dec::from_i32(3)));
                     }
