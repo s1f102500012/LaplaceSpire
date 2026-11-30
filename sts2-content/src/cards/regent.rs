@@ -405,7 +405,7 @@ fn sorted_draw_candidates(
                     .card(h)
                     .ok_or_else(|| KernelError::InvalidState("missing draw card".to_owned()))?
                     .id;
-                let key = (u64::from(crate::card_draw_sort_key(cid)) << 16) | (orig_idx as u64);
+                let key = crate::card_draw_order_key(cid, state.card(h).map_or(0, |c| c.upgrade_level), orig_idx);
                 pairs.push((key, h));
             }
             pairs.sort_unstable_by_key(|&(k, _)| k);
