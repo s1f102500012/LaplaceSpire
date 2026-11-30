@@ -465,7 +465,7 @@ pub fn convert(root: &BattleState, root_kind: &str, traces: &[HostActionTraceDto
     let ok = fail.is_none();
     let final_outcome = ok.then(|| {
         let won = !s.is_in_progress && s.won;
-        outcome::evaluate(root, &actions, won, s.player.cumulative_hp_lost - root.player.cumulative_hp_lost)
+        outcome::evaluate(root, &actions, won, s.player.cumulative_hp_lost - root.player.cumulative_hp_lost, &crate::bench::bench_base_policy())
     });
     ConvertResult {
         root_kind: root_kind.to_owned(),
@@ -490,7 +490,7 @@ fn fidelity(root_path: &str, host_path: &str, policy_file: Option<&str>, json_ou
     for p in [root_path, host_path] {
         let (s, kind) = load_any_root(p)?;
         let resp = sts2_search::SearchEngine.solve_state(&s, &policy, &Sts2Content).map_err(|e| format!("{p}: 求解失败: {e}"))?;
-        let f = outcome::evaluate(&s, &resp.actions, resp.stats.won, resp.stats.hp_lost - s.player.cumulative_hp_lost);
+        let f = outcome::evaluate(&s, &resp.actions, resp.stats.won, resp.stats.hp_lost - s.player.cumulative_hp_lost, &policy);
         sides.push(json!({
             "kind": kind,
             "actIndex": s.static_ctx.act_index,
@@ -543,7 +543,8 @@ fn audit_mode(
     let (policy, policy_value) =
         crate::policy::resolve(crate::bench::bench_base_policy(), policy_file, &crate::policy::CliOverrides::default())?;
     eprintln!("{name}（{kind}）: 参照 {} 个动作，被审策略束宽 {} 节点 {}", actions.len(), policy.beam_width, policy.max_nodes);
-    let res = crate::audit::audit(name, &root, &actions, &policy, policy_value, tolerance, refine)?;
+    // f 用默认口径 v2（与 sts2 audit-divergence 相同）
+    let res = crate::audit::audit(name, &root, &actions, &policy, policy_value, tolerance, refine, outcome::MetricKind::V2)?;
     println!(
         "{name}: 参照 {} / 自己 {} / 遗憾 {} / 第一次达到 k={} 此后保持 k={} / 形状 {} / 求解 {} 次",
         res.reference_adjusted_final_hp,

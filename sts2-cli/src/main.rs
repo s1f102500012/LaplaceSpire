@@ -3,8 +3,10 @@ mod bench;
 mod canonical;
 mod compare;
 mod diff_state;
+mod marginal;
 mod outcome;
 mod policy;
+mod refine;
 mod scenario;
 mod solve_host;
 mod step_host;
@@ -14,30 +16,35 @@ use std::process::ExitCode;
 use sts2_content::Sts2Content;
 use sts2_kernel::snapshot::{LiveStateJson, export_live_state, import_live_state};
 use sts2_kernel::{BattleState, CardHandle};
-use sts2_search::{InCombatSolveResponse, PlannedAction, SearchEngine, SearchPolicy};
+use sts2_search::{InCombatSolveResponse, PlannedAction, SearchPolicy};
 use sts2_types::{CardId, MonsterId, PotionId, PowerId, RelicId};
 
 const USAGE: &str = "\
 用法:
   sts2 info
   sts2 new <scenario.json> [-o <root.json>]
-  sts2 solve <scenario.json|root.json> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--json]
+  sts2 solve <scenario.json|root.json> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--refine-turns N] [--json]
   sts2 step <request.json>
   sts2 step-host <request.json>
-  sts2 bench <路径...> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
+  sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--refine-turns N] [--jobs N] [-o <results.json>]
   sts2 compare <base.json> <cand.json> [--exact]
   sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
+  sts2 evaluate <scenario.json|root.json> --actions <文件> [--name 根名] [--policy <策略.json>]
+  sts2 potion-marginal <路径...> --policy <策略.json> [--boss-policy <策略.json>] [--beams 96,64] [--refine-turns N] [--force] [--jobs N] -o <结果.json>
   sts2 audit-divergence <scenario.json|root.json> --reference <参照.json> [--name 根名] [--policy <策略.json>] [--tolerance N] [--no-refine] [--json-out <结果.json>]
 
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
            --policy 是对 SearchPolicy::default() 的部分覆盖（JSON 对象，不认识的键报错），
-           命令行显式给的 --beam/--nodes/--dop/--time-ms 再覆盖文件里的值
+           命令行显式给的 --beam/--nodes/--dop/--time-ms 再覆盖文件里的值；
+           --refine-turns N 做逐回合重解精修（见 sts2 bench --help）
   step     请求为 {\"state\": <LiveStateJson>, \"actions\": [...]}，输出响应 JSON
   step-host  同 step，请求可另带 actIndex/mapCol/mapRow 写进静态上下文；响应另带 hostContext 与 derived.costs（各牌实际费用）
   bench    批跑一组场景/根状态；--time-ms 默认 0 = 不限时（sts2 bench --help）
   compare  对比两份 bench 结果（sts2 compare --help）
   diff-state  按字段路径比较两份状态或 step 响应；退出码 0 相同、1 有差异、2 出错（sts2 diff-state --help）
+  evaluate  进程内回放一条动作序列，输出终局字段与 v1/v2 口径（sts2 evaluate --help）
+  potion-marginal  药水边际价值：每瓶开战药水「正常 / 禁用这瓶 / 全部禁用」各求解一次（sts2 potion-marginal --help）
   audit-divergence  关键分歧步审计：沿参照路线逐前缀交给被审策略续解，找它在哪一步走偏（sts2 audit-divergence --help）
 ";
 
@@ -57,6 +64,8 @@ fn main() -> ExitCode {
         Some("bench") => bench::run(&args[1..]),
         Some("compare") => compare::run(&args[1..]),
         Some("audit-divergence") => audit::run(&args[1..]),
+        Some("evaluate") => cmd_evaluate(&args[1..]),
+        Some("potion-marginal") => marginal::run(&args[1..]),
         Some("teacher-convert") => teacher::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
         Some("diff-state") => return diff_state::main(&args[1..]),
@@ -116,6 +125,7 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
     let mut cli = policy::CliOverrides::default();
     let mut policy_file = None;
     let mut as_json = false;
+    let mut refine_turns = 0usize;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if cli.take(a, &mut it)? {
@@ -124,6 +134,7 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
         match a.as_str() {
             "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "--json" => as_json = true,
+            "--refine-turns" => refine_turns = parse_num(a, it.next())?,
             s if s.starts_with('-') => return Err(format!("solve 不认识的参数: {s}")),
             s if input.is_none() => input = Some(s.to_owned()),
             s => return Err(format!("多余的参数: {s}")),
@@ -132,23 +143,123 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
     let input = input.ok_or("solve 需要场景或根状态文件路径")?;
     let (policy, _) = policy::resolve(SearchPolicy::default(), policy_file.as_deref(), &cli)?;
     let state = load_root(&input)?;
-    let resp = SearchEngine
-        .solve_state(&state, &policy, &Sts2Content)
-        .map_err(|e| format!("求解失败: {e}"))?;
-    let fin = outcome::evaluate(&state, &resp.actions, resp.stats.won, resp.stats.hp_lost);
+    let solved = refine::solve(&state, &policy, refine_turns, outcome::MetricKind::V2)?;
+    let mut resp = solved.resp.clone();
+    resp.actions = solved.actions.clone();
+    let fin = solved.final_outcome.clone();
     if as_json {
-        // 上游响应原样输出，另加 finalOutcome（进程内回放得到的终局结果，口径同 bench）。
+        // 上游响应原样输出（精修换过路线时 actions 为最终路线），另加 finalOutcome（进程内回放得到的
+        // 终局结果，口径同 bench），精修时另加 refine 与 nodesExpandedTotal。
         let mut v = serde_json::to_value(&resp).map_err(|e| format!("序列化失败: {e}"))?;
         let fv = serde_json::to_value(&fin).map_err(|e| format!("序列化失败: {e}"))?;
         if let Some(obj) = v.as_object_mut() {
             obj.insert("finalOutcome".to_owned(), fv);
+            if let Some(r) = &solved.refine {
+                obj.insert("refine".to_owned(), serde_json::to_value(r).map_err(|e| format!("序列化失败: {e}"))?);
+                obj.insert("nodesExpandedTotal".to_owned(), serde_json::json!(solved.nodes_total));
+            }
         }
         let text = serde_json::to_string_pretty(&v).map_err(|e| format!("序列化失败: {e}"))?;
         println!("{text}");
     } else {
         print_summary(&state, &resp, &fin);
+        if let Some(r) = &solved.refine {
+            println!(
+                "逐回合重解: 做了 {} 次，额外展开 {} 节点（合计 {}）",
+                r.solves, r.nodes_extra, solved.nodes_total
+            );
+            for st in &r.steps {
+                println!(
+                    "  第 {} 回合开头（前缀 {} 步）: 候选 v2 {}{}  节点 {}{}",
+                    st.step + 1,
+                    st.prefix_len,
+                    st.candidate_centi.map_or("-".to_owned(), outcome::fmt_centi),
+                    if st.candidate_won { "" } else { "（负）" },
+                    st.nodes_expanded,
+                    if st.adopted { "  ← 采用" } else { "" }
+                );
+            }
+        }
     }
     Ok(())
+}
+
+const EVALUATE_USAGE: &str = "\
+用法:
+  sts2 evaluate <scenario.json|root.json> --actions <文件> [--name 根名] [--policy <策略.json>]
+
+  在进程内从根状态回放一条动作序列，输出终局字段（finalHp、v1 与 v2 口径、求解器视角）的 JSON。
+  --actions 可以是 PlannedAction 数组，也可以是 bench 结果 / 参照表（按 --name 找根，取 best.actions
+  或 actions；--name 默认取根文件名）。--policy 只影响 v2 的药水计价（阈值覆盖、首领策略等）。
+";
+
+fn cmd_evaluate(args: &[String]) -> Result<(), String> {
+    let mut input = None;
+    let mut actions_path = None;
+    let mut name = None;
+    let mut policy_file = None;
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-h" | "--help" => {
+                print!("{EVALUATE_USAGE}");
+                return Ok(());
+            }
+            "--actions" => actions_path = Some(it.next().ok_or("--actions 后面缺少文件路径")?.clone()),
+            "--name" => name = Some(it.next().ok_or("--name 后面缺少根名")?.clone()),
+            "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
+            s if s.starts_with('-') => return Err(format!("evaluate 不认识的参数: {s}\n\n{EVALUATE_USAGE}")),
+            s if input.is_none() => input = Some(s.to_owned()),
+            s => return Err(format!("多余的参数: {s}")),
+        }
+    }
+    let input = input.ok_or_else(|| format!("evaluate 需要根状态文件\n\n{EVALUATE_USAGE}"))?;
+    let actions_path = actions_path.ok_or_else(|| format!("evaluate 需要 --actions\n\n{EVALUATE_USAGE}"))?;
+    let name = name.unwrap_or_else(|| {
+        std::path::Path::new(&input).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+    });
+    let (policy, _) =
+        policy::resolve(bench::bench_base_policy(), policy_file.as_deref(), &policy::CliOverrides::default())?;
+    let state = load_root(&input)?;
+    let actions = load_actions(&actions_path, &name)?;
+    // 不知道搜索声称什么：按回放自身核对（胜负取回放、hpLost 取回放）。
+    let mut probe = state.clone();
+    let mut won = false;
+    for a in &actions {
+        match outcome::apply(&mut probe, a) {
+            Ok(sts2_kernel::StepOutcome::CombatEnded { won: w }) => {
+                won = w;
+                break;
+            }
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    let lost = probe.player.cumulative_hp_lost - state.player.cumulative_hp_lost;
+    let fin = outcome::evaluate(&state, &actions, won, lost, &policy);
+    let text = serde_json::to_string_pretty(&fin).map_err(|e| format!("序列化失败: {e}"))?;
+    println!("{text}");
+    Ok(())
+}
+
+/// 读一条动作序列：PlannedAction 数组，或 bench 结果 / 参照表里名为 `name` 的根。
+pub fn load_actions(path: &str, name: &str) -> Result<Vec<PlannedAction>, String> {
+    let v: serde_json::Value =
+        serde_json::from_slice(&read_file(path)?).map_err(|e| format!("{path}: JSON 解析失败: {e}"))?;
+    if v.is_array() {
+        return serde_json::from_value(v).map_err(|e| format!("{path}: 动作序列解析失败: {e}"));
+    }
+    let roots = v.get("roots").and_then(|r| r.as_array()).ok_or_else(|| format!("{path}: 没有 roots 数组"))?;
+    let r = roots
+        .iter()
+        .find(|r| r.get("name").and_then(|n| n.as_str()) == Some(name))
+        .ok_or_else(|| format!("{path}: 找不到根 {name}"))?;
+    let actions = r
+        .get("best")
+        .and_then(|b| b.get("actions"))
+        .or_else(|| r.get("actions"))
+        .ok_or_else(|| format!("{path}: 根 {name} 没有动作序列"))?;
+    serde_json::from_value(actions.clone()).map_err(|e| format!("{path}: 根 {name} 的动作序列解析失败: {e}"))
 }
 
 fn cmd_step(args: &[String]) -> Result<(), String> {
@@ -210,6 +321,23 @@ fn print_summary(root: &BattleState, resp: &InCombatSolveResponse, fin: &outcome
         fin.adjusted_final_hp,
         outcome::POTION_HP_COST
     );
+    if let Some(m) = &fin.metric_v2 {
+        println!(
+            "v2 口径:  折算 {}（字面 {}）  药水栏价值 开战 {} → 终局 {}，开战持有的用掉 {} 瓶（价值 {}）",
+            outcome::fmt_centi(m.adjusted_centi),
+            outcome::fmt_centi(m.literal_centi),
+            m.potion_value_start,
+            m.potion_value_end,
+            m.root_potions_consumed,
+            m.root_value_consumed
+        );
+        println!(
+            "求解器视角: 长期生命差 {}  药水机会成本 {}  V = {}",
+            outcome::fmt_centi(m.solver_persistent_centi),
+            outcome::fmt_centi(m.solver_potion_cost_centi),
+            outcome::fmt_centi(m.solver_objective_centi)
+        );
+    }
     if !fin.replay.ok {
         println!("!!! 进程内回放未通过: {}", fin.replay.issues.join("; "));
     }

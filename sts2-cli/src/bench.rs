@@ -2,14 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use sts2_content::Sts2Content;
-use sts2_search::{SearchEngine, SearchPolicy};
+use sts2_search::SearchPolicy;
 
-use crate::outcome::{self, FinalOutcome};
+use crate::outcome::FinalOutcome;
 
 pub const USAGE: &str = "\
 用法:
-  sts2 bench <路径...> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
+  sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N]
+             [--time-ms N] [--refine-turns N] [--jobs N] [-o <results.json>]
 
   路径可以是目录（取其中所有 *.json，按文件名排序，不递归）或单个文件，可给多个。
   每个文件按 solve 的规则识别为场景或根状态。
@@ -22,10 +22,17 @@ pub const USAGE: &str = "\
   --dop N       并行度，默认 1（不影响结果）
   --time-ms N   时间预算（毫秒），默认 0 = 不限时，只靠 --nodes 截断。
                 非 0 时按墙钟截断，结果会随机器负载变化，不可复现
+  --boss-policy F  首领房（根状态的房间类型为 Boss）改用这份策略文件（同样叠加命令行参数）；
+                上游生产配置首领房只差 maxTurns 40
+  --refine-turns N  逐回合重解精修：沿当前最好路线依次在第 2…N+1 回合开头定住前缀、用同一策略重解，
+                按 v2 口径严格更好才换路线（sts2-cli/src/refine.rs）。默认 0 = 不精修。
+                结果里 refine.steps[i].bestAfter 就是 N = i+1 的结果；nodesExpanded 等含额外展开
+  --jobs N      同时求解的根数（每根仍按 --dop 求解，结果与 --jobs 1 相同），默认 1
   -o PATH       写出结果 JSON
 
-  每根求解后在进程内从同一个根状态回放动作序列，记录终局字段 finalHp / potionsUsed /
-  potionsHeldAtStart / adjustedFinalHp（口径同 tools/reference.py，见 sts2-cli/src/outcome.rs）；
+  每根求解后在进程内从同一个根状态回放动作序列，记录终局字段：v1 的 finalHp / potionsUsed /
+  potionsHeldAtStart / adjustedFinalHp，以及 metricV2（v2 口径 adjustedCenti、字面口径 literalCenti、
+  药水栏价值、求解器视角），口径见 sts2-cli/src/outcome.rs，与 tools/reference.py 相同。
   表里的「折算」带 ! 表示回放与搜索声称不一致。
 ";
 
@@ -60,6 +67,12 @@ pub struct RootOutcome {
     /// 平铺在同一层。旧格式结果没有这些字段，读进来是 `None`。
     #[serde(flatten)]
     pub final_outcome: Option<FinalOutcome>,
+    /// 用了 --boss-policy 的根。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub boss_policy: bool,
+    /// 逐回合重解精修的记录（--refine-turns > 0）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refine: Option<crate::refine::RefineInfo>,
 }
 
 
@@ -90,6 +103,9 @@ pub struct Summary {
     /// 进程内回放未通过（与搜索声称不一致或走不通）的根数；旧格式不写。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replay_issues: Option<usize>,
+    /// 各根 v2 折算终局生命之和（centi）；有根缺 v2 字段时不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjusted_final_hp_v2_total_centi: Option<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -104,22 +120,43 @@ pub struct BenchResults {
     pub policy: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policy_file: Option<String>,
+    /// 首领房用的完整生效策略与策略文件（--boss-policy）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_policy: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boss_policy_file: Option<String>,
+    /// 逐回合重解回合数（0 不写）。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub refine_turns: usize,
+    /// 结果里终局字段的口径版本（v2 起写；没有这个键的是 v1 结果）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metric_version: Option<u32>,
+}
+
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 impl Summary {
     pub fn from_records(records: &[RootRecord]) -> Self {
         let mut s = Summary { roots: records.len(), ..Default::default() };
         let mut adj = Some(0i64);
+        let mut v2 = Some(0i64);
         let mut issues = Some(0usize);
         for r in records {
             if let Some(o) = &r.outcome {
                 match &o.final_outcome {
                     Some(f) => {
                         adj = adj.map(|t| t + i64::from(f.adjusted_final_hp));
+                        v2 = match (v2, &f.metric_v2) {
+                            (Some(t), Some(m)) => Some(t + m.adjusted_centi),
+                            _ => None,
+                        };
                         issues = issues.map(|n| n + usize::from(!f.replay.ok));
                     }
                     None => {
                         adj = None;
+                        v2 = None;
                         issues = None;
                     }
                 }
@@ -139,6 +176,7 @@ impl Summary {
             }
         }
         s.adjusted_final_hp_total = adj;
+        s.adjusted_final_hp_v2_total_centi = v2;
         s.replay_issues = issues;
         s
     }
@@ -149,6 +187,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut output = None;
     let mut cli = crate::policy::CliOverrides::default();
     let mut policy_file = None;
+    let mut boss_policy_file = None;
+    let mut refine_turns = 0usize;
+    let mut jobs = 1usize;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if cli.take(a, &mut it)? {
@@ -160,12 +201,19 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 return Ok(());
             }
             "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
+            "--boss-policy" => boss_policy_file = Some(it.next().ok_or("--boss-policy 后面缺少文件路径")?.clone()),
+            "--refine-turns" => refine_turns = crate::parse_num(a, it.next())?,
+            "--jobs" => jobs = crate::parse_num::<usize>(a, it.next())?.max(1),
             "-o" | "--output" => output = Some(it.next().ok_or("-o 后面缺少文件路径")?.clone()),
             s if s.starts_with('-') => return Err(format!("bench 不认识的参数: {s}\n\n{USAGE}")),
             s => inputs.push(s.to_owned()),
         }
     }
     let (policy, policy_value) = crate::policy::resolve(bench_base_policy(), policy_file.as_deref(), &cli)?;
+    let boss = match &boss_policy_file {
+        Some(f) => Some(crate::policy::resolve(bench_base_policy(), Some(f), &cli)?),
+        None => None,
+    };
     if inputs.is_empty() {
         return Err(format!("bench 需要至少一个路径\n\n{USAGE}"));
     }
@@ -186,20 +234,29 @@ pub fn run(args: &[String]) -> Result<(), String> {
         let diffs = crate::policy::result_diffs(&serde_json::to_value(bench_base_policy()).unwrap_or_default(), &policy_value);
         println!("策略文件 {f}（相对默认策略: {}）", if diffs.is_empty() { "无变化".to_owned() } else { diffs.join("；") });
     }
+    if let (Some(f), Some((_, bv))) = (&boss_policy_file, &boss) {
+        let diffs = crate::policy::result_diffs(&policy_value, bv);
+        println!("首领房策略 {f}（相对上面的策略: {}）", if diffs.is_empty() { "无变化".to_owned() } else { diffs.join("；") });
+    }
     println!(
-        "束宽 {}  节点上限 {}  并行度 {}  时间预算 {}",
+        "束宽 {}  节点上限 {}  并行度 {}  时间预算 {}  逐回合重解 {}  同时求解 {} 根",
         params.beam_width,
         params.max_nodes,
         params.dop,
-        if params.time_budget_ms == 0 { "不限".to_owned() } else { format!("{} ms", params.time_budget_ms) }
+        if params.time_budget_ms == 0 { "不限".to_owned() } else { format!("{} ms", params.time_budget_ms) },
+        refine_turns,
+        jobs
     );
     let name_w = names.iter().map(|n| display_width(n)).max().unwrap_or(0).max(display_width("名字"));
-    print_row(name_w, ["名字", "结果", "掉血", "终局", "用药", "折算", "展开节点", "转移数", "耗时ms"].map(str::to_owned));
+    print_row(name_w, ["名字", "结果", "掉血", "终局", "用药", "折算", "v2", "展开节点", "转移数", "耗时ms"].map(str::to_owned));
 
-    let mut records = Vec::with_capacity(files.len());
-    for (path, name) in files.iter().zip(names) {
+    let boss_pol = boss.as_ref().map(|(p, _)| p);
+    let print_lock = std::sync::Mutex::new(());
+    let solve_rec = |path: &PathBuf, name: &String| -> RootRecord {
         let path_text = path.display().to_string();
-        let record = match solve_one(&path_text, &policy) {
+        let res = solve_one(&path_text, &policy, boss_pol, refine_turns);
+        let _g = print_lock.lock().unwrap_or_else(|e| e.into_inner());
+        match res {
             Ok(o) => {
                 let f = o.final_outcome.as_ref();
                 print_row(
@@ -211,30 +268,32 @@ pub fn run(args: &[String]) -> Result<(), String> {
                         f.map_or("-".to_owned(), |f| f.final_hp.to_string()),
                         f.map_or("-".to_owned(), |f| f.potions_used.to_string()),
                         f.map_or("-".to_owned(), |f| format!("{}{}", f.adjusted_final_hp, if f.replay.ok { "" } else { "!" })),
+                        f.and_then(|f| f.metric_v2.as_ref()).map_or("-".to_owned(), |m| crate::outcome::fmt_centi(m.adjusted_centi)),
                         o.nodes_expanded.to_string(),
                         o.transition_count.to_string(),
                         o.elapsed_ms.to_string(),
                     ],
                 );
-                RootRecord { name, path: path_text, error: None, outcome: Some(o) }
+                RootRecord { name: name.clone(), path: path_text, error: None, outcome: Some(o) }
             }
             Err(e) => {
-                println!("{}  错误: {e}", pad(&name, name_w));
-                RootRecord { name, path: path_text, error: Some(e), outcome: None }
+                println!("{}  错误: {e}", pad(name, name_w));
+                RootRecord { name: name.clone(), path: path_text, error: Some(e), outcome: None }
             }
-        };
-        records.push(record);
-    }
+        }
+    };
+    let records = run_parallel(&files, &names, jobs, solve_rec);
 
     let summary = Summary::from_records(&records);
     println!(
-        "合计: {} 根（胜 {}，负 {}，错误 {}）  掉血合计 {}  折算终局生命合计 {}  节点合计 {}  总耗时 {} ms",
+        "合计: {} 根（胜 {}，负 {}，错误 {}）  掉血合计 {}  折算终局生命合计 v1 {} / v2 {}  节点合计 {}  总耗时 {} ms",
         summary.roots,
         summary.won,
         summary.lost,
         summary.errors,
         summary.hp_lost_total,
         summary.adjusted_final_hp_total.map_or("-".to_owned(), |t| t.to_string()),
+        summary.adjusted_final_hp_v2_total_centi.map_or("-".to_owned(), crate::outcome::fmt_centi),
         summary.nodes_total,
         summary.elapsed_ms_total
     );
@@ -261,6 +320,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         summary,
         policy: Some(policy_value),
         policy_file,
+        boss_policy: boss.map(|(_, v)| v),
+        boss_policy_file,
+        refine_turns,
+        metric_version: Some(crate::outcome::METRIC_VERSION),
     };
     if let Some(path) = output {
         let text = serde_json::to_string_pretty(&results).map_err(|e| format!("序列化失败: {e}"))?;
@@ -278,35 +341,71 @@ pub fn bench_base_policy() -> SearchPolicy {
     SearchPolicy { time_budget_ms: 0, ..SearchPolicy::default() }
 }
 
-fn solve_one(path: &str, policy: &SearchPolicy) -> Result<RootOutcome, String> {
+/// 按 --jobs 并发求解，结果按输入顺序返回。
+fn run_parallel<F>(files: &[PathBuf], names: &[String], jobs: usize, f: F) -> Vec<RootRecord>
+where
+    F: Fn(&PathBuf, &String) -> RootRecord + Sync,
+{
+    if jobs <= 1 {
+        return files.iter().zip(names).map(|(p, n)| f(p, n)).collect();
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let slots: Vec<std::sync::Mutex<Option<RootRecord>>> = files.iter().map(|_| std::sync::Mutex::new(None)).collect();
+    std::thread::scope(|sc| {
+        for _ in 0..jobs.min(files.len()) {
+            sc.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                if i >= files.len() {
+                    break;
+                }
+                let r = f(&files[i], &names[i]);
+                *slots[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(r);
+            });
+        }
+    });
+    slots
+        .into_iter()
+        .map(|m| m.into_inner().unwrap_or_else(|e| e.into_inner()).expect("每根都有结果"))
+        .collect()
+}
+
+/// 首领房且给了首领策略时用它。
+pub fn pick_policy<'a>(state: &sts2_kernel::BattleState, policy: &'a SearchPolicy, boss: Option<&'a SearchPolicy>) -> (&'a SearchPolicy, bool) {
+    match boss {
+        Some(b) if state.static_ctx.room_type == sts2_types::RoomType::Boss => (b, true),
+        _ => (policy, false),
+    }
+}
+
+fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>, refine_turns: usize) -> Result<RootOutcome, String> {
     let state = crate::load_root(path)?;
-    let resp = SearchEngine
-        .solve_state(&state, policy, &Sts2Content)
-        .map_err(|e| format!("求解失败: {e}"))?;
-    let actions = resp
+    let (pol, used_boss) = pick_policy(&state, policy, boss);
+    let solved = crate::refine::solve(&state, pol, refine_turns, crate::outcome::MetricKind::V2)?;
+    let actions = solved
         .actions
         .iter()
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("动作序列化失败: {e}"))?;
-    let final_outcome = outcome::evaluate(&state, &resp.actions, resp.stats.won, resp.stats.hp_lost);
     Ok(RootOutcome {
-        won: resp.stats.won,
-        hp_lost: resp.stats.hp_lost,
+        won: solved.claimed_won,
+        hp_lost: solved.claimed_hp_lost + state.player.cumulative_hp_lost,
         start_hp: state.player.current_hp,
         start_max_hp: state.player.max_hp,
-        nodes_expanded: resp.nodes_expanded,
-        transition_count: resp.stats.transition_count,
-        elapsed_ms: resp.stats.elapsed_ms,
-        termination: resp.stats.termination.clone(),
-        score: resp.score,
+        nodes_expanded: solved.nodes_total,
+        transition_count: solved.transition_count_total,
+        elapsed_ms: solved.elapsed_ms_total,
+        termination: solved.resp.stats.termination.clone(),
+        score: solved.resp.score,
         actions,
-        final_outcome: Some(final_outcome),
+        final_outcome: Some(solved.final_outcome),
+        boss_policy: used_boss,
+        refine: solved.refine,
     })
 }
 
 /// 目录展开成其中的 *.json（按文件名排序，不递归）；文件原样保留。参数之间保持给出的顺序。
-fn collect_files(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
+pub fn collect_files(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
     let mut files = Vec::new();
     for input in inputs {
         let p = Path::new(input);
@@ -329,7 +428,7 @@ fn collect_files(inputs: &[String]) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn root_name(path: &Path) -> String {
+pub fn root_name(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string())
 }
 
@@ -347,16 +446,17 @@ fn check_unique_names(names: &[String], files: &[PathBuf]) -> Result<(), String>
     Ok(())
 }
 
-fn print_row(name_w: usize, cols: [String; 9]) {
-    let [name, result, hp, fin, pot, adj, nodes, trans, ms] = cols;
+fn print_row(name_w: usize, cols: [String; 10]) {
+    let [name, result, hp, fin, pot, adj, v2, nodes, trans, ms] = cols;
     println!(
-        "{}  {}  {}  {}  {}  {}  {}  {}  {}",
+        "{}  {}  {}  {}  {}  {}  {}  {}  {}  {}",
         pad(&name, name_w),
         pad(&result, 4),
         pad_left(&hp, 6),
         pad_left(&fin, 4),
         pad_left(&pot, 4),
         pad_left(&adj, 5),
+        pad_left(&v2, 7),
         pad_left(&nodes, 10),
         pad_left(&trans, 12),
         pad_left(&ms, 8)
