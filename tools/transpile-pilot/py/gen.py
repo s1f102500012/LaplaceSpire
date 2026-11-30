@@ -307,6 +307,22 @@ class CardGen:
             return "owner", "creature"
         if n == "Creature" and of.get("read") == "Owner" and of["of"].get("ctx") == "self":
             return "owner", "creature"
+        if on == "Result" and of.get("local") and self.locals.get(of["local"], ("",))[0] == "result":
+            fld = {"TotalDamage": "(r.blocked_damage + r.unblocked_damage)", "OverkillDamage": "r.overkill_damage",
+                   "UnblockedDamage": "r.unblocked_damage", "BlockedDamage": "r.blocked_damage",
+                   "IntendedHpLoss": "r.intended_hp_loss"}.get(n)
+            if fld:
+                return f"rt::d({fld})", "dec"
+            if n == "WasTargetKilled":
+                return "r.was_target_killed", "bool"
+        if n == "Gold" and on == "Player":
+            return "rt::d(state.player.gold)", "dec"
+        if n == "Energy" and on == "PlayerCombat":
+            return "rt::d(state.player.energy)", "dec"
+        if n == "Length" and on == "CardList":
+            c, t = self.ex(of)
+            self.need(t, "cards")
+            return f"rt::len({c}.len())", "dec"
         if n in ("BaseValue", "Props") and on == "Var" and of.get("local"):
             t, code = self.locals.get(of["local"], ("?", None))
             if t == "varref":
@@ -421,6 +437,18 @@ class CardGen:
                 if op == "Count":
                     return f"rt::len({cs_}.len())", "dec"
                 return f"!{cs_}.is_empty()", "bool"
+        if op == "Sum" and e["src"].get("linq") == "SelectMany" and e["src"]["src"].get("read") == "Results" and e.get("args"):
+            src, st = self.ex(e["src"]["src"]["of"])
+            if st != "results":
+                raise GenUnsup("Sum 的集合类型", st)
+            lam = e["args"][0]["e"]
+            saved = dict(self.locals)
+            self.locals[lam["lambda"][0]] = ("result", "r")
+            try:
+                body, bt = self.ex(lam["body"])
+            finally:
+                self.locals = saved
+            return f"{{ let mut acc = Dec::ZERO; for r in {src}.iter() {{ acc = acc.checked_add({self.as_dec(body, bt)})?; }} acc }}", "dec"
         if op == "Count" and e.get("args") and e["src"].get("read") == "AllCards":
             fn = e["args"][0]["e"]
             pred = self.lambda_pred(fn, "card", "c")
@@ -500,6 +528,9 @@ class CardGen:
         if api == "Shiv.CreateInHand" and len(a) == 3:
             n, nt = self.ex(a[1])
             return f"rt::shiv_create_in_hand(state, content, {self.as_i32(n, nt)})?", "cards"
+        if api == "Combat.GetTeammatesOf":
+            # 单人战斗没有队友（游戏：同一侧的其他玩家生物）
+            return "rt::Creatures::new()", "creatures"
         if api == "Soul.Create" and len(a) == 3:
             n, nt = self.ex(a[1])
             return f"rt::create_cards(state, content, CardId::Soul, {self.as_i32(n, nt)})?", "cards"
@@ -817,6 +848,15 @@ class CardGen:
             hc, ht = self.ex(sp["hits"])
             out.append(f"{p}let (atk_d, atk_n) = ({self.as_dec(dc, dt)}, {self.as_i32(hc, ht)});")
             out.append(f"{p}let _ = rt::shoot_arrow_at_target(state, content, {tgt}, owner, ctx, atk_d, atk_n, {st})?;")
+            return
+        if api == "ArrowCmd.GainArrowSlot":
+            out.append(f"{p}sts2_kernel::commands::arrow::gain_arrow_slot(state);")
+            return
+        if api == "PlayerCmd.GainGold":
+            if len(e["args"]) > 2:
+                raise GenUnsup("GainGold 的额外参数", "")
+            n, nt = self.ex(a[0])
+            out.append(f"{p}gold::gain_gold(state, content, {self.as_dec(n, nt)})?;")
             return
         if api == "CreatureCmd.LoseBlock":
             c = self.creature(a[1])
