@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "source": {
     "repository": "https://github.com/Torch1230/CombatSolver",
     "license": "MIT（上游仓库）",
@@ -10,7 +10,8 @@
   "notes": [
     "每个场景是「同阵容的新局面」：开战快照没有随机数流状态，内核按场景种子重新洗牌、重新决定敌人首招，不是原局逐位复现。",
     "originalProjection 是 CombatSolver 在原游戏原局上的预测战损，仅供参考，不可与本内核结果直接比较。",
-    "场景格式不能表达：附魔、苦痛、卡牌私有状态、遗物中途计数、开战时已有的能力与星数、敌人指定首招、牌的入组层数；这些按条目列在 distortions 里。",
+    "场景已表达：附魔（含数值）、苦痛、多次升级、快照多出的关键词、内核会读的牌与遗物私有字段（含换名）、遗物熔化/蜡制/层数、药水栏位（含空位）、敌人最大生命、*_WEAK 遭遇标志。",
+    "场景仍不能表达：开战时已有的能力、星数与充能球、敌人开战能力/格挡/指定首招、单牌星耗改动、内核不读的私有字段、随机数流状态；这些按条目列在 distortions 里。牌与遗物的入组层数内核不读，不转。",
     "带 *KernelOnly / kernel 字样的差异来自内核根状态（已过第 1 回合开始）与开战快照（回合开始前）的时点差，未必是失真。"
   ],
   "funnel": {
@@ -73,48 +74,23 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FLAK_CANNON",
-            "enchantment": "PERFECT_FIT",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "LAVA_ROCK",
             "fields": {
               "LavaRock._hasTriggered": true
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "LASTING_CANDY",
             "fields": {
               "LastingCandy._combatRewardsSeen": 10
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "JOSS_PAPER",
-            "fields": {
-              "JossPaper._cardsExhausted": 2
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "VENERABLE_TEA_SET",
-            "fields": {
-              "VenerableTeaSet._gainEnergyInNextCombat": true
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -122,9 +98,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -176,84 +151,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "COLLISION_COURSE",
-            "enchantment": "MOMENTUM",
-            "amount": 5,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "MONARCHS_GAZE",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "TOY_BOX",
             "fields": {
               "ToyBox._combatsSeen": 14
-            }
-          }
-        },
-        {
-          "kind": "relicMelted",
-          "detail": "KUNAI"
-        },
-        {
-          "kind": "relicWax",
-          "detail": "KUNAI"
-        },
-        {
-          "kind": "relicMelted",
-          "detail": "REPTILE_TRINKET"
-        },
-        {
-          "kind": "relicWax",
-          "detail": "REPTILE_TRINKET"
-        },
-        {
-          "kind": "relicMelted",
-          "detail": "BLOOD_VIAL"
-        },
-        {
-          "kind": "relicWax",
-          "detail": "BLOOD_VIAL"
-        },
-        {
-          "kind": "relicMelted",
-          "detail": "RED_MASK"
-        },
-        {
-          "kind": "relicWax",
-          "detail": "RED_MASK"
-        },
-        {
-          "kind": "relicWax",
-          "detail": "HAPPY_FLOWER"
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "HAPPY_FLOWER",
-            "fields": {
-              "HappyFlower._turnsSeen": 1
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "GIRYA",
-            "fields": {
-              "Girya._timesLifted": 2
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -261,11 +165,8 @@
         "relic:ANCIENT_AFFECTION_RELIC_DEVOTED_BOOMING_CONCH"
       ],
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion",
-        "relicMelted",
-        "relicPrivateState",
-        "relicWax"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -317,42 +218,6 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "SIDESTEP",
-            "enchantment": "ADROIT",
-            "amount": 3,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "CLOAK_AND_DAGGER",
-            "enchantment": "ADROIT",
-            "amount": 3,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "NEUTRALIZE",
-            "enchantment": "ADROIT",
-            "amount": 3,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "ACCURACY",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
           "kind": "enemyPowersDiffer",
           "detail": {
             "monster": "AEONGLASS",
@@ -371,7 +236,6 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyPowersDiffer",
         "gameVersion"
       ]
@@ -481,94 +345,33 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "BULLY",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FIEND_FIRE",
-            "enchantment": "CORRUPTED",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardPrivateState",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "fields": [
-              "MadScience._tinkerTimeRider",
-              "MadScience._tinkerTimeType"
-            ]
-          }
-        },
-        {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "props": {
-              "ints": [
-                {
-                  "name": "TinkerTimeType",
-                  "value": 2
-                },
-                {
-                  "name": "TinkerTimeRider",
-                  "value": 4
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILKEN_TRESS",
             "fields": {
               "SilkenTress._isUsed": true
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "PAELS_EYE",
             "fields": {
               "PaelsEye._wasOwnerPartOfLastPlayerTurn": true
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         },
         {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "PENDULUM",
-            "fields": {
-              "Pendulum._turnsSeen": 1
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "RED_SKULL",
             "fields": {
               "RedSkull._strengthApplied": true
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "HAPPY_FLOWER",
-            "fields": {
-              "HappyFlower._turnsSeen": 2
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         },
         {
@@ -587,12 +390,10 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "cardPrivateState",
-        "cardSavedProps",
         "enemyPowersDiffer",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead",
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -639,76 +440,23 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "BULLY",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardPrivateState",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "fields": [
-              "MadScience._tinkerTimeRider",
-              "MadScience._tinkerTimeType"
-            ]
-          }
-        },
-        {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "props": {
-              "ints": [
-                {
-                  "name": "TinkerTimeType",
-                  "value": 2
-                },
-                {
-                  "name": "TinkerTimeRider",
-                  "value": 4
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FIEND_FIRE",
-            "enchantment": "CORRUPTED",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILKEN_TRESS",
             "fields": {
               "SilkenTress._isUsed": true
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "PAELS_EYE",
             "fields": {
               "PaelsEye._wasOwnerPartOfLastPlayerTurn": true
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "PENDULUM",
-            "fields": {
-              "Pendulum._turnsSeen": 2
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         },
         {
@@ -730,12 +478,10 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "cardPrivateState",
-        "cardSavedProps",
         "enemyPowersDiffer",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead",
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -782,39 +528,14 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "DIRGE",
-            "enchantment": "SOULS_POWER",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
+          "kind": "enchantmentPrivateStateNotRead",
           "detail": {
             "card": "REAP",
             "enchantment": "SLITHER",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "VENERABLE_TEA_SET",
             "fields": {
-              "VenerableTeaSet._gainEnergyInNextCombat": true
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "HAPPY_FLOWER",
-            "fields": {
-              "HappyFlower._turnsSeen": 2
-            }
+              "Slither._testEnergyCostOverride": -1
+            },
+            "note": "内核不读这些附魔字段，没有转"
           }
         },
         {
@@ -834,10 +555,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "cardKeywordsDiffer",
-        "gameVersion",
-        "relicPrivateState"
+        "enchantmentPrivateStateNotRead",
+        "gameVersion"
       ]
     },
     {
@@ -884,35 +604,23 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardPrivateState",
+          "kind": "cardPrivateStateNotRead",
           "detail": {
             "card": "DOWSING",
-            "fields": [
-              "Dowsing._roomsEntered"
-            ]
+            "fields": {
+              "Dowsing._roomsEntered": 4
+            },
+            "note": "内核不读这些牌字段（多为战斗外效果），没有转"
           }
         },
         {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "DOWSING",
-            "props": {
-              "ints": [
-                {
-                  "name": "RoomsEntered",
-                  "value": 4
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SWORD_OF_STONE",
             "fields": {
               "SwordOfStone._elitesDefeated": 1
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -920,10 +628,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardPrivateState",
-        "cardSavedProps",
+        "cardPrivateStateNotRead",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -970,24 +677,6 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FAN_OF_KNIVES",
-            "enchantment": "SOWN",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "WELL_LAID_PLANS",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
           "kind": "enemyPowersDiffer",
           "detail": {
             "monster": "KNOWLEDGE_DEMON",
@@ -1003,7 +692,6 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyPowersDiffer",
         "gameVersion"
       ]
@@ -1052,15 +740,6 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "HOLOGRAM",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
           "kind": "playerPowersKernelOnly",
           "detail": {
             "kernelOnly": {
@@ -1074,7 +753,6 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion",
         "playerPowersKernelOnly"
       ]
@@ -1117,48 +795,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "PILLAR_OF_CREATION",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "REFLECT",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILKEN_TRESS",
             "fields": {
               "SilkenTress._isUsed": true
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "VENERABLE_TEA_SET",
-            "fields": {
-              "VenerableTeaSet._gainEnergyInNextCombat": true
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "FAKE_HAPPY_FLOWER",
-            "fields": {
-              "FakeHappyFlower._turnsSeen": 4
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -1166,9 +809,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -1209,21 +851,14 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
+          "kind": "enchantmentPrivateStateNotRead",
           "detail": {
             "card": "HEGEMONY",
             "enchantment": "SLITHER",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "BOOK_OF_FIVE_RINGS",
             "fields": {
-              "BookOfFiveRings._cardsAdded": 3
-            }
+              "Slither._testEnergyCostOverride": -1
+            },
+            "note": "内核不读这些附魔字段，没有转"
           }
         }
       ],
@@ -1231,9 +866,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "gameVersion",
-        "relicPrivateState"
+        "enchantmentPrivateStateNotRead",
+        "gameVersion"
       ]
     },
     {
@@ -1274,77 +908,24 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardPrivateState",
-          "detail": {
-            "card": "GENETIC_ALGORITHM",
-            "fields": [
-              "GeneticAlgorithm._currentBlock",
-              "GeneticAlgorithm._increasedBlock"
-            ]
-          }
-        },
-        {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "GENETIC_ALGORITHM",
-            "props": {
-              "ints": [
-                {
-                  "name": "CurrentBlock",
-                  "value": 22
-                },
-                {
-                  "name": "IncreasedBlock",
-                  "value": 21
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "DUSTY_TOME",
             "fields": {
               "DustyTome._ancientCard": "CARD.BIASED_COGNITION",
-              "DustyTome._extraHoverTips": [
-                {
-                  "<CanonicalModel>k__BackingField": null,
-                  "<Description>k__BackingField": "提升充能球的效力。",
-                  "<Id>k__BackingField": "POWER.FOCUS_POWER",
-                  "<IsDebuff>k__BackingField": false,
-                  "<IsInstanced>k__BackingField": false,
-                  "<IsSmart>k__BackingField": false,
-                  "<ShouldOverrideTextOverflow>k__BackingField": false,
-                  "<Title>k__BackingField": "集中"
-                },
-                {
-                  "<Card>k__BackingField": {
-                    "id": "BIASED_COGNITION",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.BiasedCognition"
-                  },
-                  "<Id>k__BackingField": "CARD.BIASED_COGNITION+"
-                }
-              ]
-            }
+              "DustyTome._extraHoverTips": "（结构化值）"
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "LASTING_CANDY",
             "fields": {
               "LastingCandy._combatRewardsSeen": 2
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "NUNCHAKU",
-            "fields": {
-              "Nunchaku._attacksPlayed": 9
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
@@ -1370,12 +951,10 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardPrivateState",
-        "cardSavedProps",
         "enemyNextMoveDiffers",
         "gameVersion",
         "playerPowersKernelOnly",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -1416,26 +995,14 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "PAELS_WING",
             "fields": {
               "PaelsWing._rewardsSacrificed": 3
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "VENERABLE_TEA_SET",
-            "fields": {
-              "VenerableTeaSet._gainEnergyInNextCombat": true
-            }
-          }
-        },
-        {
-          "kind": "potionSlotOrder",
-          "detail": "有空栏位排在药水前面，场景把药水依次放进前几个栏位"
         },
         {
           "kind": "enemyNextMoveDiffers",
@@ -1462,8 +1029,7 @@
       "distortionKinds": [
         "enemyNextMoveDiffers",
         "gameVersion",
-        "potionSlotOrder",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -1502,23 +1068,13 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "JOSS_PAPER",
-            "fields": {
-              "JossPaper._cardsExhausted": 1
-            }
-          }
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "gameVersion",
-        "relicPrivateState"
+        "gameVersion"
       ]
     },
     {
@@ -1559,71 +1115,24 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "SNAKEBITE",
-            "enchantment": "SOWN",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "WINGED_BOOTS",
             "fields": {
               "WingedBoots._timesUsed": 1
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "PAELS_TOOTH",
             "fields": {
-              "PaelsTooth._serializableCards": [
-                {
-                  "<CurrentUpgradeLevel>k__BackingField": 0,
-                  "<Enchantment>k__BackingField": null,
-                  "<FloorAddedToDeck>k__BackingField": 17,
-                  "<Id>k__BackingField": "CARD.AFTERIMAGE",
-                  "<Props>k__BackingField": null
-                },
-                {
-                  "<CurrentUpgradeLevel>k__BackingField": 0,
-                  "<Enchantment>k__BackingField": null,
-                  "<FloorAddedToDeck>k__BackingField": 6,
-                  "<Id>k__BackingField": "CARD.ECHOING_SLASH",
-                  "<Props>k__BackingField": null
-                },
-                {
-                  "<CurrentUpgradeLevel>k__BackingField": 0,
-                  "<Enchantment>k__BackingField": null,
-                  "<FloorAddedToDeck>k__BackingField": 13,
-                  "<Id>k__BackingField": "CARD.PREPARED",
-                  "<Props>k__BackingField": null
-                },
-                {
-                  "<CurrentUpgradeLevel>k__BackingField": 0,
-                  "<Enchantment>k__BackingField": null,
-                  "<FloorAddedToDeck>k__BackingField": 14,
-                  "<Id>k__BackingField": "CARD.RICOCHET",
-                  "<Props>k__BackingField": null
-                },
-                {
-                  "<CurrentUpgradeLevel>k__BackingField": 0,
-                  "<Enchantment>k__BackingField": null,
-                  "<FloorAddedToDeck>k__BackingField": 1,
-                  "<Id>k__BackingField": "CARD.SURVIVOR",
-                  "<Props>k__BackingField": null
-                }
-              ]
-            }
+              "PaelsTooth._serializableCards": "（结构化值）"
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
-        },
-        {
-          "kind": "weakEncounterFlag",
-          "detail": "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）"
         },
         {
           "kind": "enemyPowersDiffer",
@@ -1641,11 +1150,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyPowersDiffer",
         "gameVersion",
-        "relicPrivateState",
-        "weakEncounterFlag"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -1686,12 +1193,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SWORD_OF_STONE",
             "fields": {
               "SwordOfStone._elitesDefeated": 3
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -1700,7 +1208,7 @@
       },
       "distortionKinds": [
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -1741,21 +1249,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "PENDULUM",
-            "fields": {
-              "Pendulum._turnsSeen": 2
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "PAELS_EYE",
             "fields": {
               "PaelsEye._wasOwnerPartOfLastPlayerTurn": true
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         }
       ],
@@ -1764,7 +1264,7 @@
       },
       "distortionKinds": [
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -1860,15 +1360,6 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "BOOK_OF_FIVE_RINGS",
-            "fields": {
-              "BookOfFiveRings._cardsAdded": 2
-            }
-          }
-        },
-        {
           "kind": "playerPowersKernelOnly",
           "detail": {
             "kernelOnly": {
@@ -1883,8 +1374,7 @@
       },
       "distortionKinds": [
         "gameVersion",
-        "playerPowersKernelOnly",
-        "relicPrivateState"
+        "playerPowersKernelOnly"
       ]
     },
     {
@@ -1925,54 +1415,34 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardPrivateState",
+          "kind": "cardPrivateStateNotRead",
           "detail": {
             "card": "SPOILS_MAP",
-            "fields": [
-              "SpoilsMap.<SpoilsCoord>k__BackingField",
-              "SpoilsMap._spoilsActIndex"
-            ]
+            "fields": {
+              "SpoilsMap.<SpoilsCoord>k__BackingField": "（结构化值）",
+              "SpoilsMap._spoilsActIndex": 1
+            },
+            "note": "内核不读这些牌字段（多为战斗外效果），没有转"
           }
         },
         {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "SPOILS_MAP",
-            "props": {
-              "ints": [
-                {
-                  "name": "SpoilsActIndex",
-                  "value": 1
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "DEFEND_REGENT",
-            "enchantment": "SPIRAL",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "LASTING_CANDY",
             "fields": {
               "LastingCandy._combatRewardsSeen": 7
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "KUSARIGAMA",
             "fields": {
               "Kusarigama._attacksPlayedThisTurn": 4
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         }
       ],
@@ -1980,11 +1450,10 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "cardPrivateState",
-        "cardSavedProps",
+        "cardPrivateStateNotRead",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead",
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -2023,22 +1492,12 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "COLLISION_COURSE",
-            "enchantment": "SHARP",
-            "amount": 2,
-            "status": "Normal"
-          }
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion"
       ]
     },
@@ -2080,12 +1539,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "WINGED_BOOTS",
             "fields": {
               "WingedBoots._timesUsed": 3
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
@@ -2107,7 +1567,7 @@
       "distortionKinds": [
         "enemyPowersDiffer",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -2148,21 +1608,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "SWEEPING_BEAM",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILKEN_TRESS",
             "fields": {
               "SilkenTress._isUsed": true
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -2170,9 +1622,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -2213,21 +1664,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "RICOCHET",
-            "enchantment": "SHARP",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "LASTING_CANDY",
             "fields": {
               "LastingCandy._combatRewardsSeen": 1
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
@@ -2246,10 +1689,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyPowersDiffer",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -2290,66 +1732,16 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "ARCHAIC_TOOTH",
             "fields": {
-              "ArchaicTooth._extraHoverTips": [
-                {
-                  "<CanonicalModel>k__BackingField": null,
-                  "<Description>k__BackingField": "易伤的生物从攻击中受到的伤害增加[blue]50%[/blue]。",
-                  "<Id>k__BackingField": "POWER.VULNERABLE_POWER",
-                  "<IsDebuff>k__BackingField": true,
-                  "<IsInstanced>k__BackingField": false,
-                  "<IsSmart>k__BackingField": false,
-                  "<ShouldOverrideTextOverflow>k__BackingField": false,
-                  "<Title>k__BackingField": "易伤"
-                },
-                {
-                  "<Card>k__BackingField": {
-                    "id": "BASH",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Bash"
-                  },
-                  "<Id>k__BackingField": "CARD.BASH+"
-                },
-                {
-                  "<CanonicalModel>k__BackingField": null,
-                  "<Description>k__BackingField": "易伤的生物从攻击中受到的伤害增加[blue]50%[/blue]。",
-                  "<Id>k__BackingField": "POWER.VULNERABLE_POWER",
-                  "<IsDebuff>k__BackingField": true,
-                  "<IsInstanced>k__BackingField": false,
-                  "<IsSmart>k__BackingField": false,
-                  "<ShouldOverrideTextOverflow>k__BackingField": false,
-                  "<Title>k__BackingField": "易伤"
-                },
-                {
-                  "<Card>k__BackingField": {
-                    "id": "BREAK",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Break"
-                  },
-                  "<Id>k__BackingField": "CARD.BREAK+"
-                }
-              ],
-              "ArchaicTooth._serializableAncientCard": {
-                "<CurrentUpgradeLevel>k__BackingField": 1,
-                "<Enchantment>k__BackingField": null,
-                "<FloorAddedToDeck>k__BackingField": null,
-                "<Id>k__BackingField": "CARD.BREAK",
-                "<Props>k__BackingField": null
-              },
-              "ArchaicTooth._serializableStarterCard": {
-                "<CurrentUpgradeLevel>k__BackingField": 1,
-                "<Enchantment>k__BackingField": null,
-                "<FloorAddedToDeck>k__BackingField": 1,
-                "<Id>k__BackingField": "CARD.BASH",
-                "<Props>k__BackingField": null
-              }
-            }
+              "ArchaicTooth._extraHoverTips": "（结构化值）",
+              "ArchaicTooth._serializableAncientCard": "（结构化值）",
+              "ArchaicTooth._serializableStarterCard": "（结构化值）"
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
-        },
-        {
-          "kind": "weakEncounterFlag",
-          "detail": "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）"
         },
         {
           "kind": "playerPowersKernelOnly",
@@ -2390,8 +1782,7 @@
         "enemyPowersDiffer",
         "gameVersion",
         "playerPowersKernelOnly",
-        "relicPrivateState",
-        "weakEncounterFlag"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -2430,40 +1821,12 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FLASH_OF_STEEL",
-            "enchantment": "CLONE",
-            "amount": 4,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "DEFEND_DEFECT",
-            "enchantment": "SPIRAL",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FLASH_OF_STEEL",
-            "enchantment": "CLONE",
-            "amount": 4,
-            "status": "Normal"
-          }
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion"
       ]
     },
@@ -2505,21 +1868,14 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
+          "kind": "enchantmentPrivateStateNotRead",
           "detail": {
             "card": "HEGEMONY",
             "enchantment": "SLITHER",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "BOOK_OF_FIVE_RINGS",
             "fields": {
-              "BookOfFiveRings._cardsAdded": 2
-            }
+              "Slither._testEnergyCostOverride": -1
+            },
+            "note": "内核不读这些附魔字段，没有转"
           }
         },
         {
@@ -2536,10 +1892,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
+        "enchantmentPrivateStateNotRead",
         "enemyNextMoveDiffers",
-        "gameVersion",
-        "relicPrivateState"
+        "gameVersion"
       ]
     },
     {
@@ -2625,96 +1980,6 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "BACKFLIP",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "DEFLECT",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "BACKFLIP",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "BLUR",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "NOXIOUS_FUMES",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "BACKFLIP",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "BLUR",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "CLOAK_AND_DAGGER",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "BOOK_OF_FIVE_RINGS",
-            "fields": {
-              "BookOfFiveRings._cardsAdded": 11
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "PENDULUM",
-            "fields": {
-              "Pendulum._turnsSeen": 1
-            }
-          }
-        },
-        {
           "kind": "playerPowersKernelOnly",
           "detail": {
             "kernelOnly": {
@@ -2737,11 +2002,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyNextMoveDiffers",
         "gameVersion",
-        "playerPowersKernelOnly",
-        "relicPrivateState"
+        "playerPowersKernelOnly"
       ]
     },
     {
@@ -2780,18 +2043,13 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "potionSlotOrder",
-          "detail": "有空栏位排在药水前面，场景把药水依次放进前几个栏位"
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "gameVersion",
-        "potionSlotOrder"
+        "gameVersion"
       ]
     },
     {
@@ -2830,42 +2088,6 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FOOTWORK",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "PREPARED",
-            "enchantment": "ADROIT",
-            "amount": 3,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "BACKFLIP",
-            "enchantment": "ADROIT",
-            "amount": 3,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "NEUTRALIZE",
-            "enchantment": "ADROIT",
-            "amount": 3,
-            "status": "Normal"
-          }
         },
         {
           "kind": "enemyPowersDiffer",
@@ -2943,7 +2165,6 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyNextMoveDiffers",
         "enemyPowersDiffer",
         "gameVersion"
@@ -2987,35 +2208,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardPrivateState",
+          "kind": "cardPrivateStateNotRead",
           "detail": {
             "card": "SPOILS_MAP",
-            "fields": [
-              "SpoilsMap._spoilsActIndex"
-            ]
-          }
-        },
-        {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "SPOILS_MAP",
-            "props": {
-              "ints": [
-                {
-                  "name": "SpoilsActIndex",
-                  "value": 1
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "VENERABLE_TEA_SET",
             "fields": {
-              "VenerableTeaSet._gainEnergyInNextCombat": true
-            }
+              "SpoilsMap._spoilsActIndex": 1
+            },
+            "note": "内核不读这些牌字段（多为战斗外效果），没有转"
           }
         }
       ],
@@ -3023,10 +2222,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardPrivateState",
-        "cardSavedProps",
-        "gameVersion",
-        "relicPrivateState"
+        "cardPrivateStateNotRead",
+        "gameVersion"
       ]
     },
     {
@@ -3067,59 +2264,24 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FOOTWORK",
-            "enchantment": "SOWN",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "BYRDPIP",
             "fields": {
               "Byrdpip._skin": "version1"
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "DUSTY_TOME",
             "fields": {
               "DustyTome._ancientCard": "CARD.WRAITH_FORM",
-              "DustyTome._extraHoverTips": [
-                {
-                  "<CanonicalModel>k__BackingField": null,
-                  "<Description>k__BackingField": "将本回合受到的所有伤害和生命减少效果降低为[blue]1[/blue]。",
-                  "<Id>k__BackingField": "POWER.INTANGIBLE_POWER",
-                  "<IsDebuff>k__BackingField": false,
-                  "<IsInstanced>k__BackingField": false,
-                  "<IsSmart>k__BackingField": false,
-                  "<ShouldOverrideTextOverflow>k__BackingField": false,
-                  "<Title>k__BackingField": "无实体"
-                },
-                {
-                  "<CanonicalModel>k__BackingField": null,
-                  "<Description>k__BackingField": "敏捷会增加从卡牌中获得的[gold]格挡[/gold]。",
-                  "<Id>k__BackingField": "POWER.DEXTERITY_POWER",
-                  "<IsDebuff>k__BackingField": false,
-                  "<IsInstanced>k__BackingField": false,
-                  "<IsSmart>k__BackingField": false,
-                  "<ShouldOverrideTextOverflow>k__BackingField": false,
-                  "<Title>k__BackingField": "敏捷"
-                },
-                {
-                  "<Card>k__BackingField": {
-                    "id": "WRAITH_FORM",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.WraithForm"
-                  },
-                  "<Id>k__BackingField": "CARD.WRAITH_FORM+"
-                }
-              ]
-            }
+              "DustyTome._extraHoverTips": "（结构化值）"
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
@@ -3136,10 +2298,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyNextMoveDiffers",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -3178,15 +2339,6 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "WELL_LAID_PLANS",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
         },
         {
           "kind": "enemyPowersDiffer",
@@ -3258,7 +2410,6 @@
       },
       "distortionKinds": [
         "cardCostDiffer",
-        "cardEnchantment",
         "cardKeywordsDiffer",
         "enemyNextMoveDiffers",
         "enemyPowersDiffer",
@@ -3303,30 +2454,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "INFERNAL_BLADE",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILKEN_TRESS",
             "fields": {
               "SilkenTress._isUsed": true
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "LIZARD_TAIL",
-            "fields": {
-              "LizardTail._wasUsed": true
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -3334,9 +2468,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -3377,36 +2510,34 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
+          "kind": "enchantmentPrivateStateNotRead",
           "detail": {
             "card": "CINDER",
             "enchantment": "SLITHER",
-            "amount": 1,
-            "status": "Normal"
+            "fields": {
+              "Slither._testEnergyCostOverride": -1
+            },
+            "note": "内核不读这些附魔字段，没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "PAELS_EYE",
             "fields": {
               "PaelsEye._wasOwnerPartOfLastPlayerTurn": true
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
-        },
-        {
-          "kind": "weakEncounterFlag",
-          "detail": "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）"
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
+        "enchantmentPrivateStateNotRead",
         "gameVersion",
-        "relicPrivateState",
-        "weakEncounterFlag"
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -3447,88 +2578,26 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "INFLAME",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
+          "kind": "enchantmentPrivateStateNotRead",
           "detail": {
             "card": "BLUDGEON",
             "enchantment": "SLITHER",
-            "amount": 1,
-            "status": "Normal"
+            "fields": {
+              "Slither._testEnergyCostOverride": -1
+            },
+            "note": "内核不读这些附魔字段，没有转"
           }
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "ARMAMENTS",
-            "enchantment": "SOWN",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "ARCHAIC_TOOTH",
             "fields": {
-              "ArchaicTooth._extraHoverTips": [
-                {
-                  "<CanonicalModel>k__BackingField": null,
-                  "<Description>k__BackingField": "易伤的生物从攻击中受到的伤害增加[blue]50%[/blue]。",
-                  "<Id>k__BackingField": "POWER.VULNERABLE_POWER",
-                  "<IsDebuff>k__BackingField": true,
-                  "<IsInstanced>k__BackingField": false,
-                  "<IsSmart>k__BackingField": false,
-                  "<ShouldOverrideTextOverflow>k__BackingField": false,
-                  "<Title>k__BackingField": "易伤"
-                },
-                {
-                  "<Card>k__BackingField": {
-                    "id": "BASH",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Bash"
-                  },
-                  "<Id>k__BackingField": "CARD.BASH"
-                },
-                {
-                  "<CanonicalModel>k__BackingField": null,
-                  "<Description>k__BackingField": "易伤的生物从攻击中受到的伤害增加[blue]50%[/blue]。",
-                  "<Id>k__BackingField": "POWER.VULNERABLE_POWER",
-                  "<IsDebuff>k__BackingField": true,
-                  "<IsInstanced>k__BackingField": false,
-                  "<IsSmart>k__BackingField": false,
-                  "<ShouldOverrideTextOverflow>k__BackingField": false,
-                  "<Title>k__BackingField": "易伤"
-                },
-                {
-                  "<Card>k__BackingField": {
-                    "id": "BREAK",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Break"
-                  },
-                  "<Id>k__BackingField": "CARD.BREAK"
-                }
-              ],
-              "ArchaicTooth._serializableAncientCard": {
-                "<CurrentUpgradeLevel>k__BackingField": 0,
-                "<Enchantment>k__BackingField": null,
-                "<FloorAddedToDeck>k__BackingField": null,
-                "<Id>k__BackingField": "CARD.BREAK",
-                "<Props>k__BackingField": null
-              },
-              "ArchaicTooth._serializableStarterCard": {
-                "<CurrentUpgradeLevel>k__BackingField": 0,
-                "<Enchantment>k__BackingField": null,
-                "<FloorAddedToDeck>k__BackingField": 1,
-                "<Id>k__BackingField": "CARD.BASH",
-                "<Props>k__BackingField": null
-              }
-            }
+              "ArchaicTooth._extraHoverTips": "（结构化值）",
+              "ArchaicTooth._serializableAncientCard": "（结构化值）",
+              "ArchaicTooth._serializableStarterCard": "（结构化值）"
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -3536,9 +2605,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
+        "enchantmentPrivateStateNotRead",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -3579,20 +2648,45 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
+          "kind": "playerPowersKernelOnly",
           "detail": {
-            "card": "RESONANCE",
-            "enchantment": "IMBUED",
-            "amount": 1,
-            "status": "Normal"
+            "kernelOnly": {
+              "STRENGTH_POWER": 2
+            },
+            "note": "内核根状态（已过第 1 回合开始）有、开战快照没有；多半是回合开始效果，仅提示"
           }
         },
         {
-          "kind": "cardStarCostModified",
+          "kind": "enemyPowersDiffer",
           "detail": {
-            "card": "STARDUST",
-            "canonical": -1,
-            "withModifiers": 3
+            "monster": "BOWLBUG_ROCK",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "STRENGTH_POWER": -1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "BOWLBUG_SILK",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "STRENGTH_POWER": -1
+            },
+            "recordedVsKernel": {}
+          }
+        },
+        {
+          "kind": "enemyPowersDiffer",
+          "detail": {
+            "monster": "SLUMBERING_BEETLE",
+            "recordedOnly": {},
+            "kernelOnly": {
+              "STRENGTH_POWER": -1
+            },
+            "recordedVsKernel": {}
           }
         }
       ],
@@ -3600,9 +2694,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "cardStarCostModified",
-        "gameVersion"
+        "enemyPowersDiffer",
+        "gameVersion",
+        "playerPowersKernelOnly"
       ]
     },
     {
@@ -3643,12 +2737,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "PAELS_WING",
             "fields": {
               "PaelsWing._rewardsSacrificed": 2
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -3657,7 +2752,7 @@
       },
       "distortionKinds": [
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -3698,12 +2793,17 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
+          "kind": "cardKeywordsFromSnapshot",
           "detail": {
-            "card": "PATTER",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
+            "cards": {
+              "DEFEND_REGENT": [
+                "Ethereal"
+              ],
+              "STRIKE_REGENT": [
+                "Ethereal"
+              ]
+            },
+            "note": "快照里有、内核牌没有的关键词，已写进 keywordsAdded（来源可能是事件，也可能是版本差异）"
           }
         },
         {
@@ -3716,47 +2816,13 @@
             },
             "recordedVsKernel": {}
           }
-        },
-        {
-          "kind": "cardKeywordsDiffer",
-          "detail": [
-            {
-              "card": "DEFEND_REGENT",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "DEFEND_REGENT",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "STRIKE_REGENT",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "DEFEND_REGENT",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            }
-          ]
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "cardKeywordsDiffer",
+        "cardKeywordsFromSnapshot",
         "enemyPowersDiffer",
         "gameVersion"
       ]
@@ -3799,26 +2865,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardPrivateState",
+          "kind": "cardPrivateStateNotRead",
           "detail": {
             "card": "SPOILS_MAP",
-            "fields": [
-              "SpoilsMap._spoilsActIndex"
-            ]
-          }
-        },
-        {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "SPOILS_MAP",
-            "props": {
-              "ints": [
-                {
-                  "name": "SpoilsActIndex",
-                  "value": 1
-                }
-              ]
-            }
+            "fields": {
+              "SpoilsMap._spoilsActIndex": 1
+            },
+            "note": "内核不读这些牌字段（多为战斗外效果），没有转"
           }
         }
       ],
@@ -3826,8 +2879,7 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardPrivateState",
-        "cardSavedProps",
+        "cardPrivateStateNotRead",
         "gameVersion"
       ]
     },
@@ -3867,22 +2919,12 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "FIGHT_THROUGH",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion"
       ]
     },
@@ -3924,24 +2966,6 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "DEFEND_NECROBINDER",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "BOOK_OF_FIVE_RINGS",
-            "fields": {
-              "BookOfFiveRings._cardsAdded": 16
-            }
-          }
-        },
-        {
           "kind": "enemyPowersDiffer",
           "detail": {
             "monster": "PUNCH_CONSTRUCT",
@@ -3979,10 +3003,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyPowersDiffer",
-        "gameVersion",
-        "relicPrivateState"
+        "gameVersion"
       ]
     },
     {
@@ -4023,72 +3045,25 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardKeywordsDiffer",
-          "detail": [
-            {
-              "card": "STRIKE_NECROBINDER",
-              "recorded": [
+          "kind": "cardKeywordsFromSnapshot",
+          "detail": {
+            "cards": {
+              "STRIKE_NECROBINDER": [
                 "Ethereal"
               ],
-              "kernel": []
+              "DEFEND_NECROBINDER": [
+                "Ethereal"
+              ]
             },
-            {
-              "card": "STRIKE_NECROBINDER",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "DEFEND_NECROBINDER",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "STRIKE_NECROBINDER",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "DEFEND_NECROBINDER",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "STRIKE_NECROBINDER",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "DEFEND_NECROBINDER",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            },
-            {
-              "card": "DEFEND_NECROBINDER",
-              "recorded": [
-                "Ethereal"
-              ],
-              "kernel": []
-            }
-          ]
+            "note": "快照里有、内核牌没有的关键词，已写进 keywordsAdded（来源可能是事件，也可能是版本差异）"
+          }
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "cardKeywordsDiffer",
+        "cardKeywordsFromSnapshot",
         "gameVersion"
       ]
     },
@@ -4175,30 +3150,23 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "PENDULUM",
-            "fields": {
-              "Pendulum._turnsSeen": 1
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SWORD_OF_STONE",
             "fields": {
               "SwordOfStone._elitesDefeated": 2
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "ORNAMENTAL_FAN",
             "fields": {
               "OrnamentalFan._attacksPlayedThisTurn": 1
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         }
       ],
@@ -4207,7 +3175,8 @@
       },
       "distortionKinds": [
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead",
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -4248,12 +3217,14 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
+          "kind": "enchantmentPrivateStateNotRead",
           "detail": {
             "card": "LEG_SWEEP",
             "enchantment": "SLITHER",
-            "amount": 1,
-            "status": "Normal"
+            "fields": {
+              "Slither._testEnergyCostOverride": -1
+            },
+            "note": "内核不读这些附魔字段，没有转"
           }
         }
       ],
@@ -4261,7 +3232,7 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
+        "enchantmentPrivateStateNotRead",
         "gameVersion"
       ]
     },
@@ -4303,39 +3274,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "ORBIT",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "HOLOGRAM",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "ORBIT",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILKEN_TRESS",
             "fields": {
               "SilkenTress._isUsed": true
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
@@ -4354,10 +3299,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "enemyPowersDiffer",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -4398,20 +3342,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardStarCostModified",
-          "detail": {
-            "card": "STARDUST",
-            "canonical": -1,
-            "withModifiers": 3
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "KUSARIGAMA",
             "fields": {
               "Kusarigama._attacksPlayedThisTurn": 2
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         }
       ],
@@ -4419,9 +3356,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardStarCostModified",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -4460,28 +3396,13 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "NUNCHAKU",
-            "fields": {
-              "Nunchaku._attacksPlayed": 162
-            }
-          }
-        },
-        {
-          "kind": "potionSlotOrder",
-          "detail": "有空栏位排在药水前面，场景把药水依次放进前几个栏位"
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "gameVersion",
-        "potionSlotOrder",
-        "relicPrivateState"
+        "gameVersion"
       ]
     },
     {
@@ -4520,24 +3441,6 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "HAPPY_FLOWER",
-            "fields": {
-              "HappyFlower._turnsSeen": 1
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "JOSS_PAPER",
-            "fields": {
-              "JossPaper._cardsExhausted": 4
-            }
-          }
         },
         {
           "kind": "enemyPowersDiffer",
@@ -4597,8 +3500,7 @@
       "distortionKinds": [
         "enemyNextMoveDiffers",
         "enemyPowersDiffer",
-        "gameVersion",
-        "relicPrivateState"
+        "gameVersion"
       ]
     },
     {
@@ -4639,57 +3541,23 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "PERFECTED_STRIKE",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "ABUNDANCE",
-            "enchantment": "SOULS_POWER",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILKEN_TRESS",
             "fields": {
               "SilkenTress._isUsed": true
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "ORNAMENTAL_FAN",
             "fields": {
               "OrnamentalFan._attacksPlayedThisTurn": 5
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "TUNING_FORK",
-            "fields": {
-              "TuningFork._skillsPlayed": 5
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "NUNCHAKU",
-            "fields": {
-              "Nunchaku._attacksPlayed": 21
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         },
         {
@@ -4709,10 +3577,10 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "cardKeywordsDiffer",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead",
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -4753,40 +3621,14 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "STRIKE_IRONCLAD",
-            "enchantment": "SPIRAL",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "DUSTY_TOME",
             "fields": {
               "DustyTome._ancientCard": "CARD.CORRUPTION",
-              "DustyTome._extraHoverTips": [
-                {
-                  "<CanonicalModel>k__BackingField": null,
-                  "<Description>k__BackingField": "在战斗结束前移除。",
-                  "<Id>k__BackingField": "LocString with Title=card_keywords.EXHAUST.title and Description=card_keywords.EXHAUST.description",
-                  "<IsDebuff>k__BackingField": false,
-                  "<IsInstanced>k__BackingField": false,
-                  "<IsSmart>k__BackingField": false,
-                  "<ShouldOverrideTextOverflow>k__BackingField": false,
-                  "<Title>k__BackingField": "消耗"
-                },
-                {
-                  "<Card>k__BackingField": {
-                    "id": "CORRUPTION",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Corruption"
-                  },
-                  "<Id>k__BackingField": "CARD.CORRUPTION+"
-                }
-              ]
-            }
+              "DustyTome._extraHoverTips": "（结构化值）"
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -4794,9 +3636,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -4837,129 +3678,23 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "STARDUST",
-            "enchantment": "VIGOROUS",
-            "amount": 8,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardStarCostModified",
-          "detail": {
-            "card": "STARDUST",
-            "canonical": -1,
-            "withModifiers": 3
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "CLOAK_OF_STARS",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "PARTICLE_WALL",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "MANIFEST_AUTHORITY",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "COSMIC_INDIFFERENCE",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardPrivateState",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "fields": [
-              "MadScience._tinkerTimeRider",
-              "MadScience._tinkerTimeType"
-            ]
-          }
-        },
-        {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "props": {
-              "ints": [
-                {
-                  "name": "TinkerTimeType",
-                  "value": 2
-                },
-                {
-                  "name": "TinkerTimeRider",
-                  "value": 5
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "LASTING_CANDY",
             "fields": {
               "LastingCandy._combatRewardsSeen": 17
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "NUNCHAKU",
-            "fields": {
-              "Nunchaku._attacksPlayed": 84
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateTransient",
           "detail": {
             "relic": "KUSARIGAMA",
             "fields": {
               "Kusarigama._attacksPlayedThisTurn": 4
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "PENDULUM",
-            "fields": {
-              "Pendulum._turnsSeen": 1
-            }
+            },
+            "note": "本场开战效果或回合内的瞬时值，内核开战时自己重算，有意不转"
           }
         },
         {
@@ -4991,13 +3726,10 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "cardPrivateState",
-        "cardSavedProps",
-        "cardStarCostModified",
         "enemyPowersDiffer",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead",
+        "relicPrivateStateTransient"
       ]
     },
     {
@@ -5038,22 +3770,14 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILVER_CRUCIBLE",
             "fields": {
               "SilverCrucible._timesUsed": 3,
               "SilverCrucible._treasureRoomsEntered": 3
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "GALACTIC_DUST",
-            "fields": {
-              "GalacticDust._starsSpent": 8
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
@@ -5077,7 +3801,7 @@
       "distortionKinds": [
         "enemyPowersDiffer",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -5118,15 +3842,6 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "PENDULUM",
-            "fields": {
-              "Pendulum._turnsSeen": 2
-            }
-          }
-        },
-        {
           "kind": "enemyPowersDiffer",
           "detail": {
             "monster": "INFESTED_PRISM",
@@ -5143,8 +3858,7 @@
       },
       "distortionKinds": [
         "enemyPowersDiffer",
-        "gameVersion",
-        "relicPrivateState"
+        "gameVersion"
       ]
     },
     {
@@ -5275,53 +3989,23 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "REFRACT",
-            "enchantment": "GLAM",
-            "amount": 1,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardPrivateState",
+          "kind": "cardPrivateStateNotRead",
           "detail": {
             "card": "SPOILS_MAP",
-            "fields": [
-              "SpoilsMap._spoilsActIndex"
-            ]
+            "fields": {
+              "SpoilsMap._spoilsActIndex": 1
+            },
+            "note": "内核不读这些牌字段（多为战斗外效果），没有转"
           }
         },
         {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "SPOILS_MAP",
-            "props": {
-              "ints": [
-                {
-                  "name": "SpoilsActIndex",
-                  "value": 1
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILKEN_TRESS",
             "fields": {
               "SilkenTress._isUsed": true
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
-          "detail": {
-            "relic": "JOSS_PAPER",
-            "fields": {
-              "JossPaper._cardsExhausted": 1
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -5329,11 +4013,9 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "cardPrivateState",
-        "cardSavedProps",
+        "cardPrivateStateNotRead",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -5374,12 +4056,13 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "LASTING_CANDY",
             "fields": {
               "LastingCandy._combatRewardsSeen": 1
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -5388,7 +4071,7 @@
       },
       "distortionKinds": [
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -5472,18 +4155,13 @@
         {
           "kind": "gameVersion",
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
-        },
-        {
-          "kind": "weakEncounterFlag",
-          "detail": "场景建局把 encounterIsWeak 固定为 false（搜索评估会用到这个标志）"
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "gameVersion",
-        "weakEncounterFlag"
+        "gameVersion"
       ]
     },
     {
@@ -5524,87 +4202,26 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "SACRIFICE",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "GRAVE_WARDEN",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "WISP",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "DEFEND_NECROBINDER",
-            "enchantment": "SWIFT",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILVER_CRUCIBLE",
             "fields": {
               "SilverCrucible._timesUsed": 3,
               "SilverCrucible._treasureRoomsEntered": 2
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         },
         {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "ARCHAIC_TOOTH",
             "fields": {
-              "ArchaicTooth._extraHoverTips": [
-                {
-                  "<Card>k__BackingField": {
-                    "id": "UNLEASH",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Unleash"
-                  },
-                  "<Id>k__BackingField": "CARD.UNLEASH"
-                },
-                {
-                  "<Card>k__BackingField": {
-                    "id": "PROTECTOR",
-                    "runtimeType": "MegaCrit.Sts2.Core.Models.Cards.Protector"
-                  },
-                  "<Id>k__BackingField": "CARD.PROTECTOR"
-                }
-              ],
-              "ArchaicTooth._serializableAncientCard": {
-                "<CurrentUpgradeLevel>k__BackingField": 0,
-                "<Enchantment>k__BackingField": null,
-                "<FloorAddedToDeck>k__BackingField": null,
-                "<Id>k__BackingField": "CARD.PROTECTOR",
-                "<Props>k__BackingField": null
-              },
-              "ArchaicTooth._serializableStarterCard": {
-                "<CurrentUpgradeLevel>k__BackingField": 0,
-                "<Enchantment>k__BackingField": null,
-                "<FloorAddedToDeck>k__BackingField": 1,
-                "<Id>k__BackingField": "CARD.UNLEASH",
-                "<Props>k__BackingField": null
-              }
-            }
+              "ArchaicTooth._extraHoverTips": "（结构化值）",
+              "ArchaicTooth._serializableAncientCard": "（结构化值）",
+              "ArchaicTooth._serializableStarterCard": "（结构化值）"
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
         }
       ],
@@ -5612,9 +4229,8 @@
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
         "gameVersion",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     },
     {
@@ -5655,67 +4271,23 @@
           "detail": "录制于 v0.111.0，内核数值对应 v0.114.0"
         },
         {
-          "kind": "cardEnchantment",
-          "detail": {
-            "card": "HOLOGRAM",
-            "enchantment": "NIMBLE",
-            "amount": 2,
-            "status": "Normal"
-          }
-        },
-        {
-          "kind": "cardPrivateState",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "fields": [
-              "MadScience._tinkerTimeRider",
-              "MadScience._tinkerTimeType"
-            ]
-          }
-        },
-        {
-          "kind": "cardSavedProps",
-          "detail": {
-            "card": "MAD_SCIENCE",
-            "props": {
-              "ints": [
-                {
-                  "name": "TinkerTimeType",
-                  "value": 2
-                },
-                {
-                  "name": "TinkerTimeRider",
-                  "value": 4
-                }
-              ]
-            }
-          }
-        },
-        {
-          "kind": "relicPrivateState",
+          "kind": "relicPrivateStateNotRead",
           "detail": {
             "relic": "SILVER_CRUCIBLE",
             "fields": {
               "SilverCrucible._timesUsed": 3,
               "SilverCrucible._treasureRoomsEntered": 3
-            }
+            },
+            "note": "内核不读这些遗物字段（多为战斗外计数），没有转"
           }
-        },
-        {
-          "kind": "potionSlotOrder",
-          "detail": "有空栏位排在药水前面，场景把药水依次放进前几个栏位"
         }
       ],
       "build": {
         "ok": true
       },
       "distortionKinds": [
-        "cardEnchantment",
-        "cardPrivateState",
-        "cardSavedProps",
         "gameVersion",
-        "potionSlotOrder",
-        "relicPrivateState"
+        "relicPrivateStateNotRead"
       ]
     }
   ]

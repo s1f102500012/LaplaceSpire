@@ -1,0 +1,496 @@
+//! 生成代码的运行时适配层（手写，一次写成、所有生成牌共用）。
+//!
+//! 每个函数对应 IR 里的一个游戏 API（见 `tools/transpile-pilot/api_map.tsv`）：
+//! - 「一一对应」的只是薄包装，参数顺序贴近游戏 API；
+//! - 「需适配」的在这里把游戏的调用形状换成内核的（拼几步、换数据来源）；
+//! - 「无对应」的在这里按游戏语义 + 内核的数据表示补一份实现（与 `sts2-content` 里各文件私有的同名辅助等价）。
+//!
+//! 生成代码只调用这里和内核命令层，不调用 `sts2-content` 的卡牌代码。
+
+use smallvec::SmallVec;
+use std::borrow::Cow;
+use sts2_kernel::commands::card_select::{self, SelectResult};
+use sts2_kernel::commands::{block, card as card_cmd, card_factory, card_pile, damage, power};
+use sts2_kernel::content_dispatch::CardPlayContext;
+use sts2_kernel::{
+    hooks, BattleState, CardHandle, ChoiceTiming, ContentDispatcher, CreatureHandle, DamageResult,
+    FieldValue, KernelError, LocalEnergyModifier,
+};
+use sts2_types::{
+    CardId, CardPilePosition, CardStaticFlags, CardType, Dec, LocalEnergyModifierKind, PileType,
+    PowerId, RunRngType, ValueProp, generated_card_meta,
+};
+
+pub type Results = SmallVec<[DamageResult; 16]>;
+pub type Cards = SmallVec<[CardHandle; 16]>;
+pub type Creatures = SmallVec<[CreatureHandle; 8]>;
+
+/// 变量值：基础值 + 每级升级增量 × 升级级数（OnUpgrade 的 UpgradeValueBy 每升一级执行一次）。
+#[inline]
+pub fn up(base: i32, delta: i32, lvl: i32) -> Dec {
+    Dec::from_i32(base + delta * lvl)
+}
+
+/// 变异测试用：harness 设定 (牌, 变量序号) 后，该变量的值 +1，用来检验测试局面能不能发现数值错误。
+pub static MUTATE: std::sync::Mutex<Option<(CardId, usize)>> = std::sync::Mutex::new(None);
+
+#[inline]
+pub fn up_at(id: CardId, slot: usize, base: i32, delta: i32, lvl: i32) -> Dec {
+    let bump = MUTATE.lock().ok().and_then(|m| *m).is_some_and(|(c, s)| c == id && s == slot) as i32;
+    Dec::from_i32(base + delta * lvl + bump)
+}
+
+#[inline]
+pub fn d(n: i32) -> Dec {
+    Dec::from_i32(n)
+}
+
+#[inline]
+pub fn to_i32(x: Dec) -> Result<i32, KernelError> {
+    Ok(x.to_i32_trunc()?)
+}
+
+#[inline]
+pub fn len(n: usize) -> Dec {
+    Dec::from_i32(n as i32)
+}
+
+pub fn require_target(ctx: &CardPlayContext) -> Result<CreatureHandle, KernelError> {
+    ctx.target
+        .ok_or_else(|| KernelError::InvalidAction("cardPlay.Target is null".to_owned()))
+}
+
+// ---------------------------------------------------------------- 攻击、格挡、伤害、能力
+
+/// DamageCmd.Attack(dmg).FromCard(this, cardPlay).[Targeting|TargetingAllOpponents|TargetingRandomOpponents].WithHitCount(n).Execute()
+pub fn attack(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    owner: CreatureHandle,
+    ctx: &CardPlayContext,
+    dmg: Dec,
+    hits: i32,
+    spec: damage::AttackTargetSpec,
+) -> Result<Results, KernelError> {
+    damage::AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, spec)
+        .with_hit_count(hits)
+        .execute(state, content)
+}
+
+/// CreatureCmd.GainBlock(creature, amount, props, cardPlay)
+pub fn gain_block(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    target: CreatureHandle,
+    amount: Dec,
+    props: ValueProp,
+    ctx: &CardPlayContext,
+) -> Result<(), KernelError> {
+    let _ = block::gain_block(state, content, target, amount, props, Some(ctx.card), Some(*ctx))?;
+    Ok(())
+}
+
+/// CreatureCmd.Damage(choiceContext, target, amount, props, cardSource, cardPlay)：来源取牌的主人
+pub fn damage(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    target: CreatureHandle,
+    amount: Dec,
+    props: ValueProp,
+    owner: CreatureHandle,
+    ctx: &CardPlayContext,
+) -> Result<Results, KernelError> {
+    let r = damage::damage_targets(state, content, &[target], amount, props, Some(owner), Some(ctx.card), Some(*ctx))?;
+    Ok(r.into_iter().collect())
+}
+
+/// PowerCmd.Apply<T>(choiceContext, target, amount, applier, cardSource) → 新/叠加实例的下标
+pub fn apply_power(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    id: PowerId,
+    target: CreatureHandle,
+    amount: Dec,
+    applier: CreatureHandle,
+    card: CardHandle,
+) -> Result<Option<usize>, KernelError> {
+    power::apply(state, content, id, target, amount, Some(applier), Some(card))
+}
+
+/// PowerModel.IncrementSelfDamage()（CrimsonMantlePower / InfernoPower 各自的实现，见内容包辅助）
+pub fn increment_self_damage(
+    state: &mut BattleState,
+    owner: CreatureHandle,
+    id: PowerId,
+    idx: Option<usize>,
+) -> Result<(), KernelError> {
+    let Some(idx) = idx else { return Ok(()) };
+    let Some(ph) = state.creature(owner).and_then(|c| c.powers.get(idx)).map(|p| p.handle) else {
+        return Ok(());
+    };
+    match id {
+        PowerId::CrimsonMantlePower => sts2_content::powers::batch_a_m::crimson_mantle_increment_self_damage(state, owner, ph),
+        PowerId::InfernoPower => sts2_content::powers::batch_a_m::inferno_increment_self_damage(state, owner, ph),
+        _ => Err(KernelError::unsupported("IncrementSelfDamage", format!("{id:?}"))),
+    }
+}
+
+// ---------------------------------------------------------------- 状态查询
+
+pub fn pile_cards(state: &BattleState, pile: PileType) -> Cards {
+    let v = match pile {
+        PileType::Hand => &state.player.hand,
+        PileType::Draw => &state.player.draw,
+        PileType::Discard => &state.player.discard,
+        PileType::Exhaust => &state.player.exhaust,
+        PileType::Play => &state.player.play,
+        _ => return Cards::new(),
+    };
+    v.iter().copied().collect()
+}
+
+/// CombatState.HittableEnemies：活着、且 ShouldAllowHitting 允许的敌人
+pub fn hittable_enemies(state: &mut BattleState, content: &dyn ContentDispatcher) -> Result<Creatures, KernelError> {
+    let enemies: Creatures = SmallVec::from_slice(&state.enemy_handles);
+    let mut out = Creatures::new();
+    for eh in enemies {
+        if state.creature(eh).is_some_and(|c| c.is_alive()) && hooks::should_allow_hitting(state, content, eh)? {
+            out.push(eh);
+        }
+    }
+    Ok(out)
+}
+
+pub fn has_power(state: &BattleState, h: CreatureHandle, id: PowerId) -> bool {
+    state.creature(h).is_some_and(|c| c.powers.iter().any(|p| p.id == id))
+}
+
+pub fn power_amount(state: &BattleState, h: CreatureHandle, id: PowerId) -> Dec {
+    Dec::from_i32(
+        state
+            .creature(h)
+            .and_then(|c| c.powers.iter().find(|p| p.id == id))
+            .map_or(0, |p| p.amount),
+    )
+}
+
+pub fn is_alive(state: &BattleState, h: CreatureHandle) -> bool {
+    state.creature(h).is_some_and(|c| c.is_alive())
+}
+
+pub fn block_of(state: &BattleState, h: CreatureHandle) -> Dec {
+    Dec::from_i32(state.creature(h).map_or(0, |c| c.block))
+}
+
+pub fn card_type(state: &BattleState, content: &dyn ContentDispatcher, c: CardHandle) -> Result<CardType, KernelError> {
+    if state.card(c).is_none() {
+        return Ok(CardType::None);
+    }
+    content.card_resolved_type(state, c)
+}
+
+pub fn is_upgradable(state: &BattleState, content: &dyn ContentDispatcher, c: CardHandle) -> Result<bool, KernelError> {
+    let Some(ci) = state.card(c) else { return Ok(false) };
+    Ok(ci.upgrade_level < content.card_meta(ci.id)?.max_upgrade_level)
+}
+
+pub fn costs_x(state: &BattleState, content: &dyn ContentDispatcher, c: CardHandle) -> Result<bool, KernelError> {
+    let Some(ci) = state.card(c) else { return Ok(false) };
+    Ok(content.card_meta(ci.id)?.flags.contains(CardStaticFlags::IS_X_ENERGY_COST))
+}
+
+pub fn exhaust_count(state: &BattleState) -> Dec {
+    len(state.player.exhaust.len())
+}
+
+/// CardModel.ResolveEnergyXValue()
+pub fn resolve_x(content: &dyn ContentDispatcher, state: &mut BattleState, ctx: &CardPlayContext) -> Result<Dec, KernelError> {
+    Ok(Dec::from_i32(hooks::modify_x_value(state, content, ctx.card, ctx.energy_value)?))
+}
+
+/// 战斗历史：本回合有没有 actor 消耗过牌（CardExhaustedEntry，HappenedThisTurn && Actor == actor）
+pub fn history_exhausted_this_turn(state: &BattleState, _actor: CreatureHandle) -> bool {
+    let tk = state.current_turn_key();
+    state.semantic_history.exhausts.iter().any(|(t, _)| *t == tk)
+}
+
+/// 战斗历史：本回合 receiver 受到过未被格挡的伤害（DamageReceivedEntry，HappenedThisTurn && Receiver == r && UnblockedDamage > 0）
+pub fn history_damage_received_this_turn(state: &BattleState, receiver: CreatureHandle) -> bool {
+    state.damage_history.iter().any(|e| {
+        e.receiver_creature_handle == receiver
+            && e.unblocked_damage > 0
+            && e.round_number == state.round_number
+            && e.current_side == state.current_side
+            && e.player_turn_numbers.len() == 1
+            && e.player_turn_numbers[0] == state.player.turn_number
+    })
+}
+
+/// 战斗历史：整场 receiver 受到未被格挡伤害的次数（DamageReceivedEntry 计数）
+pub fn history_damage_received_count(state: &BattleState, receiver: CreatureHandle) -> Dec {
+    let prior = if receiver == state.player.creature_handle {
+        state.semantic_history.prior_player_unblocked_hits
+    } else {
+        0
+    };
+    Dec::from_i32(
+        prior
+            + state
+                .damage_history
+                .iter()
+                .filter(|e| e.receiver_creature_handle == receiver && e.unblocked_damage > 0)
+                .count() as i32,
+    )
+}
+
+// ---------------------------------------------------------------- 牌的操作
+
+/// CardModel.EnergyCost.AddUntilPlayed(amount)
+pub fn energy_add_until_played(state: &mut BattleState, c: CardHandle, amount: i32) {
+    if amount == 0 {
+        return;
+    }
+    if let Some(ext) = state.card_ext_mut(c) {
+        ext.push_local_energy_modifier(LocalEnergyModifier {
+            kind: LocalEnergyModifierKind::AddUntilPlayed,
+            amount,
+            is_reduce_only: false,
+        });
+    }
+}
+
+/// CardModel.SetToFreeThisTurn() = EnergyCost.SetThisTurnOrUntilPlayed(0) + SetStarCostThisTurn(0)
+pub fn set_to_free_this_turn(state: &mut BattleState, c: CardHandle) {
+    let Some(card) = state.card(c) else { return };
+    let meta = generated_card_meta(card.id);
+    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
+        if let Some(ci) = state.card_mut(c) {
+            ci.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
+            state.mark_eot_card_cleanup_dirty();
+        }
+        if let Some(ext) = state.card_ext_mut(c) {
+            ext.push_local_energy_modifier(LocalEnergyModifier {
+                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
+                amount: 0,
+                is_reduce_only: false,
+            });
+        }
+    }
+    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
+        if let Some(ci) = state.card_mut(c) {
+            ci.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
+            state.mark_eot_card_cleanup_dirty();
+        }
+    }
+}
+
+/// CardModel.CreateClone()：克隆本体（复制品取其原件），清 ExhaustOnNextPlay；新牌未入堆
+pub fn create_clone(state: &mut BattleState, orig_handle: CardHandle) -> Result<CardHandle, KernelError> {
+    let orig = *state
+        .card(orig_handle)
+        .ok_or_else(|| KernelError::InvalidState("missing card to clone".to_owned()))?;
+    if orig.pile == PileType::Deck {
+        return Err(KernelError::InvalidAction("Cannot create a clone of a card that is not in a combat pile.".to_owned()));
+    }
+    let source_handle = if orig.temp_flags.contains(sts2_kernel::CardTempFlags::IS_DUPE) {
+        orig.clone_of_handle.unwrap_or(orig_handle)
+    } else {
+        orig_handle
+    };
+    let source = *state
+        .card(source_handle)
+        .ok_or_else(|| KernelError::InvalidState("missing clone source card".to_owned()))?;
+    let new_handle = CardHandle(state.next_card_handle);
+    state.next_card_handle += 1;
+    let ext_index = if let Some(mut ext) = state.card_ext(source.ext_index).cloned() {
+        ext.strip_non_cloned_private_fields();
+        let idx = state.card_extensions.len() as u32;
+        state.card_extensions.push(ext);
+        Some(idx)
+    } else {
+        None
+    };
+    let mut temp_flags = source.temp_flags;
+    temp_flags.remove(sts2_kernel::CardTempFlags::EXHAUST_ON_NEXT_PLAY | sts2_kernel::CardTempFlags::IS_DUPE);
+    state.push_card(sts2_kernel::CardInst {
+        handle: new_handle,
+        deck_card_handle: sts2_kernel::OptCardHandle::NONE,
+        clone_of_handle: sts2_kernel::OptCardHandle::some(source_handle),
+        floor_added_to_deck: sts2_kernel::OptI16::NONE,
+        ext_index,
+        temp_flags,
+        pile: PileType::None,
+        removed_from_state: false,
+        transform_into_after_play: None,
+        ..source
+    });
+    Ok(new_handle)
+}
+
+/// CombatState.CreateCard<T>(player)
+pub fn create_card(state: &mut BattleState, content: &dyn ContentDispatcher, id: CardId) -> Result<CardHandle, KernelError> {
+    card_pile::create_card_in_combat(state, content, id, 0)
+}
+
+/// CardPileCmd.AddGeneratedCardToCombat(card, pile, creator)：记生成 → 入堆 → AfterCardGeneratedForCombat
+pub fn add_generated(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    c: CardHandle,
+    pile: PileType,
+    creator: Option<CreatureHandle>,
+) -> Result<(), KernelError> {
+    if !state.is_in_progress {
+        return Ok(());
+    }
+    card_pile::enter_combat(state, content, c, pile, CardPilePosition::Bottom, true)?;
+    hooks::after_card_generated(state, content, c, creator)?;
+    hooks::after_card_generated_for_combat(state, content, c, creator)?;
+    Ok(())
+}
+
+/// CardPileCmd.Add(card, pile, position)
+pub fn pile_add(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    c: CardHandle,
+    pile: PileType,
+    pos: CardPilePosition,
+) -> Result<(), KernelError> {
+    card_pile::add_and_notify(state, content, &[c], pile, pos)
+}
+
+pub fn rng_next_item(state: &mut BattleState, stream: RunRngType, items: &[CardHandle]) -> Option<CardHandle> {
+    state.run_rngs.get_mut(stream).next_item(items).copied()
+}
+
+/// CardFactory.GetDistinctForCombat / GetForCombat(player, 角色牌池.Where(pred), n, rng)：选 ID 后建牌（未入堆）
+pub fn factory_for_combat(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    distinct: bool,
+    n: usize,
+    stream: RunRngType,
+    pred: impl FnMut(CardId) -> bool,
+) -> Result<Cards, KernelError> {
+    let pool = card_factory::character_combat_pool(state);
+    let ids = if distinct {
+        card_factory::get_distinct_for_combat_filtered(state, &pool, n, stream, pred)
+    } else {
+        card_factory::get_for_combat_filtered(state, &pool, n, stream, pred)
+    };
+    let mut out = Cards::new();
+    for id in ids {
+        out.push(card_pile::create_card_in_combat(state, content, id, 0)?);
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- 选牌（暂停/续接协议）
+
+fn select(
+    state: &BattleState,
+    candidates: &[CardHandle],
+    min: usize,
+    max: usize,
+    source: &'static str,
+    pile: PileType,
+    choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
+) -> Result<SelectResult, KernelError> {
+    card_select::select_cards(state, candidates, min, max, ChoiceTiming::Action, Cow::Borrowed(source), pile, false, choice_queue)
+}
+
+/// CardSelectCmd.FromHand(prefs(min,max), …, filter)
+pub fn select_from_hand(
+    state: &BattleState,
+    min: usize,
+    max: usize,
+    filter: impl Fn(&BattleState, CardHandle) -> bool,
+    source: &'static str,
+    choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
+) -> Result<SelectResult, KernelError> {
+    if hooks::is_over_or_ending(state) || state.player_creature().is_none_or(|c| c.is_dead()) {
+        return Ok(SelectResult::Selected(SmallVec::new()));
+    }
+    let cands: Cards = state.player.hand.iter().copied().filter(|&h| filter(state, h)).collect();
+    select(state, &cands, min, max, source, PileType::Hand, choice_queue)
+}
+
+/// CardSelectCmd.FromHandForUpgrade
+pub fn select_from_hand_for_upgrade(
+    state: &BattleState,
+    content: &dyn ContentDispatcher,
+    source: &'static str,
+    choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
+) -> Result<SelectResult, KernelError> {
+    if hooks::is_over_or_ending(state) {
+        return Ok(SelectResult::Selected(SmallVec::new()));
+    }
+    let mut cands = Cards::new();
+    for &h in &state.player.hand {
+        if is_upgradable(state, content, h)? {
+            cands.push(h);
+        }
+    }
+    select(state, &cands, 1, 1, source, PileType::Hand, choice_queue)
+}
+
+/// CardSelectCmd.FromCombatPile(pile, prefs(min,max))
+pub fn select_from_combat_pile(
+    state: &BattleState,
+    pile: PileType,
+    min: usize,
+    max: usize,
+    source: &'static str,
+    choice_queue: &mut SmallVec<[Vec<usize>; 2]>,
+) -> Result<SelectResult, KernelError> {
+    if hooks::is_ending(state) || state.player_creature().is_none_or(|c| c.is_dead()) {
+        return Ok(SelectResult::Selected(SmallVec::new()));
+    }
+    let cands = pile_cards(state, pile);
+    select(state, &cands, min, max, source, pile, choice_queue)
+}
+
+// ---------------------------------------------------------------- 卡牌自身可变的变量
+
+/// 游戏里 `base.DynamicVars.X.BaseValue += …` 改的是这张牌自己的变量；内核把它存在牌的私有字段里，
+/// 键名是手写实现定的约定（不在游戏源码里），这里是唯一需要人工维护的对照。
+pub fn card_var_key(id: CardId, var: &str) -> Option<&'static str> {
+    match (id, var) {
+        (CardId::Rampage, "Damage") => Some("Rampage._damage"),
+        (CardId::Thrash, "Damage") => Some("Thrash._damage"),
+        _ => None,
+    }
+}
+
+pub fn card_var_get(state: &BattleState, c: CardHandle, key: &'static str, default: Dec) -> Dec {
+    state
+        .card(c)
+        .and_then(|ci| state.card_ext(ci.ext_index))
+        .and_then(|e| e.private_fields.get(key))
+        .and_then(|fv| match fv {
+            FieldValue::Decimal(d) => Some(*d),
+            _ => None,
+        })
+        .unwrap_or(default)
+}
+
+pub fn card_var_set(state: &mut BattleState, c: CardHandle, key: &'static str, value: Dec) {
+    if let Some(ext) = state.card_ext_mut(c) {
+        ext.private_fields.insert(Cow::Borrowed(key), FieldValue::Decimal(value));
+    }
+}
+
+/// PlayerCombatState.AllCards：五个战斗牌堆（手牌、抽牌、弃牌、消耗、打出）
+pub fn all_combat_cards(state: &BattleState) -> Cards {
+    let mut out = Cards::new();
+    for pile in [&state.player.hand, &state.player.draw, &state.player.discard, &state.player.exhaust, &state.player.play] {
+        out.extend(pile.iter().copied());
+    }
+    out
+}
+
+/// CardModel.Tags.Contains(tag)（本版本没有改标签的效果，取元数据）
+pub fn card_has_tag(state: &BattleState, c: CardHandle, tag: sts2_types::CardTags) -> bool {
+    state.card(c).is_some_and(|ci| generated_card_meta(ci.id).base_tags.contains(tag))
+}

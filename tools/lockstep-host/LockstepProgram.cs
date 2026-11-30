@@ -12,8 +12,12 @@ internal static class LockstepProgram
                                           [--mode capture|diff] [--export-roots DIR] [--max-repro-per-class N]
                                           [--anchor step|turn|fight] [--chain replay|reimport] [--step-cmd step-host|step] [--save-states DIR]
           dotnet OfflineSearchHarness.dll --upstream-fuzz <上游 --fuzz-combat 的参数...>
+          dotnet OfflineSearchHarness.dll --versus --sts2 PATH [--budget-s T] [--dop N] [--fights N] [--seed S] [--phase P]
+                                          [--max-turns T] [--configs cs,rust-prod,rust-best] [--best-beam W] [--best-nodes N]
+                                          [--only-fight I] [--out DIR]
 
           --lockstep       真游戏为锚、Rust 内核旁路的锁步对拍（见 tools/lockstep-host/README.md）
+          --versus         C# 求解器 vs Rust 求解器（同一批真游戏根、同一时间预算，C# HotKernel 当裁判）
           --upstream-fuzz  原样调用上游 CombatDiffFuzzer.RunFuzz（真游戏 vs C# HotKernel），用于验证接线
         """;
 
@@ -28,6 +32,7 @@ internal static class LockstepProgram
         {
             "--upstream-fuzz" => CombatDiffFuzzer.RunFuzz(args.Skip(1).ToArray()),
             "--lockstep" => RustLockstepFuzzer.Run(args.Skip(1).ToArray()),
+            "--versus" => VersusRunner.Run(args.Skip(1).ToArray()),
             _ => Fail($"未知参数 {args[0]}"),
         };
     }

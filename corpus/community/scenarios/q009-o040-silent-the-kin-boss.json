@@ -27,7 +27,13 @@
     "Prepared",
     "DefendSilent",
     "CloakAndDagger+",
-    "WellLaidPlans+",
+    {
+      "id": "WellLaidPlans+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "StrikeSilent",
     "MementoMori",
     "StrikeSilent",

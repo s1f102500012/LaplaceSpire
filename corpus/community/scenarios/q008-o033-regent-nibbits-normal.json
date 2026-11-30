@@ -20,7 +20,13 @@
     "RoyalGamble",
     "Venerate",
     "DefendRegent",
-    "Hegemony",
+    {
+      "id": "Hegemony",
+      "enchantment": {
+        "id": "Slither",
+        "amount": 1
+      }
+    },
     "Glow",
     "FallingStar",
     "HeavenlyDrill+",
@@ -31,7 +37,12 @@
   "relics": [
     "DivineRight",
     "PrecariousShears",
-    "BookOfFiveRings",
+    {
+      "id": "BookOfFiveRings",
+      "privateFields": {
+        "BookOfFiveRings._cardsAdded": 2
+      }
+    },
     "WhiteStar",
     "Regalite"
   ],

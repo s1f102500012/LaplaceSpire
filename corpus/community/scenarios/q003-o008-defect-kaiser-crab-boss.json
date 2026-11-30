@@ -20,7 +20,13 @@
     "Peck",
     "DefendDefect",
     "DefendDefect",
-    "GeneticAlgorithm",
+    {
+      "id": "GeneticAlgorithm",
+      "privateFields": {
+        "GeneticAlgorithm._currentBlock": 22,
+        "GeneticAlgorithm._increasedBlock": 21
+      }
+    },
     "Coolheaded+",
     "DefendDefect",
     "Dualcast",
@@ -46,7 +52,12 @@
     "LastingCandy",
     "BowlerHat",
     "CentennialPuzzle",
-    "Nunchaku"
+    {
+      "id": "Nunchaku",
+      "privateFields": {
+        "Nunchaku._attacksPlayed": 9
+      }
+    }
   ],
   "potions": [
     "SwiftPotion"

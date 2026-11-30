@@ -1,0 +1,168 @@
+{
+ "id": "Armaments",
+ "pool": "Ironclad",
+ "meta": {
+  "cost": 1,
+  "type": "Skill",
+  "rarity": "Common",
+  "target": "Self",
+  "keywords": [],
+  "tags": []
+ },
+ "vars": [
+  {
+   "name": "Block",
+   "kind": "BlockVar",
+   "base": "5",
+   "props": "Move"
+  }
+ ],
+ "upgrade": [],
+ "on_play": [
+  {
+   "s": "do",
+   "e": {
+    "api": "CreatureCmd.GainBlock",
+    "args": [
+     {
+      "e": {
+       "ctx": "owner"
+      }
+     },
+     {
+      "e": {
+       "varref": "Block"
+      }
+     },
+     {
+      "e": {
+       "ctx": "card_play"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "s": "if",
+   "c": {
+    "upgraded": true
+   },
+   "then": [
+    {
+     "s": "foreach",
+     "v": "item",
+     "coll": {
+      "linq": "Where",
+      "src": {
+       "read": "Cards",
+       "of": {
+        "pile": "Hand",
+        "owner": {
+         "ctx": "player"
+        }
+       },
+       "on": "Pile"
+      },
+      "args": [
+       {
+        "e": {
+         "lambda": [
+          "c"
+         ],
+         "body": {
+          "read": "IsUpgradable",
+          "of": {
+           "local": "c"
+          },
+          "on": "Card"
+         }
+        }
+       }
+      ]
+     },
+     "body": [
+      {
+       "s": "do",
+       "e": {
+        "api": "CardCmd.Upgrade",
+        "args": [
+         {
+          "e": {
+           "local": "item"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "s": "return"
+    }
+   ]
+  },
+  {
+   "s": "let",
+   "n": "cardModel",
+   "e": {
+    "api": "CardSelectCmd.FromHandForUpgrade",
+    "args": [
+     {
+      "e": {
+       "ctx": "choice"
+      }
+     },
+     {
+      "e": {
+       "ctx": "player"
+      }
+     },
+     {
+      "e": {
+       "ctx": "self"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "s": "if",
+   "c": {
+    "bin": "!=",
+    "l": {
+     "local": "cardModel"
+    },
+    "r": {
+     "null": true
+    }
+   },
+   "then": [
+    {
+     "s": "do",
+     "e": {
+      "api": "CardCmd.Upgrade",
+      "args": [
+       {
+        "e": {
+         "local": "cardModel"
+        }
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "other_methods": [],
+ "issues": [],
+ "vocab": [
+  "api:CardCmd.Upgrade",
+  "api:CardSelectCmd.FromHandForUpgrade",
+  "api:CreatureCmd.GainBlock",
+  "api:PileType.GetPile",
+  "linq:Where",
+  "read:Card.IsUpgradable",
+  "read:Pile.Cards"
+ ],
+ "ignored": []
+}

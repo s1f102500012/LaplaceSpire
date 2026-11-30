@@ -15,13 +15,25 @@
     "BootSequence+",
     "DefendDefect",
     "Zap",
-    "FlashOfSteel+",
+    {
+      "id": "FlashOfSteel+",
+      "enchantment": {
+        "id": "Clone",
+        "amount": 4
+      }
+    },
     "StrikeDefect",
     "Turbo",
     "StrikeDefect",
     "Hologram",
     "Coolheaded",
-    "DefendDefect",
+    {
+      "id": "DefendDefect",
+      "enchantment": {
+        "id": "Spiral",
+        "amount": 1
+      }
+    },
     "GoForTheEyes",
     "DefendDefect",
     "BoostAway+",
@@ -30,7 +42,13 @@
     "Dualcast+",
     "AscendersBane",
     "ShadowShield",
-    "FlashOfSteel+"
+    {
+      "id": "FlashOfSteel+",
+      "enchantment": {
+        "id": "Clone",
+        "amount": 4
+      }
+    }
   ],
   "relics": [
     "CrackedCore",

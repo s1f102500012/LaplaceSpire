@@ -18,7 +18,13 @@
     "Rampage",
     "DefendIronclad",
     "DefendIronclad",
-    "StrikeIronclad",
+    {
+      "id": "StrikeIronclad",
+      "enchantment": {
+        "id": "Spiral",
+        "amount": 1
+      }
+    },
     "DefendIronclad",
     "SecondWind",
     "BurningPact",

@@ -46,7 +46,12 @@
     "RedSkull",
     "LetterOpener",
     "VeryHotCocoa",
-    "JossPaper",
+    {
+      "id": "JossPaper",
+      "privateFields": {
+        "JossPaper._cardsExhausted": 1
+      }
+    },
     "Anchor",
     "WarPaint",
     "MealTicket",

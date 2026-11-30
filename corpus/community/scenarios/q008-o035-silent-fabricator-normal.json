@@ -12,8 +12,20 @@
   "gold": 97,
   "deck": [
     "Afterimage",
-    "Backflip",
-    "Deflect",
+    {
+      "id": "Backflip",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
+    {
+      "id": "Deflect",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "BladeDance",
     "Acrobatics",
     "DefendSilent",
@@ -33,18 +45,54 @@
     "Acrobatics",
     "DefendSilent",
     "NoxiousFumes+",
-    "Backflip",
-    "Blur",
+    {
+      "id": "Backflip",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
+    {
+      "id": "Blur",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "BulletTime+",
     "PoisonedStab+",
     "AscendersBane",
     "CorrosiveWave+",
-    "NoxiousFumes+",
+    {
+      "id": "NoxiousFumes+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "Neutralize+",
-    "Backflip",
-    "Blur",
+    {
+      "id": "Backflip",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
+    {
+      "id": "Blur",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "Sidestep+",
-    "CloakAndDagger+"
+    {
+      "id": "CloakAndDagger+",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    }
   ],
   "relics": [
     "RingOfTheSnake",
@@ -56,9 +104,19 @@
     "BagOfPreparation",
     "Driftwood",
     "PetrifiedToad",
-    "BookOfFiveRings",
+    {
+      "id": "BookOfFiveRings",
+      "privateFields": {
+        "BookOfFiveRings._cardsAdded": 11
+      }
+    },
     "Vajra",
-    "Pendulum",
+    {
+      "id": "Pendulum",
+      "privateFields": {
+        "Pendulum._turnCounter": 1
+      }
+    },
     "PreservedFog",
     "RingingTriangle",
     "SneckoSkull",

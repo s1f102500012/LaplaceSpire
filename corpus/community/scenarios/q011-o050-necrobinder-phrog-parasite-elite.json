@@ -11,17 +11,57 @@
   "maxEnergy": 3,
   "gold": 19,
   "deck": [
-    "StrikeNecrobinder",
+    {
+      "id": "StrikeNecrobinder",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
     "Invoke+",
-    "StrikeNecrobinder",
-    "DefendNecrobinder",
-    "StrikeNecrobinder",
-    "DefendNecrobinder",
+    {
+      "id": "StrikeNecrobinder",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
+    {
+      "id": "DefendNecrobinder",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
+    {
+      "id": "StrikeNecrobinder",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
+    {
+      "id": "DefendNecrobinder",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
     "Dirge",
-    "StrikeNecrobinder",
-    "DefendNecrobinder",
+    {
+      "id": "StrikeNecrobinder",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
+    {
+      "id": "DefendNecrobinder",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
     "AscendersBane",
-    "DefendNecrobinder",
+    {
+      "id": "DefendNecrobinder",
+      "keywordsAdded": [
+        "Ethereal"
+      ]
+    },
     "Reap+",
     "Clumsy",
     "Bodyguard",

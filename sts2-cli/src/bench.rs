@@ -5,19 +5,28 @@ use std::path::{Path, PathBuf};
 use sts2_content::Sts2Content;
 use sts2_search::{SearchEngine, SearchPolicy};
 
+use crate::outcome::{self, FinalOutcome};
+
 pub const USAGE: &str = "\
 用法:
-  sts2 bench <路径...> [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
+  sts2 bench <路径...> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
 
   路径可以是目录（取其中所有 *.json，按文件名排序，不递归）或单个文件，可给多个。
   每个文件按 solve 的规则识别为场景或根状态。
 
+  --policy F    策略文件：对基准策略（SearchPolicy::default()，但 timeBudgetMs = 0）的部分覆盖，
+                JSON 对象，对象逐键递归合并、其它值整体替换，不认识的键报错。下面四个参数
+                显式给出时覆盖文件里的值。结果 JSON 记录完整生效策略（policy）与 policyFile
   --beam N      束宽，默认 60
   --nodes N     最多展开节点数，默认 120000
   --dop N       并行度，默认 1（不影响结果）
   --time-ms N   时间预算（毫秒），默认 0 = 不限时，只靠 --nodes 截断。
                 非 0 时按墙钟截断，结果会随机器负载变化，不可复现
   -o PATH       写出结果 JSON
+
+  每根求解后在进程内从同一个根状态回放动作序列，记录终局字段 finalHp / potionsUsed /
+  potionsHeldAtStart / adjustedFinalHp（口径同 tools/reference.py，见 sts2-cli/src/outcome.rs）；
+  表里的「折算」带 ! 表示回放与搜索声称不一致。
 ";
 
 /// 结果文件格式版本。
@@ -47,7 +56,12 @@ pub struct RootOutcome {
     pub score: i64,
     /// 原样存 `InCombatSolveResponse.actions`；对比时按 JSON 值逐条比较。
     pub actions: Vec<serde_json::Value>,
+    /// 进程内回放得到的终局结果（finalHp、potionsUsed、potionsHeldAtStart、adjustedFinalHp……），
+    /// 平铺在同一层。旧格式结果没有这些字段，读进来是 `None`。
+    #[serde(flatten)]
+    pub final_outcome: Option<FinalOutcome>,
 }
+
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +84,12 @@ pub struct Summary {
     pub hp_lost_total: i64,
     pub nodes_total: u64,
     pub elapsed_ms_total: u64,
+    /// 各根折算终局生命之和；有根缺终局字段（旧格式）时不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjusted_final_hp_total: Option<i64>,
+    /// 进程内回放未通过（与搜索声称不一致或走不通）的根数；旧格式不写。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replay_issues: Option<usize>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -79,12 +99,31 @@ pub struct BenchResults {
     pub search: SearchParams,
     pub roots: Vec<RootRecord>,
     pub summary: Summary,
+    /// 完整生效策略（`SearchPolicy` 的 JSON）。旧版 bench 结果没有。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy_file: Option<String>,
 }
 
 impl Summary {
     pub fn from_records(records: &[RootRecord]) -> Self {
         let mut s = Summary { roots: records.len(), ..Default::default() };
+        let mut adj = Some(0i64);
+        let mut issues = Some(0usize);
         for r in records {
+            if let Some(o) = &r.outcome {
+                match &o.final_outcome {
+                    Some(f) => {
+                        adj = adj.map(|t| t + i64::from(f.adjusted_final_hp));
+                        issues = issues.map(|n| n + usize::from(!f.replay.ok));
+                    }
+                    None => {
+                        adj = None;
+                        issues = None;
+                    }
+                }
+            }
             match &r.outcome {
                 Some(o) => {
                     if o.won {
@@ -99,6 +138,8 @@ impl Summary {
                 None => s.errors += 1,
             }
         }
+        s.adjusted_final_hp_total = adj;
+        s.replay_issues = issues;
         s
     }
 }
@@ -106,23 +147,25 @@ impl Summary {
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut inputs = Vec::new();
     let mut output = None;
-    let mut policy = SearchPolicy { time_budget_ms: 0, ..SearchPolicy::default() };
+    let mut cli = crate::policy::CliOverrides::default();
+    let mut policy_file = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
+        if cli.take(a, &mut it)? {
+            continue;
+        }
         match a.as_str() {
             "-h" | "--help" => {
                 print!("{USAGE}");
                 return Ok(());
             }
-            "--beam" => policy.beam_width = crate::parse_num(a, it.next())?,
-            "--nodes" => policy.max_nodes = crate::parse_num(a, it.next())?,
-            "--dop" => policy.max_degree_of_parallelism = crate::parse_num(a, it.next())?,
-            "--time-ms" => policy.time_budget_ms = crate::parse_num(a, it.next())?,
+            "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "-o" | "--output" => output = Some(it.next().ok_or("-o 后面缺少文件路径")?.clone()),
             s if s.starts_with('-') => return Err(format!("bench 不认识的参数: {s}\n\n{USAGE}")),
             s => inputs.push(s.to_owned()),
         }
     }
+    let (policy, policy_value) = crate::policy::resolve(bench_base_policy(), policy_file.as_deref(), &cli)?;
     if inputs.is_empty() {
         return Err(format!("bench 需要至少一个路径\n\n{USAGE}"));
     }
@@ -139,6 +182,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         dop: policy.max_degree_of_parallelism,
         time_budget_ms: policy.time_budget_ms,
     };
+    if let Some(f) = &policy_file {
+        let diffs = crate::policy::result_diffs(&serde_json::to_value(bench_base_policy()).unwrap_or_default(), &policy_value);
+        println!("策略文件 {f}（相对默认策略: {}）", if diffs.is_empty() { "无变化".to_owned() } else { diffs.join("；") });
+    }
     println!(
         "束宽 {}  节点上限 {}  并行度 {}  时间预算 {}",
         params.beam_width,
@@ -147,19 +194,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
         if params.time_budget_ms == 0 { "不限".to_owned() } else { format!("{} ms", params.time_budget_ms) }
     );
     let name_w = names.iter().map(|n| display_width(n)).max().unwrap_or(0).max(display_width("名字"));
-    print_row(name_w, ["名字", "结果", "掉血", "展开节点", "转移数", "耗时ms"].map(str::to_owned));
+    print_row(name_w, ["名字", "结果", "掉血", "终局", "用药", "折算", "展开节点", "转移数", "耗时ms"].map(str::to_owned));
 
     let mut records = Vec::with_capacity(files.len());
     for (path, name) in files.iter().zip(names) {
         let path_text = path.display().to_string();
         let record = match solve_one(&path_text, &policy) {
             Ok(o) => {
+                let f = o.final_outcome.as_ref();
                 print_row(
                     name_w,
                     [
                         name.clone(),
                         if o.won { "胜".to_owned() } else { "负".to_owned() },
                         o.hp_lost.to_string(),
+                        f.map_or("-".to_owned(), |f| f.final_hp.to_string()),
+                        f.map_or("-".to_owned(), |f| f.potions_used.to_string()),
+                        f.map_or("-".to_owned(), |f| format!("{}{}", f.adjusted_final_hp, if f.replay.ok { "" } else { "!" })),
                         o.nodes_expanded.to_string(),
                         o.transition_count.to_string(),
                         o.elapsed_ms.to_string(),
@@ -177,15 +228,23 @@ pub fn run(args: &[String]) -> Result<(), String> {
 
     let summary = Summary::from_records(&records);
     println!(
-        "合计: {} 根（胜 {}，负 {}，错误 {}）  掉血合计 {}  节点合计 {}  总耗时 {} ms",
+        "合计: {} 根（胜 {}，负 {}，错误 {}）  掉血合计 {}  折算终局生命合计 {}  节点合计 {}  总耗时 {} ms",
         summary.roots,
         summary.won,
         summary.lost,
         summary.errors,
         summary.hp_lost_total,
+        summary.adjusted_final_hp_total.map_or("-".to_owned(), |t| t.to_string()),
         summary.nodes_total,
         summary.elapsed_ms_total
     );
+    for r in &records {
+        if let Some(f) = r.outcome.as_ref().and_then(|o| o.final_outcome.as_ref()) {
+            if !f.replay.ok {
+                eprintln!("警告: {} 进程内回放未通过: {}", r.name, f.replay.issues.join("; "));
+            }
+        }
+    }
     let time_limited = records
         .iter()
         .filter(|r| r.outcome.as_ref().is_some_and(|o| o.termination == "TimeLimit"))
@@ -195,7 +254,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
 
     let errors = summary.errors;
-    let results = BenchResults { format_version: FORMAT_VERSION, search: params, roots: records, summary };
+    let results = BenchResults {
+        format_version: FORMAT_VERSION,
+        search: params,
+        roots: records,
+        summary,
+        policy: Some(policy_value),
+        policy_file,
+    };
     if let Some(path) = output {
         let text = serde_json::to_string_pretty(&results).map_err(|e| format!("序列化失败: {e}"))?;
         std::fs::write(&path, text + "\n").map_err(|e| format!("写入 {path}: {e}"))?;
@@ -205,6 +271,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return Err(format!("{errors} 根读取或求解失败"));
     }
     Ok(())
+}
+
+/// bench 的基准策略：默认值，但不限时。
+pub fn bench_base_policy() -> SearchPolicy {
+    SearchPolicy { time_budget_ms: 0, ..SearchPolicy::default() }
 }
 
 fn solve_one(path: &str, policy: &SearchPolicy) -> Result<RootOutcome, String> {
@@ -218,6 +289,7 @@ fn solve_one(path: &str, policy: &SearchPolicy) -> Result<RootOutcome, String> {
         .map(serde_json::to_value)
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| format!("动作序列化失败: {e}"))?;
+    let final_outcome = outcome::evaluate(&state, &resp.actions, resp.stats.won, resp.stats.hp_lost);
     Ok(RootOutcome {
         won: resp.stats.won,
         hp_lost: resp.stats.hp_lost,
@@ -229,6 +301,7 @@ fn solve_one(path: &str, policy: &SearchPolicy) -> Result<RootOutcome, String> {
         termination: resp.stats.termination.clone(),
         score: resp.score,
         actions,
+        final_outcome: Some(final_outcome),
     })
 }
 
@@ -274,13 +347,16 @@ fn check_unique_names(names: &[String], files: &[PathBuf]) -> Result<(), String>
     Ok(())
 }
 
-fn print_row(name_w: usize, cols: [String; 6]) {
-    let [name, result, hp, nodes, trans, ms] = cols;
+fn print_row(name_w: usize, cols: [String; 9]) {
+    let [name, result, hp, fin, pot, adj, nodes, trans, ms] = cols;
     println!(
-        "{}  {}  {}  {}  {}  {}",
+        "{}  {}  {}  {}  {}  {}  {}  {}  {}",
         pad(&name, name_w),
         pad(&result, 4),
         pad_left(&hp, 6),
+        pad_left(&fin, 4),
+        pad_left(&pot, 4),
+        pad_left(&adj, 5),
         pad_left(&nodes, 10),
         pad_left(&trans, 12),
         pad_left(&ms, 8)

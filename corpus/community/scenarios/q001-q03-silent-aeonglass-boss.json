@@ -11,16 +11,40 @@
   "maxEnergy": 3,
   "gold": 31,
   "deck": [
-    "Sidestep",
+    {
+      "id": "Sidestep",
+      "enchantment": {
+        "id": "Adroit",
+        "amount": 3
+      }
+    },
     "Footwork+",
     "Reflex",
     "BladeDance",
     "FanOfKnives",
-    "CloakAndDagger",
+    {
+      "id": "CloakAndDagger",
+      "enchantment": {
+        "id": "Adroit",
+        "amount": 3
+      }
+    },
     "Prepared",
-    "Neutralize+",
+    {
+      "id": "Neutralize+",
+      "enchantment": {
+        "id": "Adroit",
+        "amount": 3
+      }
+    },
     "StormOfSteel",
-    "Accuracy+",
+    {
+      "id": "Accuracy+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "Untouchable",
     "DefendSilent",
     "AscendersBane",

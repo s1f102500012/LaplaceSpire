@@ -40,7 +40,12 @@
     "DivineRight",
     "SilverCrucible",
     "Vajra",
-    "GalacticDust",
+    {
+      "id": "GalacticDust",
+      "privateFields": {
+        "GalacticDust._starsSpent": 8
+      }
+    },
     "MiniatureTent",
     "YummyCookie",
     "RegalPillow",
