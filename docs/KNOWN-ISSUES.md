@@ -111,6 +111,15 @@
 - **影响判断**：不确定，推演为什么看坏这个局面没有查
 - **来源**：丢路审计，2026-11-30；见 `docs/LOST-ROOTS-2026-11-30.md` 2.3
 
+### 复活次数与复活回血在搜索里恒为 0，复活惩罚从不生效 evaluate_fast（搜索）
+
+- **Rust 位置**：`sts2-search/src/eval.rs` `evaluate_fast` 构造 `FastEvalSummary` 时写死 `death_save_use_count: 0`、`death_save_hp_restored: 0`；全仓没有别处给这两个字段赋非零值（`grep` 核对）。读它们的地方都随之失效：束排名分里每次复活 −5 亿（`beam_rank_score_impl` 三个分支）、`compute_net_persistent_hp_delta_centi` 里「复活回血从生命项扣掉、再加溢价」、终选比较器（`cmp_eval_cand`、`is_better_run_output_with_policy`）与 `RouteQuality::compare` 里「复活次数少者优先」、第 1 级收工与第 3 级触发里的 `death_save_use_count == 0`、生存小生境的复活次数键
+- **Rust 值**：瓶中精灵 / 蜥蜴尾巴救回的生命按真实生命计，用了复活的路线与没用的路线只按终局生命比较
+- **原版值**：不是原版规则问题；上游 C# 的 `HotEvalSummary.DeathSaveUseCount` / `DeathSaveHpRestored` 有实际计数，惩罚与扣回血按设计生效（读码，没有在 C# 侧逐步核对计数）
+- **影响判断**：不确定。只影响开战带复活来源的根（守门语料 23 根、社区 / 恢复各 6–7 根）；评测口径 v2 本来就按终局生命算，所以现状下求解器目标与 v2 反而一致，但与 C# 的求解目标不同
+- **与既有文档的出入**：`docs/LOST-ROOTS-2026-11-30.md` 2.2 写「Rust 的束排名分对复活计 5 亿分的惩罚、且复活回的血从生命项里扣掉（与 C# 相同，读码）」，按上面的读码这在 Rust 里不成立；那里「把 Offense 的复活惩罚改成 150 万结果不变」的实验因此也是空操作（惩罚本来就乘 0），本条上面的「败局缺少上游的复活救援」里同一句同理
+- **来源**：打分单点对照第 5 项读码，2026-12-01；见 `docs/EVAL-SINGLE-POINT-2026-12-01.md`。这次不修；第 5 项「复活计入有效血量」的口径建立在这个现状之上
+
 ## 抓取器与内核的接口约定问题
 
 两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。
