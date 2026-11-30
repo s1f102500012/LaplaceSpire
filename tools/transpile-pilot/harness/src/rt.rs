@@ -731,26 +731,36 @@ fn canonical_energy(state: &BattleState, c: CardHandle) -> i32 {
     })
 }
 
-/// CardEnergyCost.SetThisCombat(cost)：`cost != 0 || Canonical >= 0` 时加一条本场战斗的绝对费用修正
-pub fn energy_set_this_combat(state: &mut BattleState, c: CardHandle, cost: i32) {
+/// CardEnergyCost.SetThisCombat / SetThisTurnOrUntilPlayed(cost, reduceOnly)：`cost != 0 || Canonical >= 0` 时加一条绝对费用修正。
+/// 内核约定：非 reduceOnly 的修正同时写牌上的覆盖字段；reduceOnly 不是无条件覆盖，只进修正列表。
+pub fn energy_set(state: &mut BattleState, c: CardHandle, kind: LocalEnergyModifierKind, cost: i32, reduce_only: bool) {
     if cost == 0 && canonical_energy(state, c) < 0 {
         return;
     }
-    if let Some(ci) = state.card_mut(c) {
-        ci.temp_cost_override_this_combat = sts2_kernel::OptI16::some_clamped(cost);
+    if !reduce_only {
+        if let Some(ci) = state.card_mut(c) {
+            match kind {
+                LocalEnergyModifierKind::SetThisCombat => ci.temp_cost_override_this_combat = sts2_kernel::OptI16::some_clamped(cost),
+                LocalEnergyModifierKind::SetThisTurnOrUntilPlayed => ci.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some_clamped(cost),
+                _ => {}
+            }
+        }
+        if kind == LocalEnergyModifierKind::SetThisTurnOrUntilPlayed {
+            state.mark_eot_card_cleanup_dirty();
+        }
     }
     if let Some(ext) = state.card_ext_mut(c) {
-        ext.push_local_energy_modifier(LocalEnergyModifier { kind: LocalEnergyModifierKind::SetThisCombat, amount: cost, is_reduce_only: false });
+        ext.push_local_energy_modifier(LocalEnergyModifier { kind, amount: cost, is_reduce_only: reduce_only });
     }
 }
 
-/// CardEnergyCost.AddThisCombat(amount)：amount != 0 时加一条本场战斗的相对费用修正
-pub fn energy_add_this_combat(state: &mut BattleState, c: CardHandle, amount: i32) {
+/// CardEnergyCost.AddThisCombat(amount, reduceOnly)：amount != 0 时加一条本场战斗的相对费用修正
+pub fn energy_add_this_combat(state: &mut BattleState, c: CardHandle, amount: i32, reduce_only: bool) {
     if amount == 0 {
         return;
     }
     if let Some(ext) = state.card_ext_mut(c) {
-        ext.push_local_energy_modifier(LocalEnergyModifier { kind: LocalEnergyModifierKind::AddThisCombat, amount, is_reduce_only: false });
+        ext.push_local_energy_modifier(LocalEnergyModifier { kind: LocalEnergyModifierKind::AddThisCombat, amount, is_reduce_only: reduce_only });
     }
 }
 

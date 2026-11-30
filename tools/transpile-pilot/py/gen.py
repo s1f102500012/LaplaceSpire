@@ -477,6 +477,7 @@ class CardGen:
         return None
 
     def api_expr(self, e):
+        self.check_named(e)
         api = e["api"]
         a = self.pos_args(e)
         if api == "CardSelectCmd.FromHandForUpgrade":
@@ -585,7 +586,25 @@ class CardGen:
         raise GenUnsup("PowerCmd.Apply 的目标类型", tt)
 
     # ------------------------------------------------------------ 语句
+    # 生成器认识的命名参数；出现别的命名参数就拒绝（防止静默丢掉语义参数，如 reduceOnly）
+    ALLOWED_NAMED = {
+        "CardPileCmd.AutoPlayFromDrawPile": {"forceExhaust"},
+        "OrbCmd.EvokeNext": {"dequeue"}, "OrbCmd.EvokeLast": {"dequeue"},
+        "EnergyCost.SetThisCombat": {"reduceOnly"}, "EnergyCost.SetThisTurnOrUntilPlayed": {"reduceOnly"},
+        "EnergyCost.AddThisCombat": {"reduceOnly"},
+    }
+
+    def check_named(self, e):
+        api = e.get("api")
+        if not api or api.startswith("CardSelectCmd."):
+            return
+        names = {a["name"] for a in e.get("args", []) if a.get("name")}
+        extra = names - self.ALLOWED_NAMED.get(api, set())
+        if extra:
+            raise GenUnsup("未处理的命名参数", f"{api}({', '.join(sorted(extra))})")
+
     def stmt_do(self, e, out, ind):
+        self.check_named(e)
         if "list_add" in e:
             p = "    " * ind
             lst = e["list_add"].get("local")
@@ -718,16 +737,32 @@ class CardGen:
             self.need(t, "card")
             out.append(f"{p}rt::set_to_free_this_turn(state, {c});")
             return
-        if api in ("EnergyCost.SetThisCombat", "EnergyCost.AddThisCombat"):
+        if api in ("EnergyCost.SetThisCombat", "EnergyCost.AddThisCombat", "EnergyCost.SetThisTurnOrUntilPlayed"):
             if e["recv"].get("read") != "EnergyCost":
                 raise GenUnsup("费用修正的接收者", "")
             c, t = self.ex(e["recv"]["of"])
             self.need(t, "card")
             n, nt = self.ex(a[0])
-            fn = "energy_set_this_combat" if api.endswith("SetThisCombat") else "energy_add_this_combat"
-            out.append(f"{p}rt::{fn}(state, {c}, {self.as_i32(n, nt)});")
+            ro = self.named(e, "reduceOnly")
+            if ro is None and len(a) > 1:
+                ro = a[1]
+            for x in e["args"]:
+                if x.get("name") not in (None, "reduceOnly"):
+                    raise GenUnsup("费用修正的命名参数", x["name"])
+            roc = "false"
+            if ro is not None:
+                roc, rt_ = self.ex(ro)
+                self.need(rt_, "bool")
+            kind = api.split(".")[1]
+            fn = "energy_add_this_combat" if kind == "AddThisCombat" else "energy_set"
+            if fn == "energy_set":
+                out.append(f"{p}rt::energy_set(state, {c}, LocalEnergyModifierKind::{kind}, {self.as_i32(n, nt)}, {roc});")
+            else:
+                out.append(f"{p}rt::energy_add_this_combat(state, {c}, {self.as_i32(n, nt)}, {roc});")
             return
         if api == "EnergyCost.AddUntilPlayed":
+            if len(e["args"]) > 1:
+                raise GenUnsup("费用修正的额外参数", "")
             c, t = self.ex(e["recv"])
             n, nt = self.ex(a[0])
             out.append(f"{p}rt::energy_add_until_played(state, {c}, {self.as_i32(n, nt)});")
@@ -765,6 +800,21 @@ class CardGen:
             force = self.named(e, "forceExhaust")
             fc = "true" if force and force.get("bool") else "false"
             out.append(f"{p}let _ = autoplay::from_top_of_draw_pile(state, content, {self.as_i32(n, nt)}.max(0) as usize, {fc}, choice_queue)?;")
+            return
+        if api == "CreatureCmd.LoseBlock":
+            c = self.creature(a[1])
+            n, nt = self.ex(a[2])
+            rem = "None" if a[3].get("null") else f"Some({self.creature(a[3])})"
+            out.append(f"{p}sts2_kernel::commands::block::lose_block_by(state, content, {c}, {self.as_dec(n, nt)}, {rem})?;")
+            return
+        if api == "CreatureCmd.SetCurrentHp":
+            c = self.creature(a[0])
+            n, nt = self.ex(a[1])
+            out.append(f"{p}creature::set_current_hp(state, content, {c}, {self.as_dec(n, nt)})?;")
+            return
+        if api == "PowerCmd.Remove" and e.get("targs"):
+            c = self.creature(a[0])
+            out.append(f"{p}let _ = sts2_kernel::commands::power::remove_by_id(state, content, {c}, PowerId::{e['targs'][0]})?;")
             return
         if api == "PotionModel.AssertValidForTargetedPotion":
             c = self.creature(a[0])
@@ -1253,7 +1303,7 @@ use sts2_kernel::commands::damage::AttackTargetSpec;
 use sts2_kernel::commands::{autoplay, card as card_cmd, card_pile, creature, gold};
 use sts2_kernel::content_dispatch::{CardPlayContext, CardPlayOutcome};
 use sts2_kernel::{hooks, BattleState, CardHandle, ContentDispatcher, CreatureHandle, KernelError};
-use sts2_types::{CardId, CardKeywords, CardTags, CardPilePosition, CardType, Dec, OrbId, PileType, PotionId, PowerId, RunRngType, ValueProp, generated_card_meta};
+use sts2_types::{LocalEnergyModifierKind, CardId, CardKeywords, CardTags, CardPilePosition, CardType, Dec, OrbId, PileType, PotionId, PowerId, RunRngType, ValueProp, generated_card_meta};
 use crate::rt;
 """
 
