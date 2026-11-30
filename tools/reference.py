@@ -917,6 +917,53 @@ def teacher_candidates(a, tmp_dir):
                           "verifiedFlag": flag}
 
 
+def legacy_bench_record(name, best, ev):
+    """旧参照表一根的最好路线 + 它在当前内核上的 sts2 evaluate 结果 → 一条 bench 记录（新格式终局字段，
+    merge 走 evaluate_inprocess，不再回放）。回放不通过时记 error，merge 不采用、记在出错里。"""
+    rec = {"name": name, "actions": best["actions"], "nodesExpanded": best.get("nodesExpanded"),
+           "legacySourceLabel": best.get("sourceLabel")}
+    if ev is None or not (ev.get("replay") or {}).get("ok"):
+        rp = (ev or {}).get("replay") or {}
+        rec["error"] = f"旧路线在当前内核上回放不通过（outcome {rp.get('outcome')}，issues {rp.get('issues')}）"
+        return rec
+    rec.update(ev)
+    rec["name"] = name
+    return rec
+
+
+def cmd_legacy_bench(a):
+    """把旧参照表（如 V2）每根的最好路线在当前内核上回放，写成 merge 能并入的 bench 格式结果。"""
+    with open(a.reference, encoding="utf-8") as f:
+        old = json.load(f)
+    os.makedirs(a.work_dir, exist_ok=True)
+    tmp_dir = tempfile.mkdtemp(prefix="legacy-", dir=a.work_dir)
+
+    def one(r):
+        scen = os.path.join(a.scenarios, r["name"] + ".json")
+        if not os.path.exists(scen):
+            return None
+        try:
+            ev = cli_evaluate(a.sts2, scen, r["best"]["actions"], tmp_dir)
+        except (RuntimeError, ValueError) as e:
+            rec = legacy_bench_record(r["name"], r["best"], None)
+            rec["error"] = f"旧路线在当前内核上回放失败：{str(e)[:160]}"
+            return rec
+        return legacy_bench_record(r["name"], r["best"], ev)
+
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+        recs = [x for x in ex.map(one, old["roots"]) if x is not None]
+    recs.sort(key=lambda r: r["name"])
+    out = {"formatVersion": 1, "search": {}, "legacyReference": a.label or os.path.relpath(a.reference),
+           "legacyKernelCommit": old.get("kernelCommit"), "roots": recs}
+    with open(a.output, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    bad = [r for r in recs if r.get("error")]
+    print(f"已写 {a.output}：{len(recs)} 根，回放通过 {len(recs) - len(bad)}，不通过 {len(bad)}"
+          + "".join(f"\n  {r['name']}: {r['error']}" for r in bad))
+    return 0
+
+
 def cmd_merge(a):
     if a.fresh:
         ref = {"formatVersion": 2, "roots": []}
@@ -1099,6 +1146,12 @@ def main():
                    help="老师路线取哪个字段：根状态导入用 actions，宿主请求（prepare-host 的根）用 hostActions")
     m.add_argument("--notes", help="写进参照表顶层的说明")
 
+    lg = sub.add_parser("legacy-bench", parents=[common],
+                        help="旧参照表的最好路线在当前内核上回放，写成能 merge 并入的 bench 格式（如候选 v2-legacy）")
+    lg.add_argument("--reference", required=True, help="旧参照表（如 git show 3b3b472:corpus/community/reference.json 的副本）")
+    lg.add_argument("--label", help="记进输出的旧表来源说明（默认旧表路径）")
+    lg.add_argument("-o", "--output", required=True)
+
     rs = sub.add_parser("resplit", parents=[common], help="只重写参照表的调试集 / 保留集划分，成绩部分不动")
     rs.add_argument("--reference", required=True)
     rs.add_argument("-o", "--output", help="默认写回 --reference（需 --in-place）")
@@ -1117,6 +1170,8 @@ def main():
         sys.exit(cmd_resplit(a))
     elif a.cmd == "merge":
         sys.exit(cmd_merge(a))
+    elif a.cmd == "legacy-bench":
+        sys.exit(cmd_legacy_bench(a))
     else:
         sys.exit(cmd_regret(a))
 
