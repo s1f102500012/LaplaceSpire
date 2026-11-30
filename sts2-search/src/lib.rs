@@ -160,6 +160,10 @@ pub struct SearchPolicy {
     /// `csharpThreatBlock`＝只把未挡来伤与格挡对齐 C#。
     #[serde(default)]
     pub eval_weight_set: eval::EvalWeightSet,
+    /// 终选比较器（回合内 `cmp_eval_cand` 与各段之间 `is_better_run_output`）在 V 与长期生命差打平后，
+    /// 先比本场受伤与用药数、再比结束回合（C# 现行次序）。默认 false：先比结束回合。
+    #[serde(default)]
+    pub tie_break_hp_lost_first: bool,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -343,6 +347,7 @@ impl Default for SearchPolicy {
             post_victory_extra_turns: default_post_victory_extra_turns(),
             adaptive_extra_tiers_until_target: false,
             eval_weight_set: eval::EvalWeightSet::Legacy,
+            tie_break_hp_lost_first: false,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),

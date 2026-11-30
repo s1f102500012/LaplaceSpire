@@ -8646,6 +8646,15 @@ fn is_better_run_output_with_policy(
     if cand.strategy_goal_count != cur.strategy_goal_count {
         return cand.strategy_goal_count > cur.strategy_goal_count;
     }
+    // 策略键 tieBreakHpLostFirst：C# 现行次序，生命打平时先比本场受伤与用药数，最后才比结束回合。
+    if cand.root_baseline.tie_break_hp_lost_first {
+        if cand.hp_lost != cur.hp_lost {
+            return cand.hp_lost < cur.hp_lost;
+        }
+        if cand.potion_count != cur.potion_count {
+            return cand.potion_count < cur.potion_count;
+        }
+    }
     if !cand.won && !cand.survives && !cur.won && !cur.survives {
         if cand.best_turn != cur.best_turn {
             return cand.best_turn > cur.best_turn;

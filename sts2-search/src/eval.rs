@@ -1936,6 +1936,8 @@ pub struct RootEvalBaseline {
     pub root_card_choice_quality: Vec<i16>,
     /// 节点分权重组（策略键 `evalWeightSet`）。
     pub eval_weight_set: EvalWeightSet,
+    /// 终选比较器在长期生命差打平时先比本场受伤与用药数（策略键 `tieBreakHpLostFirst`）。
+    pub tie_break_hp_lost_first: bool,
 }
 
 impl Default for RootEvalBaseline {
@@ -1997,6 +1999,7 @@ impl Default for RootEvalBaseline {
             has_paid_heal_or_growth_potion: false,
             root_card_choice_quality: Vec::new(),
             eval_weight_set: EvalWeightSet::Legacy,
+            tie_break_hp_lost_first: false,
         }
     }
 }
@@ -2421,6 +2424,7 @@ impl RootEvalBaseline {
             has_paid_heal_or_growth_potion,
             root_card_choice_quality,
             eval_weight_set: policy.eval_weight_set,
+            tie_break_hp_lost_first: policy.tie_break_hp_lost_first,
         };
         let fast = evaluate_fast(state, content, &baseline, None);
         let full = evaluate_full(state, content, &fast, &baseline);
@@ -4568,6 +4572,7 @@ pub(crate) fn cmp_eval_cand(
     a: &EvaluatedCandidate,
     b: &EvaluatedCandidate,
     check_theft: bool,
+    hp_lost_first: bool,
 ) -> std::cmp::Ordering {
     let a_v = (a.net_persistent_hp_delta_centi as i64)
         - (a.net_potion_opportunity_cost_centi as i64);
@@ -4606,6 +4611,21 @@ pub(crate) fn cmp_eval_cand(
                 .cmp(&a.quality.growth_reward_count)
         })
         .then_with(|| {
+            // C# 现行次序（HotRouteQuality）：生命打平时先比本场受伤、再比用药数，最后才比结束回合。
+            if hp_lost_first {
+                a.quality
+                    .projected_battle_hp_lost
+                    .cmp(&b.quality.projected_battle_hp_lost)
+                    .then_with(|| {
+                        a.quality
+                            .projected_battle_potion_count
+                            .cmp(&b.quality.projected_battle_potion_count)
+                    })
+            } else {
+                std::cmp::Ordering::Equal
+            }
+        })
+        .then_with(|| {
             if !a.quality.won && !a.quality.survives && !b.quality.won && !b.quality.survives {
                 b.turn.cmp(&a.turn)
             } else {
@@ -4640,6 +4660,7 @@ pub(crate) struct FinalPlanTracker {
     require_hard: bool,
     forced_directive_count: i32,
     check_theft: bool,
+    hp_lost_first: bool,
     theft_policy: Option<SolverTheftPolicy>,
     minimum_potion_uses: usize,
     pub(crate) best_hard: Option<EvaluatedCandidate>,
@@ -4667,6 +4688,7 @@ impl FinalPlanTracker {
             require_hard,
             forced_directive_count: root.forced_directive_count as i32,
             check_theft: theft_policy == Some(SolverTheftPolicy::PreserveResources),
+            hp_lost_first: root.tie_break_hp_lost_first,
             theft_policy,
             minimum_potion_uses,
             best_hard: None,
@@ -4870,14 +4892,14 @@ impl FinalPlanTracker {
         if satisfies_hard {
             self.best_hard
                 .as_ref()
-                .is_none_or(|cur| cmp_eval_cand(cand, cur, self.check_theft).is_lt())
+                .is_none_or(|cur| cmp_eval_cand(cand, cur, self.check_theft, self.hp_lost_first).is_lt())
         } else {
             !self.require_hard
                 && self.best_hard.is_none()
                 && self
                     .best_any
                     .as_ref()
-                    .is_none_or(|cur| cmp_eval_cand(cand, cur, self.check_theft).is_lt())
+                    .is_none_or(|cur| cmp_eval_cand(cand, cur, self.check_theft, self.hp_lost_first).is_lt())
         }
     }
 
