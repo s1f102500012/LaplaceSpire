@@ -46,38 +46,39 @@ internal static partial class RustLockstepFuzzer
         {
             List<CardModel> optList = options.ToList();
             List<CardModel> picked = (await inner.GetSelectedCards(optList, minSelect, maxSelect)).ToList();
-            Windows.Add(new LiveChoiceWindow(minSelect, maxSelect, optList.Count, picked.Select(c => IdentifyLive(c, optList)).ToList()));
+            Windows.Add(new LiveChoiceWindow(minSelect, maxSelect, optList.Count, picked.Select(c => IdentifyLiveCard(player, c, optList)).ToList()));
             return picked;
         }
 
         public CardRewardSelection GetSelectedCardReward(IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> alternatives)
             => inner.GetSelectedCardReward(options, alternatives);
+    }
 
-        private LiveCardIdentity IdentifyLive(CardModel c, List<CardModel> optList)
+    /// <summary>真游戏一张候选牌此刻的身份：所在牌堆、位置、同堆同键名次、身份键；不在战斗牌堆的生成候选记 none + 候选下标。</summary>
+    internal static LiveCardIdentity IdentifyLiveCard(Player player, CardModel c, List<CardModel> optList)
+    {
+        PlayerCombatState pcs = player.PlayerCombatState!;
+        foreach ((string name, Func<PlayerCombatState, CardPile> pileOf) in CostPiles)
         {
-            PlayerCombatState pcs = player.PlayerCombatState!;
-            foreach ((string name, Func<PlayerCombatState, CardPile> pileOf) in CostPiles)
+            IReadOnlyList<CardModel> cards = pileOf(pcs).Cards;
+            int idx = -1;
+            for (int i = 0; i < cards.Count; i++)
             {
-                IReadOnlyList<CardModel> cards = pileOf(pcs).Cards;
-                int idx = -1;
-                for (int i = 0; i < cards.Count; i++)
-                {
-                    if (ReferenceEquals(cards[i], c)) { idx = i; break; }
-                }
-                if (idx < 0)
-                    continue;
-                string key = LiveIdentityKey(c, withCost: true);
-                int rank = 0;
-                for (int i = 0; i < idx; i++)
-                {
-                    if (LiveIdentityKey(cards[i], withCost: true) == key)
-                        rank++;
-                }
-                return new LiveCardIdentity(name, idx, rank, key);
+                if (ReferenceEquals(cards[i], c)) { idx = i; break; }
             }
-            int oi = optList.FindIndex(x => ReferenceEquals(x, c));
-            return new LiveCardIdentity("none", oi, oi, LiveIdentityKey(c, withCost: false));
+            if (idx < 0)
+                continue;
+            string key = LiveIdentityKey(c, withCost: true);
+            int rank = 0;
+            for (int i = 0; i < idx; i++)
+            {
+                if (LiveIdentityKey(cards[i], withCost: true) == key)
+                    rank++;
+            }
+            return new LiveCardIdentity(name, idx, rank, key);
         }
+        int oi = optList.FindIndex(x => ReferenceEquals(x, c));
+        return new LiveCardIdentity("none", oi, oi, LiveIdentityKey(c, withCost: false));
     }
 
     // ---------------- 身份键 ----------------
