@@ -23,6 +23,9 @@ const SCYTHE_INCREASED_DAMAGE_KEY: &str = "TheScythe._increasedDamage";
 const FETCH_FINISHED_ROUND_KEY: &str = "Fetch._finishedRound";
 const FETCH_FINISHED_SIDE_KEY: &str = "Fetch._finishedSide";
 const FETCH_FINISHED_TURNS_KEY: &str = "Fetch._finishedTurnNumbers";
+// 原版 CombatSide 枚举值（None=0、Player=1、Enemy=2），抓取器按它导出 Fetch._finishedSide。
+const FETCH_SIDE_PLAYER: i32 = 1;
+const FETCH_SIDE_ENEMY: i32 = 2;
 
 #[inline]
 const fn necro_index(id: CardId) -> Option<usize> {
@@ -342,8 +345,8 @@ fn fetch_has_been_played_this_turn(state: &BattleState, card: CardHandle) -> boo
         _ => return false,
     };
     let cur_side = match state.current_side {
-        CombatSide::Player => 0,
-        CombatSide::Enemy => 1,
+        CombatSide::Player => FETCH_SIDE_PLAYER,
+        CombatSide::Enemy => FETCH_SIDE_ENEMY,
     };
     round == state.round_number
         && side == cur_side
@@ -354,8 +357,8 @@ fn fetch_has_been_played_this_turn(state: &BattleState, card: CardHandle) -> boo
 fn fetch_record_play_finished(state: &mut BattleState, card: CardHandle) {
     let round = state.round_number;
     let side = match state.current_side {
-        CombatSide::Player => 0,
-        CombatSide::Enemy => 1,
+        CombatSide::Player => FETCH_SIDE_PLAYER,
+        CombatSide::Enemy => FETCH_SIDE_ENEMY,
     };
     let turn = state.player.turn_number;
     if let Some(ext) = state.card_ext_mut(card) {
