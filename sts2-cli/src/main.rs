@@ -3,6 +3,7 @@ mod canonical;
 mod compare;
 mod diff_state;
 mod scenario;
+mod solve_host;
 mod step_host;
 
 use std::process::ExitCode;
@@ -44,6 +45,7 @@ fn main() -> ExitCode {
         Some("solve") => cmd_solve(&args[1..]),
         Some("step") => cmd_step(&args[1..]),
         Some("step-host") => step_host::cmd_step_host(&args[1..]),
+        Some("solve-host") => solve_host::cmd_solve_host(&args[1..]),
         Some("bench") => bench::run(&args[1..]),
         Some("compare") => compare::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
