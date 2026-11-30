@@ -1415,3 +1415,62 @@ fn seeking_edge_upgraded_applies_one_stack_and_forges_eleven() {
     CombatEngine::play_card(&mut state, &content, edge2, None, &mut choices).unwrap();
     assert_eq!(amt(&state), Some(2));
 }
+
+// 原版 CardCmd.AutoPlay 把 choiceContext 原样传给被自动打出的牌，牌里的 CardSelectCmd 照常让玩家选。
+// 依次处理每个待选项（总选前几个候选），直到动作结束。
+fn drive_choices(
+    state: &mut BattleState,
+    content: &Sts2Content,
+    mut out: StepOutcome,
+    prompts: &mut Vec<String>,
+) -> StepOutcome {
+    while let StepOutcome::NeedsChoice(req) = &out {
+        prompts.push(req.source_id.to_string());
+        let pick: Vec<usize> = if req.min_count == 0 && req.candidates.is_empty() {
+            Vec::new()
+        } else {
+            (0..req.min_count.max(1).min(req.candidates.len())).collect()
+        };
+        out = CombatEngine::resume_choice(state, content, &pick).unwrap();
+    }
+    out
+}
+
+// 显灵 Eidolon 依次自动打出消耗堆里的虚无牌；第一张闪烁 Glimmer 停在选择上时，其余的要在选完后接着打。
+#[test]
+fn eidolon_autoplays_remaining_ethereal_cards_after_nested_choice() {
+    let content = Sts2Content;
+    let mut choices = SmallVec::new();
+    let (mut s, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Eidolon, CardId::Glimmer, CardId::StrikeNecrobinder, CardId::Glimmer],
+        &[CardId::StrikeNecrobinder; 12],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let eid_h = s.player.hand[0];
+    let ethereal: Vec<CardHandle> = s.player.hand[1..].to_vec();
+    for &h in &ethereal {
+        s.card_mut(h).unwrap().local_keywords.insert(CardKeywords::ETHEREAL);
+        card_pile::add_sync(&mut s, h, PileType::Exhaust, CardPilePosition::Bottom);
+    }
+    s.invalidate_hook_cache();
+    let hp0 = s.creature(enemies[0]).unwrap().current_hp;
+    let out = CombatEngine::play_card(&mut s, &content, eid_h, None, &mut choices).unwrap();
+    let mut prompts = Vec::new();
+    let out = drive_choices(&mut s, &content, out, &mut prompts);
+    assert_eq!(out, StepOutcome::Completed);
+    assert_eq!(
+        prompts.iter().filter(|p| p.as_str() == "CARD.GLIMMER").count(),
+        2,
+        "{prompts:?}"
+    );
+    // 夹在两张闪烁中间的打击也被打出
+    assert!(s.creature(enemies[0]).unwrap().current_hp < hp0);
+    for &h in &ethereal {
+        assert_ne!(s.card(h).unwrap().pile, PileType::Exhaust);
+    }
+    assert!(s.pending.is_none());
+}
