@@ -5371,246 +5371,162 @@
    "startPotions": 2,
    "best": {
     "won": true,
-    "finalHp": 50,
-    "potionsUsed": 1,
-    "adjustedFinalHp": 41,
-    "adjustedFinalHpV2": 8.5,
-    "adjustedFinalHpV2Literal": 41.0,
-    "beam": 96,
-    "sourceLabel": "prod-r3",
+    "finalHp": 35,
+    "potionsUsed": 0,
+    "adjustedFinalHp": 35,
+    "adjustedFinalHpV2": 12.25,
+    "adjustedFinalHpV2Literal": 35.0,
+    "beam": null,
+    "sourceLabel": "csharp-teacher",
     "beamsAchievingBest": [
-     96
+     null
     ],
-    "nodesExpanded": 120951,
+    "nodesExpanded": null,
     "replayVerified": true,
     "finalHpSource": "inProcessReplay",
     "actions": [
      {
+      "kind": "PlayCard",
       "cardHandle": 19,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
+      "targetHandle": 2,
+      "choices": null
      },
      {
+      "kind": "PlayCard",
       "cardHandle": 21,
-      "choices": null,
+      "targetHandle": 2,
+      "choices": null
+     },
+     {
+      "kind": "EndTurn",
+      "choices": null
+     },
+     {
       "kind": "PlayCard",
-      "targetHandle": 2
+      "cardHandle": 24,
+      "targetHandle": null,
+      "choices": null
      },
      {
-      "choices": [
-       [
-        1
-       ]
-      ],
-      "kind": "UsePotion",
-      "potionId": "AttackPotion",
-      "potionSlot": 0,
-      "targetHandle": 1
-     },
-     {
-      "cardHandle": 36,
-      "choices": null,
       "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
-      "choices": null,
-      "kind": "EndTurn"
-     },
-     {
       "cardHandle": 26,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
+      "targetHandle": null,
+      "choices": null
      },
      {
-      "cardHandle": 28,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
+      "kind": "EndTurn",
+      "choices": null
      },
      {
+      "kind": "PlayCard",
       "cardHandle": 30,
+      "targetHandle": null,
       "choices": [
        [
         0,
         1,
-        2,
         3,
         4
        ]
-      ],
+      ]
+     },
+     {
       "kind": "PlayCard",
-      "targetHandle": null
+      "cardHandle": 35,
+      "targetHandle": null,
+      "choices": null
      },
      {
-      "cardHandle": 38,
-      "choices": null,
       "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "cardHandle": 39,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "cardHandle": 40,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "choices": null,
-      "kind": "EndTurn"
-     },
-     {
-      "cardHandle": 32,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
-      "cardHandle": 21,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
-     },
-     {
-      "cardHandle": 41,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "cardHandle": 42,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "choices": null,
-      "kind": "EndTurn"
-     },
-     {
       "cardHandle": 36,
-      "choices": null,
-      "kind": "PlayCard",
-      "targetHandle": 2
+      "targetHandle": null,
+      "choices": null
      },
      {
+      "kind": "PlayCard",
+      "cardHandle": 37,
+      "targetHandle": null,
+      "choices": null
+     },
+     {
+      "kind": "PlayCard",
+      "cardHandle": 38,
+      "targetHandle": null,
+      "choices": null
+     },
+     {
+      "kind": "PlayCard",
+      "cardHandle": 32,
+      "targetHandle": 2,
+      "choices": null
+     },
+     {
+      "kind": "PlayCard",
+      "cardHandle": 31,
+      "targetHandle": null,
+      "choices": null
+     },
+     {
+      "kind": "PlayCard",
+      "cardHandle": 27,
+      "targetHandle": 2,
+      "choices": null
+     },
+     {
+      "kind": "EndTurn",
+      "choices": null
+     },
+     {
+      "kind": "PlayCard",
+      "cardHandle": 32,
+      "targetHandle": 2,
+      "choices": null
+     },
+     {
+      "kind": "PlayCard",
+      "cardHandle": 18,
+      "targetHandle": 2,
+      "choices": null
+     },
+     {
+      "kind": "PlayCard",
+      "cardHandle": 19,
+      "targetHandle": 2,
+      "choices": null
+     },
+     {
+      "kind": "EndTurn",
+      "choices": null
+     },
+     {
+      "kind": "PlayCard",
       "cardHandle": 26,
-      "choices": null,
+      "targetHandle": null,
+      "choices": null
+     },
+     {
       "kind": "PlayCard",
-      "targetHandle": null
-     },
-     {
-      "choices": null,
-      "kind": "EndTurn"
-     },
-     {
       "cardHandle": 21,
-      "choices": null,
+      "targetHandle": 2,
+      "choices": null
+     },
+     {
+      "kind": "EndTurn",
+      "choices": null
+     },
+     {
       "kind": "PlayCard",
-      "targetHandle": 2
+      "cardHandle": 21,
+      "targetHandle": 2,
+      "choices": null
      }
     ],
     "source": {
-     "benchFile": "target/ref2/t2/restored/prod-r3.json",
-     "beamWidth": 96,
-     "maxNodes": 150000,
-     "timeBudgetMs": 0,
-     "dop": 1,
-     "policy": {
-      "accelerations": {
-       "enableClosurePruning": true,
-       "enableEndTurnPrefixReuse": true,
-       "enableForcedEndTurnCompression": false,
-       "enableHandPotionDedup": true,
-       "enableMultisetChoiceDedup": true,
-       "enablePor": true
-      },
-      "acceptableBattleHpLoss": 0,
-      "actTransitionBossHpStrategy": "ProgressionFirst",
-      "adaptiveNoveltyRefinement": false,
-      "allowPotions": true,
-      "allowRandomCards": true,
-      "beamWidth": 96,
-      "beamWidthPortfolioPlainBaselineMember": true,
-      "beamWidthPortfolioWidths": null,
-      "bossTempoOptions": {
-       "discrepancyAllowance": 3,
-       "scoutTurns": 1
-      },
-      "boundedOffensiveRefinementPortfolio": false,
-      "brightestFlameMaxHpLossLimit": null,
-      "earlyTurnExplorationBudgetMs": 0,
-      "earlyTurnExplorationDepth": 0,
-      "finalBossHpStrategy": "ProgressionFirst",
-      "growthBudgets": {
-       "alchemize": 0,
-       "feed": 0,
-       "forbiddenGrimoire": 0,
-       "geneticAlgorithm": 0,
-       "goopy": 0,
-       "handOfGreed": 0,
-       "madScience": 0,
-       "royalties": 0,
-       "theHunt": 0,
-       "theScythe": 0
-      },
-      "ignoreLongTermRewards": false,
-      "initialBrightestFlameMaxHpSpent": 0,
-      "isNonFinalAct3Boss": false,
-      "maxCardBranchesPerNode": 64,
-      "maxDegreeOfParallelism": 1,
-      "maxHandChoiceBranchesPerAction": 24,
-      "maxNodes": 150000,
-      "maxPileChoiceBranchesPerAction": 18,
-      "maxTurns": 28,
-      "noveltyBudget": {
-       "maximumExpandedNodes": 2500,
-       "maximumMilliseconds": 5000,
-       "timeDivisor": 2
-      },
-      "noveltyOptions": {
-       "familiarAllowance": 2,
-       "maxActions": 48,
-       "maxNoveltyEntries": 65536,
-       "maxOpen": 2048,
-       "maxTurns": 16,
-       "width": 2
-      },
-      "offensiveRefinementPortfolio": false,
-      "portfolioSchedulingMode": "Sequential",
-      "potionBeamWidth": null,
-      "potionDirectives": [],
-      "potionFreeBeamWidth": null,
-      "potionHpThresholdOverrides": {},
-      "potionPolicy": "Smart",
-      "potionRewardReplacementHpCredit": null,
-      "predictPotionReward": false,
-      "priorBattleHpLost": 0,
-      "reallocatedRefinementPortfolio": true,
-      "relicCounterRules": [],
-      "relicStrategyEnabled": true,
-      "stopAtAcceptableBattleHpLoss": true,
-      "stopPortfolioAtHpTarget": true,
-      "theftPolicy": "Ignore",
-      "timeBudgetMs": 0,
-      "transpositionEntryLimit": 1000000,
-      "useBeamWidthPortfolio": true,
-      "useBossTempoSearch": false,
-      "useNoveltySearch": false
-     },
-     "policyFile": "tools/policy-lab/policies/prod.json",
-     "bossPolicyFile": "tools/policy-lab/policies/prod-boss.json",
-     "refineTurns": 3,
-     "batchConfig": "--policy tools/policy-lab/policies/prod.json --boss-policy tools/policy-lab/policies/prod-boss.json --refine-turns 3",
-     "batchCorpus": "target/ref2/hostroots",
-     "label": "prod-r3"
+     "label": "csharp-teacher",
+     "teacherFile": "corpus/restored/teacher-csharp.json",
+     "actionsField": "hostActions",
+     "verifiedFlag": "hostVerified",
+     "beamWidth": null
     }
    },
    "candidates": {
@@ -5702,6 +5618,16 @@
      "adjustedFinalHpV2": 2.8,
      "adjustedFinalHpV2Literal": 8.0,
      "nodesExpanded": 26706,
+     "replayVerified": true
+    },
+    "csharp-teacher": {
+     "won": true,
+     "finalHp": 35,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 35,
+     "adjustedFinalHpV2": 12.25,
+     "adjustedFinalHpV2Literal": 35.0,
+     "nodesExpanded": null,
      "replayVerified": true
     }
    },
@@ -7771,6 +7697,16 @@
      "adjustedFinalHpV2": -10.5,
      "adjustedFinalHpV2Literal": -10.0,
      "nodesExpanded": 51988,
+     "replayVerified": true
+    },
+    "csharp-teacher": {
+     "won": true,
+     "finalHp": 5,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 5,
+     "adjustedFinalHpV2": 3.85,
+     "adjustedFinalHpV2Literal": 5.0,
+     "nodesExpanded": null,
      "replayVerified": true
     }
    },
@@ -11788,6 +11724,16 @@
      "adjustedFinalHpV2": 19.0,
      "adjustedFinalHpV2Literal": 19.0,
      "nodesExpanded": 26786,
+     "replayVerified": true
+    },
+    "csharp-teacher": {
+     "won": true,
+     "finalHp": 23,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 14,
+     "adjustedFinalHpV2": 14.0,
+     "adjustedFinalHpV2Literal": 14.0,
+     "nodesExpanded": null,
      "replayVerified": true
     }
    },
@@ -20249,6 +20195,16 @@
      "adjustedFinalHpV2Literal": 50.0,
      "nodesExpanded": 267289,
      "replayVerified": true
+    },
+    "csharp-teacher": {
+     "won": true,
+     "finalHp": 50,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 50,
+     "adjustedFinalHpV2": 50.0,
+     "adjustedFinalHpV2Literal": 50.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true
@@ -20726,6 +20682,16 @@
      "adjustedFinalHpV2": 10.85,
      "adjustedFinalHpV2Literal": 31.0,
      "nodesExpanded": 51863,
+     "replayVerified": true
+    },
+    "csharp-teacher": {
+     "won": true,
+     "finalHp": 36,
+     "potionsUsed": 0,
+     "adjustedFinalHp": 36,
+     "adjustedFinalHpV2": 12.6,
+     "adjustedFinalHpV2Literal": 36.0,
+     "nodesExpanded": null,
      "replayVerified": true
     }
    },
@@ -22137,6 +22103,16 @@
      "adjustedFinalHpV2Literal": -9.0,
      "nodesExpanded": 14759,
      "replayVerified": true
+    },
+    "csharp-teacher": {
+     "won": true,
+     "finalHp": 4,
+     "potionsUsed": 1,
+     "adjustedFinalHp": -5,
+     "adjustedFinalHpV2": 1.5,
+     "adjustedFinalHpV2Literal": -5.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true
@@ -23023,6 +22999,16 @@
      "adjustedFinalHpV2Literal": 5.0,
      "nodesExpanded": 69984,
      "replayVerified": true
+    },
+    "csharp-teacher": {
+     "won": true,
+     "finalHp": 26,
+     "potionsUsed": 1,
+     "adjustedFinalHp": 17,
+     "adjustedFinalHpV2": 9.0,
+     "adjustedFinalHpV2Literal": 17.0,
+     "nodesExpanded": null,
+     "replayVerified": true
     }
    },
    "replayVerifiedAllBeams": true
@@ -23566,6 +23552,16 @@
      "adjustedFinalHpV2": 13.0,
      "adjustedFinalHpV2Literal": 13.0,
      "nodesExpanded": 64064,
+     "replayVerified": true
+    },
+    "csharp-teacher": {
+     "won": false,
+     "finalHp": 0,
+     "potionsUsed": 0,
+     "adjustedFinalHp": -18,
+     "adjustedFinalHpV2": -18.0,
+     "adjustedFinalHpV2Literal": -18.0,
+     "nodesExpanded": null,
      "replayVerified": true
     }
    },
@@ -27533,13 +27529,13 @@
  ],
  "generatedBy": "tools/reference.py merge --fresh",
  "generatedOn": "2026-11-30",
- "kernelCommit": "d883ee1de0af67e58f05ef9fdfb662f4bd817347",
+ "kernelCommit": "3fee46df1f00fc173991de66d7bbbdc8e9cd2431",
  "metric": {
   "version": 2,
   "ordering": "v2",
   "note": "排序先胜负，再所选口径（v2 = metricV2.adjustedCenti/100），再原始终局生命；adjustedFinalHpV2 / adjustedFinalHpV2Literal / adjustedFinalHp(v1) 都记"
  },
- "command": "python3 -I tools/reference.py merge --fresh --split batch --sts2 target/release/sts2 --scenarios target/ref2/hostroots --teacher corpus/restored/teacher-csharp.json --teacher-actions hostActions --work-dir target/ref2/refwork-r --notes 第三轮修复后内核、口径 v2、全部并行度 1 不限时；Rust 候选走宿主请求（tools/batch_bench.py prepare-host 生成的根，scenario 字段是生成时的本地路径，按根名对应 corpus/restored/host-requests/）；csharp-teacher 取 teacher-csharp.json 的 hostActions；见 docs/REFERENCE-V2-2026-11-30.md 第 2 节 -o corpus/restored/reference.json prod-r0=target/ref2/t2/restored/prod-r0.json prod-r3=target/ref2/t2/restored/prod-r3.json prod-r5=target/ref2/t2/restored/prod-r5.json prod2m-r3=target/ref2/t2/restored/prod2m-r3.json ad60-r3=target/ref2/t2/restored/ad60-r3.json ad90-r3=target/ref2/t2/restored/ad90-r3.json ad120-r3=target/ref2/t2/restored/ad120-r3.json pf30-120-480-r3=target/ref2/t2/restored/pf30-120-480-r3.json w480-r0=target/ref2/t2/restored/w480-r0.json",
+ "command": "python3 -I tools/reference.py merge --fresh --split batch --sts2 target/release/sts2 --scenarios target/ref2/hostroots --teacher corpus/restored/teacher-csharp.json --teacher-actions hostActions --work-dir target/ref2/refwork-r --notes 第三轮修复后内核、口径 v2、全部并行度 1 不限时；Rust 候选走宿主请求（tools/batch_bench.py prepare-host 生成的根，scenario 字段是生成时的本地路径，按根名对应 corpus/restored/host-requests/）；csharp-teacher 取 teacher-csharp.json 的 hostActions（三轮修复后内核重新生成的版本，hostVerified 61 场）；见 docs/REFERENCE-V2-2026-11-30.md 第 2 节 -o corpus/restored/reference.json prod-r0=target/ref2/t2/restored/prod-r0.json prod-r3=target/ref2/t2/restored/prod-r3.json prod-r5=target/ref2/t2/restored/prod-r5.json prod2m-r3=target/ref2/t2/restored/prod2m-r3.json ad60-r3=target/ref2/t2/restored/ad60-r3.json ad90-r3=target/ref2/t2/restored/ad90-r3.json ad120-r3=target/ref2/t2/restored/ad120-r3.json pf30-120-480-r3=target/ref2/t2/restored/pf30-120-480-r3.json w480-r0=target/ref2/t2/restored/w480-r0.json",
  "scenarioDir": "target/ref2/hostroots",
  "search": {
   "beams": "见 candidateConfigs"
@@ -27795,23 +27791,15 @@
    "actionsField": "hostActions",
    "verifiedFlag": "hostVerified",
    "beamWidth": null,
-   "evaluated": 53,
+   "evaluated": 61,
    "skipped": [
     "q001-q02-regent-queen-boss",
-    "q003-o007-regent-ceremonial-beast-boss",
-    "q006-o022-ironclad-waterfall-giant-boss",
-    "q008-o033-regent-nibbits-normal",
     "q008-o034-ironclad-gremlin-merc-normal",
-    "q010-o042-ironclad-thieving-hopper-weak",
-    "q012-o054-defect-test-subject-boss",
-    "q012-o055-regent-the-insatiable-boss",
-    "q013-o058-ironclad-queen-boss",
-    "q013-o060-regent-queen-boss",
-    "q014-o061-regent-aeonglass-boss"
+    "q010-o042-ironclad-thieving-hopper-weak"
    ]
   }
  },
- "notes": "第三轮修复后内核、口径 v2、全部并行度 1 不限时；Rust 候选走宿主请求（tools/batch_bench.py prepare-host 生成的根，scenario 字段是生成时的本地路径，按根名对应 corpus/restored/host-requests/）；csharp-teacher 取 teacher-csharp.json 的 hostActions；见 docs/REFERENCE-V2-2026-11-30.md 第 2 节",
+ "notes": "第三轮修复后内核、口径 v2、全部并行度 1 不限时；Rust 候选走宿主请求（tools/batch_bench.py prepare-host 生成的根，scenario 字段是生成时的本地路径，按根名对应 corpus/restored/host-requests/）；csharp-teacher 取 teacher-csharp.json 的 hostActions（三轮修复后内核重新生成的版本，hostVerified 61 场）；见 docs/REFERENCE-V2-2026-11-30.md 第 2 节",
  "split": {
   "method": "batch",
   "rule": "按对局批次（名字第一段）排序后交替：第 1、3、5…个批次进调试集，其余进保留集",
@@ -29243,6 +29231,28 @@
      }
     },
     {
+     "name": "q003-o007-regent-ceremonial-beast-boss",
+     "metric": "v2",
+     "from": {
+      "won": true,
+      "finalHp": 50,
+      "potionsUsed": 1,
+      "adjustedFinalHp": 41,
+      "adjustedFinalHpV2": 8.5,
+      "adjustedFinalHpV2Literal": 41.0,
+      "sourceLabel": "prod-r3"
+     },
+     "to": {
+      "won": true,
+      "finalHp": 35,
+      "potionsUsed": 0,
+      "adjustedFinalHp": 35,
+      "adjustedFinalHpV2": 12.25,
+      "adjustedFinalHpV2Literal": 35.0,
+      "sourceLabel": "csharp-teacher"
+     }
+    },
+    {
      "name": "q003-o008-defect-kaiser-crab-boss",
      "metric": "v2",
      "from": {
@@ -29401,24 +29411,16 @@
    "skippedUnverified": [],
    "skipped": [
     "q001-q02-regent-queen-boss",
-    "q003-o007-regent-ceremonial-beast-boss",
-    "q006-o022-ironclad-waterfall-giant-boss",
-    "q008-o033-regent-nibbits-normal",
     "q008-o034-ironclad-gremlin-merc-normal",
-    "q010-o042-ironclad-thieving-hopper-weak",
-    "q012-o054-defect-test-subject-boss",
-    "q012-o055-regent-the-insatiable-boss",
-    "q013-o058-ironclad-queen-boss",
-    "q013-o060-regent-queen-boss",
-    "q014-o061-regent-aeonglass-boss"
+    "q010-o042-ironclad-thieving-hopper-weak"
    ],
    "mergedOn": "2026-11-30"
   }
  ],
  "bestSourceCounts": {
   "prod-r0": 23,
-  "prod-r3": 15,
-  "csharp-teacher": 9,
+  "prod-r3": 14,
+  "csharp-teacher": 10,
   "ad60-r3": 5,
   "prod-r5": 4,
   "ad90-r3": 2,
