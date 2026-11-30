@@ -1,0 +1,15 @@
+{
+  "seed": "DEMO_SILENT_1",
+  "character": "Silent",
+  "deck": [
+    "StrikeSilent", "StrikeSilent", "StrikeSilent", "StrikeSilent", "StrikeSilent",
+    "DefendSilent", "DefendSilent", "DefendSilent", "DefendSilent", "DefendSilent",
+    "Neutralize", "Survivor"
+  ],
+  "relics": ["RingOfTheSnake"],
+  "potions": ["FirePotion", "EnergyPotion"],
+  "enemies": [
+    { "id": "Nibbit", "hp": 48 },
+    { "id": "ShrinkerBeetle", "hp": 42 }
+  ]
+}

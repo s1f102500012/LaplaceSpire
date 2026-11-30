@@ -1,0 +1,107 @@
+# sts2-combat-kernel
+
+《杀戮尖塔 2》v0.114.0 战斗模拟内核与求解器的独立命令行版，不依赖游戏本体，也不依赖 C#。内核来源见 [`NOTICE.md`](NOTICE.md)。
+
+## 目录结构
+
+| 路径 | 内容 |
+|---|---|
+| `sts2-types` | ID 枚举、标志位、随机数、十进制小数（`rust_decimal`） |
+| `sts2-kernel` | 战斗状态、结算引擎、快照导入导出（`LiveStateJson`） |
+| `sts2-content` | 卡牌、能力、遗物、药水、怪物的具体实现 |
+| `sts2-search` | 战斗搜索（`SearchEngine` / `SearchPolicy`） |
+| `sts2-ffi` | C ABI 与 JSON 接口（库名 `sts2_combat_rs`） |
+| `tools/gen_metadata` | 上游的元数据生成工具 |
+| `sts2-cli` | 本工程新增：`sts2` 命令行、场景建局（`src/scenario.rs`） |
+| `scenarios/` | 示例场景 |
+
+以上前六项为上游原样拷贝，不在本工程里修改。
+
+## 构建
+
+```bash
+cargo build -p sts2-cli
+```
+
+产物为 `target/debug/sts2`。
+
+## 用法
+
+### info：版本与 ID 数量
+
+```bash
+target/debug/sts2 info
+```
+
+### new：按场景建局，导出开战后的根状态
+
+```bash
+target/debug/sts2 new scenarios/silent-two-enemies.json -o target/demo-root.json
+```
+
+不加 `-o` 时输出到标准输出。
+
+### solve：求解
+
+```bash
+target/debug/sts2 solve scenarios/silent-two-enemies.json --nodes 20000
+```
+
+输入可以是场景文件，也可以是 `new` 导出的根状态：顶层同时有 `deck` 和 `enemies` 键视为场景，否则视为根状态。参数：
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| `--beam N` | 60 | 束宽 |
+| `--nodes N` | 120000 | 最多展开节点数 |
+| `--dop N` | 1 | 并行度 |
+| `--time-ms N` | 120000 | 时间预算（毫秒） |
+| `--json` | 关 | 输出 `InCombatSolveResponse` JSON，代替文字摘要 |
+
+文字摘要中，出牌按根状态里的牌柄查牌名；战斗中才生成的牌查不到，显示为 `牌#柄号`。
+
+### step：按动作推进状态
+
+```bash
+python3 -c 'import json; s=json.load(open("target/demo-root.json")); json.dump({"state": s, "actions": [{"kind": "EndTurn"}]}, open("target/step-request.json", "w"))' && target/debug/sts2 step target/step-request.json
+```
+
+请求为 `{"state": <LiveStateJson>, "actions": [...]}`，动作见 `sts2-ffi/src/lib.rs` 的 `OracleActionJson`（`StartCombat`、`PlayCard`、`UsePotion`、`EndTurn`、`ResumeChoice`）。`solve --json` 输出里的 `actions` 可以直接放进请求。响应 `outcome` 为 `Error` / `Unsupported` 时退出码为 1。
+
+## 场景 JSON
+
+字段名为 camelCase，不认识的字段会报错。ID 用内核枚举名（如 `Neutralize`、`RingOfTheSnake`、`Nibbit`），牌名后加一个 `+` 表示升级。
+
+| 字段 | 类型 | 必填 | 默认 | 说明 |
+|---|---|---|---|---|
+| `seed` | 字符串 | 是 | | 随机种子 |
+| `character` | 角色 ID | 是 | | `Ironclad` `Silent` `Defect` `Regent` `Necrobinder` `Fool` |
+| `ascension` | 整数 | | 0 | 进阶等级 |
+| `roomType` | 房间类型 | | `Monster` | 如 `Monster` `Elite` `Boss` |
+| `encounterId` | 字符串 | | `SCENARIO_<seed>` | 遭遇 ID |
+| `actIndex` | 整数 | | 0 | 幕序号 |
+| `totalFloor` | 整数 | | 1 | 总层数 |
+| `currentHp` | 整数 | | 同 `maxHp` | 当前生命，须在 1..=maxHp |
+| `maxHp` | 整数 | | 角色初始生命 | 最大生命 |
+| `maxEnergy` | 整数 | | 角色默认能量 | 每回合能量 |
+| `gold` | 整数 | | 0 | 金币 |
+| `deck` | 字符串数组 | 是 | | 牌组，如 `"Neutralize+"` |
+| `relics` | 遗物 ID 数组 | | 空 | |
+| `potions` | 药水 ID 数组 | | 空 | 不能超过栏位数 |
+| `potionSlots` | 整数 | | 3 | 药水栏位数 |
+| `enemies` | 数组 | 是 | | 每项见下表，不能为空 |
+
+`enemies` 每项：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `id` | 怪物 ID | 是 | |
+| `hp` | 整数 | 是 | 生命（同时作为最大生命），须大于 0 |
+| `slot` | 字符串 | | 站位名，默认 `slot_<序号>` |
+
+## 已知限制
+
+- 数值硬编码对应游戏 v0.114.0，游戏更新后不会自动跟上。
+- 怪物血量不会按游戏规则随机或按进阶调整，必须在场景里手填。
+- 场景建局时，随机生成牌、药水、变化用的卡池（`card_generation_pools` 等）都是空的；`solve` 默认也不搜索随机出牌（`allow_random_cards` 为 false）。依赖这些卡池的效果在场景建局下不能如实模拟。
+- 遗物只按场景列出的 ID 建立初始实例（层数 1、无私有计数），不能设置遗物计数等中途状态；要从中途状态开始，需要自备 `LiveStateJson`。
+- 内核尚未与真游戏做过对拍验证，结果只代表内核自身的模拟。
