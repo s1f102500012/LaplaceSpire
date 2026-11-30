@@ -12,8 +12,8 @@
 | `sts2-search` | 战斗搜索（`SearchEngine` / `SearchPolicy`） |
 | `sts2-ffi` | C ABI 与 JSON 接口（库名 `sts2_combat_rs`） |
 | `tools/gen_metadata` | 上游的元数据生成工具 |
-| `sts2-cli` | 本工程新增：`sts2` 命令行、场景建局（`src/scenario.rs`） |
-| `scenarios/` | 示例场景 |
+| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、结果对比（`src/compare.rs`） |
+| `scenarios/` | 示例场景与上游基准战斗转写的合成场景，说明见 `scenarios/README.md` |
 
 以上前六项为上游原样拷贝，不在本工程里修改。
 
@@ -66,6 +66,30 @@ python3 -c 'import json; s=json.load(open("target/demo-root.json")); json.dump({
 ```
 
 请求为 `{"state": <LiveStateJson>, "actions": [...]}`，动作见 `sts2-ffi/src/lib.rs` 的 `OracleActionJson`（`StartCombat`、`PlayCard`、`UsePotion`、`EndTurn`、`ResumeChoice`）。`solve --json` 输出里的 `actions` 可以直接放进请求。响应 `outcome` 为 `Error` / `Unsupported` 时退出码为 1。
+
+### bench：语料批跑
+
+```bash
+target/debug/sts2 bench scenarios --nodes 20000 -o target/bench-a.json
+```
+
+路径可以是目录（取其中所有 `*.json`，按文件名排序，不递归）或单个文件，可给多个；每个文件按 `solve` 的规则识别。根的名字是文件名去扩展名，同名会报错。参数同 `solve`（`--beam` `--nodes` `--dop`），另有 `-o` 写结果 JSON。
+
+`--time-ms` 在 `bench` 里默认 **0 = 不限时**，只靠 `--nodes` 截断。0 的含义取自 `sts2-search`：主束搜索各处都是 `soft_time_budget_ms > 0 && 已用时 >= 预算` 才截断（如 `sts2-search/src/coordinator.rs` 6145 行）。按墙钟截断会让结果随机器负载变化，批跑不要设非 0；若有根以 `TimeLimit` 结束会在 stderr 警告。
+
+结果 JSON 含搜索参数、每根的记录（`won` `hpLost` `startHp` `startMaxHp` `nodesExpanded` `transitionCount` `elapsedMs` `termination` `score` 和完整 `actions`）与汇总。某一根读取或求解失败不会中断整批，该根记为 `error`，最后退出码为 1。表里的掉血是原始 `hpLost`。
+
+### compare：两次结果对比
+
+```bash
+target/debug/sts2 compare target/bench-a.json target/bench-b.json --exact
+```
+
+按名字配对。默认模式看搜索质量：胜负翻转、掉血净值（cand − base，负数为变好）、改善/退化/不变根数、节点合计变化，并逐根列出有变化的根。`--exact` 用于纯提速改动的验收：每一对的动作序列和展开节点数必须完全相同，否则列出分叉的步数或节点差并以退出码 1 结束；只在一边出现的根也算不通过。
+
+**掉血口径**：没打赢的根，上游的 `hpLost` 不统一（有的记全血，有的记 1–2），对比时一律按「损失了开战时的全部当前生命」（`startHp`）计入，输出里注明两边各有几根是这样折算的。
+
+**参数一致性**只看束宽和节点上限，不同时醒目提示，`--exact` 下算不通过；并行度和时间预算不计入（实测 `--dop 1` 与 `--dop 4` 结果逐字相同），时间预算非 0 时另行警告。
 
 ## 场景 JSON
 

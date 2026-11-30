@@ -1,0 +1,17 @@
+{
+  "seed": "BENCH_QUEEN",
+  "character": "Silent",
+  "encounterId": "BENCH_BENCH_QUEEN",
+  "gold": 99,
+  "deck": [
+    "Neutralize", "Survivor", "BladeDance", "DeadlyPoison", "NoxiousFumes", "Footwork", "Backflip",
+    "StrikeSilent", "StrikeSilent",
+    "DefendSilent", "DefendSilent", "DefendSilent"
+  ],
+  "relics": ["RingOfTheSnake", "Vambrace"],
+  "potions": ["BlockPotion", "FirePotion"],
+  "enemies": [
+    { "id": "TorchHeadAmalgam", "hp": 199, "slot": "amalgam" },
+    { "id": "Queen", "hp": 400, "slot": "queen" }
+  ]
+}

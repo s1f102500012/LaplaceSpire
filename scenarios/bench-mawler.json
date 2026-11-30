@@ -1,0 +1,17 @@
+{
+  "seed": "BENCH_MAWLER",
+  "character": "Ironclad",
+  "encounterId": "BENCH_BENCH_MAWLER",
+  "gold": 99,
+  "deck": [
+    "Bash",
+    "StrikeIronclad", "StrikeIronclad", "StrikeIronclad", "StrikeIronclad", "StrikeIronclad",
+    "DefendIronclad", "DefendIronclad", "DefendIronclad", "DefendIronclad",
+    "ShrugItOff", "Uppercut"
+  ],
+  "relics": ["BurningBlood"],
+  "potions": ["FirePotion"],
+  "enemies": [
+    { "id": "Mawler", "hp": 72, "slot": "slot_0" }
+  ]
+}
