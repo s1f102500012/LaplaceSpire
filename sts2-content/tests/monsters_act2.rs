@@ -1172,3 +1172,30 @@ fn knowledge_demon_curse_power_applier_is_player() {
     let p = *state.creature(pc).unwrap().powers.iter().find(|p| p.id == PowerId::MindRotPower).unwrap();
     assert_eq!(p.applier_handle, Some(pc));
 }
+
+// 原版 DecimillipedeSegment 的 DEAD_MOVE 是普通招式（没有「必须先执行一次」），CanTransitionAway 为真；
+// ReattachPower.AfterDeath 用 SetMoveImmediate 切到它。Rust 原来记为假（读取方另行补偿），
+// 与抓取到的 nextMoveCanTransitionAway 不同。
+#[test]
+fn decimillipede_dead_move_can_transition_away() {
+    let content = Sts2Content;
+    let (mut state, segs) = build_battle_with(
+        CharacterId::Ironclad,
+        &[CardId::StrikeIronclad; 5],
+        &[
+            (MonsterId::DecimillipedeSegmentFront, 41, Some("segment1")),
+            (MonsterId::DecimillipedeSegmentMiddle, 41, Some("segment2")),
+            (MonsterId::DecimillipedeSegmentBack, 41, Some("segment3")),
+        ],
+        0,
+        GameMode::Standard,
+        "DECI",
+    );
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let pc = state.player.creature_handle;
+    damage::damage_targets(&mut state, &content, &[segs[0]], Dec::from_i32(100), ValueProp::MOVE, Some(pc), None, None)
+        .unwrap();
+    let m0 = state.creature(segs[0]).unwrap().monster.as_ref().unwrap();
+    assert_eq!(m0.next_move_id.as_deref(), Some("DEAD_MOVE"));
+    assert!(m0.next_move_can_transition_away);
+}
