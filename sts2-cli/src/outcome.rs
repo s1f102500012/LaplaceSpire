@@ -80,7 +80,8 @@ where
     Ok(outcome)
 }
 
-fn apply(state: &mut BattleState, a: &PlannedAction) -> Result<StepOutcome, KernelError> {
+/// 在进程内执行一个规划动作（动作内嵌的 choices 依次喂给待决选择）。
+pub fn apply(state: &mut BattleState, a: &PlannedAction) -> Result<StepOutcome, KernelError> {
     let c = &Sts2Content;
     let target = |t: &Option<i32>| t.map(|h| CreatureHandle(h as u32));
     match a {

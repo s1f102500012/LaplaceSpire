@@ -139,6 +139,40 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 
 **退出码**：无差异 0，有差异 1，用法或读文件错误 2。
 
+### audit-divergence：关键分歧步审计
+
+```bash
+target/release/sts2 audit-divergence corpus/community/scenarios/q014-o061-regent-aeonglass-boss.json --policy tools/policy-lab/policies/prod-boss.json --reference target/audit/reference-provisional.json --json-out target/audit/q014-o061.json
+```
+
+给一条参照路线 A（`--reference` 可以是 `tools/reference.py` 的参照表，取 `roots[].best.actions`；也可以是 `sts2 bench` 的结果，取 `roots[].actions`；按 `--name`，默认场景文件名，找根）和被审策略 C（策略规则同 `bench`）。对前缀长度 k，在进程内从根走完 A 的前 k 步得到 S_k，从 S_k 用 C 求解，「前缀 + 后缀」整条从根回放取折算终局生命 f(k)；f(0) 是 C 自己的结果，f(n) 是参照。先算每个回合边界，再在「第一次达到参照」与「此后始终保持」所在的回合里逐动作细化（`--no-refine` 关掉）。达到参照 = f(k) ≥ 参照 − `--tolerance`（默认 0）。
+
+输出曲线、形状（`oneStep` 一步追上 / `multiStep` 之前有部分追回 / `reachThenDrop` 达到后又掉）、关键分歧步 k*（第一个达到、而 k*−1 没达到的位置）处的局面摘要、参照的第 k* 个动作与搜索从 S_{k*−1} 选的第一个动作、两条路线在该回合的出牌与敌人回合后的生命/敌人生命，以及启发式类别。中途求解不经过导出/导入；`maxTurns` 扣掉前缀已过的回合，保持总回合上限不变。
+
+批量跑（建参照、对有遗憾的根逐个审计、汇总）用 `tools/divergence_audit.py`：
+
+```bash
+python3 -I tools/divergence_audit.py bench
+```
+
+```bash
+python3 -I tools/divergence_audit.py refbase -o target/audit/refbase.json
+```
+
+```bash
+python3 -I tools/reference.py merge --sts2 target/release/sts2 --reference target/audit/refbase.json -o target/audit/reference-provisional.json target/audit/bench/{prod,w30,w60,w120,w240,w480,ad60,ad90,ad120,pf30-120-480,pf10-30-120}.json
+```
+
+```bash
+python3 -I tools/divergence_audit.py audit --bench target/audit/bench/prod.json --policy prod --reference target/audit/reference-provisional.json --group prod
+```
+
+```bash
+python3 -I tools/divergence_audit.py summary --group prod
+```
+
+生产配置（上游模组给 Rust 的策略，见 `docs/VERSUS-2026-11-30.md` 第 3 节）是 `tools/policy-lab/policies/prod.json`，首领房用 `prod-boss.json`（只差 `maxTurns` 40）。结果与方法见 [`docs/DIVERGENCE-AUDIT-2026-11-30.md`](docs/DIVERGENCE-AUDIT-2026-11-30.md)。
+
 ## 与真游戏对拍
 
 `tools/lockstep-host/` 在普通 .NET 进程里跑真游戏 `sts2.dll` 的战斗（沿用上游离线宿主，纯内存存档，不部署模组、不启动游戏），每个步边界抓真游戏状态、交给 `sts2 step` 推进一步，再与真游戏执行同一动作后的状态逐字段比较。构建、运行、参数与忽略名单维护规则见 [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md)；第一批实测结果（20 场 480 步、50 场 1085 步的差异分类与归因）见 [`docs/LOCKSTEP-2026-11-30.md`](docs/LOCKSTEP-2026-11-30.md)；不每步重新对齐、让 Rust 从自己的状态连走的结果（`--anchor turn|fight`）见 [`docs/LOCKSTEP-FREERUN-2026-11-30.md`](docs/LOCKSTEP-FREERUN-2026-11-30.md)。

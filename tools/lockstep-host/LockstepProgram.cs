@@ -14,10 +14,13 @@ internal static class LockstepProgram
           dotnet OfflineSearchHarness.dll --upstream-fuzz <上游 --fuzz-combat 的参数...>
           dotnet OfflineSearchHarness.dll --versus --sts2 PATH [--budget-s T] [--dop N] [--fights N] [--seed S] [--phase P]
                                           [--max-turns T] [--configs cs,rust-prod,rust-best] [--best-beam W] [--best-nodes N]
-                                          [--only-fight I] [--out DIR]
+                                          [--only-fight I] [--bundles DIR [--only TAG,...]] [--out DIR]
+          dotnet OfflineSearchHarness.dll --restore-bundle <包目录|含多个包目录的目录>... [--out DIR] [--only TAG,...]
+                                          [--no-fix] [--no-stage2] [--budget-s T] [--dop N]
 
           --lockstep       真游戏为锚、Rust 内核旁路的锁步对拍（见 tools/lockstep-host/README.md）
           --versus         C# 求解器 vs Rust 求解器（同一批真游戏根、同一时间预算，C# HotKernel 当裁判）
+          --restore-bundle 把已解开的社区对局包恢复成原局第 1 回合（含牌序与洗牌流），导出根状态与宿主请求
           --upstream-fuzz  原样调用上游 CombatDiffFuzzer.RunFuzz（真游戏 vs C# HotKernel），用于验证接线
         """;
 
@@ -33,6 +36,7 @@ internal static class LockstepProgram
             "--upstream-fuzz" => CombatDiffFuzzer.RunFuzz(args.Skip(1).ToArray()),
             "--lockstep" => RustLockstepFuzzer.Run(args.Skip(1).ToArray()),
             "--versus" => VersusRunner.Run(args.Skip(1).ToArray()),
+            "--restore-bundle" => RestoreRunner.Run(args.Skip(1).ToArray()),
             _ => Fail($"未知参数 {args[0]}"),
         };
     }

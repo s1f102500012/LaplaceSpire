@@ -1,0 +1,6288 @@
+{
+ "schemaVersion": 1,
+ "source": "CombatSolver 社区任务资料（发布页标签 community-tasks-2026-10-02），MIT",
+ "kernelGameVersion": "v0.114.0",
+ "notes": [
+  "根状态在本机 v0.114.0 的真游戏逻辑上恢复（上游离线宿主 --replay-bundle 的恢复流程 + 牌序/洗牌流还原），第 1 回合可操作时抓取。",
+  "录制版本 v0.111.0：同一张牌/同一个怪的数值可能已变，见 level=versionOnly 的 levelReasons。",
+  "reference 里的数字来自 v0.111.0 与旧求解器 0.44–0.50，只能当参考，不是标准答案。"
+ ],
+ "funnel": {
+  "hostRequestExported": 62,
+  "restored": 64,
+  "rootExported": 64,
+  "rustImportOk": 63,
+  "sessions": 65,
+  "turn1Exact": 40,
+  "turn1ExactOrVersionOnly": 57
+ },
+ "entries": [
+  {
+   "name": "q001-q01-defect-the-insatiable-boss",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q01",
+    "reportId": "be3cf3410d4444188ca98ef79b2052f6",
+    "sessionId": "54f21063bfa444a993b9b89a5deb77da",
+    "alsoIn": [
+     {
+      "batch": "Q002",
+      "entry": "O001",
+      "reportId": "be3cf3410d4444188ca98ef79b2052f6"
+     },
+     {
+      "batch": "Q01",
+      "entry": "Q01",
+      "reportId": "be3cf3410d4444188ca98ef79b2052f6"
+     }
+    ]
+   },
+   "character": "DEFECT",
+   "encounterId": "THE_INSATIABLE_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 7,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.0",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 85,
+   "startMaxHp": 85,
+   "root": "roots/q001-q01-defect-the-insatiable-boss.json",
+   "hostRequest": "host-requests/q001-q01-defect-the-insatiable-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "54f21063bfa444a993b9b89a5deb77da:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 1,
+     "combatEndedTurn": null,
+     "deathTurn": 6,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "54f21063bfa444a993b9b89a5deb77da:25",
+     "eventCursor": 84,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 6,
+     "battleHpLostSoFar": 1,
+     "projectedBattleHpLost": 9,
+     "combatEndedTurn": 13,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 6,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 85,
+    "rankingAfter": 9,
+    "ranking": [
+     {
+      "rank": "1",
+      "version": "0.47.0",
+      "beforeProjectedHpLoss": "85",
+      "afterProjectedHpLoss": "9",
+      "projectedReduction": "76",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": -18,
+    "foldedLowerBoundImproved": 76
+   }
+  },
+  {
+   "name": "q001-q02-regent-queen-boss",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q02",
+    "reportId": "8fbb4f7f7d1b4e30832296d73e7a114d",
+    "sessionId": "072ae783bb714af4b48d8f2bc3a16f9a",
+    "alsoIn": [
+     {
+      "batch": "Q002",
+      "entry": "O002",
+      "reportId": "8fbb4f7f7d1b4e30832296d73e7a114d"
+     },
+     {
+      "batch": "Q02",
+      "entry": "Q02",
+      "reportId": "8fbb4f7f7d1b4e30832296d73e7a114d"
+     }
+    ]
+   },
+   "character": "REGENT",
+   "encounterId": "QUEEN_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 1,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "partial",
+   "levelReasons": [
+    ".players[].relics[].id: ANCIENT_AFFECTION_RELIC_DEVOTED_BOOMING_CONCH -> DEPRECATED_RELIC",
+    ".players[].relics[].runtimeType: AncientAffection.DevotedBoomingConch -> MegaCrit.Sts2.Core.Models.Relics.DeprecatedRelic",
+    ".players[].relics[].fields.AbstractModel.<Id>k__BackingField: RELIC.ANCIENT_AFFECTION_RELIC_DEVOTED_BOOMING_CONCH -> RELIC.DEPRECATED_RELIC",
+    ".players[].relics[].fields.RelicModel._canonicalInstance.id: ANCIENT_AFFECTION_RELIC_DEVOTED_BOOMING_CONCH -> DEPRECATED_RELIC",
+    ".players[].relics[].fields.RelicModel._canonicalInstance.runtimeType: AncientAffection.DevotedBoomingConch -> MegaCrit.Sts2.Core.Models.Relics.DeprecatedRelic"
+   ],
+   "corrections": [
+    "开战升级对齐: [10] GUIDING_STAR 降级 +1->+0（新造，沿用 DeckVersion）",
+    "开战升级对齐: [31] COSMIC_INDIFFERENCE 升级 0->1",
+    "开战随机数流对齐: combat_card_selection 36->52"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 123,
+   "startMaxHp": 123,
+   "root": "roots/q001-q02-regent-queen-boss.json",
+   "hostRequest": "host-requests/q001-q02-regent-queen-boss.json",
+   "usable": false,
+   "unusableReason": "sts2 step 导入失败: Unsupported: unsupported Relic: RELIC.DEPRECATED_RELIC",
+   "rustImport": {
+    "ok": false,
+    "error": "Unsupported: unsupported Relic: RELIC.DEPRECATED_RELIC"
+   },
+   "startPotions": 3,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "072ae783bb714af4b48d8f2bc3a16f9a:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 123,
+     "combatEndedTurn": null,
+     "deathTurn": 11,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "072ae783bb714af4b48d8f2bc3a16f9a:5",
+     "eventCursor": 20,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 55,
+     "combatEndedTurn": 12,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 3
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 123,
+    "rankingAfter": 55,
+    "ranking": [
+     {
+      "rank": "2",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "123",
+      "afterProjectedHpLoss": "55",
+      "projectedReduction": "68",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": -27,
+    "foldedLowerBoundImproved": 68
+   }
+  },
+  {
+   "name": "q001-q03-silent-aeonglass-boss",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q03",
+    "reportId": "c5e305b95ff444fea1949a58c0b17b04",
+    "sessionId": "4052e28b38544018ab6f3f9b2acd8c8e",
+    "alsoIn": [
+     {
+      "batch": "Q002",
+      "entry": "O003",
+      "reportId": "c5e305b95ff444fea1949a58c0b17b04"
+     },
+     {
+      "batch": "Q03",
+      "entry": "Q03",
+      "reportId": "c5e305b95ff444fea1949a58c0b17b04"
+     }
+    ]
+   },
+   "character": "SILENT",
+   "encounterId": "AEONGLASS_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 55,
+   "startMaxHp": 77,
+   "root": "roots/q001-q03-silent-aeonglass-boss.json",
+   "hostRequest": "host-requests/q001-q03-silent-aeonglass-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "4052e28b38544018ab6f3f9b2acd8c8e:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 55,
+     "combatEndedTurn": null,
+     "deathTurn": 8,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "4052e28b38544018ab6f3f9b2acd8c8e:7",
+     "eventCursor": 29,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 2,
+     "projectedBattleHpLost": 2,
+     "combatEndedTurn": 8,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 55,
+    "rankingAfter": 2,
+    "ranking": [
+     {
+      "rank": "3",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "55",
+      "afterProjectedHpLoss": "2",
+      "projectedReduction": "53",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": -9,
+    "foldedLowerBoundImproved": 53
+   }
+  },
+  {
+   "name": "q001-q04-silent-lagavulin-matriarch-boss",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q04",
+    "reportId": "b76f10234d8b435286083ae1e614646d",
+    "sessionId": "0352057bfd8947a9949017314c99f78d",
+    "alsoIn": [
+     {
+      "batch": "Q002",
+      "entry": "O004",
+      "reportId": "b76f10234d8b435286083ae1e614646d"
+     },
+     {
+      "batch": "Q04",
+      "entry": "Q04",
+      "reportId": "b76f10234d8b435286083ae1e614646d"
+     }
+    ]
+   },
+   "character": "SILENT",
+   "encounterId": "LAGAVULIN_MATRIARCH_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.0",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 51,
+   "startMaxHp": 77,
+   "root": "roots/q001-q04-silent-lagavulin-matriarch-boss.json",
+   "hostRequest": "host-requests/q001-q04-silent-lagavulin-matriarch-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "0352057bfd8947a9949017314c99f78d:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 51,
+     "combatEndedTurn": null,
+     "deathTurn": 13,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "0352057bfd8947a9949017314c99f78d:3",
+     "eventCursor": 4,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 12,
+     "deathTurn": null,
+     "boundaryReason": "TimeLimit",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 51,
+    "rankingAfter": 5,
+    "ranking": [
+     {
+      "rank": "4",
+      "version": "0.47.0",
+      "beforeProjectedHpLoss": "51",
+      "afterProjectedHpLoss": "5",
+      "projectedReduction": "46",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": -18,
+    "foldedLowerBoundImproved": 37
+   }
+  },
+  {
+   "name": "q001-q05-ironclad-test-subject-boss",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q05",
+    "reportId": "93133dcfdb114695b08aec08c36716c4",
+    "sessionId": "3fdc1b553e5048c3b6ba445e84a91f67",
+    "alsoIn": [
+     {
+      "batch": "Q002",
+      "entry": "O005",
+      "reportId": "93133dcfdb114695b08aec08c36716c4"
+     },
+     {
+      "batch": "Q05",
+      "entry": "Q05",
+      "reportId": "93133dcfdb114695b08aec08c36716c4"
+     }
+    ]
+   },
+   "character": "IRONCLAD",
+   "encounterId": "TEST_SUBJECT_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:FIEND_FIRE+0",
+    "stamp.D:FIEND_FIRE+1"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 40,
+   "startMaxHp": 89,
+   "root": "roots/q001-q05-ironclad-test-subject-boss.json",
+   "hostRequest": "host-requests/q001-q05-ironclad-test-subject-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "3fdc1b553e5048c3b6ba445e84a91f67:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 55,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "3fdc1b553e5048c3b6ba445e84a91f67:3",
+     "eventCursor": 12,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 5,
+     "projectedBattleHpLost": 10,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 55,
+    "rankingAfter": 10,
+    "ranking": [
+     {
+      "rank": "5",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "55",
+      "afterProjectedHpLoss": "10",
+      "projectedReduction": "45",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": -15,
+    "foldedLowerBoundImproved": 30
+   }
+  },
+  {
+   "name": "q001-q06-ironclad-aeonglass-boss",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q06",
+    "reportId": "d56fc7d749304554a1cc193cff6a4d6b",
+    "sessionId": "e5b40db9b09f40a2875ec488376bd738",
+    "alsoIn": [
+     {
+      "batch": "Q06",
+      "entry": "Q06",
+      "reportId": "d56fc7d749304554a1cc193cff6a4d6b"
+     }
+    ]
+   },
+   "character": "IRONCLAD",
+   "encounterId": "AEONGLASS_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:FIEND_FIRE+0",
+    "stamp.D:FIEND_FIRE+1"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 63,
+   "startMaxHp": 89,
+   "root": "roots/q001-q06-ironclad-aeonglass-boss.json",
+   "hostRequest": "host-requests/q001-q06-ironclad-aeonglass-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "e5b40db9b09f40a2875ec488376bd738:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 81,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "e5b40db9b09f40a2875ec488376bd738:5",
+     "eventCursor": 15,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 17,
+     "projectedBattleHpLost": 43,
+     "combatEndedTurn": 12,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 81,
+    "rankingAfter": 43,
+    "ranking": [
+     {
+      "rank": "6",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "81",
+      "afterProjectedHpLoss": "43",
+      "projectedReduction": "38",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": -18,
+    "foldedLowerBoundImproved": 20
+   }
+  },
+  {
+   "name": "q001-q07-necrobinder-aeonglass-boss",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q07",
+    "reportId": "b7efa7bd6dd247e097a07ae1cde2de3d",
+    "sessionId": "e556b161d1e4466bb9aedbe442241222",
+    "alsoIn": [
+     {
+      "batch": "Q07",
+      "entry": "Q07",
+      "reportId": "b7efa7bd6dd247e097a07ae1cde2de3d"
+     }
+    ]
+   },
+   "character": "NECROBINDER",
+   "encounterId": "AEONGLASS_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [
+    "第 1 回合跨堆挪牌"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 50,
+   "startMaxHp": 50,
+   "root": "roots/q001-q07-necrobinder-aeonglass-boss.json",
+   "hostRequest": "host-requests/q001-q07-necrobinder-aeonglass-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": null,
+    "improved": {
+     "checkpointId": "e556b161d1e4466bb9aedbe442241222:4",
+     "eventCursor": 34,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 3,
+     "projectedBattleHpLost": 9,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 46,
+    "rankingAfter": 9,
+    "ranking": [
+     {
+      "rank": "7",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "46",
+      "afterProjectedHpLoss": "9",
+      "projectedReduction": "37",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": null,
+    "foldedLowerBoundImproved": 41
+   }
+  },
+  {
+   "name": "q001-q08-ironclad-ovicopter-normal",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q08",
+    "reportId": "ca56e9d39e514a44ab3bb0dd2c8296e6",
+    "sessionId": "c131eae98aab4db38a4dd153def9d160",
+    "alsoIn": [
+     {
+      "batch": "Q08",
+      "entry": "Q08",
+      "reportId": "ca56e9d39e514a44ab3bb0dd2c8296e6"
+     }
+    ]
+   },
+   "character": "IRONCLAD",
+   "encounterId": "OVICOPTER_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 6,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:FIGHT_ME+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 76,
+   "startMaxHp": 80,
+   "root": "roots/q001-q08-ironclad-ovicopter-normal.json",
+   "hostRequest": "host-requests/q001-q08-ironclad-ovicopter-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "c131eae98aab4db38a4dd153def9d160:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 54,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "c131eae98aab4db38a4dd153def9d160:9",
+     "eventCursor": 14,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 11,
+     "projectedBattleHpLost": 22,
+     "combatEndedTurn": 8,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 54,
+    "rankingAfter": 22,
+    "ranking": [
+     {
+      "rank": "8",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "54",
+      "afterProjectedHpLoss": "22",
+      "projectedReduction": "32",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": 22,
+    "foldedLowerBoundImproved": 54
+   }
+  },
+  {
+   "name": "q001-q09-silent-knowledge-demon-boss",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q09",
+    "reportId": "2d9ae9a2094840f3a7a38505235710d4",
+    "sessionId": "ae39fd8c429440a1a64e1f214daa96d9",
+    "alsoIn": [
+     {
+      "batch": "Q09",
+      "entry": "Q09",
+      "reportId": "2d9ae9a2094840f3a7a38505235710d4"
+     }
+    ]
+   },
+   "character": "SILENT",
+   "encounterId": "KNOWLEDGE_DEMON_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.46.4",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    ".players[].piles[].cards[].dynamicVars.SpeedsterPower.baseValue",
+    ".players[].piles[].cards[].dynamicVars.SpeedsterPower.intValue",
+    "stamp.H:SPEEDSTER+1"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 70,
+   "startMaxHp": 77,
+   "root": "roots/q001-q09-silent-knowledge-demon-boss.json",
+   "hostRequest": "host-requests/q001-q09-silent-knowledge-demon-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "ae39fd8c429440a1a64e1f214daa96d9:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 36,
+     "combatEndedTurn": 11,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "ae39fd8c429440a1a64e1f214daa96d9:3",
+     "eventCursor": 1,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 36,
+    "rankingAfter": 5,
+    "ranking": [
+     {
+      "rank": "9",
+      "version": "0.46.4",
+      "beforeProjectedHpLoss": "36",
+      "afterProjectedHpLoss": "5",
+      "projectedReduction": "31",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": 34,
+    "foldedLowerBoundImproved": 65
+   }
+  },
+  {
+   "name": "q001-q10-defect-knights-elite",
+   "source": {
+    "batch": "Q001",
+    "entry": "Q10",
+    "reportId": "d3351a24df2e4031a0764be55e9be7e8",
+    "sessionId": "5aeb9abd49c6486db74b27bfc7a6d69a",
+    "alsoIn": [
+     {
+      "batch": "Q10",
+      "entry": "Q10",
+      "reportId": "d3351a24df2e4031a0764be55e9be7e8"
+     }
+    ]
+   },
+   "character": "DEFECT",
+   "encounterId": "KNIGHTS_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 51,
+   "startMaxHp": 90,
+   "root": "roots/q001-q10-defect-knights-elite.json",
+   "hostRequest": "host-requests/q001-q10-defect-knights-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "5aeb9abd49c6486db74b27bfc7a6d69a:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 31,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "5aeb9abd49c6486db74b27bfc7a6d69a:5",
+     "eventCursor": 25,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 31,
+    "rankingAfter": 0,
+    "ranking": [
+     {
+      "rank": "10",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "31",
+      "afterProjectedHpLoss": "0",
+      "projectedReduction": "31",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [],
+    "foldedLowerBoundOldSolverTurn1": 20,
+    "foldedLowerBoundImproved": 51
+   }
+  },
+  {
+   "name": "q003-o006-regent-soul-nexus-elite",
+   "source": {
+    "batch": "Q003",
+    "entry": "O006",
+    "reportId": "f0b95f7e77a14cb789e09384f371829a",
+    "sessionId": "a82c5f61aa5647158dd586da52ee3f29",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "SOUL_NEXUS_ELITE",
+   "encounterType": "Elite",
+   "roomType": null,
+   "ascension": 1,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": false,
+   "level": "failed",
+   "levelReasons": [
+    "InvalidDataException: recorded_choice_card_not_found:DEFEND_REGENT+1"
+   ],
+   "corrections": [],
+   "turnAtRoot": null,
+   "phaseAtRoot": null,
+   "startHp": null,
+   "startMaxHp": null,
+   "root": null,
+   "hostRequest": null,
+   "usable": false,
+   "unusableReason": null,
+   "startPotions": null,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": null,
+    "improved": {
+     "checkpointId": "a82c5f61aa5647158dd586da52ee3f29:4",
+     "eventCursor": 18,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 19,
+    "rankingAfter": 0,
+    "ranking": [
+     {
+      "rank": "16",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "19",
+      "afterProjectedHpLoss": "0",
+      "projectedReduction": "19",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 19,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 0,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "q003-o007-regent-ceremonial-beast-boss",
+   "source": {
+    "batch": "Q003",
+    "entry": "O007",
+    "reportId": "173d0857dd004072a8dac415706240dd",
+    "sessionId": "c27972f452d845f7ba3dfaa77ee3c873",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "CEREMONIAL_BEAST_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [
+    "存档迁移: game_mode custom->standard（无修饰的自定义模式；v0.114.0 已无该枚举值）"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 50,
+   "startMaxHp": 75,
+   "root": "roots/q003-o007-regent-ceremonial-beast-boss.json",
+   "hostRequest": "host-requests/q003-o007-regent-ceremonial-beast-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "c27972f452d845f7ba3dfaa77ee3c873:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 33,
+     "combatEndedTurn": 8,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "c27972f452d845f7ba3dfaa77ee3c873:3",
+     "eventCursor": 5,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 15,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 33,
+    "rankingAfter": 15,
+    "ranking": [
+     {
+      "rank": "18",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "33",
+      "afterProjectedHpLoss": "15",
+      "projectedReduction": "18",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 33,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 2,
+       "projectedBattleHpLost": 15,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 17,
+    "foldedLowerBoundImproved": 35
+   }
+  },
+  {
+   "name": "q003-o008-defect-kaiser-crab-boss",
+   "source": {
+    "batch": "Q003",
+    "entry": "O008",
+    "reportId": "29663bc0e94849febefa59892e89c8de",
+    "sessionId": "9a3541d8ef3b4a27b04626ea32f958d3",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "KAISER_CRAB_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 7,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "noTurn1Ref",
+   "levelReasons": [
+    "包里第一个可搜索检查点不在第 1 回合开局（玩家先手动出过牌）"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 63,
+   "startMaxHp": 79,
+   "root": "roots/q003-o008-defect-kaiser-crab-boss.json",
+   "hostRequest": "host-requests/q003-o008-defect-kaiser-crab-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": null,
+    "improved": {
+     "checkpointId": "9a3541d8ef3b4a27b04626ea32f958d3:7",
+     "eventCursor": 16,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 8,
+     "projectedBattleHpLost": 52,
+     "combatEndedTurn": 13,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 70,
+    "rankingAfter": 52,
+    "ranking": [
+     {
+      "rank": "20",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "70",
+      "afterProjectedHpLoss": "52",
+      "projectedReduction": "18",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 2,
+      "currentTurnNumber": 2,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 2,
+       "projectedBattleHpLost": 70,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 2,
+       "projectedBattleHpLost": 52,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": null,
+    "foldedLowerBoundImproved": 11
+   }
+  },
+  {
+   "name": "q003-o009-ironclad-decimillipede-elite",
+   "source": {
+    "batch": "Q003",
+    "entry": "O009",
+    "reportId": "ae7639e24b2749f49d0aa3830c265152",
+    "sessionId": "53d5a0f3205844c0ae10a919cf904e46",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "DECIMILLIPEDE_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 6,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 79,
+   "startMaxHp": 90,
+   "root": "roots/q003-o009-ironclad-decimillipede-elite.json",
+   "hostRequest": "host-requests/q003-o009-ironclad-decimillipede-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "53d5a0f3205844c0ae10a919cf904e46:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 91,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "53d5a0f3205844c0ae10a919cf904e46:3",
+     "eventCursor": 11,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 6,
+     "projectedBattleHpLost": 74,
+     "combatEndedTurn": 12,
+     "deathTurn": null,
+     "boundaryReason": "NodeLimit",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 91,
+    "rankingAfter": 74,
+    "ranking": [
+     {
+      "rank": "23",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "91",
+      "afterProjectedHpLoss": "74",
+      "projectedReduction": "17",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 91,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 2,
+       "projectedBattleHpLost": 74,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": -12,
+    "foldedLowerBoundImproved": 5
+   }
+  },
+  {
+   "name": "q003-o010-ironclad-knowledge-demon-boss",
+   "source": {
+    "batch": "Q003",
+    "entry": "O010",
+    "reportId": "e4d1776875df467ea81ec81b9e63e123",
+    "sessionId": "84ed4afa0f954cfb98bd6b24c39c5b78",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "KNOWLEDGE_DEMON_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 60,
+   "startMaxHp": 109,
+   "root": "roots/q003-o010-ironclad-knowledge-demon-boss.json",
+   "hostRequest": "host-requests/q003-o010-ironclad-knowledge-demon-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": null,
+    "improved": {
+     "checkpointId": "84ed4afa0f954cfb98bd6b24c39c5b78:6",
+     "eventCursor": 26,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 8,
+     "projectedBattleHpLost": 32,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 47,
+    "rankingAfter": 32,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 2,
+      "currentTurnNumber": 4,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 2,
+       "projectedBattleHpLost": 47,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 4,
+       "projectedBattleHpLost": 32,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": null,
+    "foldedLowerBoundImproved": 28
+   }
+  },
+  {
+   "name": "q006-o021-silent-tunneler-weak",
+   "source": {
+    "batch": "Q006",
+    "entry": "O021",
+    "reportId": "293f87ea0067408697affdb18cef10e1",
+    "sessionId": "ac300db6edba4d3fa0261e2cd5f0986b",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "TUNNELER_WEAK",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 58,
+   "startMaxHp": 70,
+   "root": "roots/q006-o021-silent-tunneler-weak.json",
+   "hostRequest": "host-requests/q006-o021-silent-tunneler-weak.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "ac300db6edba4d3fa0261e2cd5f0986b:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 19,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "ac300db6edba4d3fa0261e2cd5f0986b:7",
+     "eventCursor": 19,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 10,
+     "projectedBattleHpLost": 10,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 19,
+    "rankingAfter": 10,
+    "ranking": [
+     {
+      "rank": "54",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "19",
+      "afterProjectedHpLoss": "10",
+      "projectedReduction": "9",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 4,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 19,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 4,
+       "projectedBattleHpLost": 10,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 39,
+    "foldedLowerBoundImproved": 48
+   }
+  },
+  {
+   "name": "q006-o022-ironclad-waterfall-giant-boss",
+   "source": {
+    "batch": "Q006",
+    "entry": "O022",
+    "reportId": "4ba79941b1924bb7acba5eded84dcab7",
+    "sessionId": "2f3ca9cd0d8844968c064744a472873b",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "WATERFALL_GIANT_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:FIEND_FIRE+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 54,
+   "startMaxHp": 86,
+   "root": "roots/q006-o022-ironclad-waterfall-giant-boss.json",
+   "hostRequest": "host-requests/q006-o022-ironclad-waterfall-giant-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "2f3ca9cd0d8844968c064744a472873b:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 51,
+     "combatEndedTurn": 13,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "2f3ca9cd0d8844968c064744a472873b:7",
+     "eventCursor": 14,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 9,
+     "projectedBattleHpLost": 42,
+     "combatEndedTurn": 15,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 51,
+    "rankingAfter": 42,
+    "ranking": [
+     {
+      "rank": "55",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "51",
+      "afterProjectedHpLoss": "42",
+      "projectedReduction": "9",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 4,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 51,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 4,
+       "projectedBattleHpLost": 42,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 3,
+    "foldedLowerBoundImproved": 12
+   }
+  },
+  {
+   "name": "q006-o023-ironclad-entomancer-elite",
+   "source": {
+    "batch": "Q006",
+    "entry": "O023",
+    "reportId": "f9145411ceae439a8e1c866eef9d6758",
+    "sessionId": "87d57be6a28d43faa60fa340cfea6dde",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "ENTOMANCER_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 66,
+   "startMaxHp": 80,
+   "root": "roots/q006-o023-ironclad-entomancer-elite.json",
+   "hostRequest": "host-requests/q006-o023-ironclad-entomancer-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "87d57be6a28d43faa60fa340cfea6dde:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 18,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "87d57be6a28d43faa60fa340cfea6dde:3",
+     "eventCursor": 4,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 2,
+     "projectedBattleHpLost": 10,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 18,
+    "rankingAfter": 10,
+    "ranking": [
+     {
+      "rank": "59",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "18",
+      "afterProjectedHpLoss": "10",
+      "projectedReduction": "8",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 18,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 2,
+       "projectedBattleHpLost": 10,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 48,
+    "foldedLowerBoundImproved": 56
+   }
+  },
+  {
+   "name": "q006-o024-regent-inklets-normal",
+   "source": {
+    "batch": "Q006",
+    "entry": "O024",
+    "reportId": "b8afaf43b4be40548f2b258205555201",
+    "sessionId": "6e08fc74407f4871a8d6728d99078535",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "INKLETS_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 9,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 39,
+   "startMaxHp": 75,
+   "root": "roots/q006-o024-regent-inklets-normal.json",
+   "hostRequest": "host-requests/q006-o024-regent-inklets-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "6e08fc74407f4871a8d6728d99078535:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 15,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "6e08fc74407f4871a8d6728d99078535:5",
+     "eventCursor": 8,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 7,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 15,
+    "rankingAfter": 7,
+    "ranking": [
+     {
+      "rank": "61",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "15",
+      "afterProjectedHpLoss": "7",
+      "projectedReduction": "8",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 15,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 7,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 24,
+    "foldedLowerBoundImproved": 32
+   }
+  },
+  {
+   "name": "q006-o025-necrobinder-knights-elite",
+   "source": {
+    "batch": "Q006",
+    "entry": "O025",
+    "reportId": "e86e7a3502f64e19b1c493e174a85cc4",
+    "sessionId": "99cbc24bef204cd88a8bd61d29cbdb20",
+    "alsoIn": []
+   },
+   "character": "NECROBINDER",
+   "encounterId": "KNIGHTS_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "partial",
+   "levelReasons": [
+    ".totalFloor: 43 -> 44"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 39,
+   "startMaxHp": 57,
+   "root": "roots/q006-o025-necrobinder-knights-elite.json",
+   "hostRequest": "host-requests/q006-o025-necrobinder-knights-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "99cbc24bef204cd88a8bd61d29cbdb20:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 29,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 2,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "99cbc24bef204cd88a8bd61d29cbdb20:3",
+     "eventCursor": 1,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 21,
+     "combatEndedTurn": 8,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 29,
+    "rankingAfter": 21,
+    "ranking": [
+     {
+      "rank": "58",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "29",
+      "afterProjectedHpLoss": "21",
+      "projectedReduction": "8",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 29,
+       "potionCount": 2,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 21,
+       "potionCount": 1,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": -8,
+    "foldedLowerBoundImproved": 9
+   }
+  },
+  {
+   "name": "q007-o026-regent-mytes-normal",
+   "source": {
+    "batch": "Q007",
+    "entry": "O026",
+    "reportId": "b403a3eada4f4ab4821e2b01bfb362ae",
+    "sessionId": "7a0c49d4894843acb9776a42c583ab1a",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "MYTES_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 17,
+   "startMaxHp": 75,
+   "root": "roots/q007-o026-regent-mytes-normal.json",
+   "hostRequest": "host-requests/q007-o026-regent-mytes-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 4,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "7a0c49d4894843acb9776a42c583ab1a:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 17,
+     "combatEndedTurn": null,
+     "deathTurn": 3,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "7a0c49d4894843acb9776a42c583ab1a:3",
+     "eventCursor": 8,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 9,
+     "combatEndedTurn": 3,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 17,
+    "rankingAfter": 9,
+    "ranking": [
+     {
+      "rank": "60",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "17",
+      "afterProjectedHpLoss": "9",
+      "projectedReduction": "8",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 17,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 2,
+       "projectedBattleHpLost": 9,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": -36,
+    "foldedLowerBoundImproved": 8
+   }
+  },
+  {
+   "name": "q007-o027-regent-terror-eel-elite",
+   "source": {
+    "batch": "Q007",
+    "entry": "O027",
+    "reportId": "fa3213e6c5ac4f16aaa07d444014192a",
+    "sessionId": "e263ed87d03b40aa8bc772ee8841630a",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "TERROR_EEL_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 20,
+   "startMaxHp": 87,
+   "root": "roots/q007-o027-regent-terror-eel-elite.json",
+   "hostRequest": "host-requests/q007-o027-regent-terror-eel-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "e263ed87d03b40aa8bc772ee8841630a:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 13,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "e263ed87d03b40aa8bc772ee8841630a:3",
+     "eventCursor": 14,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 5,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 13,
+    "rankingAfter": 5,
+    "ranking": [
+     {
+      "rank": "56",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "13",
+      "afterProjectedHpLoss": "5",
+      "projectedReduction": "8",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 13,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 2,
+       "projectedBattleHpLost": 5,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 7,
+    "foldedLowerBoundImproved": 15
+   }
+  },
+  {
+   "name": "q007-o028-defect-axebots-normal",
+   "source": {
+    "batch": "Q007",
+    "entry": "O028",
+    "reportId": "07cf331c24dc4bada2b3c868363cc350",
+    "sessionId": "b44004ec04274a83b93e3ffb38c3769f",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "AXEBOTS_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 9,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "partial",
+   "levelReasons": [
+    ".totalFloor: 37 -> 38",
+    ".creatures[].currentHp: 80 -> 79",
+    ".creatures[].maxHp: 81 -> 80",
+    ".creatures[].creatureFields.Creature.<MonsterMaxHpBeforeModification>k__BackingField: 81 -> 80",
+    ".creatures[].creatureFields.Creature._currentHp: 80 -> 79",
+    ".creatures[].creatureFields.Creature._maxHp: 81 -> 80",
+    "stamp.E0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 78,
+   "startMaxHp": 100,
+   "root": "roots/q007-o028-defect-axebots-normal.json",
+   "hostRequest": "host-requests/q007-o028-defect-axebots-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "b44004ec04274a83b93e3ffb38c3769f:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 7,
+     "combatEndedTurn": 14,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "b44004ec04274a83b93e3ffb38c3769f:11",
+     "eventCursor": 56,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 5,
+     "battleHpLostSoFar": 4,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 5,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 12,
+    "rankingAfter": 5,
+    "ranking": [
+     {
+      "rank": "67",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "12",
+      "afterProjectedHpLoss": "5",
+      "projectedReduction": "7",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 3,
+      "currentTurnNumber": 5,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 3,
+       "projectedBattleHpLost": 12,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 5,
+       "projectedBattleHpLost": 5,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 71,
+    "foldedLowerBoundImproved": 73
+   }
+  },
+  {
+   "name": "q007-o029-defect-sewer-clam-normal",
+   "source": {
+    "batch": "Q007",
+    "entry": "O029",
+    "reportId": "e5e178066fd9485387c2bdf3d6eecc6c",
+    "sessionId": "fcdd1b8763c341bfb8e5c4348b4d4383",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "SEWER_CLAM_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.1",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 25,
+   "startMaxHp": 75,
+   "root": "roots/q007-o029-defect-sewer-clam-normal.json",
+   "hostRequest": "host-requests/q007-o029-defect-sewer-clam-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "fcdd1b8763c341bfb8e5c4348b4d4383:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 7,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "fcdd1b8763c341bfb8e5c4348b4d4383:7",
+     "eventCursor": 15,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 7,
+    "rankingAfter": 0,
+    "ranking": [
+     {
+      "rank": "64",
+      "version": "0.47.1",
+      "beforeProjectedHpLoss": "7",
+      "afterProjectedHpLoss": "0",
+      "projectedReduction": "7",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 4,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 7,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 4,
+       "projectedBattleHpLost": 0,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 18,
+    "foldedLowerBoundImproved": 25
+   }
+  },
+  {
+   "name": "q007-o030-silent-skulking-colony-elite",
+   "source": {
+    "batch": "Q007",
+    "entry": "O030",
+    "reportId": "ec10f6479c3a461ba96c7025d34809ad",
+    "sessionId": "5f113d52074247588f88f4c19cf8e565",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "SKULKING_COLONY_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.1",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.H:RICOCHET+1"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 45,
+   "startMaxHp": 70,
+   "root": "roots/q007-o030-silent-skulking-colony-elite.json",
+   "hostRequest": "host-requests/q007-o030-silent-skulking-colony-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "5f113d52074247588f88f4c19cf8e565:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 7,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "5f113d52074247588f88f4c19cf8e565:3",
+     "eventCursor": 13,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 7,
+    "rankingAfter": 0,
+    "ranking": [
+     {
+      "rank": "70",
+      "version": "0.47.1",
+      "beforeProjectedHpLoss": "7",
+      "afterProjectedHpLoss": "0",
+      "projectedReduction": "7",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "manualProjectionComparison",
+      "searchComparison.before": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 7,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 0
+      },
+      "searchComparison.after": {
+       "startTurnNumber": 1,
+       "projectedBattleHpLost": 0,
+       "potionCount": 0,
+       "battlePotionsUsedSoFar": 1
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 38,
+    "foldedLowerBoundImproved": 45
+   }
+  },
+  {
+   "name": "q008-o031-ironclad-turret-operator-weak",
+   "source": {
+    "batch": "Q008",
+    "entry": "O031",
+    "reportId": "630463289bdc4dd28e9f11f405928a6c",
+    "sessionId": "2c5d5037ee1d47439c517d0302b7281e",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "TURRET_OPERATOR_WEAK",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.48.0",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:DISMANTLE+0",
+    "stamp.D:FIGHT_ME+1",
+    "stamp.D:SWORD_BOOMERANG+1"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 76,
+   "startMaxHp": 80,
+   "root": "roots/q008-o031-ironclad-turret-operator-weak.json",
+   "hostRequest": "host-requests/q008-o031-ironclad-turret-operator-weak.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "2c5d5037ee1d47439c517d0302b7281e:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 9,
+     "combatEndedTurn": 3,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 2,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "2c5d5037ee1d47439c517d0302b7281e:3",
+     "eventCursor": 3,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 3,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 9,
+    "rankingAfter": 0,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "2c5d5037ee1d47439c517d0302b7281e:3",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 9,
+        "combatEndedTurn": 3,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 2,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "2c5d5037ee1d47439c517d0302b7281e:3",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 0,
+        "combatEndedTurn": 3,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       },
+       {
+        "checkpointId": "2c5d5037ee1d47439c517d0302b7281e:3",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 0,
+        "combatEndedTurn": 3,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 2,
+       "currentProjectedBattlePotionCount": 1,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 9
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 49,
+    "foldedLowerBoundImproved": 76
+   }
+  },
+  {
+   "name": "q008-o032-defect-mysterious-knight-event-encounter",
+   "source": {
+    "batch": "Q008",
+    "entry": "O032",
+    "reportId": "42e8af7403e94f58b9a05309bbf5c0f7",
+    "sessionId": "00ddb5a8e7cc40fb96964281a2bb5513",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.48.0",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 60,
+   "startMaxHp": 75,
+   "root": "roots/q008-o032-defect-mysterious-knight-event-encounter.json",
+   "hostRequest": "host-requests/q008-o032-defect-mysterious-knight-event-encounter.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "00ddb5a8e7cc40fb96964281a2bb5513:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 13,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "00ddb5a8e7cc40fb96964281a2bb5513:3",
+     "eventCursor": 7,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 5,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 13,
+    "rankingAfter": 5,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "00ddb5a8e7cc40fb96964281a2bb5513:3",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 13,
+        "combatEndedTurn": 6,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "00ddb5a8e7cc40fb96964281a2bb5513:3",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 5,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 4,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       },
+       {
+        "checkpointId": "00ddb5a8e7cc40fb96964281a2bb5513:3",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 5,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 4,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 8
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 47,
+    "foldedLowerBoundImproved": 55
+   }
+  },
+  {
+   "name": "q008-o033-regent-nibbits-normal",
+   "source": {
+    "batch": "Q008",
+    "entry": "O033",
+    "reportId": "ef0609b147064dda8851705a9e858a96",
+    "sessionId": "39a487f3baeb4de5a9887016fd4a60f1",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "NIBBITS_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [
+    "存档迁移: game_mode custom->standard（无修饰的自定义模式；v0.114.0 已无该枚举值）"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 28,
+   "startMaxHp": 75,
+   "root": "roots/q008-o033-regent-nibbits-normal.json",
+   "hostRequest": "host-requests/q008-o033-regent-nibbits-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "39a487f3baeb4de5a9887016fd4a60f1:3",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 3,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 2,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "39a487f3baeb4de5a9887016fd4a60f1:10",
+     "eventCursor": 9,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 6,
+    "rankingAfter": 0,
+    "ranking": [
+     {
+      "rank": "94",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "6",
+      "afterProjectedHpLoss": "0",
+      "projectedReduction": "6",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "39a487f3baeb4de5a9887016fd4a60f1:10",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 6,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 1,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "39a487f3baeb4de5a9887016fd4a60f1:10",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 0,
+        "combatEndedTurn": 6,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       },
+       {
+        "checkpointId": "39a487f3baeb4de5a9887016fd4a60f1:10",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 0,
+        "combatEndedTurn": 6,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 1,
+       "currentProjectedBattlePotionCount": 1,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 6
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 7,
+    "foldedLowerBoundImproved": 28
+   }
+  },
+  {
+   "name": "q008-o034-ironclad-gremlin-merc-normal",
+   "source": {
+    "batch": "Q008",
+    "entry": "O034",
+    "reportId": "bac565acc9004dda9e7d2cd5bb42fcc0",
+    "sessionId": "96a18b93c9634de99712f01a600cae8f",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "GREMLIN_MERC_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.45.0",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 47,
+   "startMaxHp": 80,
+   "root": "roots/q008-o034-ironclad-gremlin-merc-normal.json",
+   "hostRequest": null,
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "hostRequestError": "policy_unsupported: TheftPolicy 'PreserveResources' routes to HotKernel for authoritative escape/theft preservation.",
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "96a18b93c9634de99712f01a600cae8f:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 16,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "96a18b93c9634de99712f01a600cae8f:5",
+     "eventCursor": 10,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 4,
+     "projectedBattleHpLost": 10,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 16,
+    "rankingAfter": 10,
+    "ranking": [
+     {
+      "rank": "84",
+      "version": "0.45.0",
+      "beforeProjectedHpLoss": "16",
+      "afterProjectedHpLoss": "10",
+      "projectedReduction": "6",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 3,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "96a18b93c9634de99712f01a600cae8f:1",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 16,
+        "combatEndedTurn": 9,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "96a18b93c9634de99712f01a600cae8f:5",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 4,
+        "projectedBattleHpLost": 10,
+        "combatEndedTurn": 9,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       },
+       {
+        "checkpointId": "96a18b93c9634de99712f01a600cae8f:5",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 4,
+        "projectedBattleHpLost": 10,
+        "combatEndedTurn": 9,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 6
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 31,
+    "foldedLowerBoundImproved": 37
+   }
+  },
+  {
+   "name": "q008-o035-silent-fabricator-normal",
+   "source": {
+    "batch": "Q008",
+    "entry": "O035",
+    "reportId": "ad442f69de5e40838c16e9de636a670d",
+    "sessionId": "68bfe9e19f47403693b7a314451c827a",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "FABRICATOR_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.48.0",
+   "restored": true,
+   "level": "partial",
+   "levelReasons": [
+    ".creatures[].powers: len 4 -> len 5",
+    ".creatures[].powers[].id: PLATING_POWER -> RETAIN_HAND_POWER",
+    ".creatures[].powers[].runtimeType: MegaCrit.Sts2.Core.Models.Powers.PlatingPower -> MegaCrit.Sts2.Core.Models.Powers.RetainHandPower",
+    ".creatures[].powers[].amount: 4 -> 1",
+    ".creatures[].powers[].amountOnTurnStart: 4 -> 1",
+    ".creatures[].powers[].fields.AbstractModel.<Id>k__BackingField: POWER.PLATING_POWER -> POWER.RETAIN_HAND_POWER",
+    ".creatures[].powers[].fields.PowerModel._amount: 4 -> 1",
+    ".creatures[].powers[].fields.PowerModel._amountOnTurnStart: 4 -> 1",
+    ".creatures[].powers[].fields.PowerModel._canonicalInstance.id: PLATING_POWER -> RETAIN_HAND_POWER",
+    ".creatures[].powers[].fields.PowerModel._canonicalInstance.runtimeType: MegaCrit.Sts2.Core.Models.Powers.PlatingPower -> MegaCrit.Sts2.Core.Models.Powers.RetainHandPower",
+    ".creatures[].powers[].fields.PowerModel._dynamicVars: len 1 -> len 0",
+    ".creatures[].creatureFields.Creature._powers: len 4 -> len 5",
+    ".creatures[].creatureFields.Creature._powers[].id: PLATING_POWER -> RETAIN_HAND_POWER",
+    ".creatures[].creatureFields.Creature._powers[].runtimeType: MegaCrit.Sts2.Core.Models.Powers.PlatingPower -> MegaCrit.Sts2.Core.Models.Powers.RetainHandPower",
+    "stamp.P"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 49,
+   "startMaxHp": 57,
+   "root": "roots/q008-o035-silent-fabricator-normal.json",
+   "hostRequest": "host-requests/q008-o035-silent-fabricator-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 4,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "68bfe9e19f47403693b7a314451c827a:1",
+     "eventCursor": 0,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "68bfe9e19f47403693b7a314451c827a:13",
+     "eventCursor": 61,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 5,
+    "rankingAfter": 0,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 3,
+      "currentTurnNumber": 3,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "68bfe9e19f47403693b7a314451c827a:7",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 7,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "68bfe9e19f47403693b7a314451c827a:7",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 0,
+        "combatEndedTurn": 7,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 5
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 44,
+    "foldedLowerBoundImproved": 49
+   }
+  },
+  {
+   "name": "q009-o036-silent-fogmog-normal",
+   "source": {
+    "batch": "Q009",
+    "entry": "O036",
+    "reportId": "26fd23b7213d4aa988736ddd428f485e",
+    "sessionId": "1ffcf02ebb304dfebb302865a6cff136",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "FOGMOG_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 19,
+   "startMaxHp": 70,
+   "root": "roots/q009-o036-silent-fogmog-normal.json",
+   "hostRequest": "host-requests/q009-o036-silent-fogmog-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "1ffcf02ebb304dfebb302865a6cff136:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 10,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "1ffcf02ebb304dfebb302865a6cff136:7",
+     "eventCursor": 12,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 10,
+    "rankingAfter": 5,
+    "ranking": [
+     {
+      "rank": "129",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "10",
+      "afterProjectedHpLoss": "5",
+      "projectedReduction": "5",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 3,
+      "currentTurnNumber": 3,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "1ffcf02ebb304dfebb302865a6cff136:7",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 10,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "1ffcf02ebb304dfebb302865a6cff136:7",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       },
+       {
+        "checkpointId": "1ffcf02ebb304dfebb302865a6cff136:7",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 5
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 9,
+    "foldedLowerBoundImproved": 14
+   }
+  },
+  {
+   "name": "q009-o037-silent-scrolls-of-biting-normal",
+   "source": {
+    "batch": "Q009",
+    "entry": "O037",
+    "reportId": "721e17a8d7fa4f9283ed4714310a494b",
+    "sessionId": "f2ee8d4a3f244016a82e9715767f3fb4",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "SCROLLS_OF_BITING_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.46.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 68,
+   "startMaxHp": 82,
+   "root": "roots/q009-o037-silent-scrolls-of-biting-normal.json",
+   "hostRequest": "host-requests/q009-o037-silent-scrolls-of-biting-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 6,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "f2ee8d4a3f244016a82e9715767f3fb4:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 7,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "f2ee8d4a3f244016a82e9715767f3fb4:4",
+     "eventCursor": 32,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 2,
+     "projectedBattleHpLost": 2,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 7,
+    "rankingAfter": 2,
+    "ranking": [
+     {
+      "rank": "97",
+      "version": "0.46.3",
+      "beforeProjectedHpLoss": "7",
+      "afterProjectedHpLoss": "2",
+      "projectedReduction": "5",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 3,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "f2ee8d4a3f244016a82e9715767f3fb4:1",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 7,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 1,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "f2ee8d4a3f244016a82e9715767f3fb4:4",
+        "scope": "RouteAdoption",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 2,
+        "projectedBattleHpLost": 2,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       },
+       {
+        "checkpointId": "f2ee8d4a3f244016a82e9715767f3fb4:4",
+        "scope": "RouteAdoption",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 2,
+        "projectedBattleHpLost": 2,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 1,
+       "currentProjectedBattlePotionCount": 1,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 5
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 52,
+    "foldedLowerBoundImproved": 66
+   }
+  },
+  {
+   "name": "q009-o038-silent-slithering-strangler-normal",
+   "source": {
+    "batch": "Q009",
+    "entry": "O038",
+    "reportId": "42f86b66b9c3464eabf986f03461fa48",
+    "sessionId": "73a07fbcbc454ada82520cd9608a496d",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "SLITHERING_STRANGLER_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.46.2",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 50,
+   "startMaxHp": 70,
+   "root": "roots/q009-o038-silent-slithering-strangler-normal.json",
+   "hostRequest": "host-requests/q009-o038-silent-slithering-strangler-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "73a07fbcbc454ada82520cd9608a496d:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 23,
+     "combatEndedTurn": 8,
+     "deathTurn": null,
+     "boundaryReason": "TimeLimit",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "73a07fbcbc454ada82520cd9608a496d:7",
+     "eventCursor": 22,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 18,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 23,
+    "rankingAfter": 18,
+    "ranking": [
+     {
+      "rank": "112",
+      "version": "0.46.2",
+      "beforeProjectedHpLoss": "23",
+      "afterProjectedHpLoss": "18",
+      "projectedReduction": "5",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "73a07fbcbc454ada82520cd9608a496d:1",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 23,
+        "combatEndedTurn": 8,
+        "deathTurn": null,
+        "boundaryReason": "TimeLimit",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "73a07fbcbc454ada82520cd9608a496d:3",
+        "scope": "RouteAdoption",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 18,
+        "combatEndedTurn": 6,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 5
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 27,
+    "foldedLowerBoundImproved": 32
+   }
+  },
+  {
+   "name": "q009-o039-silent-exoskeletons-normal",
+   "source": {
+    "batch": "Q009",
+    "entry": "O039",
+    "reportId": "e4460d3a3b894444922b712e43346c41",
+    "sessionId": "1732f581f36e4888a874f770bb693556",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "EXOSKELETONS_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 3,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.46.0",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 61,
+   "startMaxHp": 70,
+   "root": "roots/q009-o039-silent-exoskeletons-normal.json",
+   "hostRequest": "host-requests/q009-o039-silent-exoskeletons-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 3,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "1732f581f36e4888a874f770bb693556:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "1732f581f36e4888a874f770bb693556:3",
+     "eventCursor": 5,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 5,
+    "rankingAfter": 0,
+    "ranking": [
+     {
+      "rank": "131",
+      "version": "0.46.0",
+      "beforeProjectedHpLoss": "5",
+      "afterProjectedHpLoss": "0",
+      "projectedReduction": "5",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "1732f581f36e4888a874f770bb693556:3",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "1732f581f36e4888a874f770bb693556:3",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 0,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       },
+       {
+        "checkpointId": "1732f581f36e4888a874f770bb693556:3",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 0,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 5
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 56,
+    "foldedLowerBoundImproved": 61
+   }
+  },
+  {
+   "name": "q009-o040-silent-the-kin-boss",
+   "source": {
+    "batch": "Q009",
+    "entry": "O040",
+    "reportId": "e6609669f8f04a148086dfaf9c04b990",
+    "sessionId": "4635c9c5a27f4d0c83691648e21c30f9",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "THE_KIN_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.45.0",
+   "restored": true,
+   "level": "partial",
+   "levelReasons": [
+    ".players[].piles[].cards[].energyCost.fields.CardEnergyCost.<Canonical>k__BackingField: 1 -> 3",
+    ".players[].piles[].cards[].energyCost.fields.CardEnergyCost._base: 1 -> 3",
+    ".players[].piles[].cards[].fields.CardModel.<CanonicalEnergyCost>k__BackingField: 1 -> 3",
+    ".players[].piles[].cards[].fields.CardModel.<TargetType>k__BackingField: AnyEnemy -> RandomEnemy",
+    ".players[].piles[].cards[].fields.CardModel._energyCost.<Canonical>k__BackingField: 1 -> 3",
+    ".players[].piles[].cards[].fields.CardModel._energyCost._base: 1 -> 3",
+    ".players[].piles[].cards[].fields.CardModel._keywords: len 0 -> len 1",
+    ".players[].piles[].cards[].dynamicVars.PhantomBladesPower.baseValue",
+    ".players[].piles[].cards[].dynamicVars.PhantomBladesPower.intValue",
+    ".players[].piles[].cards[].energyCost.canonical",
+    ".players[].piles[].cards[].energyCost.withModifiers",
+    ".players[].piles[].cards[].keywords",
+    "stamp.D:MEMENTO_MORI+0",
+    "stamp.D:PHANTOM_BLADES+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 19,
+   "startMaxHp": 65,
+   "root": "roots/q009-o040-silent-the-kin-boss.json",
+   "hostRequest": "host-requests/q009-o040-silent-the-kin-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "4635c9c5a27f4d0c83691648e21c30f9:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 18,
+     "combatEndedTurn": 12,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "4635c9c5a27f4d0c83691648e21c30f9:5",
+     "eventCursor": 12,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 13,
+     "combatEndedTurn": 11,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 18,
+    "rankingAfter": 13,
+    "ranking": [
+     {
+      "rank": "124",
+      "version": "0.45.0",
+      "beforeProjectedHpLoss": "18",
+      "afterProjectedHpLoss": "13",
+      "projectedReduction": "5",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 2,
+      "currentTurnNumber": 2,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "4635c9c5a27f4d0c83691648e21c30f9:5",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 18,
+        "combatEndedTurn": 12,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 1,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "4635c9c5a27f4d0c83691648e21c30f9:5",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 13,
+        "combatEndedTurn": 11,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       },
+       {
+        "checkpointId": "4635c9c5a27f4d0c83691648e21c30f9:5",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 13,
+        "combatEndedTurn": 11,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 1,
+       "currentProjectedBattlePotionCount": 1,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 5
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": -8,
+    "foldedLowerBoundImproved": 6
+   }
+  },
+  {
+   "name": "q010-o041-ironclad-hunter-killer-normal",
+   "source": {
+    "batch": "Q010",
+    "entry": "O041",
+    "reportId": "7113e143fecf424ab8419924a649d2e1",
+    "sessionId": "bea35bc404c94089afb451e59d533133",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "HUNTER_KILLER_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.44.0",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 61,
+   "startMaxHp": 80,
+   "root": "roots/q010-o041-ironclad-hunter-killer-normal.json",
+   "hostRequest": "host-requests/q010-o041-ironclad-hunter-killer-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 3,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "bea35bc404c94089afb451e59d533133:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 17,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "bea35bc404c94089afb451e59d533133:4",
+     "eventCursor": 12,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 6,
+     "projectedBattleHpLost": 12,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 17,
+    "rankingAfter": 12,
+    "ranking": [
+     {
+      "rank": "101",
+      "version": "0.44.0",
+      "beforeProjectedHpLoss": "17",
+      "afterProjectedHpLoss": "12",
+      "projectedReduction": "5",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 3,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "bea35bc404c94089afb451e59d533133:1",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 17,
+        "combatEndedTurn": 6,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 1,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "bea35bc404c94089afb451e59d533133:4",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 6,
+        "projectedBattleHpLost": 12,
+        "combatEndedTurn": 4,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       },
+       {
+        "checkpointId": "bea35bc404c94089afb451e59d533133:4",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 6,
+        "projectedBattleHpLost": 12,
+        "combatEndedTurn": 4,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 1,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 5
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 35,
+    "foldedLowerBoundImproved": 49
+   }
+  },
+  {
+   "name": "q010-o042-ironclad-thieving-hopper-weak",
+   "source": {
+    "batch": "Q010",
+    "entry": "O042",
+    "reportId": "85ef4e1d1bb04f7e93a126c05ffc2cdd",
+    "sessionId": "b1d68583384c4ead81bb566bb4191683",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "THIEVING_HOPPER_WEAK",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.2",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:FIGHT_ME+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 57,
+   "startMaxHp": 87,
+   "root": "roots/q010-o042-ironclad-thieving-hopper-weak.json",
+   "hostRequest": null,
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 0,
+   "hostRequestError": "policy_unsupported: TheftPolicy 'PreserveResources' routes to HotKernel for authoritative escape/theft preservation.",
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "b1d68583384c4ead81bb566bb4191683:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "b1d68583384c4ead81bb566bb4191683:5",
+     "eventCursor": 10,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 1,
+     "projectedBattleHpLost": 1,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 5,
+    "rankingAfter": 1,
+    "ranking": [
+     {
+      "rank": "144",
+      "version": "0.47.2",
+      "beforeProjectedHpLoss": "5",
+      "afterProjectedHpLoss": "1",
+      "projectedReduction": "4",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 3,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "b1d68583384c4ead81bb566bb4191683:1",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 7,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "b1d68583384c4ead81bb566bb4191683:5",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 1,
+        "projectedBattleHpLost": 1,
+        "combatEndedTurn": 6,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       },
+       {
+        "checkpointId": "b1d68583384c4ead81bb566bb4191683:5",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 3,
+        "battleHpLostSoFar": 1,
+        "projectedBattleHpLost": 1,
+        "combatEndedTurn": 6,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 4
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 52,
+    "foldedLowerBoundImproved": 56
+   }
+  },
+  {
+   "name": "q010-o043-ironclad-spiny-toad-normal",
+   "source": {
+    "batch": "Q010",
+    "entry": "O043",
+    "reportId": "e87d5139cbc94eafb8b8de07334f80a7",
+    "sessionId": "6fddf9d339354589ae8bd4420037e113",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "SPINY_TOAD_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.1",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 74,
+   "startMaxHp": 94,
+   "root": "roots/q010-o043-ironclad-spiny-toad-normal.json",
+   "hostRequest": "host-requests/q010-o043-ironclad-spiny-toad-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 4,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "6fddf9d339354589ae8bd4420037e113:7",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 12,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "NodeLimit",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "6fddf9d339354589ae8bd4420037e113:11",
+     "eventCursor": 17,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 8,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 12,
+    "rankingAfter": 8,
+    "ranking": [
+     {
+      "rank": "151",
+      "version": "0.47.1",
+      "beforeProjectedHpLoss": "12",
+      "afterProjectedHpLoss": "8",
+      "projectedReduction": "4",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "6fddf9d339354589ae8bd4420037e113:9",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 12,
+        "combatEndedTurn": 7,
+        "deathTurn": null,
+        "boundaryReason": "NodeLimit",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "6fddf9d339354589ae8bd4420037e113:9",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 8,
+        "combatEndedTurn": 7,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 4
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 62,
+    "foldedLowerBoundImproved": 66
+   }
+  },
+  {
+   "name": "q010-o044-regent-slumbering-beetle-normal",
+   "source": {
+    "batch": "Q010",
+    "entry": "O044",
+    "reportId": "4dc0ba71acec4d1499eaeea48cd29458",
+    "sessionId": "2b121d8db37a4dba8d5db3a1096e511f",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "SLUMBERING_BEETLE_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 1,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.47.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 71,
+   "startMaxHp": 75,
+   "root": "roots/q010-o044-regent-slumbering-beetle-normal.json",
+   "hostRequest": "host-requests/q010-o044-regent-slumbering-beetle-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "2b121d8db37a4dba8d5db3a1096e511f:1",
+     "eventCursor": 0,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 8,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "2b121d8db37a4dba8d5db3a1096e511f:3",
+     "eventCursor": 8,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 5,
+     "projectedBattleHpLost": 5,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 8,
+    "rankingAfter": 5,
+    "ranking": [
+     {
+      "rank": "193",
+      "version": "0.47.3",
+      "beforeProjectedHpLoss": "8",
+      "afterProjectedHpLoss": "5",
+      "projectedReduction": "3",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "2b121d8db37a4dba8d5db3a1096e511f:3",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 8,
+        "combatEndedTurn": 6,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "2b121d8db37a4dba8d5db3a1096e511f:3",
+        "scope": "RouteAdoption",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 5,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 7,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       },
+       {
+        "checkpointId": "2b121d8db37a4dba8d5db3a1096e511f:3",
+        "scope": "RouteAdoption",
+        "startTurnNumber": 2,
+        "battleHpLostSoFar": 5,
+        "projectedBattleHpLost": 5,
+        "combatEndedTurn": 7,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 0,
+       "additionalPotionCount": 0,
+       "potionAdjustedHpReduction": 3
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 63,
+    "foldedLowerBoundImproved": 66
+   }
+  },
+  {
+   "name": "q010-o045-ironclad-louse-progenitor-normal",
+   "source": {
+    "batch": "Q010",
+    "entry": "O045",
+    "reportId": "38d72af359ba4163abd73e297cb6727a",
+    "sessionId": "dc3b7d570c9c4213a64f182f1427b1b6",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "LOUSE_PROGENITOR_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.46.4",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.H:CONFLAGRATION+0"
+   ],
+   "corrections": [
+    "第 1 回合替换生成牌(Hand): BRAND+0@- -> IMPERVIOUS+0@-",
+    "第 1 回合随机数流对齐: combat_card_generation 195->271",
+    "第 1 回合费用修正按录制恢复 1 张"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 69,
+   "startMaxHp": 87,
+   "root": "roots/q010-o045-ironclad-louse-progenitor-normal.json",
+   "hostRequest": "host-requests/q010-o045-ironclad-louse-progenitor-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 4,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "dc3b7d570c9c4213a64f182f1427b1b6:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 13,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "dc3b7d570c9c4213a64f182f1427b1b6:3",
+     "eventCursor": 1,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 1,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 13,
+    "rankingAfter": 1,
+    "ranking": [
+     {
+      "rank": "38",
+      "version": "0.46.4",
+      "beforeProjectedHpLoss": "13",
+      "afterProjectedHpLoss": "1",
+      "projectedReduction": "12",
+      "verification": "static_only"
+     }
+    ],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "comparison",
+      "originalResults": [
+       {
+        "checkpointId": "dc3b7d570c9c4213a64f182f1427b1b6:3",
+        "scope": "RequestBaseline",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 13,
+        "combatEndedTurn": 10,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 0
+       }
+      ],
+      "improvedResults": [
+       {
+        "checkpointId": "dc3b7d570c9c4213a64f182f1427b1b6:3",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 1,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       },
+       {
+        "checkpointId": "dc3b7d570c9c4213a64f182f1427b1b6:3",
+        "scope": "SearchCompletion",
+        "startTurnNumber": 1,
+        "battleHpLostSoFar": 0,
+        "projectedBattleHpLost": 1,
+        "combatEndedTurn": 5,
+        "deathTurn": null,
+        "boundaryReason": "None",
+        "potionCount": 0,
+        "battlePotionsUsedSoFar": 1
+       }
+      ],
+      "adjustment": {
+       "previousProjectedBattlePotionCount": 0,
+       "currentProjectedBattlePotionCount": 1,
+       "additionalPotionCount": 1,
+       "potionAdjustedHpReduction": 3
+      }
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 56,
+    "foldedLowerBoundImproved": 68
+   }
+  },
+  {
+   "name": "q011-o046-regent-test-subject-boss",
+   "source": {
+    "batch": "Q011",
+    "entry": "O046",
+    "reportId": "0312158218e7402ca348841dc06d74fe",
+    "sessionId": "5c85ce02ea534cc0bf78fc0cd053f414",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "TEST_SUBJECT_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.1",
+   "restored": true,
+   "level": "partial",
+   "levelReasons": [
+    ".players[].piles[].cards[].energyCost.fields.CardEnergyCost._localModifiers[].<Expiration>k__BackingField: EndOfTurn, WhenPlayed -> EndOfCombat",
+    ".players[].piles[].cards[].fields.CardModel._temporaryStarCosts[].<ClearsWhenCardIsPlayed>k__BackingField: True -> False",
+    ".players[].piles[].cards[].fields.CardModel._temporaryStarCosts[].<ClearsWhenTurnEnds>k__BackingField: True -> False"
+   ],
+   "corrections": [
+    "开战升级对齐: [2] REFLECT 降级 +1->+0（新造，沿用 DeckVersion）",
+    "开战升级对齐: [26] MAKE_IT_SO 升级 0->1",
+    "开战随机数流对齐: combat_card_selection 109->123"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 49,
+   "startMaxHp": 63,
+   "root": "roots/q011-o046-regent-test-subject-boss.json",
+   "hostRequest": "host-requests/q011-o046-regent-test-subject-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "5c85ce02ea534cc0bf78fc0cd053f414:1",
+     "eventCursor": 0,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 42,
+     "combatEndedTurn": 13,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "5c85ce02ea534cc0bf78fc0cd053f414:5",
+     "eventCursor": 18,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 42,
+    "rankingAfter": 0,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 3,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 7,
+    "foldedLowerBoundImproved": 49
+   }
+  },
+  {
+   "name": "q011-o047-ironclad-phrog-parasite-elite",
+   "source": {
+    "batch": "Q011",
+    "entry": "O047",
+    "reportId": "87045dced16d4990a5483765461801d3",
+    "sessionId": "d35a003002474d94a57f353b0d209621",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "PHROG_PARASITE_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [
+    "存档迁移: game_mode custom->standard（无修饰的自定义模式；v0.114.0 已无该枚举值）"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 46,
+   "startMaxHp": 87,
+   "root": "roots/q011-o047-ironclad-phrog-parasite-elite.json",
+   "hostRequest": "host-requests/q011-o047-ironclad-phrog-parasite-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "d35a003002474d94a57f353b0d209621:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 77,
+     "combatEndedTurn": 18,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "d35a003002474d94a57f353b0d209621:3",
+     "eventCursor": 3,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 59,
+     "combatEndedTurn": 14,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 77,
+    "rankingAfter": 59,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": -31,
+    "foldedLowerBoundImproved": -13
+   }
+  },
+  {
+   "name": "q011-o048-defect-lagavulin-matriarch-boss",
+   "source": {
+    "batch": "Q011",
+    "entry": "O048",
+    "reportId": "70a2682df4b446d79df41fff44ed2ba1",
+    "sessionId": "d31eb45c13b74849912fbb264bcd01cd",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "LAGAVULIN_MATRIARCH_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 6,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.1",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [
+    "开战升级对齐: [2] CAPACITOR 升级 0->1",
+    "开战升级对齐: [12] STRIKE_DEFECT 降级 +1->+0（新造，沿用 DeckVersion）",
+    "开战升级对齐: [13] GO_FOR_THE_EYES 升级 0->1",
+    "开战升级对齐: [16] SKIM 降级 +1->+0（新造，沿用 DeckVersion）",
+    "开战随机数流对齐: combat_card_selection 25->36"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 30,
+   "startMaxHp": 69,
+   "root": "roots/q011-o048-defect-lagavulin-matriarch-boss.json",
+   "hostRequest": "host-requests/q011-o048-defect-lagavulin-matriarch-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "d31eb45c13b74849912fbb264bcd01cd:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 26,
+     "combatEndedTurn": 12,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "d31eb45c13b74849912fbb264bcd01cd:10",
+     "eventCursor": 35,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 6,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 13,
+     "combatEndedTurn": 12,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 6,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 26,
+    "rankingAfter": 13,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 6,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 4,
+    "foldedLowerBoundImproved": 17
+   }
+  },
+  {
+   "name": "q011-o049-necrobinder-construct-menagerie-normal",
+   "source": {
+    "batch": "Q011",
+    "entry": "O049",
+    "reportId": "b62fcb0d35ed477083973cb270798753",
+    "sessionId": "fa53fbc829f94ea9a35b3a6447bd7e3b",
+    "alsoIn": []
+   },
+   "character": "NECROBINDER",
+   "encounterId": "CONSTRUCT_MENAGERIE_NORMAL",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.4",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 62,
+   "startMaxHp": 66,
+   "root": "roots/q011-o049-necrobinder-construct-menagerie-normal.json",
+   "hostRequest": "host-requests/q011-o049-necrobinder-construct-menagerie-normal.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 4,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "fa53fbc829f94ea9a35b3a6447bd7e3b:1",
+     "eventCursor": 0,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 21,
+     "combatEndedTurn": 8,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "fa53fbc829f94ea9a35b3a6447bd7e3b:7",
+     "eventCursor": 28,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 21,
+    "rankingAfter": 0,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 2,
+      "currentTurnNumber": 2,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 41,
+    "foldedLowerBoundImproved": 62
+   }
+  },
+  {
+   "name": "q011-o050-necrobinder-phrog-parasite-elite",
+   "source": {
+    "batch": "Q011",
+    "entry": "O050",
+    "reportId": "0ac8de5845564bceb6c51a5d784a1975",
+    "sessionId": "3a62cad21e4746639d4c7136bd88ab9a",
+    "alsoIn": []
+   },
+   "character": "NECROBINDER",
+   "encounterId": "PHROG_PARASITE_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.4",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 52,
+   "startMaxHp": 73,
+   "root": "roots/q011-o050-necrobinder-phrog-parasite-elite.json",
+   "hostRequest": "host-requests/q011-o050-necrobinder-phrog-parasite-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 0,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "3a62cad21e4746639d4c7136bd88ab9a:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 33,
+     "combatEndedTurn": 8,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "3a62cad21e4746639d4c7136bd88ab9a:5",
+     "eventCursor": 5,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 31,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 40,
+    "rankingAfter": 31,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 19,
+    "foldedLowerBoundImproved": 21
+   }
+  },
+  {
+   "name": "q012-o051-ironclad-phrog-parasite-elite",
+   "source": {
+    "batch": "Q012",
+    "entry": "O051",
+    "reportId": "588441120d3d4d59a26a8c792228081e",
+    "sessionId": "c393c44322494b278f562384e0304f20",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "PHROG_PARASITE_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 48,
+   "startMaxHp": 87,
+   "root": "roots/q012-o051-ironclad-phrog-parasite-elite.json",
+   "hostRequest": "host-requests/q012-o051-ironclad-phrog-parasite-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 0,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "c393c44322494b278f562384e0304f20:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 91,
+     "combatEndedTurn": null,
+     "deathTurn": 14,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "c393c44322494b278f562384e0304f20:9",
+     "eventCursor": 20,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 5,
+     "battleHpLostSoFar": 20,
+     "projectedBattleHpLost": 63,
+     "combatEndedTurn": 11,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 5,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 91,
+    "rankingAfter": 63,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 4,
+      "currentTurnNumber": 5,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 0,
+    "foldedLowerBoundImproved": -15
+   }
+  },
+  {
+   "name": "q012-o052-necrobinder-terror-eel-elite",
+   "source": {
+    "batch": "Q012",
+    "entry": "O052",
+    "reportId": "e401cd2b9e7947f1b42691c5fa594105",
+    "sessionId": "9a1306b25b0a4a95b26bd34ca35c2333",
+    "alsoIn": []
+   },
+   "character": "NECROBINDER",
+   "encounterId": "TERROR_EEL_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.1",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 33,
+   "startMaxHp": 73,
+   "root": "roots/q012-o052-necrobinder-terror-eel-elite.json",
+   "hostRequest": "host-requests/q012-o052-necrobinder-terror-eel-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "9a1306b25b0a4a95b26bd34ca35c2333:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 20,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "9a1306b25b0a4a95b26bd34ca35c2333:7",
+     "eventCursor": 16,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 2,
+     "projectedBattleHpLost": 2,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 20,
+    "rankingAfter": 2,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 4,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 13,
+    "foldedLowerBoundImproved": 31
+   }
+  },
+  {
+   "name": "q012-o053-silent-vantom-boss",
+   "source": {
+    "batch": "Q012",
+    "entry": "O053",
+    "reportId": "85ebdbc6636f4e0a8c61038818cd1e28",
+    "sessionId": "61a407a37de54a4da71fa87bb4e3b313",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "VANTOM_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:RICOCHET+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 40,
+   "startMaxHp": 77,
+   "root": "roots/q012-o053-silent-vantom-boss.json",
+   "hostRequest": "host-requests/q012-o053-silent-vantom-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "61a407a37de54a4da71fa87bb4e3b313:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 37,
+     "combatEndedTurn": 11,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "61a407a37de54a4da71fa87bb4e3b313:3",
+     "eventCursor": 12,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 11,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 2,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 37,
+    "rankingAfter": 11,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 3,
+    "foldedLowerBoundImproved": 11
+   }
+  },
+  {
+   "name": "q012-o054-defect-test-subject-boss",
+   "source": {
+    "batch": "Q012",
+    "entry": "O054",
+    "reportId": "d71ccb46909e4c74a68bf4ae629aef9f",
+    "sessionId": "5ec4aaf2da4d41aaab881fa9d84f7aea",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "TEST_SUBJECT_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.4",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [
+    "存档迁移: game_mode custom->standard（无修饰的自定义模式；v0.114.0 已无该枚举值）"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 50,
+   "startMaxHp": 82,
+   "root": "roots/q012-o054-defect-test-subject-boss.json",
+   "hostRequest": "host-requests/q012-o054-defect-test-subject-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "5ec4aaf2da4d41aaab881fa9d84f7aea:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 7,
+     "combatEndedTurn": 14,
+     "deathTurn": null,
+     "boundaryReason": "TimeLimit",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "5ec4aaf2da4d41aaab881fa9d84f7aea:5",
+     "eventCursor": 16,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": 14,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 7,
+    "rankingAfter": 0,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 3,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 43,
+    "foldedLowerBoundImproved": 50
+   }
+  },
+  {
+   "name": "q012-o055-regent-the-insatiable-boss",
+   "source": {
+    "batch": "Q012",
+    "entry": "O055",
+    "reportId": "0b0feb3f7a6f4e499a7295e3103b0469",
+    "sessionId": "565cf29d2aba42a2ac6aafc4e7a5832f",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "THE_INSATIABLE_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.1",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 36,
+   "startMaxHp": 75,
+   "root": "roots/q012-o055-regent-the-insatiable-boss.json",
+   "hostRequest": "host-requests/q012-o055-regent-the-insatiable-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "565cf29d2aba42a2ac6aafc4e7a5832f:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 13,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "565cf29d2aba42a2ac6aafc4e7a5832f:7",
+     "eventCursor": 19,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 5,
+     "projectedBattleHpLost": 6,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 13,
+    "rankingAfter": 6,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 4,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 23,
+    "foldedLowerBoundImproved": 30
+   }
+  },
+  {
+   "name": "q013-o056-ironclad-aeonglass-boss",
+   "source": {
+    "batch": "Q013",
+    "entry": "O056",
+    "reportId": "837d5e68074e4f0ab7df9efe56dfcfd9",
+    "sessionId": "286ad69445f24e01a7a955c0334637be",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "AEONGLASS_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:EXTERMINATE+0",
+    "stamp.H:EXPECT_A_FIGHT+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 97,
+   "startMaxHp": 106,
+   "root": "roots/q013-o056-ironclad-aeonglass-boss.json",
+   "hostRequest": "host-requests/q013-o056-ironclad-aeonglass-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "286ad69445f24e01a7a955c0334637be:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 63,
+     "combatEndedTurn": 13,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "286ad69445f24e01a7a955c0334637be:5",
+     "eventCursor": 20,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 32,
+     "combatEndedTurn": 11,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 63,
+    "rankingAfter": 32,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 34,
+    "foldedLowerBoundImproved": 56
+   }
+  },
+  {
+   "name": "q013-o057-defect-decimillipede-elite",
+   "source": {
+    "batch": "Q013",
+    "entry": "O057",
+    "reportId": "94c22bac17d64d2fb376653b6a91faae",
+    "sessionId": "33a4802d71a94193b1aaee0837afd148",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "DECIMILLIPEDE_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.50.0",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 60,
+   "startMaxHp": 75,
+   "root": "roots/q013-o057-defect-decimillipede-elite.json",
+   "hostRequest": "host-requests/q013-o057-defect-decimillipede-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "33a4802d71a94193b1aaee0837afd148:3",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 37,
+     "combatEndedTurn": 8,
+     "deathTurn": null,
+     "boundaryReason": "NodeLimit",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "33a4802d71a94193b1aaee0837afd148:5",
+     "eventCursor": 1,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 22,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 37,
+    "rankingAfter": 22,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 14,
+    "foldedLowerBoundImproved": 29
+   }
+  },
+  {
+   "name": "q013-o058-ironclad-queen-boss",
+   "source": {
+    "batch": "Q013",
+    "entry": "O058",
+    "reportId": "764b1b7856f448efab85b13538c67cd8",
+    "sessionId": "0b9f718c60384a1ab469d906a02dbc83",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "QUEEN_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.4",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:EXTERMINATE+0",
+    "stamp.D:FIGHT_ME+1"
+   ],
+   "corrections": [
+    "开战升级对齐: [3] POMMEL_STRIKE 降级 +1->+0（新造，沿用 DeckVersion）",
+    "开战升级对齐: [14] DEFEND_IRONCLAD 升级 0->1",
+    "开战升级对齐: [28] STOMP 降级 +1->+0（新造，沿用 DeckVersion）",
+    "开战升级对齐: [29] DEFEND_IRONCLAD 升级 0->1",
+    "开战随机数流对齐: combat_card_selection 67->83"
+   ],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 63,
+   "startMaxHp": 121,
+   "root": "roots/q013-o058-ironclad-queen-boss.json",
+   "hostRequest": "host-requests/q013-o058-ironclad-queen-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "0b9f718c60384a1ab469d906a02dbc83:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 63,
+     "combatEndedTurn": null,
+     "deathTurn": 5,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "0b9f718c60384a1ab469d906a02dbc83:3",
+     "eventCursor": 4,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 28,
+     "projectedBattleHpLost": 57,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 63,
+    "rankingAfter": 57,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": -9,
+    "foldedLowerBoundImproved": 6
+   }
+  },
+  {
+   "name": "q013-o059-ironclad-infested-prisms-elite",
+   "source": {
+    "batch": "Q013",
+    "entry": "O059",
+    "reportId": "6b865d22c24d4b0890dd0e79a03d82a9",
+    "sessionId": "9b80ba1b4f25421bab4dc7eb3cb097bc",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "INFESTED_PRISMS_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.H:FIEND_FIRE+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 96,
+   "startMaxHp": 96,
+   "root": "roots/q013-o059-ironclad-infested-prisms-elite.json",
+   "hostRequest": "host-requests/q013-o059-ironclad-infested-prisms-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "9b80ba1b4f25421bab4dc7eb3cb097bc:1",
+     "eventCursor": 0,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 30,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "9b80ba1b4f25421bab4dc7eb3cb097bc:7",
+     "eventCursor": 23,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 24,
+     "projectedBattleHpLost": 24,
+     "combatEndedTurn": 5,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 30,
+    "rankingAfter": 24,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 4,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 66,
+    "foldedLowerBoundImproved": 72
+   }
+  },
+  {
+   "name": "q013-o060-regent-queen-boss",
+   "source": {
+    "batch": "Q013",
+    "entry": "O060",
+    "reportId": "f5425cbe14a543c7b8edebad7de5d941",
+    "sessionId": "b3914c6cf6414750aa8f9d58a3f53b4e",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "QUEEN_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.H:SOVEREIGN_BLADE+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 46,
+   "startMaxHp": 46,
+   "root": "roots/q013-o060-regent-queen-boss.json",
+   "hostRequest": "host-requests/q013-o060-regent-queen-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "b3914c6cf6414750aa8f9d58a3f53b4e:4",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 43,
+     "combatEndedTurn": 6,
+     "deathTurn": null,
+     "boundaryReason": "TimeLimit",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "b3914c6cf6414750aa8f9d58a3f53b4e:14",
+     "eventCursor": 60,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 28,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "TimeLimit",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 1,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 43,
+    "rankingAfter": 28,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 3,
+    "foldedLowerBoundImproved": 18
+   }
+  },
+  {
+   "name": "q014-o061-regent-aeonglass-boss",
+   "source": {
+    "batch": "Q014",
+    "entry": "O061",
+    "reportId": "8f972f15c0ea4cba8433301efe2c45e9",
+    "sessionId": "54dd4ac6ed2b4482af78773a9fd8a7ca",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "AEONGLASS_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.4",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.H:SOVEREIGN_BLADE+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 52,
+   "startMaxHp": 87,
+   "root": "roots/q014-o061-regent-aeonglass-boss.json",
+   "hostRequest": "host-requests/q014-o061-regent-aeonglass-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "54dd4ac6ed2b4482af78773a9fd8a7ca:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 47,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "54dd4ac6ed2b4482af78773a9fd8a7ca:9",
+     "eventCursor": 30,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 5,
+     "battleHpLostSoFar": 20,
+     "projectedBattleHpLost": 27,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 5,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 47,
+    "rankingAfter": 27,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 5,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 5,
+    "foldedLowerBoundImproved": 25
+   }
+  },
+  {
+   "name": "q014-o062-ironclad-infested-prisms-elite",
+   "source": {
+    "batch": "Q014",
+    "entry": "O062",
+    "reportId": "80c6c6a3c1594889ba52f8aff9e26bb4",
+    "sessionId": "25efa8df802e487881a907b0383d3251",
+    "alsoIn": []
+   },
+   "character": "IRONCLAD",
+   "encounterId": "INFESTED_PRISMS_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.D:FIEND_FIRE+0"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 70,
+   "startMaxHp": 80,
+   "root": "roots/q014-o062-ironclad-infested-prisms-elite.json",
+   "hostRequest": "host-requests/q014-o062-ironclad-infested-prisms-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "25efa8df802e487881a907b0383d3251:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 22,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "25efa8df802e487881a907b0383d3251:3",
+     "eventCursor": 7,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 3,
+     "projectedBattleHpLost": 7,
+     "combatEndedTurn": 3,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 22,
+    "rankingAfter": 7,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 48,
+    "foldedLowerBoundImproved": 54
+   }
+  },
+  {
+   "name": "q014-o063-silent-phantasmal-gardeners-elite",
+   "source": {
+    "batch": "Q014",
+    "entry": "O063",
+    "reportId": "45aecb509dd2479db2c781b284cf0e4e",
+    "sessionId": "767bfc5a53cb484d952bbf637613a926",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "PHANTASMAL_GARDENERS_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.2",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 50,
+   "startMaxHp": 70,
+   "root": "roots/q014-o063-silent-phantasmal-gardeners-elite.json",
+   "hostRequest": "host-requests/q014-o063-silent-phantasmal-gardeners-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "767bfc5a53cb484d952bbf637613a926:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 50,
+     "combatEndedTurn": null,
+     "deathTurn": 7,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "767bfc5a53cb484d952bbf637613a926:3",
+     "eventCursor": 7,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 9,
+     "projectedBattleHpLost": 44,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 50,
+    "rankingAfter": 44,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 2,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": -9,
+    "foldedLowerBoundImproved": 6
+   }
+  },
+  {
+   "name": "q014-o064-silent-terror-eel-elite",
+   "source": {
+    "batch": "Q014",
+    "entry": "O064",
+    "reportId": "46cde55aacf444a586dcbce771f61ae9",
+    "sessionId": "dd79a5298aa141a8b127709f0849db3f",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "TERROR_EEL_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.1",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 54,
+   "startMaxHp": 70,
+   "root": "roots/q014-o064-silent-terror-eel-elite.json",
+   "hostRequest": "host-requests/q014-o064-silent-terror-eel-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "dd79a5298aa141a8b127709f0849db3f:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 29,
+     "combatEndedTurn": 11,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "dd79a5298aa141a8b127709f0849db3f:10",
+     "eventCursor": 9,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 2,
+     "battleHpLostSoFar": 1,
+     "projectedBattleHpLost": 14,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "NodeLimit",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 2,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 29,
+    "rankingAfter": 14,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 1,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 25,
+    "foldedLowerBoundImproved": 40
+   }
+  },
+  {
+   "name": "q014-o065-defect-waterfall-giant-boss",
+   "source": {
+    "batch": "Q014",
+    "entry": "O065",
+    "reportId": "88e11da8b51e400b8c1afec753cfa055",
+    "sessionId": "d8c83d41ade641eba0f2468e123dafda",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "WATERFALL_GIANT_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 0,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.1",
+   "restored": true,
+   "level": "versionOnly",
+   "levelReasons": [
+    "stamp.H:REFRACT+1"
+   ],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 62,
+   "startMaxHp": 75,
+   "root": "roots/q014-o065-defect-waterfall-giant-boss.json",
+   "hostRequest": "host-requests/q014-o065-defect-waterfall-giant-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "d8c83d41ade641eba0f2468e123dafda:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 3,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "d8c83d41ade641eba0f2468e123dafda:11",
+     "eventCursor": 26,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 6,
+     "battleHpLostSoFar": 3,
+     "projectedBattleHpLost": 3,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 6,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 9,
+    "rankingAfter": 3,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 3,
+      "currentTurnNumber": 4,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 59,
+    "foldedLowerBoundImproved": 59
+   }
+  },
+  {
+   "name": "q015-o066-regent-phrog-parasite-elite",
+   "source": {
+    "batch": "Q015",
+    "entry": "O066",
+    "reportId": "488b952ad66f4c5dbed59264ae7361f2",
+    "sessionId": "03b561868c6d4ceea599655def8da459",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "PHROG_PARASITE_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 1,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.4",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 41,
+   "startMaxHp": 75,
+   "root": "roots/q015-o066-regent-phrog-parasite-elite.json",
+   "hostRequest": "host-requests/q015-o066-regent-phrog-parasite-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "03b561868c6d4ceea599655def8da459:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 17,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "03b561868c6d4ceea599655def8da459:9",
+     "eventCursor": 19,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 4,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 3,
+     "combatEndedTurn": 9,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 4,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 17,
+    "rankingAfter": 3,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 4,
+      "currentTurnNumber": 4,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 24,
+    "foldedLowerBoundImproved": 29
+   }
+  },
+  {
+   "name": "q015-o067-silent-infested-prisms-elite",
+   "source": {
+    "batch": "Q015",
+    "entry": "O067",
+    "reportId": "cc243a922beb4965995c911f8ff9fb60",
+    "sessionId": "3e88aff1627f423e8a26c4fb2fd9b652",
+    "alsoIn": []
+   },
+   "character": "SILENT",
+   "encounterId": "INFESTED_PRISMS_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 56,
+   "startMaxHp": 77,
+   "root": "roots/q015-o067-silent-infested-prisms-elite.json",
+   "hostRequest": "host-requests/q015-o067-silent-infested-prisms-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 2,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "3e88aff1627f423e8a26c4fb2fd9b652:3",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 12,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "3e88aff1627f423e8a26c4fb2fd9b652:5",
+     "eventCursor": 36,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 6,
+     "battleHpLostSoFar": 7,
+     "projectedBattleHpLost": 7,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 1
+    },
+    "improvedFromTurn": 6,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 12,
+    "rankingAfter": 7,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 6,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 35,
+    "foldedLowerBoundImproved": 49
+   }
+  },
+  {
+   "name": "q015-o068-regent-seapunk-weak",
+   "source": {
+    "batch": "Q015",
+    "entry": "O068",
+    "reportId": "1b49315484e242cf8604815953f82a6d",
+    "sessionId": "37c2b7a8552141f1aeae8735dc84fc36",
+    "alsoIn": []
+   },
+   "character": "REGENT",
+   "encounterId": "SEAPUNK_WEAK",
+   "encounterType": "Monster",
+   "roomType": "Monster",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 60,
+   "startMaxHp": 75,
+   "root": "roots/q015-o068-regent-seapunk-weak.json",
+   "hostRequest": "host-requests/q015-o068-regent-seapunk-weak.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 0,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "37c2b7a8552141f1aeae8735dc84fc36:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 8,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "37c2b7a8552141f1aeae8735dc84fc36:7",
+     "eventCursor": 11,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 3,
+     "projectedBattleHpLost": 3,
+     "combatEndedTurn": 4,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 8,
+    "rankingAfter": 3,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 2,
+      "currentTurnNumber": 3,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 52,
+    "foldedLowerBoundImproved": 57
+   }
+  },
+  {
+   "name": "q015-o069-necrobinder-soul-nexus-elite",
+   "source": {
+    "batch": "Q015",
+    "entry": "O069",
+    "reportId": "c1185416b35446cfaa685e41f0876e50",
+    "sessionId": "44abdd695aca454dab8065a93b82e0f0",
+    "alsoIn": []
+   },
+   "character": "NECROBINDER",
+   "encounterId": "SOUL_NEXUS_ELITE",
+   "encounterType": "Elite",
+   "roomType": "Elite",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 73,
+   "startMaxHp": 84,
+   "root": "roots/q015-o069-necrobinder-soul-nexus-elite.json",
+   "hostRequest": "host-requests/q015-o069-necrobinder-soul-nexus-elite.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "44abdd695aca454dab8065a93b82e0f0:1",
+     "eventCursor": 0,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 22,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "44abdd695aca454dab8065a93b82e0f0:11",
+     "eventCursor": 33,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 5,
+     "battleHpLostSoFar": 27,
+     "projectedBattleHpLost": 32,
+     "combatEndedTurn": 7,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 1,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 5,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 46,
+    "rankingAfter": 32,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 5,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 51,
+    "foldedLowerBoundImproved": 32
+   }
+  },
+  {
+   "name": "q015-o070-defect-aeonglass-boss",
+   "source": {
+    "batch": "Q015",
+    "entry": "O070",
+    "reportId": "acdd30c74a154131abb6c01e68340674",
+    "sessionId": "745949047c544bb28d0edb785f42e0b5",
+    "alsoIn": []
+   },
+   "character": "DEFECT",
+   "encounterId": "AEONGLASS_BOSS",
+   "encounterType": "Boss",
+   "roomType": "Boss",
+   "ascension": 10,
+   "recordedGameVersion": "v0.111.0",
+   "recordedSolverVersion": "0.49.3",
+   "restored": true,
+   "level": "exact",
+   "levelReasons": [],
+   "corrections": [],
+   "turnAtRoot": 1,
+   "phaseAtRoot": "Play",
+   "startHp": 74,
+   "startMaxHp": 75,
+   "root": "roots/q015-o070-defect-aeonglass-boss.json",
+   "hostRequest": "host-requests/q015-o070-defect-aeonglass-boss.json",
+   "usable": true,
+   "unusableReason": null,
+   "rustImport": {
+    "ok": true,
+    "error": null
+   },
+   "startPotions": 1,
+   "reference": {
+    "note": "仅供参考：v0.111.0 游戏数值、CombatSolver 0.44–0.50 旧求解器在原局上的预测；「更优路线」的比较起点可能不是第 1 回合；不能当标准答案与当前求解器直接比较",
+    "oldSolverTurn1": {
+     "checkpointId": "745949047c544bb28d0edb785f42e0b5:1",
+     "eventCursor": 0,
+     "scope": "RouteAdoption",
+     "startTurnNumber": 1,
+     "battleHpLostSoFar": 0,
+     "projectedBattleHpLost": 0,
+     "combatEndedTurn": null,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improved": {
+     "checkpointId": "745949047c544bb28d0edb785f42e0b5:6",
+     "eventCursor": 18,
+     "scope": "SearchCompletion",
+     "startTurnNumber": 3,
+     "battleHpLostSoFar": 1,
+     "projectedBattleHpLost": 20,
+     "combatEndedTurn": 10,
+     "deathTurn": null,
+     "boundaryReason": "None",
+     "potionCount": 0,
+     "battlePotionsUsedSoFar": 0
+    },
+    "improvedFromTurn": 3,
+    "improvedSource": "searchResults 中与排名表/索引 after 值相同的一条",
+    "rankingBefore": 25,
+    "rankingAfter": 20,
+    "ranking": [],
+    "comparisonTurns": [
+     {
+      "originalTurnNumber": 1,
+      "currentTurnNumber": 3,
+      "from": "comparison"
+     }
+    ],
+    "foldedLowerBoundOldSolverTurn1": 74,
+    "foldedLowerBoundImproved": 54
+   }
+  }
+ ]
+}

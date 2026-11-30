@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """汇总 --versus 的 results.jsonl（只用标准库）。
 
-用法: python3 tools/lockstep-host/versus_report.py <results.jsonl>... [--json 输出.json]
+用法: python3 tools/lockstep-host/versus_report.py <results.jsonl>... [--json 输出.json] [--manifest corpus/restored/manifest.json]
+
+--manifest：根是恢复出的原局（--versus --bundles）时，加一段与包里记录的旧求解器/更优路线预测的并排（同口径：预测毛战损 + 9×用药）。
 
 口径（与 docs/REFERENCE-2026-11-30.md 一致）：
 - 折算终局生命 = 终局生命 - 9 × 用药瓶数（打赢时）；没打赢记 -9 × 开战持有瓶数。
@@ -154,18 +156,91 @@ def summarize(rows):
     return out
 
 
+DEAD = "dead"
+
+
+def adj_loss(won, loss, potions):
+    """包里记录的口径：预测战损（毛战损）+ 9 × 用药数；没打赢记 "dead"（比任何打赢都差）。越小越好。"""
+    if loss is None:
+        return None
+    if not won:
+        return DEAD
+    return loss + POTION * (potions or 0)
+
+
+def cmp_adj(a, b):
+    """a 相对 b：负数 a 更好。返回 (符号, 数值差或 None)。"""
+    if a == DEAD and b == DEAD:
+        return 0, None
+    if a == DEAD:
+        return 1, None
+    if b == DEAD:
+        return -1, None
+    return (a > b) - (a < b), a - b
+
+
+def reference_compare(rows, manifest):
+    """与包里记录（v0.111.0 + 旧求解器 0.44–0.50）的同口径预测并排。仅供参考。"""
+    ents = {}
+    for e in manifest["entries"]:
+        ents[f'{e["source"]["batch"]}-{e["source"]["entry"]}'] = e
+    out = {"note": "包里数字来自 v0.111.0 游戏数值与旧求解器；口径 = 预测毛战损 + 9×用药，越小越好；仅供参考",
+           "perFight": []}
+    agg = {}
+    for r in rows:
+        if r.get("error"):
+            continue
+        e = ents.get(r["tag"])
+        if not e:
+            continue
+        ref = e.get("reference") or {}
+        old = ref.get("oldSolverTurn1")
+        imp = ref.get("improved")
+        old_adj = adj_loss(old.get("deathTurn") is None, old.get("projectedBattleHpLost"), old.get("potionCount")) if old else None
+        imp_adj = adj_loss(imp.get("deathTurn") is None, imp.get("projectedBattleHpLost"), imp.get("potionCount")) if imp else None
+        row = {"tag": r["tag"], "level": e.get("level"), "oldTurn1": old_adj, "improved": imp_adj,
+               "improvedFromTurn": ref.get("improvedFromTurn")}
+        for cfg in ("cs", "rust-prod"):
+            d = r.get(cfg) or {}
+            if d.get("status") == "ok" and d.get("projectedBattleHpLost") is not None:
+                row[cfg] = adj_loss(d.get("judgeWon"), d.get("projectedBattleHpLost"), d.get("judgePotions"))
+            else:
+                row[cfg] = None
+            for refname in ("oldTurn1", "improved"):
+                if row[refname] is None or row[cfg] is None:
+                    continue
+                if refname == "improved" and row["improvedFromTurn"] != 1:
+                    key = f"{cfg}_vs_improved_laterStart"
+                else:
+                    key = f"{cfg}_vs_{refname}"
+                a = agg.setdefault(key, {"n": 0, "better": 0, "same": 0, "worse": 0, "sumDiffBothWon": 0})
+                a["n"] += 1
+                sign, diff = cmp_adj(row[cfg], row[refname])
+                if diff is not None:
+                    a["sumDiffBothWon"] += diff
+                a["better" if sign < 0 else "worse" if sign > 0 else "same"] += 1
+        out["perFight"].append(row)
+    out["aggregate"] = agg
+    return out
+
+
 def main(argv):
-    paths, js = [], None
+    paths, js, manifest = [], None, None
     it = iter(argv)
     for a in it:
         if a == "--json":
             js = next(it)
+        elif a == "--manifest":
+            with open(next(it), encoding="utf-8") as f:
+                manifest = json.load(f)
         else:
             paths.append(a)
     allout = {}
     for p in paths:
         rows = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
         s = summarize(rows)
+        if manifest is not None:
+            s["reference"] = reference_compare(rows, manifest)
         allout[p] = s
         print(f"== {p}")
         print(json.dumps(s, ensure_ascii=False, indent=1))
