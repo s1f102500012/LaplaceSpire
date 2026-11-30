@@ -591,24 +591,31 @@ fn damage_single(
         received.blocked_damage = blocked_int;
         received.was_block_broken = block_broken;
         received.was_fully_blocked = fully_blocked;
+        let start_len = results.len();
         results.push((received, false));
-        state.damage_history.push(DamageHistoryEntry {
-            receiver_creature_handle: received.receiver,
-            dealer_creature_handle: dealer,
-            original_target_creature_handle: target,
-            props: received.props,
-            intended_hp_loss: received.intended_hp_loss,
-            blocked_damage: received.blocked_damage,
-            unblocked_damage: received.unblocked_damage,
-            overkill_damage: received.overkill_damage,
-            was_target_killed: received.was_target_killed,
-            was_block_broken: received.was_block_broken,
-            was_fully_blocked: received.was_fully_blocked,
-            card_source_handle: card_source,
-            round_number: state.round_number,
-            current_side: state.current_side,
-            player_turn_numbers: InlineI32Vec4::one(state.player.turn_number),
-        });
+        if block_owner != target {
+            results.push((block_redirect_result(&received, block_owner), false));
+        }
+        for i in start_len..results.len() {
+            let r = &results[i].0;
+            state.damage_history.push(DamageHistoryEntry {
+                receiver_creature_handle: r.receiver,
+                dealer_creature_handle: dealer,
+                original_target_creature_handle: r.original_target,
+                props: r.props,
+                intended_hp_loss: r.intended_hp_loss,
+                blocked_damage: r.blocked_damage,
+                unblocked_damage: r.unblocked_damage,
+                overkill_damage: r.overkill_damage,
+                was_target_killed: r.was_target_killed,
+                was_block_broken: r.was_block_broken,
+                was_fully_blocked: r.was_fully_blocked,
+                card_source_handle: card_source,
+                round_number: state.round_number,
+                current_side: state.current_side,
+                player_turn_numbers: InlineI32Vec4::one(state.player.turn_number),
+            });
+        }
         return Ok(());
     }
 
@@ -665,6 +672,7 @@ fn damage_single(
         None
     };
     let mut damage_remaining = modified_amount;
+    let mut pre_block_result: Option<DamageResult> = None;
 
     if let Some(pbt) = pre_block_target {
         let hp_loss = hooks::modify_hp_lost_no_notify(
@@ -681,7 +689,7 @@ fn damage_single(
         absorbed.intended_hp_loss = damage_remaining.to_i32_trunc()?;
         absorbed.original_target = target;
         damage_remaining = Dec::from_i32(absorbed.overkill_damage);
-        results.push((absorbed, false));
+        pre_block_result = Some(absorbed);
     }
 
     let blocked_damage = damage_block_internal(state, block_owner, damage_remaining, props)?;
@@ -761,13 +769,21 @@ fn damage_single(
         && (blocked_damage > Dec::ZERO || target_block_after > 0)
         && unblocked_after_osty.to_i32_trunc()? == 0;
 
+    // 原版 DamageResults.AllResults() 的顺序：原目标、blockRedirect、preBlockRedirect、unblockedRedirect。
+    // 返回值、伤害记录和随后的结算后钩子都按这个顺序，所以照它压入。
     if receiver == target {
         received.blocked_damage = blocked_damage.to_i32_trunc()?;
         received.was_block_broken = block_broken;
         received.was_fully_blocked = fully_blocked;
         results.push((received, false));
+        if block_owner != target {
+            results.push((block_redirect_result(&received, block_owner), false));
+        }
+        if let Some(pb) = pre_block_result {
+            results.push((pb, false));
+        }
     } else {
-        results.push((received, false));
+        let unblocked_redirect = received;
         let overflow = hooks::modify_hp_lost_and_notify(
             state,
             content,
@@ -799,18 +815,18 @@ fn damage_single(
         original.was_block_broken = block_broken;
         original.was_fully_blocked = fully_blocked;
         results.push((original, false));
+        if let Some(pb) = pre_block_result {
+            results.push((pb, false));
+        }
+        results.push((unblocked_redirect, false));
     }
 
-    // 原版按 DamageResults.AllResults() 追加：原目标、（blockRedirect）、preBlockRedirect、unblockedRedirect。
-    // 上面压入的顺序是 preBlock、（转移承伤）、原目标，原目标总在最后，所以先记它，其余保持原序。
-    let end = results.len();
-    let history_order = std::iter::once(end - 1).chain(start_len..end - 1);
-    for i in history_order {
+    for i in start_len..results.len() {
         let r = &results[i].0;
         state.damage_history.push(DamageHistoryEntry {
             receiver_creature_handle: r.receiver,
             dealer_creature_handle: dealer,
-            original_target_creature_handle: target,
+            original_target_creature_handle: r.original_target,
             props: r.props,
             intended_hp_loss: r.intended_hp_loss,
             blocked_damage: r.blocked_damage,
@@ -827,6 +843,24 @@ fn damage_single(
     }
 
     Ok(())
+}
+
+/// 原版 CreatureCmd.GetDamageResults 的 blockRedirect：目标是宠物且承伤者就是目标时，
+/// 格挡由主人（block_owner）承担，另记一条以主人为承伤者的结果。构造时没有设 OriginalTarget，
+/// 所以它等于承伤者（主人）；IntendedHpLoss 取的是此时的 num，即原条目的溢出伤害。
+fn block_redirect_result(original: &DamageResult, block_owner: CreatureHandle) -> DamageResult {
+    DamageResult {
+        receiver: block_owner,
+        original_target: block_owner,
+        props: original.props,
+        intended_hp_loss: original.overkill_damage,
+        blocked_damage: original.blocked_damage,
+        unblocked_damage: 0,
+        overkill_damage: 0,
+        was_target_killed: false,
+        was_block_broken: original.was_block_broken,
+        was_fully_blocked: original.was_fully_blocked,
+    }
 }
 
 pub fn roll_next_item<T: Copy>(rng: &mut Rng, items: &[T]) -> Option<T> {

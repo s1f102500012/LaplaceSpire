@@ -2984,8 +2984,10 @@ fn hard_potion_policy_unsatisfied_returns_error_instead_of_non_compliant_win() {
 }
 
 #[test]
-fn unsupported_branch_error_during_expansion_propagates_instead_of_pruning() {
-    use sts2_kernel::KernelErrorKind;
+// 原先这里用蒸馏混沌 DistilledChaos 自动打出燃烧契约 BurningPact 触发 PotionAutoplayChoice 不支持，
+// 检验搜索把 Unsupported 往外传而不是剪枝。现在内核照原版（CardPileCmd.AutoPlayFromDrawPile 把
+// choiceContext 传给被打出的牌）停在选择上，搜索应当把它当选择分支展开并正常求解。
+fn distilled_chaos_autoplayed_choice_is_expanded_by_search() {
 
     let deck = vec![
         CardId::Bash,
@@ -3039,14 +3041,8 @@ fn unsupported_branch_error_during_expansion_propagates_instead_of_pruning() {
         use_beam_width_portfolio: false,
         ..Default::default()
     };
-    let err = SearchEngine
+    let resp = SearchEngine
         .solve_state(&root, &policy, &Sts2Content)
-        .expect_err("DistilledChaos autoplay choice Unsupported must propagate out of search");
-    assert!(matches!(
-        err.kind(),
-        KernelErrorKind::Unsupported {
-            kind: "PotionAutoplayChoice",
-            ..
-        }
-    ));
+        .expect("DistilledChaos autoplay choice must be expanded, not reported as unsupported");
+    assert!(resp.stats.won);
 }

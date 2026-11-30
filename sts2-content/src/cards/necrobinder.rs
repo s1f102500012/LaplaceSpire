@@ -9,7 +9,7 @@ use sts2_kernel::content_dispatch::{CardPlayContext, CardPlayOutcome};
 use sts2_kernel::{
     hooks, BattleState, CardHandle, CardInst, CardTempFlags, ChoiceTiming, ContentDispatcher,
     CreatureHandle, FieldValue, HookArgs, HookResult, KernelError, LocalEnergyModifier, PowerInst,
-    PowerExtension, StepOutcome,
+    PowerExtension,
 };
 use sts2_types::generated_ids::CARD_POOL_NECROBINDER;
 use sts2_types::{
@@ -983,20 +983,10 @@ pub fn on_play(
                     ethereal_cards.push(h);
                 }
             }
-            for ch in ethereal_cards {
-                if hooks::is_over_or_ending(state)
-                    || state.player_creature().is_none_or(|c| c.is_dead())
-                {
-                    continue;
-                }
-                let outcome = autoplay::from_cards(state, content, &[ch], None, false)?;
-                if let StepOutcome::NeedsChoice(req) = outcome {
-                    return Err(KernelError::unsupported(
-                        "CardAutoplayChoice",
-                        req.source_id.into_owned(),
-                    ));
-                }
-            }
+            // 原版逐张 CardCmd.AutoPlay，被打出的牌要选择时照常让玩家选。一次交给 from_cards：
+            // 某张停在选择上时，它会把剩下的牌记进 AutoPlayResume，选完再接着打；
+            // 外层出牌流程见到 state.pending 会补上本牌的续行帧。
+            let _ = autoplay::from_cards(state, content, &ethereal_cards, None, false)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::EndOfDays => {

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using CombatSolver;
 using CombatSolver.HotKernel;
 using CombatSolver.HotSearch;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -274,6 +275,7 @@ internal static class VersusRunner
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
                 GC.Collect();
+                CurrentTag = src.Tag;
                 row[cfg] = cfg switch
                 {
                     "cs" => SolveCSharp(o, combat, settings, theft, damage),
@@ -385,7 +387,130 @@ internal static class VersusRunner
         d["budgetElapsedMs"] = res.RequestBudget?.ElapsedMilliseconds;
         d["nodeLimit"] = res.RequestBudget?.NodeLimit;
         FillJudgeFromResult(d, res);
+        ExportTeacher(o, combat, settings, theft, res, d);
         return d;
+    }
+
+    /// <summary>当前这一场的标签（写每场的老师路线/Rust 路线文件用）。</summary>
+    private static string CurrentTag = "";
+
+    /// <summary>
+    /// 老师路线：把 C# 求解器的整条路线（<c>SolverResult.BestNode.Actions</c>）转成与 Rust 响应同形的动作轨迹
+    /// （<see cref="RustKernelActionTraceDto"/>：牌按「手牌里第几张同 ID 牌」+ 升级 + 附魔，目标按 combatId，
+    /// 药水按栏位 + ID，选择按牌堆 + 同键出现次序），再用 Materializer 的解析在 HotKernel 上逐动作回放一遍，
+    /// 核对结局与 C# 裁判一致（只有一致的轨迹才能当老师）。轨迹不含柄号，Rust 侧由 <c>sts2 teacher-convert</c>
+    /// 在自己的状态上解析成 <c>PlannedAction</c>。写到 <c>--out/teacher/&lt;场&gt;.json</c>。
+    /// </summary>
+    private static void ExportTeacher(Options o, CombatState combat, SolverSettingsSnapshot settings, SolverTheftPolicy? theft, SolverResult res, Dictionary<string, object?> d)
+    {
+        string dir = Path.Combine(o.OutDir, "teacher");
+        Directory.CreateDirectory(dir);
+        var file = new Dictionary<string, object?> { ["tag"] = CurrentTag };
+        List<RustKernelActionTraceDto>? traces = TracesFromPlan(res, out string? convErr);
+        if (traces is null)
+        {
+            d["teacherStatus"] = "convert_failed";
+            d["teacherError"] = convErr;
+            file["error"] = convErr;
+        }
+        else
+        {
+            (CombatRootSnapshot root, _, _) = FreshRoot(combat, settings, theft);
+            var steps = new List<Dictionary<string, object?>>();
+            ReplayOutcome rep = JudgeReplay(root, traces, steps);
+            bool same = rep.Ok && rep.Won == (bool)d["judgeWon"]! && rep.Hp == (int)d["judgeHp"]! && rep.Potions == (int)d["judgePotions"]!;
+            d["teacherStatus"] = same ? "ok" : (rep.Ok ? "outcome_mismatch" : "replay_failed");
+            d["teacherActions"] = traces.Count;
+            d["teacherReplayWon"] = rep.Won;
+            d["teacherReplayHp"] = rep.Hp;
+            d["teacherReplayPotions"] = rep.Potions;
+            d["teacherReplayFail"] = rep.Fail;
+            file["traces"] = traces;
+            file["hotSteps"] = steps;
+        }
+        file["cs"] = d.Where(kv => kv.Key.StartsWith("judge", StringComparison.Ordinal) || kv.Key is "searchMs" or "nodes" or "escalationStage" or "limitReason" or "budgetLimitMs" or "teacherStatus")
+            .ToDictionary(kv => kv.Key, kv => kv.Value);
+        File.WriteAllText(Path.Combine(dir, $"{CurrentTag}.json"), JsonSerializer.Serialize(file, RustKernelAbi.JsonOptions));
+    }
+
+    private static string PileName(PileType p) => p switch
+    {
+        PileType.Hand => "Hand",
+        PileType.Draw => "Draw",
+        PileType.Discard => "Discard",
+        PileType.Exhaust => "Exhaust",
+        _ => "None",
+    };
+
+    private static RustKernelChoiceTraceDto ChoiceTrace(PlanCardChoice c)
+        => new(c.Timing.ToString(), c.SourceId, PileName(c.SourcePile),
+            c.Cards.Select(t => new RustKernelChoiceCardTokenDto(t.CardId, t.UpgradeLevel, t.OptionOccurrence, t.SourceOccurrence)).ToList());
+
+    /// <summary>
+    /// <c>PlanAction</c> → 轨迹。选择的执行顺序：动作内的（主选择、嵌套选择，即
+    /// <c>GetActionChoicesInExecutionOrder</c>）在前，回合交替时的（<c>TurnStartChoices</c>，含敌人回合）在后，
+    /// 与 <c>HotPlanMaterializer.BuildPlanAction</c> 拆分前的顺序相同（动作内选择总在本动作引起的回合交替之前）。
+    /// </summary>
+    internal static List<RustKernelActionTraceDto>? TracesFromPlan(SolverResult res, out string? error)
+    {
+        error = null;
+        if (res.TurnSetupChoices.Count > 0)
+        {
+            error = $"根上有 {res.TurnSetupChoices.Count} 个回合开始选择（TurnSetup），未支持";
+            return null;
+        }
+        var list = new List<RustKernelActionTraceDto>(res.BestNode.Actions.Count);
+        foreach (PlanAction a in res.BestNode.Actions)
+        {
+            IEnumerable<PlanCardChoice> ordered = a.Kind == PlanActionKind.EndTurn
+                ? (a.TurnStartChoices ?? [])
+                : a.GetActionChoicesInExecutionOrder().Concat(a.TurnStartChoices ?? []);
+            List<RustKernelChoiceTraceDto> choices = ordered.Select(ChoiceTrace).ToList();
+            list.Add(a.Kind switch
+            {
+                PlanActionKind.EndTurn => new RustKernelActionTraceDto(a.Turn, "EndTurn", "", 0, 0, "", -1, null, "", -1, choices, [], []),
+                PlanActionKind.UsePotion => new RustKernelActionTraceDto(a.Turn, "UsePotion", "", 0, 0, "", a.TargetIndex, a.TargetCombatId, a.PotionId, a.PotionSlot, choices, [], []),
+                _ => new RustKernelActionTraceDto(a.Turn, "PlayCard", a.CardId, a.CardOccurrence, a.CardUpgradeLevel, a.CardEnchantmentId ?? "", a.TargetIndex, a.TargetCombatId, "", -1, choices, [], []),
+            });
+        }
+        return list;
+    }
+
+    /// <summary>HotKernel 一步之后的局面摘要（与 <c>sts2 teacher-convert</c> 的 <c>steps</c> 同形，供逐步比较找第一处分歧）。</summary>
+    private static Dictionary<string, object?> HotStepSummary(in CombatHotState s, HotRules rules)
+    {
+        var hand = new List<string>(s.HandCount);
+        for (int i = 0; i < s.HandCount; i++)
+        {
+            ref readonly HotCard c = ref s.Cards[i];
+            hand.Add(rules.Cards[c.CardDefId].Entry + (c.UpgradeLevel > 0 ? "+" + c.UpgradeLevel : ""));
+        }
+        var enemies = new List<string>();
+        for (int r = 0; r < s.RosterCount; r++)
+        {
+            ref readonly HotEnemy e = ref s.Enemies[s.ActiveEnemyRoster[r]];
+            bool alive = (e.Vital.Flags & HotCreatureFlags.Alive) != 0;
+            enemies.Add($"{e.Vital.CombatId}:{(alive ? e.Vital.CurrentHp : 0)}/{e.Vital.Block}");
+        }
+        var potions = new List<string>();
+        for (int i = 0; i < Math.Min((int)s.PotionSlotCount, HotLimits.MaxPotions); i++)
+            potions.Add(s.Potions[i] == 0 ? "" : rules.Potions[s.Potions[i]].Entry);
+        return new Dictionary<string, object?>
+        {
+            ["turn"] = s.PlayerTurnNumber,
+            ["hp"] = s.Player.CurrentHp,
+            ["maxHp"] = s.Player.MaxHp,
+            ["block"] = s.Player.Block,
+            ["energy"] = s.Energy,
+            ["stars"] = s.Stars,
+            ["hand"] = hand,
+            ["draw"] = (int)s.DrawCount,
+            ["discard"] = (int)s.DiscardCount,
+            ["exhaust"] = (int)s.ExhaustCount,
+            ["enemies"] = enemies,
+            ["potions"] = potions,
+            ["ended"] = s.TerminalOutcome != HotCombatOutcome.Ongoing,
+        };
     }
 
     private static void FillJudgeFromResult(Dictionary<string, object?> d, SolverResult res)
@@ -414,6 +539,9 @@ internal static class VersusRunner
         string reqPath = Path.Combine(work, $"req-{cfg}.json");
         string respPath = Path.Combine(work, $"resp-{cfg}.json");
         File.WriteAllBytes(reqPath, JsonSerializer.SerializeToUtf8Bytes(request, RustKernelAbi.JsonOptions));
+        string qdir = Path.Combine(o.OutDir, "requests", cfg);
+        Directory.CreateDirectory(qdir);
+        File.Copy(reqPath, Path.Combine(qdir, $"{CurrentTag}.json"), overwrite: true);
         if (File.Exists(respPath))
             File.Delete(respPath);
 
@@ -522,7 +650,18 @@ internal static class VersusRunner
 
         // 裁判 2：自己逐动作回放（与 Materializer 前半段同一套动作/选牌解析，但不做终局一致性检查）。
         (CombatRootSnapshot root2, _, _) = FreshRoot(combat, settings, theft);
-        ReplayOutcome rep = JudgeReplay(root2, r);
+        var hotSteps = new List<Dictionary<string, object?>>();
+        ReplayOutcome rep = JudgeReplay(root2, r.Actions, hotSteps);
+        // 每场的 Rust 路线（轨迹 + HotKernel 逐步摘要 + Rust 自称终局），供逐步找第一处状态分歧。
+        string rdir = Path.Combine(o.OutDir, "rustroute", cfg);
+        Directory.CreateDirectory(rdir);
+        File.WriteAllText(Path.Combine(rdir, $"{CurrentTag}.json"), JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["tag"] = CurrentTag,
+            ["traces"] = r.Actions,
+            ["terminal"] = r.Terminal,
+            ["hotSteps"] = hotSteps,
+        }, RustKernelAbi.JsonOptions));
         d["replayOk"] = rep.Ok;
         d["replayFail"] = rep.Fail;
         d["replayStep"] = rep.FailStep;
@@ -548,7 +687,7 @@ internal static class VersusRunner
     /// 规范化与执行步骤与 Materializer 的回放循环相同；不做逐步击杀核对和终局一致性检查，也不检查药水策略。
     /// 用药瓶数 = max(UsePotion 条数, 开战与终局药水栏的净减少数)（REFERENCE 文档口径）。
     /// </summary>
-    private static ReplayOutcome JudgeReplay(CombatRootSnapshot root, RustKernelResultDto r)
+    private static ReplayOutcome JudgeReplay(CombatRootSnapshot root, IReadOnlyList<RustKernelActionTraceDto> actions, List<Dictionary<string, object?>>? steps = null)
     {
         HotRootBundle bundle = root.HotRoot;
         HotRules rules = bundle.Rules;
@@ -558,9 +697,9 @@ internal static class VersusRunner
         HotExecScratch probe = new();
         int startPotions = CountPotions(in state);
         int usePotion = 0;
-        for (int i = 0; i < r.Actions.Count; i++)
+        for (int i = 0; i < actions.Count; i++)
         {
-            RustKernelActionTraceDto trace = r.Actions[i];
+            RustKernelActionTraceDto trace = actions[i];
             HotStatePacker.CanonicalizeForPack(ref state, ref cold);
             HotParallelExpander.AssignDeterministicCardUids(ref state);
             if (state.TerminalOutcome != HotCombatOutcome.Ongoing)
@@ -578,6 +717,7 @@ internal static class VersusRunner
             HotStepResult step = HotCombatEngine.Step(ref state, ref cold, rules, scratch, act, choices);
             if (!step.Executed || step.NeedsChoice)
                 return Done(false, $"replay_step_failed executed={step.Executed} needsChoice={step.NeedsChoice}", i);
+            steps?.Add(HotStepSummary(in state, rules));
         }
         return Done(true, null, null);
 

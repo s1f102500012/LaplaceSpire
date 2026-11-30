@@ -17,13 +17,13 @@ use sts2_content::Sts2Content;
 use sts2_kernel::commands::card as card_cmd;
 use sts2_kernel::state::AfflictionInst;
 use sts2_kernel::{
-    BattleState, CardExtension, CardHandle, CardInst, CardTempFlags, CombatEngine,
+    ArrowSlotInst, BattleState, CardExtension, CardHandle, CardInst, CardTempFlags, CombatEngine,
     ContentDispatcher, CreatureHandle, CreatureInst, EnchantmentInst, FieldMap, FieldValue,
     MonsterInst, PlayerCounters, PlayerInst, RelicInst, RootStaticContext, SemanticHistory,
     sym_cow,
 };
 use sts2_types::{
-    AfflictionId, CardId, CardKeywords, CardStaticFlags, CharacterId, CombatSide, Dec,
+    AfflictionId, ArrowStatus, CardId, CardKeywords, CardStaticFlags, CharacterId, CombatSide, Dec,
     EnchantmentId, EnchantmentStatus, GameMode, MonsterId, PileType, PlayerRngSet,
     PlayerTurnPhase, PotionId, RelicId, Rng, RoomType, RunRngSet,
 };
@@ -578,7 +578,10 @@ pub fn build(sc: &Scenario) -> Result<BattleState, String> {
             combat_generated_potion_mask: 0,
             orb_capacity: character.base_orb_slot_count(),
             orbs: Vec::new(),
-            arrows: Vec::new(),
+            // 原版 PlayerCombatState 构造时按 Character.BaseArrowSlotCount 调 GainArrow，新箭位为 Retrieved。
+            arrows: (0..character.base_arrow_slot_count())
+                .map(|_| ArrowSlotInst { status: ArrowStatus::Retrieved })
+                .collect(),
             relics,
             card_or_potion_effect_depth: 0,
         },
@@ -629,6 +632,20 @@ pub fn build(sc: &Scenario) -> Result<BattleState, String> {
 }
 
 
+/// 开局停在待选项上（如回合开始的遗物要选牌）的状态不能导出：`LiveStateJson` 没有待选项，
+/// 导入时写死为空，导出的会是「回合开始做到一半、选择与其后效果永远不再执行」的另一场战斗。
+/// 上游也只在出牌阶段、没有待选项时抓状态，所以这里直接拒绝，而不是悄悄导出错的状态。
+pub fn ensure_exportable(state: &BattleState) -> Result<(), String> {
+    match &state.pending {
+        None => Ok(()),
+        Some(p) => Err(format!(
+            "开局停在待选项上（来源 {}，{} 个候选），根状态格式不能保存待选项，导出会变成另一场战斗；请直接用场景文件求解（solve / bench 接受场景文件）",
+            p.request.source_id,
+            p.request.candidates.len()
+        )),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -656,6 +673,93 @@ mod tests {
     const FILLER: [&str; 8] = [
         "StrikeSilent", "StrikeSilent", "StrikeSilent", "StrikeSilent", "DefendSilent", "DefendSilent", "DefendSilent", "DefendSilent",
     ];
+
+    // 原版 PlayerCombatState 构造时按 BaseArrowSlotCount 建箭位：愚者 1 个，其他角色 0 个。
+    #[test]
+    fn fool_starts_with_base_arrow_slot() {
+        let mut v = base(json!(["StrikeFool", "StrikeFool", "DefendFool", "DefendFool", "FoolishShot"]));
+        v["character"] = json!("Fool");
+        let s = build_json(v).unwrap();
+        assert_eq!(s.player.arrows.len(), 1);
+        assert_eq!(s.player.arrows[0].status, ArrowStatus::Retrieved);
+        // 边界：基础箭位为 0 的角色不建
+        let s = build_json(base(json!(FILLER))).unwrap();
+        assert!(s.player.arrows.is_empty());
+    }
+
+    // 导出带上幕/地图坐标与三个计数，往返后不变；不带这些字段的旧状态文件按旧规则导入。
+    #[test]
+    fn act_map_and_counters_round_trip_and_legacy_files_still_load() {
+        use sts2_kernel::snapshot::{export_live_state, import_live_state};
+        let mut v = base(json!(FILLER));
+        v["actIndex"] = json!(2);
+        let mut s = build_json(v).unwrap();
+        {
+            let ctx = Arc::make_mut(&mut s.static_ctx);
+            ctx.map_col = 3;
+            ctx.map_row = 5;
+        }
+        s.next_card_handle += 7;
+        s.next_power_handle += 4;
+        s.next_attack_id = 42;
+        let live = export_live_state(&s).unwrap();
+        let back = import_live_state(&live, &Sts2Content).unwrap();
+        let ctx = &back.static_ctx;
+        assert_eq!((ctx.act_index, ctx.map_col, ctx.map_row), (2, 3, 5));
+        assert_eq!(back.next_card_handle, s.next_card_handle);
+        assert_eq!(back.next_power_handle, s.next_power_handle);
+        assert_eq!(back.next_attack_id, 42);
+        // 再导出逐字相同
+        let again = serde_json::to_value(export_live_state(&back).unwrap()).unwrap();
+        assert_eq!(again, serde_json::to_value(&live).unwrap());
+
+        // 边界：旧文件（没有这 6 个键）照旧：幕/坐标为 0，柄号计数按现存对象重算，攻击编号从 1 起
+        let mut old = serde_json::to_value(&live).unwrap();
+        for k in ["actIndex", "mapCol", "mapRow", "nextCardHandle", "nextPowerHandle", "nextAttackId"] {
+            old.as_object_mut().unwrap().remove(k).expect("新导出应写这个键");
+        }
+        let old: sts2_kernel::snapshot::LiveStateJson = serde_json::from_value(old).unwrap();
+        let legacy = import_live_state(&old, &Sts2Content).unwrap();
+        let ctx = &legacy.static_ctx;
+        assert_eq!((ctx.act_index, ctx.map_col, ctx.map_row), (0, 0, 0));
+        let max_h = legacy.cards.iter().map(|c| c.handle.0).max().unwrap();
+        assert_eq!(legacy.next_card_handle, max_h + 1);
+        assert_eq!(legacy.next_attack_id, 1);
+    }
+
+    // 升级使费用下降的牌（如 BodySlam+）不应带空的 CardExtension：空扩展不改变结算，却进搜索打包，
+    // 导入时又被丢弃，造成「场景直接求解」与「导出根状态再求解」展开顺序不同。
+    #[test]
+    fn cheaper_upgrade_leaves_no_empty_extension_and_round_trips() {
+        use sts2_kernel::snapshot::{export_live_state, import_live_state};
+        let mut v = base(json!(["BodySlam+", "BodySlam+", "StrikeIronclad", "StrikeIronclad", "DefendIronclad", "DefendIronclad"]));
+        v["character"] = json!("Ironclad");
+        let s = build_json(v).unwrap();
+        assert!(s.card_extensions.is_empty(), "{:?}", s.card_extensions);
+        assert!(s.cards.iter().all(|c| c.ext_index.is_none()));
+        let back = import_live_state(&export_live_state(&s).unwrap(), &Sts2Content).unwrap();
+        assert_eq!(back.card_extensions.len(), s.card_extensions.len());
+
+        // 边界：本来就有扩展（附魔）的牌升级后扩展保留
+        let mut v = base(json!([{"id": "BodySlam+", "enchantment": {"id": "Sharp", "amount": 1}}, "StrikeIronclad", "DefendIronclad"]));
+        v["character"] = json!("Ironclad");
+        let s = build_json(v).unwrap();
+        assert!(copies(&s, 1).iter().all(|c| s.card_ext(c.ext_index).is_some_and(|e| e.enchantment.is_some())));
+    }
+
+    // 开局停在待选项上的状态拒绝导出（烤手套 ToastyMittens 回合开始要选牌）。
+    #[test]
+    fn pending_choice_at_start_is_not_exportable() {
+        let mut v = base(json!(["StrikeNecrobinder", "StrikeNecrobinder", "StrikeNecrobinder", "DefendNecrobinder", "DefendNecrobinder", "DefendNecrobinder", "StrikeNecrobinder", "DefendNecrobinder"]));
+        v["character"] = json!("Necrobinder");
+        v["relics"] = json!(["ToastyMittens"]);
+        let s = build_json(v).unwrap();
+        assert!(s.pending.is_some(), "场景应停在烤手套的选择上");
+        let err = ensure_exportable(&s).unwrap_err();
+        assert!(err.contains("待选项"), "{err}");
+        // 边界：没有待选项时照常
+        assert!(ensure_exportable(&build_json(base(json!(FILLER))).unwrap()).is_ok());
+    }
 
     #[test]
     fn string_form_has_no_extensions() {

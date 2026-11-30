@@ -8,66 +8,80 @@
 
 ---
 
-### 伤害结算后钩子的遍历顺序 CreatureCmd.Damage（机制）
+### 循环里逐张自动出牌遇到嵌套选择 ChoChorus / BeatDown / Catastrophe / TheFool（机制）
 
-- **Rust 位置**：`sts2-kernel/src/commands/damage.rs` 的 `damage_single` 压入结果的顺序（preBlock 转移、Osty 等承伤、原目标），`damage_targets_with_hook_mode_into` 随后按这个顺序依次调 `after_block_broken` / `after_current_hp_changed` / `after_damage_given` / `after_damage_received`，结果也按这个顺序返回给调用方
-- **Rust 值**：有转移时先对转移承伤者、后对原目标触发结算后钩子
-- **原版值**：`CreatureCmd.Damage` 把 `DamageResults.AllResults()`（原目标、blockRedirect、preBlockRedirect、unblockedRedirect）依次加入 `results`，结算后钩子按这个顺序遍历，即先原目标
-- **影响判断**：不确定。只在一次伤害被 Osty 等转移、且结算后钩子之间有顺序依赖时才会不同；没有逐个核对监听者。修伤害记录顺序（88932ab）时只改了历史、没动这里，因为结果顺序还被调用方使用
-- **来源**：修复「伤害记录的追加顺序」时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
-
-### 宠物承伤时缺少格挡转移条目 DamageResults.blockRedirect（机制）
-
-- **Rust 位置**：`sts2-kernel/src/commands/damage.rs` 的 `damage_single`：目标是宠物（Osty）时用主人的格挡（`block_owner`），但只压入一条以宠物为承伤者的结果
-- **Rust 值**：一条结果、一条伤害记录；`AfterBlockBroken` 等钩子只对宠物触发
-- **原版值**：`CreatureCmd.GetDamageResults` 在 `target == creature3` 且承伤者不是格挡所有者（`target.PetOwner.Creature`）时另建 `blockRedirect`（承伤者为主人，`BlockedDamage`、`WasBlockBroken` 与原条目相同），随后写进伤害记录并参与结算后钩子
-- **影响判断**：不确定。打 Osty 而格挡在玩家身上时，原版多一条玩家的记录、多对玩家触发一次结算后钩子（如 `AfterBlockBroken(玩家)`）；读码，未实测
-- **来源**：修复「伤害记录的追加顺序」时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
-
-### 虱群之母（官方中文名未核对） LouseProgenitor 的 Curled（怪物）
-
-- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` `PowerId::CurlUpPower` 的 `AfterCardPlayed` 臂；`sts2-content/src/monsters/act2.rs:56` 的 `set_monster_bool` 写在 `private_fields`
-- **Rust 值**：CurlUpPower 触发（加格挡并移除）时不设 `LouseProgenitor._curled`；只有 CURL_AND_GROW_MOVE 会设，且写在私有字段
-- **原版值**：`CurlUpPower.AfterCardPlayed` 加格挡后 `louseProgenitor.Curled = true`；抓取器把它导出在 `setupFields`
-- **影响判断**：大概率无影响。原版 `Curled` 只决定 WebMove / PounceMove 开头是否播放展开动画与音效（`LouseProgenitor.cs` 89-93、113-117 行），不影响数值。锁步连走里表现为 `setupFields/privateFields.LouseProgenitor._curled` 未分层差异（f10，最终 50 场 24+17 步），从未伴随实质发散
-- **来源**：本轮锁步终态复核（`target/lockstep/fork-final-fight-50/repro/other/creatures._.monster.setupFields.LouseProgenitor._curled/f10-s005/`），2026-11-30
-
-### 命令行场景建局没有愚者的基础箭位 sts2 new / bench（命令行）
-
-- **Rust 位置**：`sts2-cli/src/scenario.rs:277` `arrows: Vec::new()`；内核 `CombatEngine::start_combat` 也不按 `base_arrow_slot_count` 建箭位（内核自带测试都是手工补的）
-- **Rust 值**：从场景文件建局的愚者开战时 0 个箭位
-- **原版值**：`PlayerCombatState` 构造时按 `Character.BaseArrowSlotCount` 调 `GainArrow`，愚者为 1
-- **影响判断**：会改变战斗结果（读码推断，未实测），但只影响命令行场景建局的愚者：开局没箭可射。射击牌入堆补位（c59abe3）照原版只对基础箭位为 0 的角色生效，补不上愚者。社区语料 64 根与 3 个合成场景里没有愚者，所以本轮语料不受影响；从抓取状态导入（模组与锁步）时箭位照抄，不受影响
-- **来源**：修复射击牌补箭位时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
+- **Rust 位置**：`sts2-content/src/cards/fool.rs` `CardId::ChoChorus`（循环里 `if state.pending.is_some() { break; }`）；`sts2-content/src/cards/colorless_special.rs` 的 BeatDown、Catastrophe、TheFool 臂（循环里逐张 `let _ = autoplay::from_cards(.., &[牌], ..)`，不检查待选项）
+- **Rust 值**：被自动打出的某张牌停在选择上后，ChoChorus 直接跳过其余该打的牌；另外三处会在待选项尚未处理时继续自动打下一张，下一张若也要选择会覆盖 `state.pending`（读码推断，未构造实例）
+- **原版值**：逐张 `await CardCmd.AutoPlay(choiceContext, ..)`，每张的选择处理完才打下一张，其余牌照常打出
+- **影响判断**：不确定。只在这几张牌自动打出的牌本身需要选择时才出现；本轮的语料与对拍里没有观察到。做法可照显灵（ac9592c）：一次把全部牌交给 `autoplay::from_cards`，由 AutoPlayResume 续行
+- **来源**：第二轮修复 A 组排查自动出牌调用方时读码，2026-11-30；见 `docs/FORK-FIXES-ROUND2-2026-11-30.md`
 
 ---
 
-### 自动出牌 / 自动用药时遇到选择直接报不支持 CardAutoplayChoice / PotionAutoplayChoice（机制）
+### 卫队（官方中文名未核对） Guards（卡牌）
 
-- **Rust 位置**：报错文本 `unsupported CardAutoplayChoice: <牌 ID>`、`projection_unsupported`（PotionAutoplayChoice）；具体抛出点未定位
-- **Rust 值**：被自动打出的牌或自动使用的药水需要玩家做选择时，内核返回「不支持」，整次求解失败
-- **原版值**：原版会弹出选择（或按规则自动选），战斗照常进行；原版的确切行为尚未对照源码核实
-- **影响判断**：会改变战斗结果（求解直接失败）。实测：社区语料 `q011-o046-regent-test-subject-boss` 在自适应分级策略下报 `unsupported CardAutoplayChoice: CARD.GLIMMER`（默认单束宽策略不触发）；求解器对比的 50 场随机阵容里有 2 场因 PotionAutoplayChoice 不支持，Rust 没给出路线，游戏内会回退到 C# 求解
-- **来源**：`docs/POLICY-LAB-2026-11-30.md`、`docs/VERSUS-2026-11-30.md`，2026-11-30 实测；尚未读源码归因
+- **Rust 位置**：`sts2-content/src/cards/regent.rs:1046` `CardId::Guards => Ok(CardPlayOutcome::default())`
+- **Rust 值**：打出后什么都不做：不问选择，手牌不变
+- **原版值**：`Guards.OnPlay` 用 `CardSelectCmd.FromHand`（0..999999999 张）让玩家选手牌，每张 `CardCmd.Transform` 成 `MinionSacrifice`，升级版的 Guards 把生成的牌再升级
+- **影响判断**：会改变战斗结果。C# 路线里 4 场（`Q003-O007`、`Q008-O033`、`Q012-O055`、`Q014-O061`）打了卫队，Rust 回放从那一步起手牌不同、后续动作走不通；Rust 搜索也看不到这张牌的价值
+- **来源**：C# 老师路线在 Rust 内核上回放，2026-11-30；见 `docs/CSHARP-TEACHER-2026-11-30.md` 第 2 节
+
+### 丰饶（官方中文名未核对） Abundance（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs:620–640`
+- **Rust 值**：生成 3 张升级的能力牌，直接把第 0 张（本回合免费）加进手牌，其余两张移出；没有选择
+- **原版值**：`Abundance.OnPlay` 生成 3 张、全部升级后 `CardSelectCmd.FromChooseACardScreen` 让玩家选 1 张，选中的本回合免费、加入手牌
+- **影响判断**：会改变战斗结果。`Q013-O058`：C# 选 `DEMON_FORM+1`，Rust 只能拿到 `BARRICADE+1`；Rust 自己的路线也因此被 Materializer 拒绝（HotKernel 要一次 `GeneratedCard` 选择，Rust 轨迹里没有）
+- **来源**：同上，第 2 节与第 4.2 节
+
+### 战斗是否正在结束不看「阻止战斗结束」钩子 hooks::is_ending / is_over_or_ending（机制）
+
+- **Rust 位置**：`sts2-kernel/src/hooks.rs:1533–1541`（`is_over_or_ending` / `is_ending` 只看 `has_lost`、`battleworn_dummy_timed_out`、`has_won_raw`）；`sts2-content/src` 里有 50 处调用这两个未检查版本（`grep -rn "hooks::is_ending(\|hooks::is_over_or_ending(" sts2-content/src`），如全息影像 `cards/defect.rs:1035`、预思 `cards/colorless_special.rs:2738`。同文件已有看钩子的 `is_ending_checked` / `is_over_or_ending_checked`
+- **Rust 值**：主要敌人全部生命 ≤ 0 时即视为「正在结束」，即使有 `ShouldStopCombatFromEnding` 为真的能力（试验体复活 `AdaptablePower`、瀑布巨人 `SteamEruptionPower`、寄生蛙 `InfestedPower`、`SurprisePower`、`StockPower`）；这期间的选牌、后续效果被跳过
+- **原版值**：`CombatManager.IsCombatEnding`（`IsEnding` 的实现）在没有活着的主要敌人时还要问 `Hook.ShouldStopCombatFromEnding`，为真则不算正在结束；`CardSelectCmd.FromCombatPile` 等按 `IsEnding` 判断
+- **影响判断**：会改变战斗结果。实测：`Q012-O054`（试验体第一阶段刚死）全息影像不让选牌回手（C# 路线走不通）、预思不让选牌放回（Rust 自己的路线被 Materializer 拒绝）。推断同源但没逐步追到判断处：`Q006-O022` 瀑布巨人「死」后不执行 `ABOUT_TO_BLOW_MOVE`/`EXPLODE_MOVE`、战斗不结束（见下一条）
+- **来源**：同上，第 2 节与第 4.2 节
+
+### 永恒牌在战斗中不能被变化 card_cmd::transform（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card.rs:150`、`:208`、`:257`（三个变化入口都在牌带 `ETERNAL` 时报 `Eternal cards cannot be transformed.`）
+- **Rust 值**：战斗中任何牌堆里的永恒牌（如进阶之灾）都不能被变化，选中即报错
+- **原版值**：`CardModel.IsTransformable`：`!IsRemovable`（带永恒）时只在牌位于牌组（`PileType.Deck`）才返回 false，战斗牌堆里的永恒牌可以变化；冲锋 Charge 的 `CardSelectCmd.FromCombatPile` 也不过滤
+- **影响判断**：会改变战斗结果。`Q013-O060`：C# 用冲锋把抽牌堆里的进阶之灾变成俯冲轰炸，Rust 回放在这一步报错；Rust 搜索里这类分支全部失败
+- **来源**：同上，第 2 节
+
+### 瀑布巨人 WaterfallGiant 将爆后不爆炸（怪物，待核实）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs:1789–1797`（`trigger_waterfall_giant_about_to_blow`）、`sts2-content/src/monsters/act1.rs:2472–2487`（`ABOUT_TO_BLOW_MOVE` / `EXPLODE_MOVE`）、`:1362`（招式后继）
+- **Rust 值**：`Q006-O022` 的 C# 路线上，巨人在第 12 回合敌人回合里死亡触发将爆（生命设为 999999999）后，招式日志直接记 `EXPLODE_MOVE`，没有执行 `ABOUT_TO_BLOW_MOVE`（蒸汽喷发 53 层一直不清），第 13、14 回合招式日志又记了 `EXPLODE_MOVE` 但没有造成伤害、巨人没死，战斗一直不结束
+- **原版值**：`SteamEruptionPower.AfterDeath` → `WaterfallGiant.TriggerAboutToBlowState`：`SetMoveImmediate(AboutToBlowState, forceTransition: true)`，`ABOUT_TO_BLOW_MOVE` 必须先执行一次（记下伤害、移除蒸汽喷发），下一回合 `EXPLODE_MOVE` 攻击后自杀；HotKernel 的结算与此一致（第 14 回合打 32 后战斗胜利）
+- **影响判断**：会改变战斗结果（Rust 认为战斗不会以巨人自爆结束）。归因没有追完：推断与上一条（未检查的「正在结束」判断跳过了它的回合）同源，也可能是招式后继在敌人回合中途被改写；需要逐步打印 Rust 敌人回合内的判断再定
+- **来源**：同上，第 2 节
+
+### Rust 搜索单个动作的执行没有时间/步数上限（搜索）
+
+- **Rust 位置**：`sts2-search/src/coordinator.rs:6145`、`:6199`（只在回合层、波次之间检查时限）、`:6448–6452`（工作线程循环只看取消），`:3715` `execute_action_from_parent`；`sts2-ffi/src/host_wire.rs:1747`
+- **Rust 值**：`Q010-O041` 的生产请求（30 秒预算、整体超时 35 秒）一个出牌动作执行一分多钟不返回，进程不退出；不限时求解永远不结束
+- **原版值**：不是原版行为问题；游戏内桥接超时后回退 C#，但 Rust 线程继续占一个核
+- **影响判断**：不改变战斗结果，影响游戏内可用性（该场永远回退 C#、后台空转）；见第 4.1 节
+- **来源**：本次对比与复现，2026-11-30
 
 ## 抓取器与内核的接口约定问题
 
 两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。
 
-### 出牌序号的编号基准（`first{Wah,Cho,Ki}PlayOrdinalThisTurn`、`semanticHistory.cardBlockGains[].playOrdinal`）
+### 开局停在待选项上的状态不能导出（`BattleState.pending`）
 
-- **抓取器**：按整场战斗、本玩家的 CardPlayStarted 从 1 编号（`upstream/CombatSolver/src/Runtime/InCombatLiveStateCapturer.cs:675-694`、`:739-741`、`:760-766`、`:801`）
-- **Rust**：按本回合编号，`play_ordinal = card_plays_started_this_turn + 1`（`sts2-kernel/src/engine.rs:1129`），回合开始清零（`:2833`、`:2841-2843`）；导入时原样照抄抓取器的值（`snapshot.rs:1292`、`:1424-1428`）
-- **原版**：不用序号，比较 CardPlay 对象引用（`MelodyCmd.cs:48-56` 的 `IsFirstPlayThisTurn`；`UnmovablePower.cs:35-37`）
-- **读取方**：`sts2-content/src/powers/batch_n_z.rs:5830`（SongPath/Cho）、`:6780`（Tune/Ki）、`:6907`（ViolentChord/Wah）作相等比较；`:6855-6867`（Unmovable）按序号排除与去重
-- **影响判断**：会改变战斗结果，但只在「第 2 回合起、本回合已打出首张旋律牌之后、从抓取状态导入」时：整场序号可能与之后某张牌的回合内序号相撞。合成实测（`target/lockstep/fr-a-synth/`，基于真实抓取 `f17-s016` 加一层 ViolentChordPower 5）：`firstWah` 取整场写法的 2 时，再打一张哇（Wah）触发 5 点伤害（恐怖鳗 52→47）；取回合内写法的 1 时不触发（52）。Rust 从开战自己推进、或在回合开始导入时都不会错（连走对拍 70 场实测记账层有差异、实质层从未因此发散）
-- **来源**：连走对拍 2026-11-30；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` A 类
+- **现状**：`LiveStateJson` 没有待选项与续行帧，导入写死为空；导出这样的状态等于另一场战斗（`docs/SNAPSHOT-FIDELITY-2026-11-30.md` 现象 2）。上游只在出牌阶段、没有待选项时抓状态，所以按约定不做可导出的待选项
+- **防呆**：e834eb4，`sts2 new` 遇到开局待选项直接报错（写明来源与候选数，提示用场景文件求解）；`step-host` 停在选择上时在标准错误提示不要把响应里的 state 单独喂回。内核 `export_live_state` 与 `sts2 step` 的既有协议未改
+- **涉及**：社区语料 q001-q07（烤手套）、q003-o006（赌博筹码）只能以场景文件形式求解
+- **来源**：第二轮修复 C 组，2026-11-30
 
 ---
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后在 `fork/known-issues` 分支上修复的条目，原文保留，末尾补「修复」一行。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`）。
 
 ### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
 
@@ -149,3 +163,58 @@
 - **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
 - **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
 - **修复**：d38c71a，GhostSeed 臂补上 `AfterCardEnteredCombat`：本地关键词没有虚无的基础打击/防御照原版 `AddKeyword` 加虚无（本地、外加集合加入，外部移除集合去掉）。开战时的 `AfterRoomEntered` 分支未改
+
+### 伤害结算后钩子的遍历顺序 CreatureCmd.Damage（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/damage.rs` 的 `damage_single` 压入结果的顺序（preBlock 转移、Osty 等承伤、原目标），`damage_targets_with_hook_mode_into` 随后按这个顺序依次调 `after_block_broken` / `after_current_hp_changed` / `after_damage_given` / `after_damage_received`，结果也按这个顺序返回给调用方
+- **Rust 值**：有转移时先对转移承伤者、后对原目标触发结算后钩子
+- **原版值**：`CreatureCmd.Damage` 把 `DamageResults.AllResults()`（原目标、blockRedirect、preBlockRedirect、unblockedRedirect）依次加入 `results`，结算后钩子按这个顺序遍历，即先原目标
+- **影响判断**：不确定。只在一次伤害被 Osty 等转移、且结算后钩子之间有顺序依赖时才会不同；没有逐个核对监听者。修伤害记录顺序（88932ab）时只改了历史、没动这里，因为结果顺序还被调用方使用
+- **来源**：修复「伤害记录的追加顺序」时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
+- **修复**：7817b40，`damage_single` 照 `AllResults()` 顺序压入（原目标、preBlock、unblockedRedirect），返回值、伤害记录与结算后钩子都按这个顺序；Omnislice 等取首条结果的读取方随之取到原目标，与原版 `FirstOrDefault` 一致
+
+### 宠物承伤时缺少格挡转移条目 DamageResults.blockRedirect（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/damage.rs` 的 `damage_single`：目标是宠物（Osty）时用主人的格挡（`block_owner`），但只压入一条以宠物为承伤者的结果
+- **Rust 值**：一条结果、一条伤害记录；`AfterBlockBroken` 等钩子只对宠物触发
+- **原版值**：`CreatureCmd.GetDamageResults` 在 `target == creature3` 且承伤者不是格挡所有者（`target.PetOwner.Creature`）时另建 `blockRedirect`（承伤者为主人，`BlockedDamage`、`WasBlockBroken` 与原条目相同），随后写进伤害记录并参与结算后钩子
+- **影响判断**：不确定。打 Osty 而格挡在玩家身上时，原版多一条玩家的记录、多对玩家触发一次结算后钩子（如 `AfterBlockBroken(玩家)`）；读码，未实测
+- **来源**：修复「伤害记录的追加顺序」时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
+- **修复**：318d9c2，承伤者就是宠物目标、格挡所有者是主人时，紧跟原条目另压一条 blockRedirect（承伤者与原目标都是主人，未格挡 0，格挡伤害与破甲标志同原条目，IntendedHpLoss 取原条目溢出伤害），进入返回值、伤害记录与结算后钩子；快慢两条路径都补上
+
+### 虱群之母（官方中文名未核对） LouseProgenitor 的 Curled（怪物）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` `PowerId::CurlUpPower` 的 `AfterCardPlayed` 臂；`sts2-content/src/monsters/act2.rs:56` 的 `set_monster_bool` 写在 `private_fields`
+- **Rust 值**：CurlUpPower 触发（加格挡并移除）时不设 `LouseProgenitor._curled`；只有 CURL_AND_GROW_MOVE 会设，且写在私有字段
+- **原版值**：`CurlUpPower.AfterCardPlayed` 加格挡后 `louseProgenitor.Curled = true`；抓取器把它导出在 `setupFields`
+- **影响判断**：大概率无影响。原版 `Curled` 只决定 WebMove / PounceMove 开头是否播放展开动画与音效（`LouseProgenitor.cs` 89-93、113-117 行），不影响数值。锁步连走里表现为 `setupFields/privateFields.LouseProgenitor._curled` 未分层差异（f10，最终 50 场 24+17 步），从未伴随实质发散
+- **来源**：本轮锁步终态复核（`target/lockstep/fork-final-fight-50/repro/other/creatures._.monster.setupFields.LouseProgenitor._curled/f10-s005/`），2026-11-30
+- **修复**：67271f3，核实原版只有 WebMove / PounceMove 的展开动画读它，无数值影响；仍按原版补齐状态：卷曲之力触发与 CURL_AND_GROW 置 true、WEB_CANNON / POUNCE 开头置 false，记在 setupFields（与抓取器一致，false 时不写）。锁步里两类 `_curled` 差异消失
+
+### 命令行场景建局没有愚者的基础箭位 sts2 new / bench（命令行）
+
+- **Rust 位置**：`sts2-cli/src/scenario.rs:277` `arrows: Vec::new()`；内核 `CombatEngine::start_combat` 也不按 `base_arrow_slot_count` 建箭位（内核自带测试都是手工补的）
+- **Rust 值**：从场景文件建局的愚者开战时 0 个箭位
+- **原版值**：`PlayerCombatState` 构造时按 `Character.BaseArrowSlotCount` 调 `GainArrow`，愚者为 1
+- **影响判断**：会改变战斗结果（读码推断，未实测），但只影响命令行场景建局的愚者：开局没箭可射。射击牌入堆补位（c59abe3）照原版只对基础箭位为 0 的角色生效，补不上愚者。社区语料 64 根与 3 个合成场景里没有愚者，所以本轮语料不受影响；从抓取状态导入（模组与锁步）时箭位照抄，不受影响
+- **来源**：修复射击牌补箭位时读码，2026-11-30；见 `docs/FORK-FIXES-2026-11-30.md`
+- **修复**：95c3c90，`scenario.rs` 建局按 `base_arrow_slot_count()` 建 Retrieved 箭位（内核 `start_combat` 未改；导入路径照抄箭位）
+
+### 自动出牌 / 自动用药时遇到选择直接报不支持 CardAutoplayChoice / PotionAutoplayChoice（机制）
+
+- **Rust 位置**：报错文本 `unsupported CardAutoplayChoice: <牌 ID>`、`projection_unsupported`（PotionAutoplayChoice）；具体抛出点未定位
+- **Rust 值**：被自动打出的牌或自动使用的药水需要玩家做选择时，内核返回「不支持」，整次求解失败
+- **原版值**：原版会弹出选择（或按规则自动选），战斗照常进行；原版的确切行为尚未对照源码核实
+- **影响判断**：会改变战斗结果（求解直接失败）。实测：社区语料 `q011-o046-regent-test-subject-boss` 在自适应分级策略下报 `unsupported CardAutoplayChoice: CARD.GLIMMER`（默认单束宽策略不触发）；求解器对比的 50 场随机阵容里有 2 场因 PotionAutoplayChoice 不支持，Rust 没给出路线，游戏内会回退到 C# 求解
+- **来源**：`docs/POLICY-LAB-2026-11-30.md`、`docs/VERSUS-2026-11-30.md`，2026-11-30 实测；尚未读源码归因
+- **修复**：原版 `CardCmd.AutoPlay` / `CardPileCmd.AutoPlayFromDrawPile` 把 choiceContext 原样传给被打出的牌，选择照常由玩家做。三处抛出点分别修：ac9592c 显灵 Eidolon、2d71fb0 抉择 DecisionsDecisions（改为一次交给 `autoplay::from_cards`，停在选择上时剩余牌记进 AutoPlayResume）；08d89cd 蒸馏混沌 DistilledChaos（`use_potion` 在内层留下待选项时补一帧 `PotionUseResume { resume_step: u8::MAX }`，选完再收尾）。实测 q011-o046 自适应束宽 90 由报错变为胜、折算 49
+
+### 出牌序号的编号基准（`first{Wah,Cho,Ki}PlayOrdinalThisTurn`、`semanticHistory.cardBlockGains[].playOrdinal`）
+
+- **抓取器**：按整场战斗、本玩家的 CardPlayStarted 从 1 编号（`upstream/CombatSolver/src/Runtime/InCombatLiveStateCapturer.cs:675-694`、`:739-741`、`:760-766`、`:801`）
+- **Rust**：按本回合编号，`play_ordinal = card_plays_started_this_turn + 1`（`sts2-kernel/src/engine.rs:1129`），回合开始清零（`:2833`、`:2841-2843`）；导入时原样照抄抓取器的值（`snapshot.rs:1292`、`:1424-1428`）
+- **原版**：不用序号，比较 CardPlay 对象引用（`MelodyCmd.cs:48-56` 的 `IsFirstPlayThisTurn`；`UnmovablePower.cs:35-37`）
+- **读取方**：`sts2-content/src/powers/batch_n_z.rs:5830`（SongPath/Cho）、`:6780`（Tune/Ki）、`:6907`（ViolentChord/Wah）作相等比较；`:6855-6867`（Unmovable）按序号排除与去重
+- **影响判断**：会改变战斗结果，但只在「第 2 回合起、本回合已打出首张旋律牌之后、从抓取状态导入」时：整场序号可能与之后某张牌的回合内序号相撞。合成实测（`target/lockstep/fr-a-synth/`，基于真实抓取 `f17-s016` 加一层 ViolentChordPower 5）：`firstWah` 取整场写法的 2 时，再打一张哇（Wah）触发 5 点伤害（恐怖鳗 52→47）；取回合内写法的 1 时不触发（52）。Rust 从开战自己推进、或在回合开始导入时都不会错（连走对拍 70 场实测记账层有差异、实质层从未因此发散）
+- **来源**：连走对拍 2026-11-30；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` A 类
+- **修复**：148ab14，内核改按整场编号（`PlayerCounters::last_started_play_ordinal` = 整场已结束 − 本回合已结束 + 本回合已开始），与抓取器一致，导入无需换算；对旧的按本回合编号的 Rust 文件也不会相撞。合成复现 wholefight2 不再误触发（恐怖鳗 52）；锁步 step 20 场有差异的步 65 → 17、fight 50 场 579 → 216，序号类全部消失

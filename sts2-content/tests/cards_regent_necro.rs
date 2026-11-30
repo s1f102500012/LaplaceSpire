@@ -1415,3 +1415,209 @@ fn seeking_edge_upgraded_applies_one_stack_and_forges_eleven() {
     CombatEngine::play_card(&mut state, &content, edge2, None, &mut choices).unwrap();
     assert_eq!(amt(&state), Some(2));
 }
+
+// 原版 CardCmd.AutoPlay 把 choiceContext 原样传给被自动打出的牌，牌里的 CardSelectCmd 照常让玩家选。
+// 依次处理每个待选项（总选前几个候选），直到动作结束。
+fn drive_choices(
+    state: &mut BattleState,
+    content: &Sts2Content,
+    mut out: StepOutcome,
+    prompts: &mut Vec<String>,
+) -> StepOutcome {
+    while let StepOutcome::NeedsChoice(req) = &out {
+        prompts.push(req.source_id.to_string());
+        let pick: Vec<usize> = if req.min_count == 0 && req.candidates.is_empty() {
+            Vec::new()
+        } else {
+            (0..req.min_count.max(1).min(req.candidates.len())).collect()
+        };
+        out = CombatEngine::resume_choice(state, content, &pick).unwrap();
+    }
+    out
+}
+
+// 显灵 Eidolon 依次自动打出消耗堆里的虚无牌；第一张闪烁 Glimmer 停在选择上时，其余的要在选完后接着打。
+#[test]
+fn eidolon_autoplays_remaining_ethereal_cards_after_nested_choice() {
+    let content = Sts2Content;
+    let mut choices = SmallVec::new();
+    let (mut s, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Eidolon, CardId::Glimmer, CardId::StrikeNecrobinder, CardId::Glimmer],
+        &[CardId::StrikeNecrobinder; 12],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let eid_h = s.player.hand[0];
+    let ethereal: Vec<CardHandle> = s.player.hand[1..].to_vec();
+    for &h in &ethereal {
+        s.card_mut(h).unwrap().local_keywords.insert(CardKeywords::ETHEREAL);
+        card_pile::add_sync(&mut s, h, PileType::Exhaust, CardPilePosition::Bottom);
+    }
+    s.invalidate_hook_cache();
+    let hp0 = s.creature(enemies[0]).unwrap().current_hp;
+    let out = CombatEngine::play_card(&mut s, &content, eid_h, None, &mut choices).unwrap();
+    let mut prompts = Vec::new();
+    let out = drive_choices(&mut s, &content, out, &mut prompts);
+    assert_eq!(out, StepOutcome::Completed);
+    assert_eq!(
+        prompts.iter().filter(|p| p.as_str() == "CARD.GLIMMER").count(),
+        2,
+        "{prompts:?}"
+    );
+    // 夹在两张闪烁中间的打击也被打出
+    assert!(s.creature(enemies[0]).unwrap().current_hp < hp0);
+    for &h in &ethereal {
+        assert_ne!(s.card(h).unwrap().pile, PileType::Exhaust);
+    }
+    assert!(s.pending.is_none());
+}
+
+// 抉择 DecisionsDecisions 把选中的闪烁 Glimmer 自动打出 3 次，每次都要选一张放回抽牌堆（原版 RepeatVar 3）。
+#[test]
+fn decisions_decisions_autoplayed_glimmer_pauses_for_each_choice() {
+    let content = Sts2Content;
+    let mut choices = SmallVec::new();
+    let (mut s, _enemies) = build_battle(
+        CharacterId::Regent,
+        &[CardId::DecisionsDecisions, CardId::Glimmer],
+        &[CardId::StrikeRegent; 12],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let dec_h = s.player.hand[0];
+    let glimmer_h = s.player.hand[1];
+    let out = CombatEngine::play_card(&mut s, &content, dec_h, None, &mut choices).unwrap();
+    let mut prompts = Vec::new();
+    let out = drive_choices(&mut s, &content, out, &mut prompts);
+    assert_eq!(out, StepOutcome::Completed);
+    assert_eq!(
+        prompts.iter().filter(|p| p.as_str() == "CARD.GLIMMER").count(),
+        3,
+        "{prompts:?}"
+    );
+    assert!(s.pending.is_none());
+    // 抽 3 后，三次闪烁各抽 3 放回 1：手牌 3 + 3×2 = 9
+    assert_eq!(s.player.hand.len(), 9);
+    assert!(s.player.discard.contains(&glimmer_h));
+    // 抉择自带消耗
+    assert!(s.player.exhaust.contains(&dec_h));
+    assert_eq!(s.player.card_or_potion_effect_depth, 0);
+}
+
+// 原版 CreatureCmd.Damage 把 DamageResults.AllResults()（原目标、blockRedirect、preBlockRedirect、
+// unblockedRedirect）依次加入返回结果，结算后钩子也按这个顺序遍历：Osty 替玩家承伤时先玩家、后 Osty。
+#[test]
+fn damage_results_and_post_hooks_follow_all_results_order() {
+    let content = Sts2Content;
+    let (mut s, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    osty::summon(&mut s, &content, Dec::from_i32(10)).unwrap();
+    let pc = s.player.creature_handle;
+    let osty_h = s.osty_handle().unwrap();
+    s.invalidate_hook_cache();
+    let res = sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[pc],
+        Dec::from_i32(6),
+        sts2_types::ValueProp::MOVE,
+        Some(enemies[0]),
+        None,
+        None,
+    )
+    .unwrap();
+    let recv: Vec<_> = res.iter().map(|r| r.receiver).collect();
+    assert_eq!(recv, vec![pc, osty_h]);
+    assert!(res.iter().all(|r| r.original_target == pc));
+
+    // 边界：没有转移时只有一条
+    let res = sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[enemies[0]],
+        Dec::from_i32(3),
+        sts2_types::ValueProp::MOVE,
+        Some(pc),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(res[0].receiver, enemies[0]);
+}
+
+// 原版 CreatureCmd.GetDamageResults：目标是宠物（Osty）、承伤者就是目标时，格挡用主人的，
+// 另建 blockRedirect（承伤者与 OriginalTarget 都是主人，BlockedDamage、WasBlockBroken 与原条目相同，
+// IntendedHpLoss 取原条目的溢出伤害），写进伤害记录并参与结算后钩子。
+#[test]
+fn damage_to_osty_adds_block_redirect_for_owner() {
+    let content = Sts2Content;
+    let (mut s, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    osty::summon(&mut s, &content, Dec::from_i32(10)).unwrap();
+    let pc = s.player.creature_handle;
+    let osty_h = s.osty_handle().unwrap();
+    s.creature_mut(pc).unwrap().block = 10;
+    s.player.block = 10;
+    s.invalidate_hook_cache();
+    let before = s.damage_history.len();
+    let res = sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[osty_h],
+        Dec::from_i32(6),
+        sts2_types::ValueProp::MOVE,
+        Some(enemies[0]),
+        None,
+        None,
+    )
+    .unwrap();
+    let recv: Vec<_> = res.iter().map(|r| r.receiver).collect();
+    assert_eq!(recv, vec![osty_h, pc]);
+    assert_eq!(res[0].blocked_damage, 6);
+    assert_eq!(res[1].blocked_damage, 6);
+    assert_eq!(res[1].unblocked_damage, 0);
+    assert_eq!(res[1].original_target, pc);
+    assert_eq!(res[1].was_block_broken, res[0].was_block_broken);
+    assert_eq!(s.creature(pc).unwrap().block, 4);
+    let hist: Vec<_> = s.damage_history[before..]
+        .iter()
+        .map(|e| (e.receiver_creature_handle, e.original_target_creature_handle))
+        .collect();
+    assert_eq!(hist, vec![(osty_h, osty_h), (pc, pc)]);
+
+    // 边界：目标不是宠物时没有 blockRedirect
+    let before = s.damage_history.len();
+    let res = sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[enemies[0]],
+        Dec::from_i32(2),
+        sts2_types::ValueProp::MOVE,
+        Some(pc),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(s.damage_history.len(), before + 1);
+}

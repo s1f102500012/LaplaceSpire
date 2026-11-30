@@ -10,6 +10,7 @@ mod refine;
 mod scenario;
 mod solve_host;
 mod step_host;
+mod teacher;
 
 use std::process::ExitCode;
 use sts2_content::Sts2Content;
@@ -65,6 +66,7 @@ fn main() -> ExitCode {
         Some("audit-divergence") => audit::run(&args[1..]),
         Some("evaluate") => cmd_evaluate(&args[1..]),
         Some("potion-marginal") => marginal::run(&args[1..]),
+        Some("teacher-convert") => teacher::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
         Some("diff-state") => return diff_state::main(&args[1..]),
         Some(other) => Err(format!("未知子命令: {other}\n\n{USAGE}")),
@@ -108,6 +110,7 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
     let sc: scenario::Scenario = serde_json::from_slice(&read_file(&input)?)
         .map_err(|e| format!("{input}: 场景 JSON 解析失败: {e}"))?;
     let state = scenario::build(&sc)?;
+    scenario::ensure_exportable(&state)?;
     let live = export_live_state(&state).map_err(|e| format!("导出根状态失败: {e}"))?;
     let text = serde_json::to_string_pretty(&live).map_err(|e| format!("序列化失败: {e}"))?;
     match output {

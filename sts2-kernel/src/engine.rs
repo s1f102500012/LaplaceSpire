@@ -1126,7 +1126,7 @@ impl CombatEngine {
                 is_auto_play,
                 play_index,
                 play_count,
-                play_ordinal: state.player.counters.card_plays_started_this_turn + 1,
+                play_ordinal: state.player.counters.last_started_play_ordinal() + 1,
                 energy_spent: resources.energy_spent,
                 energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                 stars_spent: resources.stars_spent,
@@ -1508,7 +1508,7 @@ impl CombatEngine {
                     is_auto_play,
                     play_index,
                     play_count,
-                    play_ordinal: state.player.counters.card_plays_started_this_turn,
+                    play_ordinal: state.player.counters.last_started_play_ordinal(),
                     energy_spent: resources.energy_spent,
                     energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                     stars_spent: resources.stars_spent,
@@ -1841,7 +1841,7 @@ impl CombatEngine {
                         is_auto_play,
                         play_index,
                         play_count,
-                        play_ordinal: state.player.counters.card_plays_started_this_turn,
+                        play_ordinal: state.player.counters.last_started_play_ordinal(),
                         energy_spent: resources.energy_spent,
                         energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                         stars_spent: resources.stars_spent,
@@ -2287,7 +2287,7 @@ impl CombatEngine {
                         is_auto_play,
                         play_index,
                         play_count,
-                        play_ordinal: state.player.counters.card_plays_started_this_turn,
+                        play_ordinal: state.player.counters.last_started_play_ordinal(),
                         energy_spent: resources.energy_spent,
                         energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                         stars_spent: resources.stars_spent,
@@ -2346,6 +2346,18 @@ impl CombatEngine {
                     }
                     if matches!(outcome, StepOutcome::CombatEnded { .. }) {
                         return Ok(outcome);
+                    }
+                }
+                ContinuationFrame::PotionUseResume {
+                    potion_id,
+                    resume_step,
+                    ..
+                } if resume_step == u8::MAX => {
+                    potion::finish_potion_use(state, content, potion_id)?;
+                    if let Some(p) = state.pending.as_mut() {
+                        Self::prepend_outer_frames(p, outer);
+                        let req = Box::new(p.request.clone());
+                        return Ok(StepOutcome::NeedsChoice(req));
                     }
                 }
                 _ => {

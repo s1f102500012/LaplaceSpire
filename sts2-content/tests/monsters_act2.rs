@@ -1098,3 +1098,37 @@ fn thieving_hopper_flutter_stun_advances_to_nab_move() {
         Some("NAB_MOVE")
     );
 }
+
+// 原版 CurlUpPower.AfterCardPlayed 给 LouseProgenitor 置 Curled = true；CurlAndGrowMove 也置 true，
+// WebMove / PounceMove 开头置 false。抓取器把它导出在 setupFields（false 时不写）。
+#[test]
+fn louse_progenitor_curled_flag_follows_curl_up_and_moves() {
+    let content = Sts2Content;
+    let (mut state, louse) = single_enemy_battle(MonsterId::LouseProgenitor, 136, 0, GameMode::Standard, "LOUSE");
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let curled = |s: &BattleState| {
+        let m = s.creature(louse).unwrap().monster.as_ref().unwrap();
+        assert!(!m.private_fields.contains_key("LouseProgenitor._curled"));
+        m.setup_fields.get("LouseProgenitor._curled") == Some(&FieldValue::Bool(true))
+    };
+    assert!(!curled(&state));
+    let strike = *state
+        .player
+        .hand
+        .iter()
+        .find(|&&h| state.card(h).unwrap().id == CardId::StrikeIronclad)
+        .unwrap();
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, strike, Some(louse), &mut choices).unwrap();
+    assert!(!state.creature(louse).unwrap().powers.iter().any(|p| p.id == PowerId::CurlUpPower));
+    assert!(curled(&state), "卷曲之力触发后应置 Curled");
+    // 第 1 回合敌人用 WEB_CANNON_MOVE：开头展开
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    assert!(!curled(&state));
+    // 第 2 回合 CURL_AND_GROW_MOVE：卷起
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    assert!(curled(&state));
+    // 第 3 回合 POUNCE_MOVE：展开
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    assert!(!curled(&state));
+}

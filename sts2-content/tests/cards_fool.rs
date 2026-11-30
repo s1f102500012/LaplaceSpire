@@ -911,3 +911,30 @@ fn shoot_card_entering_combat_pile_grants_arrow_slot_for_non_fool() {
     card_pile::add_sync(&mut state, h, PileType::Hand, CardPilePosition::Bottom);
     assert!(state.player.arrows.is_empty());
 }
+
+// 原版 MelodyCmd.IsFirstPlayThisTurn 按 CardPlay 对象引用比较；抓取器把出牌按整场编号。
+// 从抓取状态在第 2 回合中途导入（本回合已打出 1 张哇，它是整场第 2 张），再打一张哇不能被当成「首张」。
+#[test]
+fn imported_whole_combat_play_ordinal_does_not_retrigger_first_wah() {
+    let content = Sts2Content;
+    let run = |first_wah: i32| -> i32 {
+        let (mut state, enemies) = build_fool_battle(&[200], &[], &[CardId::StrikeFool; 5], &[]);
+        let pc = state.player.creature_handle;
+        power::apply(&mut state, &content, PowerId::ViolentChordPower, pc, Dec::from_i32(5), Some(pc), None).unwrap();
+        let c = &mut state.player.counters;
+        c.cards_played_this_combat = 2;
+        c.cards_played_this_turn = 1;
+        c.card_plays_started_this_turn = 1;
+        c.wah_started_this_turn = i32::from(first_wah != 0);
+        c.first_wah_play_ordinal_this_turn = first_wah;
+        state.player.energy = 10;
+        let h = add_card_to_hand(&mut state, &content, CardId::WahBlast, 0);
+        let hp0 = state.creature(enemies[0]).unwrap().current_hp;
+        play_hand_card(&mut state, &content, h, None);
+        hp0 - state.creature(enemies[0]).unwrap().current_hp
+    };
+    let as_first = run(0);
+    let already_played = run(2);
+    // 边界：本回合还没打过哇时，这张就是首张，暴烈和弦触发 5 点
+    assert_eq!(as_first - already_played, 5, "first={as_first} imported={already_played}");
+}

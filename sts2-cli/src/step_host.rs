@@ -1,12 +1,14 @@
 //! `sts2 step-host`：带宿主静态上下文的单步入口。
 //!
 //! `sts2 step`（即 `sts2_combat_rs::step_oracle_json`）的请求只有 `state` 和 `actions`，
-//! `LiveStateJson` 里没有 `act_index/map_col/map_row`，导入后 `snapshot.rs` 把它们固定为 0。
+//! 上游 C# 抓取的状态里没有 `actIndex/mapCol/mapRow`（`LiveStateJson` 现在有这三个可选字段，
+//! 但只有 Rust 自己导出时才写），缺省时导入后为 0。
 //! 求解入口 `sts2-ffi/src/host_wire.rs`（`solve_in_combat_host_v1_json`，约 1622-1628 行）是在
 //! `import_live_state` 之后直接改 `static_ctx` 写进去的。`sts2-ffi` 是上游包不能改，这里照它的做法
 //! 自己实现一个等价的单步：导入 → 写 `static_ctx.{act_index,map_col,map_row}` → 逐个执行动作 → 导出。
 //!
 //! 请求格式是 `step` 的超集：`{"state": .., "actions": [..], "actIndex"?: i32, "mapCol"?: i32, "mapRow"?: i32}`。
+//! 请求里给了的值覆盖状态里的；没给的沿用状态自带的值（Rust 导出的状态带着，抓取的状态为 0）。
 //! 三个字段都缺省时与 `sts2 step` 逐字节同义（同一套导入、执行、导出、`effectiveMaxEnergy` 与 `rngStreams`）。
 //! 响应是 `step` 的响应再加两个顶层键（`diff-state` 只看 `state` 与 `rngStreams/outcome/won/pendingChoice`，
 //! 不受影响）：
@@ -163,7 +165,14 @@ pub fn step_host(req_json: &[u8]) -> (OracleStepResponse, HostContext, Option<Ba
     let rng_streams = export_rng_streams(&state);
     let (outcome, won, pending) = match last_outcome {
         StepOutcome::Completed => ("Ok", None, None),
-        StepOutcome::NeedsChoice(req) => ("NeedsChoice", None, Some(*req)),
+        StepOutcome::NeedsChoice(req) => {
+            // LiveStateJson 不含待选项与续行帧（导入时写死为空），这份 state 不能再单独喂回来。
+            eprintln!(
+                "警告: 停在待选项上（来源 {}）。响应里的 state 不含待选项，再作为请求的 state 导入会丢掉这次选择及其后续效果；请在同一个请求里接着给 ResumeChoice。",
+                req.source_id
+            );
+            ("NeedsChoice", None, Some(*req))
+        }
         StepOutcome::CombatEnded { won } => ("CombatEnded", Some(won), None),
     };
     let resp = OracleStepResponse {

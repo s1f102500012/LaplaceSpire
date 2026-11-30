@@ -429,10 +429,15 @@ pub fn upgrade_unchecked_not_ending(
                             }
                         }
                     }
-                    if let Some(ext) = state.card_ext_mut(card) {
-                        for m in &mut ext.local_energy_modifiers {
-                            if m.kind.is_absolute() && m.amount > nb_i32 {
-                                m.amount = nb_i32;
+                    // 只在已有扩展时才去夹紧局部费用修正：card_ext_mut 遇到没有扩展的牌会先推一个空扩展，
+                    // 空扩展不改变结算，却进搜索打包与去重键，导入时又被丢弃，造成同一状态两种编码。
+                    let has_ext = state.card(card).is_some_and(|c| c.ext_index.is_some());
+                    if has_ext {
+                        if let Some(ext) = state.card_ext_mut(card) {
+                            for m in &mut ext.local_energy_modifiers {
+                                if m.kind.is_absolute() && m.amount > nb_i32 {
+                                    m.amount = nb_i32;
+                                }
                             }
                         }
                     }

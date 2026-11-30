@@ -142,6 +142,16 @@ python3 tools/lockstep-host/versus_report.py target/lockstep/versus-t5/results.j
 
 产物：`results.jsonl` 每场一行（开战生命/药水、各配置的状态、耗时、节点、裁判结局 `judge*`、与包里记录同口径的 `projectedBattleHpLost`、Rust 自称结局 `claim*`、自回放结局 `replay*`、拒绝原因；`--bundles` 时另有 `restoreStage1/2`、`turn1PilesMatch`），`policy-prod-f00.json` 是第 0 场的生产策略，`work/` 是最近一次的请求与响应，`logs/` 是模组日志。
 
+另外每场多写三类文件（老师路线与逐步取证用，见 `docs/CSHARP-TEACHER-2026-11-30.md`）：
+
+| 文件 | 内容 |
+|---|---|
+| `teacher/<场>.json` | C# 路线（`SolverResult.BestNode.Actions`）转成的宿主轨迹（与 Rust 响应的 `actions` 同形：牌按「手牌里第几张同 ID 牌」+ 升级 + 附魔，目标按 combatId，药水按栏位 + ID，选择按牌堆 + 同键次序；选择顺序 = 动作内的主/嵌套选择在前、`TurnStartChoices` 在后）、用 Materializer 的解析在 HotKernel 上逐动作回放的每步局面摘要 `hotSteps`、C# 裁判结局。结果行里的 `teacherStatus` = `ok` 表示轨迹回放的胜负/终局生命/用药与 C# 裁判一致 |
+| `rustroute/<配置>/<场>.json` | Rust 路线的轨迹、Rust 自称终局、HotKernel 逐步摘要（被拒绝的路线摘要只到停下的那一步） |
+| `requests/<配置>/<场>.json` | 本场实际发给 `sts2 solve-host` 的请求 |
+
+`sts2 teacher-convert <宿主请求或根> <上面任一轨迹文件>` 在 Rust 内核上把轨迹解析成 `PlannedAction` 并逐步回放，输出同形的逐步摘要；`tools/csharp_teacher.py` 做批量转换、逐步找第一处分歧、以 C# 路线为参照的审计。
+
 - 离线宿主里不能调 `InCombatRustKernelEligibility.AssessHostEligibility`（段错误），所以没做游戏内的准入检查。
 - 设环境变量 `VERSUS_TRACE=1` 会在标准错误打印每场的进度点（定位崩溃用）。
 - 原局上的汇总加 `--manifest corpus/restored/manifest.json`，多一段与包里旧求解器/更优路线预测的并排（仅供参考）。
@@ -194,6 +204,6 @@ python3 -I tools/restore_bundles.py manifest target/restore/all-report.json targ
 
 ## 已知限制
 
-- `act_index/map_col/map_row`：`sts2 step` 传不进去（`LiveStateJson` 没有这三个字段，导入时固定为 0）。现在默认改用 `sts2 step-host` 写进静态上下文，20 场逐步对拍里新生成怪物 RNG 的差异（D 类，6 步）消失。`--step-cmd step` 仍是旧行为。
+- `act_index/map_col/map_row`：抓取的状态里没有这三个字段（`LiveStateJson` 现在有，但只有 Rust 导出才写），`sts2 step` 导入后为 0。现在默认改用 `sts2 step-host` 写进静态上下文，20 场逐步对拍里新生成怪物 RNG 的差异（D 类，6 步）消失。`--step-cmd step` 仍是旧行为。
 - 子进程方式每步约 20–60 ms，50 场大约 80 s。
 - 只覆盖上游模糊测试生成的单人场景，只走 HotKernel 选得出来的动作。
