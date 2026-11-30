@@ -207,7 +207,18 @@ struct PassSearchOptions {
     early_turn_scout_depth: i32,
     boss_tempo_scout_turns: i32,
     rollout_horizon_turns: usize,
+    /// 回合内（动作深度之间）束截断的宽度倍数，只在本趟还没有任何胜利时生效；1 = 与回合边界同宽。
+    /// 只有败局救援用 [`DEFEAT_RESCUE_MID_TURN_WIDTH_MULT`]。
+    mid_turn_width_mult: usize,
 }
+
+/// 「败局救援」（[`run_defeat_rescue`]）：自适应分级一条胜路都没找到时重搜，各级在找到第一条胜路之前
+/// 把回合内束放宽到这个倍数。
+///
+/// 依据（`docs/LOST-ROOTS-2026-11-30.md`）：C# 能赢、Rust 全输的根上，参照胜路都是在回合内束截断时丢的
+/// （回合内只按束排名分截断，没有推演分；回合边界才有推演），丢的时候按主分数排在束宽的 2–5 倍处。
+/// 把回合内放宽、回合边界保持原宽，相当于把有损的取舍挪到评估更准的回合边界（有推演分）去做。
+const DEFEAT_RESCUE_MID_TURN_WIDTH_MULT: usize = 3;
 
 impl Default for PassSearchOptions {
     fn default() -> Self {
@@ -218,6 +229,7 @@ impl Default for PassSearchOptions {
             early_turn_scout_depth: 0,
             boss_tempo_scout_turns: 0,
             rollout_horizon_turns: 0,
+            mid_turn_width_mult: 1,
         }
     }
 }
@@ -5118,7 +5130,7 @@ fn run_beam_pass_with_resources_inner(
     let started = Instant::now();
     if crate::ref_trace::enabled() {
         crate::ref_trace::begin_pass(&format!(
-            "W{}{}{:?}{}{}{}",
+            "W{}{}{:?}{}{}{}{}",
             profile.beam_width,
             if options.allow_paid_optional_potions { "/付费药/" } else { "/无付费药/" },
             options.eval_mode,
@@ -5130,6 +5142,11 @@ fn run_beam_pass_with_resources_inner(
             },
             if options.boss_tempo_scout_turns > 0 {
                 format!("/首领节奏{}", options.boss_tempo_scout_turns)
+            } else {
+                String::new()
+            },
+            if options.mid_turn_width_mult > 1 {
+                format!("/救援·回合内×{}", options.mid_turn_width_mult)
             } else {
                 String::new()
             },
@@ -6552,10 +6569,15 @@ fn run_beam_pass_with_resources_inner(
                     scratches,
                     accepted: accepted_mid_turn,
                 };
+                let mid_turn_width = if options.mid_turn_width_mult > 1 && !has_victory {
+                    beam_width.saturating_mul(options.mid_turn_width_mult)
+                } else {
+                    beam_width
+                };
                 BeamRetentionPolicy::prune_with_source_into(
                     &cand_source,
                     mid_turn_ords,
-                    beam_width,
+                    mid_turn_width,
                     profile.potion_free_beam_width,
                     profile.potion_beam_width,
                     &root_baseline,
@@ -6581,7 +6603,7 @@ fn run_beam_pass_with_resources_inner(
                         },
                         false,
                         "pruneMid",
-                        beam_width,
+                        mid_turn_width,
                         None,
                     );
                 }
@@ -8642,6 +8664,7 @@ fn run_adaptive_stage(
     stage_node_ceiling: usize,
     eval_mode: EvalMode,
     rollout_horizon_turns: usize,
+    mid_turn_width_mult: usize,
     total_expanded: &mut usize,
     total_transitions: &mut u64,
     total_choice_replays: &mut u64,
@@ -8723,6 +8746,7 @@ fn run_adaptive_stage(
             early_turn_scout_depth: 0,
             boss_tempo_scout_turns: 0,
             rollout_horizon_turns,
+            mid_turn_width_mult,
         },
         None,
         resources,
@@ -8853,6 +8877,7 @@ fn run_adaptive_stage(
                     early_turn_scout_depth: 0,
                     boss_tempo_scout_turns: 0,
                     rollout_horizon_turns,
+                    mid_turn_width_mult,
                 },
                 None,
                 resources,
@@ -9097,6 +9122,7 @@ fn solve_beam_or_portfolio(
             stage1_ceiling,
             EvalMode::Balanced,
             4,
+            1,
             total_expanded,
             total_transitions,
             total_choice_replays,
@@ -9183,6 +9209,7 @@ fn solve_beam_or_portfolio(
                 stage2_ceiling,
                 EvalMode::SetupAndSurvival,
                 6,
+                1,
                 total_expanded,
                 total_transitions,
                 total_choice_replays,
@@ -9255,6 +9282,7 @@ fn solve_beam_or_portfolio(
                     stage3_ceiling,
                     stage3_mode,
                     6,
+                    1,
                     total_expanded,
                     total_transitions,
                     total_choice_replays,
@@ -9572,6 +9600,86 @@ pub fn prepare_root_for_search(
     }
 }
 
+/// 败局救援（只在 `policy.defeat_rescue` 开、自适应分级的结果一条胜路都没有时调用）。
+///
+/// 按与自适应分级相同的级序（束宽 W / 2.5W / max(320, 2.5W)，评估 Balanced / SetupAndSurvival / Offense，
+/// 推演 4 / 6 / 6 回合）重搜，每一级在找到第一条胜路之前把回合内束放宽到
+/// [`DEFEAT_RESCUE_MID_TURN_WIDTH_MULT`] 倍；回合边界的宽度不变。节点额度另计：从救援开始时的累计数起，
+/// 三级分别到 +N、+N×32/15、+N×10/3（N = 本次的节点上限，默认档即 15 万 / 32 万 / 50 万）。
+/// 找到胜路的那一级之后不再往下跑；结果只在 `is_better_run_output` 时替换原结果。
+#[allow(clippy::too_many_arguments)]
+fn run_defeat_rescue(
+    root: &BattleState,
+    content: &(dyn ContentDispatcher + Sync),
+    policy: &SearchPolicy,
+    profile: &SolverSearchProfile,
+    cert: &ClosureCertificate,
+    incumbent_table: &PrimaryIncumbentTable,
+    pool: Option<&rayon::ThreadPool>,
+    cancel: &AtomicBool,
+    abort: &SearchAbortSlot,
+    progress_cb: Option<&(dyn Fn(&SearchProgress) + Sync)>,
+    started: &Instant,
+    selected: BeamRunOutput,
+    total_expanded: &mut usize,
+    total_transitions: &mut u64,
+    total_choice_replays: &mut u64,
+    total_tt_pruned: &mut u64,
+    total_incumbent_pruned: &mut u64,
+    total_por_pruned: &mut u64,
+    resources: &mut PassResources,
+) -> Result<BeamRunOutput, KernelError> {
+    let root_baseline_info = RootEvalBaseline::from_state_with_policy(root, content, policy);
+    let base_nodes = profile.max_expanded_nodes.max(1);
+    let start_nodes = *total_expanded;
+    let w1 = profile.beam_width.clamp(4, 512);
+    let w2 = (w1 * 5 / 2).clamp(w1, 512);
+    let w3 = w2.max(320).min(512);
+    let levels = [
+        (w1, base_nodes, EvalMode::Balanced, 4usize),
+        (w2, base_nodes * 32 / 15, EvalMode::SetupAndSurvival, 6),
+        (w3, base_nodes * 10 / 3, EvalMode::Offense, 6),
+    ];
+    let mut shared_incumbent = FrozenIncumbentBound::default();
+    let mut baseline_zero_potion: Option<BeamRunOutput> = None;
+    let mut best = Some(selected);
+    for (width, nodes, mode, horizon) in levels {
+        if best.as_ref().is_some_and(|b| b.won) || cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        run_adaptive_stage(
+            root,
+            content,
+            policy,
+            profile,
+            &root_baseline_info,
+            cert,
+            incumbent_table,
+            &mut shared_incumbent,
+            pool,
+            cancel,
+            abort,
+            progress_cb,
+            started,
+            width,
+            start_nodes.saturating_add(nodes),
+            mode,
+            horizon,
+            DEFEAT_RESCUE_MID_TURN_WIDTH_MULT,
+            total_expanded,
+            total_transitions,
+            total_choice_replays,
+            total_tt_pruned,
+            total_incumbent_pruned,
+            total_por_pruned,
+            &mut baseline_zero_potion,
+            &mut best,
+            resources,
+        )?;
+    }
+    Ok(best.expect("rescue keeps the original result"))
+}
+
 pub struct CombatSearchCoordinator;
 
 impl CombatSearchCoordinator {
@@ -9796,6 +9904,39 @@ impl CombatSearchCoordinator {
                 &mut total_por_pruned,
                 &mut resources,
             )?
+        };
+
+        // 败局救援：自适应分级一条胜路都没找到时，回合内束放宽后再搜一遍（打赢了的根不进这里）
+        let mut selected = if policy.defeat_rescue
+            && policy.use_beam_width_portfolio
+            && !selected.won
+            && !cancel.load(Ordering::Relaxed)
+            && (base_profile.soft_time_budget_ms == 0
+                || (started.elapsed().as_millis() as u64) < base_profile.soft_time_budget_ms)
+        {
+            run_defeat_rescue(
+                root,
+                content,
+                policy,
+                &base_profile,
+                &cert,
+                &incumbent_table,
+                pool_ref,
+                cancel,
+                &abort,
+                progress_cb,
+                &started,
+                selected,
+                &mut total_expanded,
+                &mut total_transitions,
+                &mut total_choice_replays,
+                &mut total_tt_pruned,
+                &mut total_incumbent_pruned,
+                &mut total_por_pruned,
+                &mut resources,
+            )?
+        } else {
+            selected
         };
 
         // Optional Early-Turn Frontier Exploration

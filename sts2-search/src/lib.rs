@@ -142,6 +142,10 @@ pub struct SearchPolicy {
     pub acceptable_battle_hp_loss: i32,
     #[serde(default = "default_true")]
     pub stop_at_acceptable_battle_hp_loss: bool,
+    /// 败局救援：自适应分级全部跑完仍一条胜路都没有时，再按同样的级序重搜一遍，回合内束放宽
+    /// （`coordinator::DEFEAT_RESCUE_MID_TURN_WIDTH_MULT` 倍），只在比原结果更好时采用。打赢了的根不受影响。
+    #[serde(default = "default_true")]
+    pub defeat_rescue: bool,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -317,6 +321,7 @@ impl Default for SearchPolicy {
             boss_tempo_options: BossTempoSearchOptions::default(),
             acceptable_battle_hp_loss: 0,
             stop_at_acceptable_battle_hp_loss: true,
+            defeat_rescue: true,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),

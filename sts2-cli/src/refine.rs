@@ -273,4 +273,44 @@ mod tests {
         assert_eq!(again.actions, r3.actions);
         assert_eq!(again.refine.map(no_time), r3.refine.clone().map(no_time));
     }
+
+    #[test]
+    fn defeat_rescue_only_touches_lost_roots_and_never_worsens() {
+        // 默认开；策略文件不写这个键时也是开
+        assert!(SearchPolicy::default().defeat_rescue);
+        let p: SearchPolicy = serde_json::from_value(serde_json::to_value(SearchPolicy::default()).unwrap()).unwrap();
+        assert!(p.defeat_rescue);
+        let base = SearchPolicy {
+            beam_width: 8,
+            max_nodes: 3000,
+            time_budget_ms: 0,
+            use_beam_width_portfolio: true,
+            ..Default::default()
+        };
+        let off = SearchPolicy { defeat_rescue: false, ..base.clone() };
+        // 打赢的根：开关前后逐字相同
+        let won_root = scenario_root("scenarios/bench-mawler.json");
+        let a = SearchEngine.solve_state(&won_root, &base, &Sts2Content).unwrap();
+        let b = SearchEngine.solve_state(&won_root, &off, &Sts2Content).unwrap();
+        assert!(a.stats.won);
+        assert_eq!(a.actions, b.actions);
+        assert_eq!(a.nodes_expanded, b.nodes_expanded);
+        // 输掉的根：救援多搜，结果不会更差
+        let lost_root = scenario_root("scenarios/bench-queen.json");
+        let without = SearchEngine.solve_state(&lost_root, &off, &Sts2Content).unwrap();
+        let with = SearchEngine.solve_state(&lost_root, &base, &Sts2Content).unwrap();
+        assert!(!without.stats.won);
+        assert!(with.nodes_expanded > without.nodes_expanded);
+        if !with.stats.won {
+            // 都没赢时，救援结果按 is_better_run_output 至少与原结果持平：回放后的终局不低于原结果
+            let fo_w = outcome::evaluate(&lost_root, &with.actions, with.stats.won, with.stats.hp_lost, &base);
+            let fo_o = outcome::evaluate(&lost_root, &without.actions, without.stats.won, without.stats.hp_lost, &base);
+            assert!(fo_w.metric_won >= fo_o.metric_won);
+        }
+        // 确定性：重跑相同
+        let again = SearchEngine.solve_state(&lost_root, &base, &Sts2Content).unwrap();
+        assert_eq!(again.actions, with.actions);
+        assert_eq!(again.nodes_expanded, with.nodes_expanded);
+    }
+
 }
