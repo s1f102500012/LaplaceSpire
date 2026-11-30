@@ -42,11 +42,15 @@ def main():
         h = har.get(c["id"])
         if not h:
             continue
-        if h["effective"] >= min_eff:
+        any_ally = "AnyAlly" in str(c.get("meta", {}).get("target"))
+        if any_ally:
+            # 游戏要求存活的玩家生物 ≥ 2 才能打出（单人战斗打不出）；内核引擎把召唤物也算队友，测到的用例不是合法局面
+            weak.append((c["id"], c["pool"], h["effective"], h["cases"], h["same"], "AnyAlly"))
+        elif h["effective"] >= min_eff:
             r["被有效测到"] += 1
             r["完全一致"] += h["same"]
         else:
-            weak.append((c["id"], c["pool"], h["effective"], h["cases"], h["same"]))
+            weak.append((c["id"], c["pool"], h["effective"], h["cases"], h["same"], ""))
         r["生成里不一致"] += not h["same"]
     cols = ["总数", "有 OnPlay", "结构可提取", "接口全部认识", "成功生成", "被有效测到", "完全一致", "生成里不一致"]
     tot = collections.Counter()
@@ -62,9 +66,9 @@ def main():
         print(f"{'pool':12s}" + "".join(f"{c:>8s}" for c in cols))
         for p, r in rows.items():
             print(f"{p:12s}" + "".join(f"{r[c]:8d}" for c in cols))
-    print(f"\n生成了但没被有效测到（有效用例 < {min_eff}）：{len(weak)}")
+    print(f"\n生成了但没被有效测到（有效用例 < {min_eff}，或 AnyAlly 单人打不出）：{len(weak)}")
     for w in weak:
-        print(f"  {w[0]:22s} {w[1]:12s} eff {w[2]}/{w[3]} {'SAME' if w[4] else 'DIFF'}")
+        print(f"  {w[0]:22s} {w[1]:12s} eff {w[2]}/{w[3]} {'SAME' if w[4] else 'DIFF'} {w[5]}")
 
 
 if __name__ == "__main__":

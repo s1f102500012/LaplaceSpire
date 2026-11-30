@@ -410,6 +410,22 @@ pub fn random_state(card: CardId, upgraded: bool, seed: u64) -> Result<(BattleSt
     if state.player.arrows.is_empty() && ri(&mut rng, 0, 3) == 0 {
         arrow::gain_arrow_slot(&mut state);
     }
+    // 玩家的伸展（愚者「Cho」系列牌读它）
+    if ri(&mut rng, 0, 3) == 0 {
+        power::apply(&mut state, &content, PowerId::StretchPower, pc_handle, Dec::from_i32(ri(&mut rng, 1, 6)), Some(pc_handle), None).map_err(|e| e.to_string())?;
+    }
+    // 敌人被玩家的箭钉住：真的射一支箭（内核的箭位状态与 ImpaledPower 要一致），射完再补一个可用箭位
+    for &eh in &enemy_handles {
+        if ri(&mut rng, 0, 4) == 0 && state.creature(eh).is_some_and(|c| c.is_alive()) {
+            if !arrow::player_has_any_arrows(&state) {
+                arrow::gain_arrow_slot(&mut state);
+            }
+            arrow::shoot_arrow_at_target_with_action(&mut state, &content, eh, None, |_, _, _| Ok(())).map_err(|e| e.to_string())?;
+            if ri(&mut rng, 0, 2) == 0 {
+                arrow::gain_arrow_slot(&mut state);
+            }
+        }
+    }
     // 敌人的角色向负面状态（中毒、灾厄）
     for &eh in &enemy_handles {
         for pid in [PowerId::PoisonPower, PowerId::DoomPower] {
