@@ -1620,3 +1620,76 @@ fn card_gen_choices_extra_turn_and_merge_ready_helpers_n_z() {
     assert_eq!(s_we.player.counters.cards_discarded_this_turn, 3);
     assert_eq!(s_we.player_creature().unwrap().block, 32); // 4 Survivors * 8 block
 }
+
+// 抓取器把 C# 的 null 牌引用写成没有 intValue 的 {"kind":"CardHandle"}；导入后必须仍是「空」，
+// 不能变成柄 0（原版 Vambrace/UnsettlingLamp 都以 _triggeringCard == null 判断尚未触发）。
+fn card_handle_dto(int_value: Option<i32>) -> sts2_kernel::snapshot::FieldValueDto {
+    sts2_kernel::snapshot::FieldValueDto {
+        kind: "CardHandle".to_owned(),
+        int_value,
+        decimal_value: None,
+        bool_value: None,
+        string_value: None,
+        int_array_value: None,
+        card_int_map_value: None,
+        creature_decimal_map_value: None,
+        card_pair_array_value: None,
+    }
+}
+
+fn reimport_with_null_card_field(s: &BattleState, key: &str) -> BattleState {
+    let mut dto = sts2_kernel::snapshot::export_live_state(s).unwrap();
+    dto.relics[0].private_fields.insert(key.to_owned(), card_handle_dto(None));
+    sts2_kernel::snapshot::import_live_state(&dto, &Sts2Content).unwrap()
+}
+
+#[test]
+fn imported_null_card_handle_field_stays_null() {
+    let mut empty_q = SmallVec::new();
+
+    // Vambrace：导入空的 _triggeringCard 后，本场第一张防御仍翻倍，第二张不翻倍
+    let mut s = make_state(vec![make_relic(RelicId::Vambrace)], vec![CardId::DefendIronclad, CardId::DefendIronclad]);
+    CombatEngine::start_combat(&mut s, &Sts2Content).unwrap();
+    let mut s = reimport_with_null_card_field(&s, "Vambrace._triggeringCard");
+    assert!(s.player.relics[0].private_fields.get("Vambrace._triggeringCard").is_none());
+    let d0 = s.player.hand[0];
+    let d1 = s.player.hand[1];
+    CombatEngine::play_card(&mut s, &Sts2Content, d0, None, &mut empty_q).unwrap();
+    assert_eq!(s.player_creature().unwrap().block, 10);
+    CombatEngine::play_card(&mut s, &Sts2Content, d1, None, &mut empty_q).unwrap();
+    assert_eq!(s.player_creature().unwrap().block, 15);
+
+    // 边界：显式给出柄号的引用照常导入；指向别的牌时不翻倍
+    let mut s = make_state(vec![make_relic(RelicId::Vambrace)], vec![CardId::DefendIronclad, CardId::DefendIronclad]);
+    CombatEngine::start_combat(&mut s, &Sts2Content).unwrap();
+    let d0 = s.player.hand[0];
+    let d1 = s.player.hand[1];
+    let mut dto = sts2_kernel::snapshot::export_live_state(&s).unwrap();
+    dto.relics[0]
+        .private_fields
+        .insert("Vambrace._triggeringCard".to_owned(), card_handle_dto(Some(d1.0 as i32)));
+    let mut s = sts2_kernel::snapshot::import_live_state(&dto, &Sts2Content).unwrap();
+    assert_eq!(
+        s.player.relics[0].private_fields.get("Vambrace._triggeringCard"),
+        Some(&FieldValue::CardHandle(d1.0 as i32))
+    );
+    CombatEngine::play_card(&mut s, &Sts2Content, d0, None, &mut empty_q).unwrap();
+    assert_eq!(s.player_creature().unwrap().block, 5);
+
+    // UnsettlingLamp：同一个 getter；导入空引用后第一张减益牌仍翻倍
+    let mut s = make_state(vec![make_relic(RelicId::UnsettlingLamp)], vec![]);
+    sts2_kernel::hooks::before_combat_start(&mut s, &Sts2Content).unwrap();
+    let debuff_card = push_hand_card(&mut s, CardId::Bash);
+    let mut s = reimport_with_null_card_field(&s, "UnsettlingLamp._triggeringCard");
+    power::apply(
+        &mut s,
+        &Sts2Content,
+        PowerId::VulnerablePower,
+        CreatureHandle(2),
+        Dec::TWO,
+        Some(CreatureHandle(1)),
+        Some(debuff_card),
+    )
+    .unwrap();
+    assert_eq!(power_amt(&s, CreatureHandle(2), PowerId::VulnerablePower), 4);
+}

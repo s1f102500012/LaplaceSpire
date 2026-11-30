@@ -16,14 +16,6 @@
 - **影响判断**：大概率无影响。`SeekingEdgePower` 自身没有任何钩子，`StackType` 为 Single，原版注释写明它只供 SovereignBlade 检查「有没有」（`SovereignBlade` 里 `HasPower<SeekingEdgePower>()` 决定单体还是全体）；Rust 里读它的两处都在 SovereignBlade（`sts2-content/src/cards/colorless_special.rs:2240` 判存在、`:4044` 判 `amount > 0`），也只看有无。差别只体现在层数显示、状态快照和以层数为键的去重上；若有别的效果按 buff 层数通算（本次没发现），才会改变结果
 - **来源**：`tools/check_card_numbers.py` 升级数对检查，2026-11-30 人工复核；见 `docs/NUMBERS-AUDIT-2026-11-30.md`
 
-### 护臂（官方中文名未核对） Vambrace（遗物）
-
-- **Rust 位置**：`sts2-content/src/relics/batch_n_z.rs:503` 的 `get_card_handle`（同文件 `:3423` Vambrace 的 `ModifyBlockMultiplicative` 读它）；空柄来源是 `sts2-kernel/src/snapshot.rs:623` 的 `"CardHandle" => FieldValue::CardHandle(dto.int_value.unwrap_or(0))`
-- **Rust 值**：从抓取状态导入时，`Vambrace._triggeringCard` 为空（抓取器写 `{"kind":"CardHandle"}`，没有 intValue），被导入成柄 0；`get_card_handle` 不检查 `> 0`，于是返回 `Some(CardHandle(0))`，`triggering.is_none() || triggering == card_source` 不成立，倍率为 1，本场第一次用牌获得的格挡没有翻倍。同一个 getter 还被 `UnsettlingLamp._triggeringCard` 使用（`:3320` 起，读码，未实测）。`relics/batch_a_m.rs:460` 和 `powers/batch_n_z.rs:1386` 的同类 getter 都带 `if *h > 0` 守卫，没有这个问题
-- **原版值**：`Vambrace.ModifyBlockMultiplicative` 在 `TriggeringCard == null` 时返回 2（`BeforeCombatStart` 会把它置为 null）
-- **影响判断**：会改变战斗结果。锁步对拍实测（`sweep_010_necrobinder_standard_louse_progenitor_normal` 第 5 步，打出 WahCho+）：原版玩家格挡为 8，Rust 为 4。只要求解根是从游戏中途抓取的状态导入的就会触发，模组的游戏内 Rust 求解路径就是这样；Rust 自己从开战推进时，字段是缺失的，不受影响
-- **来源**：`tools/lockstep-host` 锁步对拍 2026-11-30，复现包 `target/lockstep/m3-20/repro/player.block/`；见 `docs/LOCKSTEP-2026-11-30.md` J 类
-
 ### 幽灵种子（官方中文名未核对） GhostSeed（遗物）
 
 - **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs:2471`，`RelicId::GhostSeed` 臂只处理 `HookSlot::AfterRoomEntered`；掩码（生成表）含 `AfterCardEnteredCombat`，但没有对应处理代码
@@ -101,3 +93,12 @@
 - **影响判断**：会改变战斗结果。锁步对拍连走模式实测 3 次实质发散都由它引起：Defect 打 Reboot 后打出 Trick Shot（`f02-s008`）、Regent 结束回合后打出 Blossom Shot（`f09-s015`）、Necrobinder 打出 Scourge 后打出 Foolish Shot（`f10-s014`）；原版射出箭、怪物掉血并获得 ImpaledPower，Rust 都没有。逐步对齐模式看不到，因为每步都把真游戏的箭位导入了
 - **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-20/repro/subst/creatures._.currentHp/f02-s008/`；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
 - **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`commands/arrow.rs` 新增 `gain_arrow_slot_if_shoot_card_entered`，在 `add_card_to_pile_at_with_tables`、`card_pile.rs` 的同步移动、洗牌、抽牌各入堆点调用
+
+### 护臂（官方中文名未核对） Vambrace（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/batch_n_z.rs:503` 的 `get_card_handle`（同文件 `:3423` Vambrace 的 `ModifyBlockMultiplicative` 读它）；空柄来源是 `sts2-kernel/src/snapshot.rs:623` 的 `"CardHandle" => FieldValue::CardHandle(dto.int_value.unwrap_or(0))`
+- **Rust 值**：从抓取状态导入时，`Vambrace._triggeringCard` 为空（抓取器写 `{"kind":"CardHandle"}`，没有 intValue），被导入成柄 0；`get_card_handle` 不检查 `> 0`，于是返回 `Some(CardHandle(0))`，`triggering.is_none() || triggering == card_source` 不成立，倍率为 1，本场第一次用牌获得的格挡没有翻倍。同一个 getter 还被 `UnsettlingLamp._triggeringCard` 使用（`:3320` 起，读码，未实测）。`relics/batch_a_m.rs:460` 和 `powers/batch_n_z.rs:1386` 的同类 getter 都带 `if *h > 0` 守卫，没有这个问题
+- **原版值**：`Vambrace.ModifyBlockMultiplicative` 在 `TriggeringCard == null` 时返回 2（`BeforeCombatStart` 会把它置为 null）
+- **影响判断**：会改变战斗结果。锁步对拍实测（`sweep_010_necrobinder_standard_louse_progenitor_normal` 第 5 步，打出 WahCho+）：原版玩家格挡为 8，Rust 为 4。只要求解根是从游戏中途抓取的状态导入的就会触发，模组的游戏内 Rust 求解路径就是这样；Rust 自己从开战推进时，字段是缺失的，不受影响
+- **来源**：`tools/lockstep-host` 锁步对拍 2026-11-30，复现包 `target/lockstep/m3-20/repro/player.block/`；见 `docs/LOCKSTEP-2026-11-30.md` J 类
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），导入时把没有 intValue 的 `CardHandle` 私有字段（C# 的 null）当作字段缺失，与内核里 `remove_field` 表示空引用一致；`get_card_handle` 的另一个使用者 UnsettlingLamp 随之修正
