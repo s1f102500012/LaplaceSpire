@@ -1,0 +1,26 @@
+{
+ "description": "划分前逐根看过结果或追踪过的守门根，连同所在生成单元整组放进调试集（tools/gatekeeper_split.py --force-debug）。",
+ "forceDebug": [
+  {"key": "s4026-high-risk-f020", "reason": "比较根文件 / 宿主请求两种形式时逐根看过 prod-r0 / prod-r3 结果（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 2 节）"},
+  {"key": "s7001-sweep-f008", "reason": "同上；另在划分前用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出"},
+  {"key": "s7001-sweep-f020", "reason": "比较两种根形式时逐根看过结果"},
+  {"key": "s7002-sweep-f003", "reason": "比较两种根形式时逐根看过结果"},
+  {"key": "s7003-all-f010", "reason": "比较两种根形式时逐根看过结果"},
+  {"key": "s4026-high-risk-f033", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s4026-sweep-f026", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s4026-sweep-f053", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s4026-sweep-f058", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7001-sweep-f016", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7001-sweep-f021", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7001-sweep-f027", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7002-sweep-f029", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7002-sweep-f061", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7002-sweep-f065", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7003-all-f012", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7003-all-f024", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7003-all-f034", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7003-all-f036", "reason": "两遍都输的根；划分初稿时落在调试集，用 STS2_ADAPTIVE_TRACE=1 看过自适应分级与败局救援的逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s4026-sweep-f019", "reason": "两遍都输的根；划分定稿时在调试集，用 STS2_ADAPTIVE_TRACE=1 看过逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"},
+  {"key": "s7003-all-f027", "reason": "两遍都输的根；划分定稿时在调试集，用 STS2_ADAPTIVE_TRACE=1 看过逐段输出（docs/GATEKEEPER-YARDSTICK-2026-12-01.md 第 4 节）"}
+ ]
+}

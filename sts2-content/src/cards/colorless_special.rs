@@ -35,6 +35,9 @@ const STEP_ABUNDANCE_SELECT: u8 = 12;
 // 循环自动出牌停在内层选择上后的续行步：基数 + 剩余次数
 const STEP_CATASTROPHE_CONTINUE: u8 = 20;
 const STEP_THE_FOOL_CONTINUE: u8 = 30;
+const STEP_BEAT_DOWN_CONTINUE: u8 = 40;
+/// 痛打停在被打出的牌的选择上时，剩余已选定的牌暂存在痛打自己的私有字段里，选完回来继续。
+const BEAT_DOWN_REMAINING_KEY: &str = "BeatDown._remainingAutoPlays";
 
 pub const COLORLESS_SPECIAL_IDS: &[CardId] = &[
     CardId::Abundance,
@@ -765,54 +768,7 @@ pub fn on_play(
             *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
 
             let picked: SmallVec<[CardHandle; 4]> = candidates.into_iter().take(count).collect();
-            for (i, &ch) in picked.iter().enumerate() {
-                if hooks::is_over_or_ending_checked(state, content)? {
-                    break;
-                }
-                let target_type = state
-                    .card(ch)
-                    .map(|c| content.card_meta(c.id).map(|m| m.target_type))
-                    .transpose()?
-                    .unwrap_or(TargetType::None);
-                let mut explicit_target = None;
-                if target_type == TargetType::AnyEnemy {
-                    let hittable = collect_hittable_enemies(state, content)?;
-                    explicit_target = state
-                        .run_rngs
-                        .get_mut(RunRngType::CombatTargets)
-                        .next_item(&hittable)
-                        .copied();
-                }
-                if state.player_creature().is_none_or(|c| c.is_dead()) {
-                    continue;
-                }
-                let blocked = card_pile::card_has_keyword(state, content, ch, CardKeywords::UNPLAYABLE)?
-                    || !hooks::should_play(state, content, ch)?
-                    || (target_type == TargetType::AnyEnemy && explicit_target.is_none());
-                if blocked {
-                    move_card_to_result_pile_without_playing_fallback(state, content, ch)?;
-                    continue;
-                }
-                let _ = autoplay::from_cards(state, content, &[ch], explicit_target, false)?;
-                // 原版逐张 await CardCmd.AutoPlay：被打出的牌停在选择上时，选完再打其余的牌。
-                // 剩余的牌已在开头选定，交给 AutoPlayResume 续打（目标照 CardCmd.AutoPlay 在打出时随机取）
-                if let Some(pending) = state.pending.as_mut() {
-                    if i + 1 < picked.len() {
-                        pending.frames.insert(
-                            0,
-                            sts2_kernel::ContinuationFrame::AutoPlayResume {
-                                remaining_cards: picked[i + 1..].iter().copied().collect(),
-                                fixed_target: None,
-                                spend_resources: false,
-                                force_exhaust: None,
-                                move_to_play: true,
-                            },
-                        );
-                    }
-                    break;
-                }
-            }
-            Ok(CardPlayOutcome::default())
+            beat_down_autoplay(content, state, ctx.card, &picked)
         }
         CardId::BelieveInYou => {
             let target = ctx.target.unwrap_or(owner);
@@ -2919,6 +2875,17 @@ pub fn on_play_resume(
         (CardId::TheFool, step) if step > STEP_THE_FOOL_CONTINUE && step <= STEP_THE_FOOL_CONTINUE + 3 => {
             the_fool_autoplay(content, state, step - STEP_THE_FOOL_CONTINUE)
         }
+        (CardId::BeatDown, STEP_BEAT_DOWN_CONTINUE) => {
+            let remaining: SmallVec<[CardHandle; 4]> = state
+                .card_ext_mut(ctx.card)
+                .and_then(|ext| ext.private_fields.remove(BEAT_DOWN_REMAINING_KEY))
+                .and_then(|fv| match fv {
+                    FieldValue::IntArray(v) => Some(v.into_iter().map(|h| CardHandle(h as u32)).collect()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            beat_down_autoplay(content, state, ctx.card, &remaining)
+        }
         (CardId::Abundance, STEP_ABUNDANCE_SELECT) => {
             let cands = collect_marked_offer_cards(state, CardTempFlags::DISCOVERY_OFFER);
             finish_offer_choice(content, state, &cands, selected, CardTempFlags::DISCOVERY_OFFER)?;
@@ -3480,6 +3447,59 @@ fn the_fool_autoplay(
                     return Ok(nested_continue(STEP_THE_FOOL_CONTINUE, remaining - i - 1));
                 }
             }
+        }
+    }
+    Ok(CardPlayOutcome::default())
+}
+
+/// 原版 BeatDown.OnPlay：对已选定的每张牌，先看战斗是否正在结束，再（目标为任一敌人时）用
+/// CombatTargets 随机取目标，然后 await CardCmd.AutoPlay（不可打出 / ShouldPlay 在 AutoPlay 里检查，
+/// 所以被拦下的牌也已消耗一次随机数）。被打出的牌停在选择上时，选完回到这里继续剩余的牌。
+fn beat_down_autoplay(
+    content: &dyn ContentDispatcher,
+    state: &mut BattleState,
+    beat_down: CardHandle,
+    picked: &[CardHandle],
+) -> Result<CardPlayOutcome, KernelError> {
+    for (i, &ch) in picked.iter().enumerate() {
+        if hooks::is_over_or_ending_checked(state, content)? {
+            break;
+        }
+        let target_type = state
+            .card(ch)
+            .map(|c| content.card_meta(c.id).map(|m| m.target_type))
+            .transpose()?
+            .unwrap_or(TargetType::None);
+        let mut explicit_target = None;
+        if target_type == TargetType::AnyEnemy {
+            let hittable = collect_hittable_enemies(state, content)?;
+            explicit_target = state
+                .run_rngs
+                .get_mut(RunRngType::CombatTargets)
+                .next_item(&hittable)
+                .copied();
+        }
+        if state.player_creature().is_none_or(|c| c.is_dead()) {
+            continue;
+        }
+        let blocked = card_pile::card_has_keyword(state, content, ch, CardKeywords::UNPLAYABLE)?
+            || !hooks::should_play(state, content, ch)?
+            || (target_type == TargetType::AnyEnemy && explicit_target.is_none());
+        if blocked {
+            move_card_to_result_pile_without_playing_fallback(state, content, ch)?;
+            continue;
+        }
+        let _ = autoplay::from_cards(state, content, &[ch], explicit_target, false)?;
+        if state.pending.is_some() {
+            if i + 1 < picked.len() {
+                let rest: Vec<i32> = picked[i + 1..].iter().map(|h| h.0 as i32).collect();
+                if let Some(ext) = state.card_ext_mut(beat_down) {
+                    ext.private_fields
+                        .insert(Cow::Borrowed(BEAT_DOWN_REMAINING_KEY), FieldValue::IntArray(rest));
+                }
+                return Ok(CardPlayOutcome::resume_after_nested(STEP_BEAT_DOWN_CONTINUE));
+            }
+            break;
         }
     }
     Ok(CardPlayOutcome::default())

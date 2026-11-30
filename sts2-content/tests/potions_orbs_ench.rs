@@ -1047,3 +1047,55 @@ fn distilled_chaos_resumes_after_autoplayed_card_choices() {
     assert!(state.pending.is_none());
     assert!(state.player.play.is_empty());
 }
+
+/// 原版 Hook.ModifyShuffleOrder 按牌在各牌堆里的当前次序逐张问 PerfectFit（洗牌时牌还在
+/// 弃牌堆 / 抽牌堆里），每张都把自己插到首位，所以弃牌堆里靠后的那张最终在顶上，与洗好之后的次序无关。
+#[test]
+fn perfect_fit_shuffle_order_follows_pre_shuffle_pile_order() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeSilent; 10];
+    let (mut state, _enemies) = build_battle(
+        CharacterId::Silent,
+        &deck,
+        &[],
+        [None, None, None],
+        &[(MonsterId::FuzzyWurmCrawler, 60)],
+    );
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let mut all: Vec<CardHandle> = Vec::new();
+    all.extend(state.player.hand.iter().copied());
+    all.extend(state.player.draw.iter().copied());
+    all.extend(state.player.discard.iter().copied());
+    all.sort_by_key(|h| h.0);
+    assert_eq!(all.len(), 10);
+    let a = all[2];
+    let b = all[6];
+    for h in [a, b] {
+        state.card_ext_mut(h).unwrap().enchantment = Some(EnchantmentInst {
+            id: EnchantmentId::PerfectFit,
+            amount: 1,
+            status: EnchantmentStatus::Normal,
+            private_fields: Default::default(),
+        });
+    }
+    for round in 0..8 {
+        // 弃牌堆次序：偶数轮 a 在前、b 在后；奇数轮反过来
+        let mut order = all.clone();
+        if round % 2 == 1 {
+            order.swap(2, 6);
+        }
+        let later = if round % 2 == 0 { b } else { a };
+        let earlier = if round % 2 == 0 { a } else { b };
+        state.player.hand.clear();
+        state.player.draw.clear();
+        state.player.discard = order.clone();
+        for &h in &order {
+            state.card_mut(h).unwrap().pile = PileType::Discard;
+        }
+        state.invalidate_hook_cache();
+        card_pile::shuffle(&mut state, &content).unwrap();
+        assert_eq!(state.player.draw.len(), 10);
+        assert_eq!(state.player.draw[0], later, "round {round}");
+        assert_eq!(state.player.draw[1], earlier, "round {round}");
+    }
+}

@@ -2027,7 +2027,8 @@ pub fn monster_resume_move_choice(
             power_id,
             pc,
             Dec::from_i32(amt),
-            None,
+            // 原版诅咒牌 OnChosen：施加者是牌的主人（玩家自己）
+            Some(pc),
             Some(chosen_handle),
         )?;
     }

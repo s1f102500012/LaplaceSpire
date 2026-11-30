@@ -1382,3 +1382,89 @@ fn monologue_counts_strength_even_when_strength_power_is_removed() {
     assert_eq!(str_amt(&state), -1);
     assert!(!state.creature(pc).unwrap().powers.iter().any(|p| p.id == PowerId::MonologuePower));
 }
+
+// 原版 DampenPower → CardCmd.RemoveAllUpgrades → CardModel.DowngradeInternal：本地关键词重建为
+// 「规范关键词 ∪ 外加 − 外减」。Rust 原来直接回到规范关键词，战斗中外加的虚无 / 固有 / 保留被丢掉
+// （对拍 pm-hr-4026-a f51、f81）。
+#[test]
+fn dampen_downgrade_keeps_keywords_added_from_outside() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 6];
+    let (mut state, pc, enemy) = build_test_battle(CharacterId::Ironclad, &deck, 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let strike = state.player.hand[0];
+    card::upgrade(&mut state, &content, strike).unwrap();
+    card::apply_keyword(&mut state, strike, CardKeywords::ETHEREAL);
+    {
+        let c = state.card_mut(strike).unwrap();
+        c.local_keywords.insert(CardKeywords::RETAIN);
+        c.keywords_added_from_outside.insert(CardKeywords::RETAIN);
+    }
+    power::apply(&mut state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(enemy), None)
+        .unwrap();
+    let c = state.card(strike).unwrap();
+    assert_eq!(c.upgrade_level, 0);
+    assert!(c.local_keywords.contains(CardKeywords::ETHEREAL));
+    assert!(c.local_keywords.contains(CardKeywords::RETAIN));
+}
+
+// 原版 MasterPlannerPower 用 CardCmd.ApplyKeyword 给打出的技能牌加奇巧：本地与「外加」都要记上，
+// 之后降级才不会丢。
+#[test]
+fn master_planner_sly_is_recorded_as_added_from_outside() {
+    let content = Sts2Content;
+    let deck = [CardId::DefendIronclad; 6];
+    let (mut state, pc, _enemy) = build_test_battle(CharacterId::Ironclad, &deck, 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    power::apply(&mut state, &content, PowerId::MasterPlannerPower, pc, Dec::ONE, Some(pc), None)
+        .unwrap();
+    let defend = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, defend, None, &mut choices).unwrap();
+    let c = state.card(defend).unwrap();
+    assert!(c.local_keywords.contains(CardKeywords::SLY));
+    assert!(c.keywords_added_from_outside.contains(CardKeywords::SLY));
+}
+
+// 抓取器把 ChainsOfBindingPower 本回合已束缚的张数导出为 _cardsAfflictedThisTurn，内核按
+// BoundAfflicted 事件计数。导入时没换算，回合中途导入后再抽的牌会被多束缚（原版每回合只束缚
+// Amount 张）。
+#[test]
+fn chains_of_binding_import_counts_cards_afflicted_this_turn() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 10];
+    let (mut state, pc, enemy) = build_test_battle(CharacterId::Ironclad, &deck, 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    power::apply(&mut state, &content, PowerId::ChainsOfBindingPower, pc, Dec::ONE, Some(enemy), None)
+        .unwrap();
+    let mut dto = sts2_kernel::snapshot::export_live_state(&state).unwrap();
+    let player_dto = dto
+        .creatures
+        .iter_mut()
+        .find(|c| c.handle == pc.0 as i32)
+        .unwrap();
+    let chains = player_dto
+        .powers
+        .iter_mut()
+        .find(|p| p.power_id == "POWER.CHAINS_OF_BINDING_POWER")
+        .unwrap();
+    chains.private_fields.insert(
+        "ChainsOfBindingPower._cardsAfflictedThisTurn".to_owned(),
+        sts2_kernel::snapshot::FieldValueDto {
+            kind: "Int".to_owned(),
+            int_value: Some(1),
+            decimal_value: None,
+            bool_value: None,
+            string_value: None,
+            int_array_value: None,
+            card_int_map_value: None,
+            creature_decimal_map_value: None,
+            card_pair_array_value: None,
+        },
+    );
+    let mut restored = sts2_kernel::snapshot::import_live_state(&dto, &content).unwrap();
+    let before = restored.player.hand.clone();
+    card_pile::draw(&mut restored, &content, 1, false).unwrap();
+    let drawn = *restored.player.hand.iter().find(|h| !before.contains(h)).unwrap();
+    assert!(restored.card(drawn).unwrap().affliction.is_none());
+}

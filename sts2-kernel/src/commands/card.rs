@@ -104,9 +104,22 @@ pub fn downgrade_unchecked_not_ending(
     if let Some(c) = state.card_mut(card) {
         c.upgrade_level = 0;
         c.base_energy_cost = c.canonical_base_energy_cost;
-        c.local_keywords = meta.base_keywords;
+        // 原版 CardModel.DowngradeInternal：本地关键词重建为「规范关键词 ∪ 外加 − 外减」，
+        // 战斗中外加的关键词（如 MusicBox 复制品的虚无）不会因降级丢失。
+        c.local_keywords = (meta.base_keywords | c.keywords_added_from_outside)
+            & !c.keywords_removed_from_outside;
     }
     Ok(())
+}
+
+/// 原版 `CardCmd.ApplyKeyword` → `CardModel.AddKeyword`（非升级途中）：加入本地关键词，
+/// 同时记进「外加」、从「外减」里去掉。降级重建本地关键词时靠「外加」保留。
+pub fn apply_keyword(state: &mut BattleState, card: CardHandle, kw: CardKeywords) {
+    if let Some(c) = state.card_mut(card) {
+        c.local_keywords.insert(kw);
+        c.keywords_added_from_outside.insert(kw);
+        c.keywords_removed_from_outside.remove(kw);
+    }
 }
 
 /// 原版 `CardModel.IsTransformable`：带永恒（`!IsRemovable`，看全部关键词）的牌只有在牌组里才不能变化，

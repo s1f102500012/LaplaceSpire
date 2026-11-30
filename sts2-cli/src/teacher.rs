@@ -30,7 +30,7 @@ use crate::outcome;
 
 pub const USAGE: &str = "\
 用法:
-  sts2 teacher-convert <root.json|host-request.json> <轨迹.json> [--json-out <结果.json>]
+  sts2 teacher-convert <root.json|host-request.json> <轨迹.json> [--policy <策略.json>] [--json-out <结果.json>]
   sts2 teacher-convert --fidelity <root.json> <host-request.json> [--policy <策略.json>] [--json-out <结果.json>]
   sts2 teacher-convert --audit <root.json|host-request.json> <老师.json> --name <根名> [--policy <策略.json>]
                        [--tolerance N] [--no-refine] [--json-out <结果.json>]
@@ -39,6 +39,8 @@ pub const USAGE: &str = "\
   根：顶层有 liveState 视为宿主求解请求（带幕序号/地图位置等元数据），否则视为根状态。
   输出（--json-out，另在标准输出打一行摘要）：ok、actions（PlannedAction 序列，可直接当 audit-divergence 的参照）、
   steps（每步之后的局面摘要）、failStep/failReason、finalOutcome（进程内回放的终局，口径同 bench）。
+  --policy（转换模式）：只影响 finalOutcome 的 v2 计价（同 sts2 evaluate 的 --policy）；根是宿主请求且
+  isNonFinalAct3Boss 为真时自动写进计价策略。
   --fidelity：同一局面分别从根状态与宿主请求导入，用同一策略（规则同 bench，默认不限时）各求解一次，
   比较两边的幕序号/地图位置、动作序列与终局（核对「从根状态求解」与「走宿主请求求解」是否相同）。
   --audit：同 sts2 audit-divergence（同一个 audit 函数、同样的策略规则），但根可以是宿主请求（保留幕序号与地图位置）；
@@ -88,6 +90,14 @@ pub fn load_any_root(path: &str) -> Result<(BattleState, &'static str), String> 
         ctx.map_row = num("mapRow");
     }
     Ok((s, "hostRequest"))
+}
+
+/// 宿主求解请求顶层的 `isNonFinalAct3Boss`（没有或不是请求时为 false）。`tools/batch_bench.py prepare-host`
+/// 把它写成旁置策略；直接读请求时由调用方写进策略（v2 的终局首领判断也用它）。
+pub fn host_request_is_non_final_act3_boss(path: &str) -> Result<bool, String> {
+    let v: Value =
+        serde_json::from_slice(&crate::read_file(path)?).map_err(|e| format!("{path}: JSON 解析失败: {e}"))?;
+    Ok(v.get("liveState").is_some() && v.get("isNonFinalAct3Boss").and_then(Value::as_bool).unwrap_or(false))
 }
 
 fn load_traces(path: &str) -> Result<Vec<HostActionTraceDto>, String> {
@@ -347,7 +357,8 @@ fn run_choices(
     Ok((o, picks))
 }
 
-pub fn convert(root: &BattleState, root_kind: &str, traces: &[HostActionTraceDto]) -> ConvertResult {
+/// 把轨迹解析成 `PlannedAction` 并在 Rust 内核上逐步回放；终局 v2 按 `metric_policy` 计价（药水阈值覆盖、首领策略、`isNonFinalAct3Boss` 等；默认用 bench 基准）。
+pub fn convert_with(root: &BattleState, root_kind: &str, traces: &[HostActionTraceDto], metric_policy: &sts2_search::SearchPolicy) -> ConvertResult {
     let mut s = root.clone();
     let mut actions = Vec::with_capacity(traces.len());
     let mut steps = Vec::with_capacity(traces.len());
@@ -465,7 +476,7 @@ pub fn convert(root: &BattleState, root_kind: &str, traces: &[HostActionTraceDto
     let ok = fail.is_none();
     let final_outcome = ok.then(|| {
         let won = !s.is_in_progress && s.won;
-        outcome::evaluate(root, &actions, won, s.player.cumulative_hp_lost - root.player.cumulative_hp_lost, &crate::bench::bench_base_policy())
+        outcome::evaluate(root, &actions, won, s.player.cumulative_hp_lost - root.player.cumulative_hp_lost, metric_policy)
     });
     ConvertResult {
         root_kind: root_kind.to_owned(),
@@ -605,7 +616,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
     }
     let (root, kind) = load_any_root(root_path)?;
     let traces = load_traces(trace_path)?;
-    let r = convert(&root, kind, &traces);
+    // 终局 v2 的计价策略：bench 基准 + --policy；根是宿主请求且 isNonFinalAct3Boss 为真时写进策略
+    let (mut metric_policy, _) =
+        crate::policy::resolve(crate::bench::bench_base_policy(), policy_file.as_deref(), &crate::policy::CliOverrides::default())?;
+    if host_request_is_non_final_act3_boss(root_path)? {
+        metric_policy.is_non_final_act3_boss = true;
+    }
+    let r = convert_with(&root, kind, &traces, &metric_policy);
     match &r.final_outcome {
         Some(f) => println!(
             "ok {}/{} 动作；终局 {} 生命 {} 用药 {} 折算 {}；补选 {} 跳过提示 {} Rust 未问的提示 {}",
@@ -752,7 +769,7 @@ mod tests {
             outcome::apply(&mut s, a).unwrap();
             traces.push(t);
         }
-        let r = convert(&root, "root", &traces);
+        let r = convert_with(&root, "root", &traces, &crate::bench::bench_base_policy());
         assert!(r.ok, "{:?}", r.fail_reason);
         assert_eq!(r.actions, resp.actions);
         let f = r.final_outcome.unwrap();

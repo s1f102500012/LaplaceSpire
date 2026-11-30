@@ -350,7 +350,7 @@ internal static class VersusRunner
     }
 
     /// <summary>每个求解各自重新抓根（真游戏没动过，局面相同），避免求解器改动共享的根对象。</summary>
-    private static (CombatRootSnapshot Root, SolverDisplayNames Names, SearchPolicySnapshot Policy) FreshRoot(
+    internal static (CombatRootSnapshot Root, SolverDisplayNames Names, SearchPolicySnapshot Policy) FreshRoot(
         CombatState combat, SolverSettingsSnapshot settings, SolverTheftPolicy? theft)
     {
         SearchPolicySnapshot policy = SolverController.CaptureSearchPolicy(settings, combat, includeTurnSetup: false, theftPolicy: theft);
@@ -513,7 +513,7 @@ internal static class VersusRunner
         };
     }
 
-    private static void FillJudgeFromResult(Dictionary<string, object?> d, SolverResult res)
+    internal static void FillJudgeFromResult(Dictionary<string, object?> d, SolverResult res)
     {
         SolverSnapshot s = res.Snapshot;
         d["judgeWon"] = s.AllEnemiesDead && !s.PlayerDead;
@@ -730,7 +730,7 @@ internal static class VersusRunner
         }
     }
 
-    private static int CountPotions(in CombatHotState s)
+    internal static int CountPotions(in CombatHotState s)
     {
         int n = 0;
         int slots = Math.Min((int)s.PotionSlotCount, HotLimits.MaxPotions);

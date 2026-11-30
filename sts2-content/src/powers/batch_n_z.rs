@@ -3179,7 +3179,8 @@ pub fn dispatch_hook(
                         && !(are_all_other_segments_dead(state, creature) && owner_dead)
                     {
                         set_bool_field(state, creature, p.handle, "ReattachPower._isReviving", true);
-                        set_monster_move_immediate(state, creature, "DEAD_MOVE", false, None);
+                        // 原版 DEAD_MOVE 是普通 MoveState，CanTransitionAway 为真
+                        set_monster_move_immediate(state, creature, "DEAD_MOVE", true, None);
                     }
                 }
                 Ok(HookResult::default())

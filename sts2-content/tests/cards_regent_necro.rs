@@ -1762,3 +1762,43 @@ fn any_ally_card_not_playable_with_only_osty() {
     card_pile::add_sync(&mut state, h, PileType::Hand, sts2_types::CardPilePosition::Bottom);
     assert!(!CombatEngine::can_play_card(&mut state, &content, h).unwrap());
 }
+
+// 原版 Fetch 看「本回合是否已打出过」；抓取器把最近一次完成记录的阵营按原版 CombatSide 枚举
+// （None=0、Player=1、Enemy=2）导出。Rust 原来自己用 Player=0、Enemy=1，导入「本回合已打出过」
+// 的抓取状态后判成没打过，第二张 Fetch 又抽一张牌。
+#[test]
+fn fetch_side_encoding_matches_capture_after_import() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Bodyguard, CardId::Fetch],
+        &[CardId::StrikeNecrobinder, CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        1,
+        200,
+    );
+    let bg_h = state.player.hand[0];
+    let fetch_h = state.player.hand[1];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, bg_h, None, &mut choices).unwrap();
+    // 模拟抓取器导出的「本回合已打出过」：回合号、阵营 Player=1、本回合玩家回合数
+    let round = state.round_number;
+    let turn = state.player.turn_number;
+    {
+        let ext = state.card_ext_mut(fetch_h).unwrap();
+        ext.private_fields.insert(std::borrow::Cow::Borrowed("Fetch._finishedRound"), FieldValue::Int(round));
+        ext.private_fields.insert(std::borrow::Cow::Borrowed("Fetch._finishedSide"), FieldValue::Int(1));
+        ext.private_fields.insert(std::borrow::Cow::Borrowed("Fetch._finishedTurnNumbers"), FieldValue::IntArray(vec![turn]));
+    }
+    let hand_before = state.player.hand.len();
+    CombatEngine::play_card(&mut state, &content, fetch_h, Some(enemies[0]), &mut choices).unwrap();
+    // 本回合已打出过：不抽牌（手牌 -1）
+    assert_eq!(state.player.hand.len(), hand_before - 1);
+    // 自己记下的阵营也用原版枚举
+    let side = state
+        .card(fetch_h)
+        .and_then(|c| state.card_ext(c.ext_index))
+        .and_then(|e| e.private_fields.get("Fetch._finishedSide").cloned());
+    assert_eq!(side, Some(FieldValue::Int(1)));
+}

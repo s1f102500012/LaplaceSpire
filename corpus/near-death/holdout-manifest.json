@@ -1,0 +1,1242 @@
+{
+ "schemaVersion": 1,
+ "note": "人为压低玩家开战当前生命构造的根，不是真实局面；生成见 docs/NEAR-DEATH-SET-2026-12-01.md",
+ "set": "holdout",
+ "source": {
+  "hostRoots": "target/gk/hostroots（tools/batch_bench.py prepare-host --host-requests corpus/gatekeeper/host-requests）",
+  "split": "corpus/gatekeeper/split.json",
+  "r0": "target/gk/full/prod-r0.json（prod-r0 赢的根才探）"
+ },
+ "configs": {
+  "norescue": "--policy tools/policy-lab/policies/prod-norescue.json --boss-policy tools/policy-lab/policies/prod-boss-norescue.json --dop 1",
+  "rescue": "--policy tools/policy-lab/policies/prod.json --boss-policy tools/policy-lab/policies/prod-boss.json --dop 1",
+  "prod2m": "--policy tools/policy-lab/policies/prod.json --boss-policy tools/policy-lab/policies/prod-boss.json --dop 1 --nodes 2000000",
+  "prod2m-r3": "--policy tools/policy-lab/policies/prod.json --boss-policy tools/policy-lab/policies/prod-boss.json --dop 1 --nodes 2000000 --refine-turns 3"
+ },
+ "fractions": [
+  0.9,
+  0.75,
+  0.6
+ ],
+ "summary": {
+  "rootsProbed": 161,
+  "candidates": 151,
+  "winnable": 55,
+  "rescued": 33,
+  "byStatus": {
+   "生命 1 仍赢": 113,
+   "找到临界": 46,
+   "原生命关救援即输": 2
+  }
+ },
+ "roots": [
+  {
+   "name": "s4026-high-risk-f003-hp2",
+   "base": "s4026-high-risk-f003",
+   "group": "E:LAGAVULIN_MATRIARCH_BOSS",
+   "hp": 2,
+   "sha256": "31996cbcb1b902998116a4cd86022bc90307aedd14664b884379eb302c8f9eee",
+   "winnable": true
+  },
+  {
+   "name": "s4026-high-risk-f003-hp1",
+   "base": "s4026-high-risk-f003",
+   "group": "E:LAGAVULIN_MATRIARCH_BOSS",
+   "hp": 1,
+   "sha256": "a77af4513e7f8444447c36103b2d13165618b2073e3ef2fc71e538a163d3115a",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f010-hp4",
+   "base": "s4026-high-risk-f010",
+   "group": "E:KNOWLEDGE_DEMON_BOSS",
+   "hp": 4,
+   "sha256": "49384aaa06da60a37516e445899b18f615328b8f3f186dd67e04e715a45217f6",
+   "winnable": true
+  },
+  {
+   "name": "s4026-high-risk-f010-hp3",
+   "base": "s4026-high-risk-f010",
+   "group": "E:KNOWLEDGE_DEMON_BOSS",
+   "hp": 3,
+   "sha256": "975a86424a8889c6b4baac0ab255e4e18cc59609445077c82f3b536bc01aee17",
+   "winnable": true
+  },
+  {
+   "name": "s4026-high-risk-f016-hp95",
+   "base": "s4026-high-risk-f016",
+   "group": "E:TEST_SUBJECT_BOSS",
+   "hp": 95,
+   "sha256": "900b218709b7c5f24424c2d81cf6a031ad3f6d65faa2a08a14b08aa4cf99dcfb",
+   "winnable": true
+  },
+  {
+   "name": "s4026-high-risk-f021-hp8",
+   "base": "s4026-high-risk-f021",
+   "group": "E:KNIGHTS_ELITE",
+   "hp": 8,
+   "sha256": "22e01153aca694f621f8ed2132aa76ceaf52291fcdc38038f8bb55f94e5385e2",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f021-hp6",
+   "base": "s4026-high-risk-f021",
+   "group": "E:KNIGHTS_ELITE",
+   "hp": 6,
+   "sha256": "ee20867592927a1878895602f5c302cd65cf080275a54b388176888526c82387",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f021-hp5",
+   "base": "s4026-high-risk-f021",
+   "group": "E:KNIGHTS_ELITE",
+   "hp": 5,
+   "sha256": "7f3e5c425f4f94845fa01ec2a4d3457be8bfb14f71346b2a352333299a60d902",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f034-hp10",
+   "base": "s4026-high-risk-f034",
+   "group": "E:SKULKING_COLONY_ELITE",
+   "hp": 10,
+   "sha256": "74ad7754231e349c73b2d0cd01e0978262cd8382684a193c60aba98d3697da6a",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f034-hp9",
+   "base": "s4026-high-risk-f034",
+   "group": "E:SKULKING_COLONY_ELITE",
+   "hp": 9,
+   "sha256": "5dd84e58ee0d2c448ee3047a8c0d5dbe8420829480e261b84f3dd9dbfe38651e",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f034-hp8",
+   "base": "s4026-high-risk-f034",
+   "group": "E:SKULKING_COLONY_ELITE",
+   "hp": 8,
+   "sha256": "979fc27311e8fb5caea36024801079262c38a9f8de9310a1be3de9b9b4f9f7f6",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f034-hp6",
+   "base": "s4026-high-risk-f034",
+   "group": "E:SKULKING_COLONY_ELITE",
+   "hp": 6,
+   "sha256": "8e99542de7a036ee500de10d320ba4930ef85026a1705e3767386a7473694db0",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f048-hp6",
+   "base": "s4026-high-risk-f048",
+   "group": "E:MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+   "hp": 6,
+   "sha256": "de7811dfa5624afcb76305ea2cbfc381b69d6a35f50215fddd8e92e18531b6cb",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f048-hp5",
+   "base": "s4026-high-risk-f048",
+   "group": "E:MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+   "hp": 5,
+   "sha256": "6a58fef4973a1107fbdba939f17286cc06fb849f1a0b148f297d1abf2297d4b4",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f048-hp4",
+   "base": "s4026-high-risk-f048",
+   "group": "E:MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+   "hp": 4,
+   "sha256": "9af4140c0ef886f64d9cc192dbafce6b50a37af02fed8841eb068babe47aabad",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f129-hp9",
+   "base": "s4026-high-risk-f129",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 9,
+   "sha256": "0fb3c6a73235ed35645065d5aa417fce5bc723aa8f32a0ac806f9402a6c6569e",
+   "winnable": true
+  },
+  {
+   "name": "s4026-high-risk-f129-hp7",
+   "base": "s4026-high-risk-f129",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 7,
+   "sha256": "c2f9decbddecdc5ebb6514a0c553d7ef0b37318d282e2b429d97765eca7844bf",
+   "winnable": false
+  },
+  {
+   "name": "s4026-high-risk-f129-hp6",
+   "base": "s4026-high-risk-f129",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 6,
+   "sha256": "27d6d652df3e690fa87bf44b15949713b87aca6d8bfffd92a24235c1ce2f4540",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f005-hp12",
+   "base": "s4026-sweep-f005",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 12,
+   "sha256": "2eea8c8b6aff2e5b9556da416474ec8e379cc743847c49f502defe41107eb92f",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f005-hp11",
+   "base": "s4026-sweep-f005",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 11,
+   "sha256": "630b6e6e7fb7027894e2106217c9db3e94cf68bea3e703d0dbdaa9dc8021fb4d",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f005-hp9",
+   "base": "s4026-sweep-f005",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 9,
+   "sha256": "a2ea999a6d405bb3093dea6be01e736b398b2a5df1f8610ed5dc0c90e85ebe26",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f005-hp7",
+   "base": "s4026-sweep-f005",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 7,
+   "sha256": "33443c3d3abd2d4e2dcb346183b955f29b3f52f3ab2b83638926e12bbabcebaa",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f021-hp4",
+   "base": "s4026-sweep-f021",
+   "group": "E:LAGAVULIN_MATRIARCH_BOSS",
+   "hp": 4,
+   "sha256": "5f46adde614aa9fe42fb5e2411f4680e0afd89f90c8a176bb136d28b2213ef81",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f021-hp3",
+   "base": "s4026-sweep-f021",
+   "group": "E:LAGAVULIN_MATRIARCH_BOSS",
+   "hp": 3,
+   "sha256": "cc2e5def45c7c03578c549e3b77d314a0ed9e489fbb6c0039058f346eae8b941",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f025-hp41",
+   "base": "s4026-sweep-f025",
+   "group": "E:KNOWLEDGE_DEMON_BOSS",
+   "hp": 41,
+   "sha256": "fbf224afb78d9aa598696a17c79e7e2a8c9e7ecc386d8c27b4f4c490c1460942",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f025-hp37",
+   "base": "s4026-sweep-f025",
+   "group": "E:KNOWLEDGE_DEMON_BOSS",
+   "hp": 37,
+   "sha256": "0b1daf15bccef079356b4049219b9ba15965f0289f8e21a517eb81bf099ac2c6",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f025-hp31",
+   "base": "s4026-sweep-f025",
+   "group": "E:KNOWLEDGE_DEMON_BOSS",
+   "hp": 31,
+   "sha256": "00729c710c7d88eda49d563d14ac41ee316a30c9a39204e67a4b42bdfbcdc484",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f025-hp25",
+   "base": "s4026-sweep-f025",
+   "group": "E:KNOWLEDGE_DEMON_BOSS",
+   "hp": 25,
+   "sha256": "00749a72429f223bd9b44b5c52bc445a15ef90f4d50f3629d2ffa89dd2a55a76",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f047-hp19",
+   "base": "s4026-sweep-f047",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 19,
+   "sha256": "1694aeb56fae96670866763f1b002d94e82793b33c451861d62ed6490d64a9a3",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f047-hp18",
+   "base": "s4026-sweep-f047",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 18,
+   "sha256": "dee876402b968b53702ddb8ecf2597b8a7f4b0037d9f4ccfd642deb662aadcea",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f047-hp15",
+   "base": "s4026-sweep-f047",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 15,
+   "sha256": "72cb603164399ccb40b93bb0c9cdc3c0cee60237db900264eb26906760b14a06",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f047-hp12",
+   "base": "s4026-sweep-f047",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 12,
+   "sha256": "1133612b41909d28b36e659adec965108a983736f174f7821a09960a2a024254",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f064-hp52",
+   "base": "s4026-sweep-f064",
+   "group": "E:TUNNELER_WEAK",
+   "hp": 52,
+   "sha256": "618e5ba88b92bb775a4c305e93d5c51961ae6c92a1e8685d22a88c8f1eaa096b",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f064-hp47",
+   "base": "s4026-sweep-f064",
+   "group": "E:TUNNELER_WEAK",
+   "hp": 47,
+   "sha256": "2e94abbf599ad06933ac5e157249baae31cfa7106dc48c34a0a19dfb76e9f47b",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f064-hp39",
+   "base": "s4026-sweep-f064",
+   "group": "E:TUNNELER_WEAK",
+   "hp": 39,
+   "sha256": "acf16558895ad2fe61ff5fa758c0886b361d7a309c18c585649111ce2955fbe8",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f064-hp31",
+   "base": "s4026-sweep-f064",
+   "group": "E:TUNNELER_WEAK",
+   "hp": 31,
+   "sha256": "556a0d84d2ee7eeacba5dd0da503b6babb6dc8e064c6f0a23c6e3fb381c785f6",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f067-hp6",
+   "base": "s4026-sweep-f067",
+   "group": "E:BYRDONIS_ELITE",
+   "hp": 6,
+   "sha256": "19d44efefecb6b644078d040d5e527748e31dcc68d42acdf1ff813b0d9d81415",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f067-hp5",
+   "base": "s4026-sweep-f067",
+   "group": "E:BYRDONIS_ELITE",
+   "hp": 5,
+   "sha256": "a5a51391444b310d8c64a11fddbaa38d1e15045a329f5df43f437f5466dadac8",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f067-hp4",
+   "base": "s4026-sweep-f067",
+   "group": "E:BYRDONIS_ELITE",
+   "hp": 4,
+   "sha256": "d5add8f16982cc2d077a8ae820476521442cabe93f373e6f2b1f72b46929866a",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f069-hp13",
+   "base": "s4026-sweep-f069",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 13,
+   "sha256": "916477b6873d02147cce9e1990cc229d66f50f2728e6720f397d1b271eddde82",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f069-hp12",
+   "base": "s4026-sweep-f069",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 12,
+   "sha256": "445b5356bea3a0d18456f4942d5170ce12ef8a2bc127b53f3053ff577d9af1b4",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f069-hp10",
+   "base": "s4026-sweep-f069",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 10,
+   "sha256": "98bfe38ab38ee9dbbc8a27e75244aa2368ee1e765add702073e6bb95cca14c4c",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f069-hp8",
+   "base": "s4026-sweep-f069",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 8,
+   "sha256": "f2a4dafba1fdd004106bed496710275ecb2cd33cff8832191a94dda64de7b31f",
+   "winnable": false
+  },
+  {
+   "name": "s4026-sweep-f072-hp19",
+   "base": "s4026-sweep-f072",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 19,
+   "sha256": "1670bbaedf4b3fb22e82db018706911fad3018d9fbd691c6efc482b0de16bffa",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f072-hp18",
+   "base": "s4026-sweep-f072",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 18,
+   "sha256": "5464014451abdfac96dcd34d977f8fcf8e86434a1451ff81d229ccb225b8e9b5",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f072-hp15",
+   "base": "s4026-sweep-f072",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 15,
+   "sha256": "d7673ef9ca56b65d22ba117f104b300bec3adb64c286d845a1257ea2b9dfd5bb",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f072-hp12",
+   "base": "s4026-sweep-f072",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 12,
+   "sha256": "78991e2ee1812deb314328c47ab8cf9f95c19307efb2ea27276f2a636bcb60b7",
+   "winnable": true
+  },
+  {
+   "name": "s4026-sweep-f077-hp1",
+   "base": "s4026-sweep-f077",
+   "group": "E:PHROG_PARASITE_ELITE",
+   "hp": 1,
+   "sha256": "5ef59e208cbd8b97ee7168615ee1a52030a30d1ded549efafbe2f4c4f041b86d",
+   "winnable": true
+  },
+  {
+   "name": "s4026-synergy-f003-hp2",
+   "base": "s4026-synergy-f003",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 2,
+   "sha256": "47da9e26b73047088b78163ba8b41af86ad50c41e1c5addffba1161eeb1e5124",
+   "winnable": false
+  },
+  {
+   "name": "s4026-synergy-f003-hp1",
+   "base": "s4026-synergy-f003",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 1,
+   "sha256": "166c8395c566feef80bf5e13e61742543c79ab4ef6a21d107ad24d801d8c8bef",
+   "winnable": false
+  },
+  {
+   "name": "s4026-synergy-f008-hp30",
+   "base": "s4026-synergy-f008",
+   "group": "E:FABRICATOR_NORMAL",
+   "hp": 30,
+   "sha256": "34bd2bb4d81264ce52aa54a81fce5ca503431f6235fbf9b214e8a7e084d74fef",
+   "winnable": true
+  },
+  {
+   "name": "s4026-synergy-f008-hp27",
+   "base": "s4026-synergy-f008",
+   "group": "E:FABRICATOR_NORMAL",
+   "hp": 27,
+   "sha256": "ef6869d61cf7002558a61e8787e79fe83a94b357059d9e30a24b98902ac35782",
+   "winnable": false
+  },
+  {
+   "name": "s4026-synergy-f008-hp23",
+   "base": "s4026-synergy-f008",
+   "group": "E:FABRICATOR_NORMAL",
+   "hp": 23,
+   "sha256": "407fd1af190bb5dabf70c43254a49b497a362b8e75db11b63df5afc3971c9227",
+   "winnable": false
+  },
+  {
+   "name": "s4026-synergy-f008-hp18",
+   "base": "s4026-synergy-f008",
+   "group": "E:FABRICATOR_NORMAL",
+   "hp": 18,
+   "sha256": "7d529ded3b722dcf382ec68e403fa1aa409a9abc396d6ee5693ba850fda10bd8",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f002-hp14",
+   "base": "s7001-sweep-f002",
+   "group": "E:HUNTER_KILLER_NORMAL",
+   "hp": 14,
+   "sha256": "5ec5af7319f61f92a662fb6a0ad633dba30daa0477dd9a9ffed0ec944818db06",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f002-hp13",
+   "base": "s7001-sweep-f002",
+   "group": "E:HUNTER_KILLER_NORMAL",
+   "hp": 13,
+   "sha256": "6b00d224d394fe73ba86c9b42baba470e771f0ab4689e9763f9ba30848655d01",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f002-hp11",
+   "base": "s7001-sweep-f002",
+   "group": "E:HUNTER_KILLER_NORMAL",
+   "hp": 11,
+   "sha256": "148aef8669aaf8c228229963a4d82614c59da7f09020e22f4ea07dac86e2ddb5",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f002-hp9",
+   "base": "s7001-sweep-f002",
+   "group": "E:HUNTER_KILLER_NORMAL",
+   "hp": 9,
+   "sha256": "426c11fab0dafdaac997a77dcf46ff63dbcd97053d181b5e9cbaf6f47b7b5467",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f014-hp43",
+   "base": "s7001-sweep-f014",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 43,
+   "sha256": "ecdfc61adc690fb86f683bdae8663a91797cf351e4e00e595ae251bad39ee7f3",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f014-hp39",
+   "base": "s7001-sweep-f014",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 39,
+   "sha256": "13f793e76d565545fdef4130c9ff0781b02cc66d80b43c61b0fad6f2b91666b4",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f014-hp33",
+   "base": "s7001-sweep-f014",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 33,
+   "sha256": "648cb5e973be5d5e144e579469e6047f36a04735095b3de721c59509536db204",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f014-hp26",
+   "base": "s7001-sweep-f014",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 26,
+   "sha256": "844256f3e3d46a4ae4c4af38fa1c0a0ce0badd5439814a157000dd8750091a16",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f024-hp2",
+   "base": "s7001-sweep-f024",
+   "group": "E:PHROG_PARASITE_ELITE",
+   "hp": 2,
+   "sha256": "8c319bb2750f65d6c7c8bb21915fecac3a0a11795f17d97cc93a65f78d48b5ff",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f024-hp1",
+   "base": "s7001-sweep-f024",
+   "group": "E:PHROG_PARASITE_ELITE",
+   "hp": 1,
+   "sha256": "399d5c152eed36766c473182afd8efde5280a2e5498f83702906277f9d9f04b3",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f032-hp3",
+   "base": "s7001-sweep-f032",
+   "group": "E:SPINY_TOAD_NORMAL",
+   "hp": 3,
+   "sha256": "0471f9a2dd89aed5c126130c63f7d20a40b7ec17253f62d45bc99b4047612c54",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f032-hp2",
+   "base": "s7001-sweep-f032",
+   "group": "E:SPINY_TOAD_NORMAL",
+   "hp": 2,
+   "sha256": "1dffea16a4ba29336108be0092f9c638ce5372322b9b11bdd5657276d29d26da",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f037-hp20",
+   "base": "s7001-sweep-f037",
+   "group": "E:CONSTRUCT_MENAGERIE_NORMAL",
+   "hp": 20,
+   "sha256": "c5932f37dd16a38b60177f5dd1cbf0bb1b30352d604783e669025a845a5b1617",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f037-hp18",
+   "base": "s7001-sweep-f037",
+   "group": "E:CONSTRUCT_MENAGERIE_NORMAL",
+   "hp": 18,
+   "sha256": "0a345e90dead1a7a5c4d5c6aa937e980ada8c30f6420f93add88f773aea07af9",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f037-hp15",
+   "base": "s7001-sweep-f037",
+   "group": "E:CONSTRUCT_MENAGERIE_NORMAL",
+   "hp": 15,
+   "sha256": "b1088b21f82fc052226f4f85ac0a6a51bdfc176be942a9053ee424910365b11f",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f037-hp12",
+   "base": "s7001-sweep-f037",
+   "group": "E:CONSTRUCT_MENAGERIE_NORMAL",
+   "hp": 12,
+   "sha256": "e19cbf29c31f12f6e287c4ab70e8655787229898e07f4764ebe5ec698372680d",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f046-hp7",
+   "base": "s7001-sweep-f046",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 7,
+   "sha256": "ac533eddaf34efcd459d0d4306a8c33ececc1ca671d43f136ef94ffecec0abe9",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f046-hp6",
+   "base": "s7001-sweep-f046",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 6,
+   "sha256": "712a7bdc644fb778660d76c4a775b3f5a737d203d112e37dab9700c47c06e6cc",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f046-hp4",
+   "base": "s7001-sweep-f046",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 4,
+   "sha256": "dcf47b2de38016a8b95b1a368018d8fa7c7a640ea15b14bafbb64e541a9168ca",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f047-hp74",
+   "base": "s7001-sweep-f047",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 74,
+   "sha256": "a406696e41fb86d9774c081c6a1fa2e0131f4e91877def44ea08abdadd625436",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f047-hp67",
+   "base": "s7001-sweep-f047",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 67,
+   "sha256": "34d797a64744a2b49ca5e9364acbc06af9bd254226e01108b519fd5874403f2b",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f047-hp56",
+   "base": "s7001-sweep-f047",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 56,
+   "sha256": "0d1db8b8d38c00b36d3934f94578237b0cafe28312a8a06f12eda57078a14395",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f047-hp45",
+   "base": "s7001-sweep-f047",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 45,
+   "sha256": "8b4eebc742c29e4759d2c3a5e495d0dc15c11eae95f8b53466a0c6dc3fdfe68f",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f054-hp21",
+   "base": "s7001-sweep-f054",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 21,
+   "sha256": "c6388c1c18572b60b94d26bc338c2812bceceaf43a296bee3bea8601b51dbfb0",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f054-hp19",
+   "base": "s7001-sweep-f054",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 19,
+   "sha256": "2127aeea23d083acc5c272fbcb1777cfb8f20eaa2374e7a683c1afdc658b1834",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f054-hp16",
+   "base": "s7001-sweep-f054",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 16,
+   "sha256": "7799696afa937c8d080ef8d4e67942e93c3c117a26b011fda058850c0522ad11",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f054-hp13",
+   "base": "s7001-sweep-f054",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 13,
+   "sha256": "d7ab50fd8b7bab118ff69678111b235684c9ef72a2aa13363b3284c7d0053530",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f058-hp3",
+   "base": "s7001-sweep-f058",
+   "group": "E:KNIGHTS_ELITE",
+   "hp": 3,
+   "sha256": "aa788fd8439a56c40062a262843fe6b94d825143b1a43e9332d4a63aa070ba68",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f058-hp2",
+   "base": "s7001-sweep-f058",
+   "group": "E:KNIGHTS_ELITE",
+   "hp": 2,
+   "sha256": "1808af135bd37f1ab6bc68b8034e2a47fb06dc2c27518cf564da25b691d18469",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f064-hp5",
+   "base": "s7001-sweep-f064",
+   "group": "E:SLUMBERING_BEETLE_NORMAL",
+   "hp": 5,
+   "sha256": "dd1d1189b9de151c4cb23b6dd5699333163532f382daf344282e7adf4b8090a3",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f064-hp4",
+   "base": "s7001-sweep-f064",
+   "group": "E:SLUMBERING_BEETLE_NORMAL",
+   "hp": 4,
+   "sha256": "ddcb382acc070d117959c5d7b92271957b0fefcea01ef10cb9f5164e44c04700",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f064-hp3",
+   "base": "s7001-sweep-f064",
+   "group": "E:SLUMBERING_BEETLE_NORMAL",
+   "hp": 3,
+   "sha256": "5847e068554618813a4c054ada8d27fcff3ae08889aa678934afaa51ab0018c7",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f069-hp45",
+   "base": "s7001-sweep-f069",
+   "group": "E:DEVOTED_SCULPTOR_WEAK",
+   "hp": 45,
+   "sha256": "aef86af9823bd652208a49d28de9107435443cae1016aebd0cc5a78c279cfbbd",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f069-hp41",
+   "base": "s7001-sweep-f069",
+   "group": "E:DEVOTED_SCULPTOR_WEAK",
+   "hp": 41,
+   "sha256": "0d0cfc1f8d6abc5019a40fa07fbdb9235c8b502a7c636ba458debac59de14289",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f069-hp34",
+   "base": "s7001-sweep-f069",
+   "group": "E:DEVOTED_SCULPTOR_WEAK",
+   "hp": 34,
+   "sha256": "b3df8529eef014f9e4991de2f9493e53a1ebbc45490438adc21d0e8b85009e7e",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f069-hp27",
+   "base": "s7001-sweep-f069",
+   "group": "E:DEVOTED_SCULPTOR_WEAK",
+   "hp": 27,
+   "sha256": "a5d425ea4cce25d4676351ceaef75940d36b11105cbd23382594cc123ea2f421",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f074-hp77",
+   "base": "s7001-sweep-f074",
+   "group": "E:QUEEN_BOSS",
+   "hp": 77,
+   "sha256": "36a7c5fee69f8f848b695e4e0064f99b26c3d9b54423b9ffe605bedd61113011",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f074-hp70",
+   "base": "s7001-sweep-f074",
+   "group": "E:QUEEN_BOSS",
+   "hp": 70,
+   "sha256": "37ac0894cf8902ac500d3c82f654095458bd04839ed82d2321044488425d481b",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f074-hp46",
+   "base": "s7001-sweep-f074",
+   "group": "E:QUEEN_BOSS",
+   "hp": 46,
+   "sha256": "f62a13ba91f3d531307a1dd1cb5557e88107833c84e3f6294a976297b36a56b0",
+   "winnable": true
+  },
+  {
+   "name": "s7001-sweep-f078-hp22",
+   "base": "s7001-sweep-f078",
+   "group": "E:MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+   "hp": 22,
+   "sha256": "8838f0e3179a2bd024706599d24501680fbc767f831b3d27d55e0479b08498e2",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f078-hp20",
+   "base": "s7001-sweep-f078",
+   "group": "E:MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+   "hp": 20,
+   "sha256": "54a2e4f7f684a0fceba82d4c25e86b5bb869837bcb8f45301b9c039013170fbb",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f078-hp17",
+   "base": "s7001-sweep-f078",
+   "group": "E:MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+   "hp": 17,
+   "sha256": "1330dd65668062a98b597f2ef86740dd4c0f2c09b18c712166234e513f4c6101",
+   "winnable": false
+  },
+  {
+   "name": "s7001-sweep-f078-hp13",
+   "base": "s7001-sweep-f078",
+   "group": "E:MYSTERIOUS_KNIGHT_EVENT_ENCOUNTER",
+   "hp": 13,
+   "sha256": "f37961229558e85d21a579355900c2c799720decbf8945c89e29cab94a9772ac",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f012-hp1",
+   "base": "s7002-sweep-f012",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 1,
+   "sha256": "50f681631fc89e541a56a166a2a08a52894429f3aa0bb10c030e99be8f6ba0c5",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f015-hp3",
+   "base": "s7002-sweep-f015",
+   "group": "E:NIBBITS_NORMAL",
+   "hp": 3,
+   "sha256": "4c71b6e69c040c44dc54d078aca7244ef5025e193ffa0a06874e87c4cd37feb6",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f015-hp2",
+   "base": "s7002-sweep-f015",
+   "group": "E:NIBBITS_NORMAL",
+   "hp": 2,
+   "sha256": "51d253444fbbb8bb0c885c8672114aab35f0e7400a87d37fbfc326b64e295250",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f017-hp90",
+   "base": "s7002-sweep-f017",
+   "group": "E:KNOWLEDGE_DEMON_BOSS",
+   "hp": 90,
+   "sha256": "33976e12b64d8c78c37fd6a3a646ec0ecd726a336dda978ab28a3cd072d0325f",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f028-hp38",
+   "base": "s7002-sweep-f028",
+   "group": "E:HUNTER_KILLER_NORMAL",
+   "hp": 38,
+   "sha256": "a736265a591e73a0325faaa7e3bb7b4a8aebd465445ab8075928d1a12c373cf4",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f028-hp35",
+   "base": "s7002-sweep-f028",
+   "group": "E:HUNTER_KILLER_NORMAL",
+   "hp": 35,
+   "sha256": "2a3bb99d42613c1f96e71161379c1a2bc6a39f8da4db43b9d2d51617295118b3",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f028-hp29",
+   "base": "s7002-sweep-f028",
+   "group": "E:HUNTER_KILLER_NORMAL",
+   "hp": 29,
+   "sha256": "a1f6b63fa0c63cd07ad25ecfeee8a28c25066cdfbe6d84f52631d7ce6b32d8c0",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f028-hp23",
+   "base": "s7002-sweep-f028",
+   "group": "E:HUNTER_KILLER_NORMAL",
+   "hp": 23,
+   "sha256": "53e84efef702e9c195556f6c122786bf1687d2692ac872a89fc953c95f6ca813",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f035-hp7",
+   "base": "s7002-sweep-f035",
+   "group": "E:VANTOM_BOSS",
+   "hp": 7,
+   "sha256": "2815b2fac32ece07163473892ca9f6162f638f9974b5bbcd0965a8ce24c79595",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f035-hp6",
+   "base": "s7002-sweep-f035",
+   "group": "E:VANTOM_BOSS",
+   "hp": 6,
+   "sha256": "3778226a1b3c389db56a107dd1bdf4116e90ddbd2fa31adce4f027eab146f872",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f035-hp4",
+   "base": "s7002-sweep-f035",
+   "group": "E:VANTOM_BOSS",
+   "hp": 4,
+   "sha256": "c1183d32a46a396309f69eca68b3c6d273729d5e90df39fb0c00a9d106bb0ca3",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f037-hp11",
+   "base": "s7002-sweep-f037",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 11,
+   "sha256": "08d6fe90af1d389c63c7657d22fc0801af8722b7a60b00fbb2a36451b9bb9e8e",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f037-hp10",
+   "base": "s7002-sweep-f037",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 10,
+   "sha256": "81324d8e07374df167e7b978ed76f3827089ddbf8f3f763b04e38f9e2f64bdc7",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f037-hp9",
+   "base": "s7002-sweep-f037",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 9,
+   "sha256": "422636cb0d4b54ee38063d3d91f230f7c3fdc1ee1388f5211ee7755a7f9dad17",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f037-hp7",
+   "base": "s7002-sweep-f037",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 7,
+   "sha256": "34565010003d5b31cde2ea0f4e06e2e5bd42679de6c265542b2102416701af0f",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f046-hp9",
+   "base": "s7002-sweep-f046",
+   "group": "E:SOUL_FYSH_BOSS",
+   "hp": 9,
+   "sha256": "98fbc3b7433f310ab1b3200678784d30e6f4fa6e41ee1724610170cfc249cccf",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f046-hp7",
+   "base": "s7002-sweep-f046",
+   "group": "E:SOUL_FYSH_BOSS",
+   "hp": 7,
+   "sha256": "67b6d8bda8b2aad30e8222f5abd34d66e238aa8482badd6f5902417ca278798c",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f046-hp6",
+   "base": "s7002-sweep-f046",
+   "group": "E:SOUL_FYSH_BOSS",
+   "hp": 6,
+   "sha256": "1cec6b5e3ff92745f7946dcaeef3f8a05ea77adf161269440eee632d9a0fe705",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f047-hp44",
+   "base": "s7002-sweep-f047",
+   "group": "E:DEVOTED_SCULPTOR_WEAK",
+   "hp": 44,
+   "sha256": "f67eb29aa256f8efbbcf033ad8ca96a29d43f5cd98841ee79ca33ada35683d0f",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f047-hp40",
+   "base": "s7002-sweep-f047",
+   "group": "E:DEVOTED_SCULPTOR_WEAK",
+   "hp": 40,
+   "sha256": "ad21d7093140e00f0b613995575bf164c87b8e6fd92f202cc1cb6666fbb4fbad",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f047-hp33",
+   "base": "s7002-sweep-f047",
+   "group": "E:DEVOTED_SCULPTOR_WEAK",
+   "hp": 33,
+   "sha256": "ef423b32db1ad513bd897cc137c8e67cddb3da94ac808d2c828355e941eecb58",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f047-hp27",
+   "base": "s7002-sweep-f047",
+   "group": "E:DEVOTED_SCULPTOR_WEAK",
+   "hp": 27,
+   "sha256": "4aef3063f40cbadc7feebca6076963fe3940f3d1f6d628c6438d7b3ef5e49d3f",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f051-hp18",
+   "base": "s7002-sweep-f051",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 18,
+   "sha256": "72aefd1572aae6206331a19c209df826203664eae3de6ab8213aa5c40b621005",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f051-hp17",
+   "base": "s7002-sweep-f051",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 17,
+   "sha256": "792c578e861f7dbf0e495ef66c84eebac253b7a61379aaaa0f5eb5940f3a5b74",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f051-hp14",
+   "base": "s7002-sweep-f051",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 14,
+   "sha256": "e14129d023aa5cf170f90f319a5face2d4e6082af79a6306d6e4a6215f430e6c",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f051-hp11",
+   "base": "s7002-sweep-f051",
+   "group": "E:THE_OBSCURA_NORMAL",
+   "hp": 11,
+   "sha256": "7801545176873115e8179f411c5e6ec4124b30a4f6b68db78ca6927350420223",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f060-hp95",
+   "base": "s7002-sweep-f060",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 95,
+   "sha256": "cd1070d61e01c090e42253532134e07d4df7881f1ae51bf93c844a2c3a074722",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f060-hp86",
+   "base": "s7002-sweep-f060",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 86,
+   "sha256": "9066b301cb531db75953171e5a3dc82b8f765f319edddb7064449fbacddd4818",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f060-hp72",
+   "base": "s7002-sweep-f060",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 72,
+   "sha256": "62aeb85cdf04d708e1bbe7ecea30485be2246aee74d7e59a5fd666b9b7113955",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f060-hp57",
+   "base": "s7002-sweep-f060",
+   "group": "E:FROG_KNIGHT_NORMAL",
+   "hp": 57,
+   "sha256": "ce354288068c043a3a518dbf36621c0c9f14430340c1f99cd6ff9c50dfae68f8",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f064-hp51",
+   "base": "s7002-sweep-f064",
+   "group": "E:KNIGHTS_ELITE",
+   "hp": 51,
+   "sha256": "f61a6d5ef2c1c2787ffb5a78df01284816e5dff238f134946f8195335219cb85",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f064-hp39",
+   "base": "s7002-sweep-f064",
+   "group": "E:KNIGHTS_ELITE",
+   "hp": 39,
+   "sha256": "c62138cd5e138914f85d6c0ab93435282e7c33cc36282018cfb824685b0f5a27",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f064-hp31",
+   "base": "s7002-sweep-f064",
+   "group": "E:KNIGHTS_ELITE",
+   "hp": 31,
+   "sha256": "b65aea8ab765001d615c62b502987fd50565809d66a55921602821be2b0a7a10",
+   "winnable": false
+  },
+  {
+   "name": "s7002-sweep-f073-hp46",
+   "base": "s7002-sweep-f073",
+   "group": "E:LAGAVULIN_MATRIARCH_BOSS",
+   "hp": 46,
+   "sha256": "1f691e86039b545927bdb2aa43350eff1b09ee634aa69c45e9a9b9c555460c42",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f073-hp35",
+   "base": "s7002-sweep-f073",
+   "group": "E:LAGAVULIN_MATRIARCH_BOSS",
+   "hp": 35,
+   "sha256": "493791b18ceb82f0cf8252a53f8ebba529de6c3f7ae5eb6acff39620b349afc5",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f073-hp28",
+   "base": "s7002-sweep-f073",
+   "group": "E:LAGAVULIN_MATRIARCH_BOSS",
+   "hp": 28,
+   "sha256": "c154c2c1eb4f6b60272c69eda4ea8d8058ce78a53d6f98e40a5c7796df4845e3",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f074-hp89",
+   "base": "s7002-sweep-f074",
+   "group": "E:TEST_SUBJECT_BOSS",
+   "hp": 89,
+   "sha256": "5c27d94c6fc6e6d2f45ec1fff3c9333a3420d5a2e9d40e1399baf1b73722bbf5",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f074-hp81",
+   "base": "s7002-sweep-f074",
+   "group": "E:TEST_SUBJECT_BOSS",
+   "hp": 81,
+   "sha256": "88a4032e098e0090a5fb713e30b57be0f24261c46158ee639e85205efaadbb5c",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f074-hp67",
+   "base": "s7002-sweep-f074",
+   "group": "E:TEST_SUBJECT_BOSS",
+   "hp": 67,
+   "sha256": "a8dc79ba8da6a35683165c00254c35be5ea6ebe7bb04612fed9691f9ce14d982",
+   "winnable": true
+  },
+  {
+   "name": "s7002-sweep-f074-hp54",
+   "base": "s7002-sweep-f074",
+   "group": "E:TEST_SUBJECT_BOSS",
+   "hp": 54,
+   "sha256": "6d317775e697690f96a1686eb4b879c3ea999de4ee05ae2c65ea00587bc8070b",
+   "winnable": true
+  },
+  {
+   "name": "s7003-all-f020-hp58",
+   "base": "s7003-all-f020",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 58,
+   "sha256": "2e728cbab8a9eddd0dce2f24094dbe2c9c89082ef61f530b77875d6e5fde852b",
+   "winnable": true
+  },
+  {
+   "name": "s7003-all-f020-hp53",
+   "base": "s7003-all-f020",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 53,
+   "sha256": "df29d642021e4df70260b1193ee3a066d8aff5026de036c3d8c8350655fee378",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f020-hp44",
+   "base": "s7003-all-f020",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 44,
+   "sha256": "b2af44ff14dfddba53bacac6bca063dcf8185729d5e45eb0554cf4c8f9330a17",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f020-hp35",
+   "base": "s7003-all-f020",
+   "group": "E:SOUL_NEXUS_ELITE",
+   "hp": 35,
+   "sha256": "acbeca28765727c0e329303a46ccb9a82ca47ad89846ade1970923eedc989eaa",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f021-hp16",
+   "base": "s7003-all-f021",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 16,
+   "sha256": "35eab270079bf86c3def4f3ed3647c9a8f93e10e5ac555c3472ca2a8f1803fdc",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f021-hp15",
+   "base": "s7003-all-f021",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 15,
+   "sha256": "22c977f699d758620ebf0ff8ac24b105a56cd019ee5c5dd71996bd9964862ea7",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f021-hp12",
+   "base": "s7003-all-f021",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 12,
+   "sha256": "5008f1c8a8769c2a5840c287797d2d8611b88a8f07b294ea250780056d847976",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f021-hp10",
+   "base": "s7003-all-f021",
+   "group": "E:EXOSKELETONS_NORMAL",
+   "hp": 10,
+   "sha256": "51a79a8bca0f0feb7e40945f23d0105f2c4ebdc1d3aef72db0a139cba5376af3",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f033-hp2",
+   "base": "s7003-all-f033",
+   "group": "E:SOUL_FYSH_BOSS",
+   "hp": 2,
+   "sha256": "909cd208033d8a5c7d5c6996393efbd01d3e09add554d47344301daad5fc21e5",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f033-hp1",
+   "base": "s7003-all-f033",
+   "group": "E:SOUL_FYSH_BOSS",
+   "hp": 1,
+   "sha256": "fb39220b337b757b15dbb83f8bedbfd13678d7528494f9ca595319c74d0582d5",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f045-hp18",
+   "base": "s7003-all-f045",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 18,
+   "sha256": "709cd02463834a9e79d50111f291371618ea1cc0fa0a1bf8204ae644b1a02041",
+   "winnable": true
+  },
+  {
+   "name": "s7003-all-f045-hp17",
+   "base": "s7003-all-f045",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 17,
+   "sha256": "ad7749d7656ba0fd867fb7265127e23258ab9003c18fd0733272e6d9cdd15748",
+   "winnable": true
+  },
+  {
+   "name": "s7003-all-f045-hp14",
+   "base": "s7003-all-f045",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 14,
+   "sha256": "9ec0b99a277866e9394dfec5ec7de9a17bfb89406ed37b0cd747303c6b344118",
+   "winnable": false
+  },
+  {
+   "name": "s7003-all-f045-hp11",
+   "base": "s7003-all-f045",
+   "group": "E:THE_LOST_AND_FORGOTTEN_NORMAL",
+   "hp": 11,
+   "sha256": "31fdc630241d34d359fdfd04b839b96cad985b40c8f6a512cba67a04d6fc0bb8",
+   "winnable": false
+  }
+ ]
+}

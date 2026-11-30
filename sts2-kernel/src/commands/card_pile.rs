@@ -546,8 +546,14 @@ pub fn shuffle(
     *state.run_rngs.get_mut(sts2_types::RunRngType::Shuffle) = shuffle_rng;
 
     if !state.card_extensions.is_empty() {
-        let enchanted_cards: SmallVec<[CardHandle; 8]> = combined
+        // 原版 Hook.ModifyShuffleOrder 按 CombatState.IterateHookListeners 的次序问监听者：
+        // 牌按各牌堆（手牌、抽牌堆、弃牌堆、消耗堆、打出区）的当前次序列出。洗牌时牌还在
+        // 抽牌堆与弃牌堆里，所以按「抽牌堆当前次序 → 弃牌堆当前次序」逐张调用，而不是按洗好之后的次序。
+        let enchanted_cards: SmallVec<[CardHandle; 8]> = state
+            .player
+            .draw
             .iter()
+            .chain(state.player.discard.iter())
             .copied()
             .filter(|&h| {
                 state
