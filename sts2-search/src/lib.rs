@@ -160,6 +160,9 @@ pub struct SearchPolicy {
     /// `csharpThreatBlock`＝只把未挡来伤与格挡对齐 C#。
     #[serde(default)]
     pub eval_weight_set: eval::EvalWeightSet,
+    /// 为真时 `evalWeightSet` 只用在普通战（非精英、非首领房间），精英与首领仍用 `legacy`。按房间类型分模式，不看具体内容。
+    #[serde(default)]
+    pub eval_weight_set_normal_only: bool,
     /// 终选比较器（回合内 `cmp_eval_cand` 与各段之间 `is_better_run_output`）在 V 与长期生命差打平后，
     /// 先比本场受伤与用药数、再比结束回合（C# 现行次序）。默认 false：先比结束回合。
     #[serde(default)]
@@ -364,6 +367,7 @@ impl Default for SearchPolicy {
             post_victory_extra_turns: default_post_victory_extra_turns(),
             adaptive_extra_tiers_until_target: false,
             eval_weight_set: eval::EvalWeightSet::Legacy,
+            eval_weight_set_normal_only: false,
             tie_break_hp_lost_first: false,
             boss_mid_combat_full_hp: false,
             explicit_power_setup_cap: default_explicit_power_setup_cap(),

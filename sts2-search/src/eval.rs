@@ -2451,7 +2451,13 @@ impl RootEvalBaseline {
             min_paid_potion_cost,
             has_paid_heal_or_growth_potion,
             root_card_choice_quality,
-            eval_weight_set: policy.eval_weight_set,
+            eval_weight_set: if policy.eval_weight_set_normal_only
+                && matches!(state.static_ctx.room_type, RoomType::Elite | RoomType::Boss)
+            {
+                EvalWeightSet::Legacy
+            } else {
+                policy.eval_weight_set
+            },
             tie_break_hp_lost_first: policy.tie_break_hp_lost_first,
             boss_mid_combat_full_hp: policy.boss_mid_combat_full_hp,
             explicit_power_setup_cap: policy.explicit_power_setup_cap,
