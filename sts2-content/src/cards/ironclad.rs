@@ -392,29 +392,7 @@ fn clone_card_in_combat(
 }
 
 fn set_to_free_this_turn(state: &mut BattleState, handle: CardHandle) {
-    let Some(card) = state.card(handle) else {
-        return;
-    };
-    let meta = generated_card_meta(card.id);
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
 }
 
 fn add_local_energy_modifier(
@@ -1256,18 +1234,18 @@ pub fn on_play(
                 RunRngType::CombatCardGeneration,
             );
             let upg_level = if upg { 1 } else { 0 };
+            // 原版 AddGeneratedCardsToCombat：消耗途中战斗已不在进行中就整批不加
             for gen_id in generated {
                 let h = card_pile::create_card_in_combat(state, content, gen_id, upg_level)?;
-                card_pile::enter_combat(
+                let _ = card_pile::add_existing_generated_card_to_combat(
                     state,
                     content,
                     h,
                     PileType::Hand,
                     CardPilePosition::Bottom,
-                    true,
+                    Some(owner),
+                    None,
                 )?;
-                hooks::after_card_generated(state, content, h, None)?;
-                hooks::after_card_generated_for_combat(state, content, h, Some(owner))?;
             }
             Ok(CardPlayOutcome::default())
         }

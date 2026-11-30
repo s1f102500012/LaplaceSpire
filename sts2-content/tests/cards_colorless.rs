@@ -1426,3 +1426,40 @@ fn looped_autoplay_cards_resume_after_nested_choices() {
     assert_eq!(src, vec!["CARD.KI_CHANT", "CARD.KI_CHANT"], "合唱");
     assert!(!s.player.hand.iter().any(|&h| s.card(h).unwrap().id == CardId::KiChant));
 }
+
+// 原版 CardSelectCmd.FromCombatPile 在抽牌堆上 orderby Rarity（游戏枚举顺序：…Rare, Ancient, Event,
+// Token, Status, Curse…）, CardModel.CompareTo（ModelId → 升级级数 → …）。
+#[test]
+fn draw_pile_selection_orders_by_game_rarity_then_upgrade() {
+    let (mut state, enemies) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::Wish],
+        &[CardId::Slimed, CardId::Break, CardId::DarkEmbrace, CardId::StrikeIronclad, CardId::StrikeIronclad],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 100)],
+    );
+    // 抽牌堆第 4 张（第一张打击）升级：同 ID 时未升级在前
+    let up = state.player.draw[3];
+    card_cmd::upgrade(&mut state, &Sts2Content, up).unwrap();
+    let out = play_hand_card(&mut state, 0, None, vec![]).unwrap();
+    let StepOutcome::NeedsChoice(req) = out else { panic!("expected choice, got {out:?}") };
+    let ids: Vec<(CardId, i32)> = req
+        .candidates
+        .iter()
+        .map(|&h| {
+            let c = state.card(h).unwrap();
+            (c.id, c.upgrade_level)
+        })
+        .collect();
+    let _ = enemies;
+    assert_eq!(
+        ids,
+        vec![
+            (CardId::StrikeIronclad, 0), // Basic
+            (CardId::StrikeIronclad, 1),
+            (CardId::DarkEmbrace, 0),    // Uncommon
+            (CardId::Break, 0),          // Ancient
+            (CardId::Slimed, 0),         // Status
+        ]
+    );
+}

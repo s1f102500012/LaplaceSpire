@@ -95,17 +95,5 @@
     ]
    }
   }
- ],
- "other_methods": [],
- "issues": [],
- "vocab": [
-  "api:AttackCommand.Execute",
-  "api:AttackCommand.FromCard",
-  "api:AttackCommand.Targeting",
-  "api:DamageCmd.Attack",
-  "api:PowerCmd.Apply"
- ],
- "ignored": [
-  "AttackCommand.WithHitFx"
  ]
 }

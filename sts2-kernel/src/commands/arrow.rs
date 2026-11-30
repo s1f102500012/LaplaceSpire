@@ -107,6 +107,7 @@ where
             .position(|p| p.id == PowerId::ImpaledPower && p.applier_handle == Some(player_creature))
     });
 
+    let mut orphan = false;
     if existing_idx.is_none() {
         let mut ext = PowerExtension::default();
         ext.hit_counter = 3;
@@ -120,6 +121,7 @@ where
             source_card,
             ext,
         )?;
+        orphan = existing_idx.is_none();
     }
 
     if let Some(pidx) = existing_idx {
@@ -135,7 +137,11 @@ where
 
     hooks::after_arrow_impaled(state, content, target, source_card)?;
 
-    if state.creature(target).is_some_and(|c| c.is_dead()) {
+    if orphan {
+        if state.creature(target).is_some_and(|c| c.is_dead()) {
+            dislodge_orphan_arrow(state, content, target, arrow_idx, source_card)?;
+        }
+    } else if state.creature(target).is_some_and(|c| c.is_dead()) {
         let contains_arrow = state
             .creature(target)
             .and_then(|c| {
@@ -195,6 +201,7 @@ fn impale_target_with_attack(
             .position(|p| p.id == PowerId::ImpaledPower && p.applier_handle == Some(player_creature))
     });
 
+    let mut orphan = false;
     if existing_idx.is_none() {
         let mut ext = PowerExtension::default();
         ext.hit_counter = 3;
@@ -208,6 +215,7 @@ fn impale_target_with_attack(
             source_card,
             ext,
         )?;
+        orphan = existing_idx.is_none();
     }
 
     if let Some(pidx) = existing_idx {
@@ -223,7 +231,11 @@ fn impale_target_with_attack(
 
     hooks::after_arrow_impaled(state, content, target, None)?;
 
-    if state.creature(target).is_some_and(|c| c.is_dead()) {
+    if orphan {
+        if state.creature(target).is_some_and(|c| c.is_dead()) {
+            dislodge_orphan_arrow(state, content, target, arrow_idx, source_card)?;
+        }
+    } else if state.creature(target).is_some_and(|c| c.is_dead()) {
         let contains_arrow = state
             .creature(target)
             .and_then(|c| {
@@ -240,6 +252,28 @@ fn impale_target_with_attack(
         if contains_arrow {
             dislodge_first_arrow(state, content, target, player_creature, source_card)?;
         }
+    }
+    Ok(())
+}
+
+/// 原版 `ArrowCmd.ImpaleTarget`：`PowerCmd.Apply` 没挂上 ImpaledPower 时（目标已死并脱离战斗等），
+/// 箭仍加进那个没挂上的实例，`AfterArrowImpaled` 照常触发；目标已死时随即 `DislodgeArrow`：
+/// 触发 `AfterArrowDislodged` 并取回箭。死者身上不留任何能力。
+pub fn dislodge_orphan_arrow(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    target: CreatureHandle,
+    arrow_idx: usize,
+    source_card: Option<CardHandle>,
+) -> Result<(), KernelError> {
+    hooks::after_arrow_dislodged(state, content, target, source_card)?;
+    if let Some(slot) = state.player.arrows.get_mut(arrow_idx) {
+        if slot.status == ArrowStatus::Destroyed {
+            return Err(KernelError::InvalidState(
+                "Destroyed arrows cannot be retrieved".to_owned(),
+            ));
+        }
+        slot.status = ArrowStatus::Retrieved;
     }
     Ok(())
 }

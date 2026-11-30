@@ -216,33 +216,11 @@ fn add_energy_cost_until_played(state: &mut BattleState, handle: CardHandle, amo
 }
 
 fn set_to_free_this_turn(
-    content: &dyn ContentDispatcher,
+    _content: &dyn ContentDispatcher,
     state: &mut BattleState,
     handle: CardHandle,
 ) -> Result<(), KernelError> {
-    let Some(card) = state.card(handle) else {
-        return Ok(());
-    };
-    let meta = content.card_meta(card.id)?;
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
     Ok(())
 }
 
@@ -351,18 +329,17 @@ pub fn on_play(
                 .execute(state, content)?;
             let clone_h = clone_card_in_combat(state, ctx.card)?;
             set_temp_cost_this_combat(state, clone_h, 0);
-            if !hooks::is_over_or_ending_checked(state, content)? {
-                card_pile::enter_combat(
-                    state,
-                    content,
-                    clone_h,
-                    PileType::Discard,
-                    CardPilePosition::Bottom,
-                    true,
-                )?;
-                hooks::after_card_generated(state, content, clone_h, Some(owner))?;
-                hooks::after_card_generated_for_combat(state, content, clone_h, Some(owner))?;
-            }
+            // 原版 AddGeneratedCardToCombat：战斗正在结束（打死了最后一个敌人）时仍记生成、发钩子，
+            // 只是不放进牌堆；战斗已不在进行中才什么也不做
+            card_pile::add_existing_generated_card_to_combat(
+                state,
+                content,
+                clone_h,
+                PileType::Discard,
+                CardPilePosition::Bottom,
+                Some(owner),
+                Some(owner),
+            )?;
             Ok(CardPlayOutcome::default())
         }
 
@@ -2002,13 +1979,17 @@ pub fn resolved_target_type(
     Ok(card_meta(id)?.target_type)
 }
 
-pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Dec, KernelError> {
-    let id = state
+/// Thrash 读被消耗牌的 CalculatedDamage（原版 `CalculatedDamageVar.Calculate(null)`，目标为空）。
+/// 只处理本分区里用 CalculatedDamage 的攻击牌；其余由 `cards::card_thrash_damage_variable`
+/// 按「当前 Damage 比较值 → 静态表」处理，返回 None。
+pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Option<Dec>, KernelError> {
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    let _ = card_meta(id)?;
-    Ok(Dec::ZERO)
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let _ = card_meta(c.id)?;
+    let upg = c.upgrade_level > 0;
+    let _ = upg;
+    Ok(None)
 }
 
 pub fn default_result_location(

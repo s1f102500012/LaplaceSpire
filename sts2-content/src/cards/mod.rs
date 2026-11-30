@@ -5,6 +5,7 @@ pub mod ironclad;
 pub mod necrobinder;
 pub mod regent;
 pub mod silent;
+pub mod thrash_vars;
 
 use smallvec::SmallVec;
 use std::sync::LazyLock;
@@ -215,23 +216,37 @@ pub fn card_resolved_target_type(
     }
 }
 
+/// 原版 Thrash.OnPlay：被消耗牌有 CalculatedDamage 时取 `Calculate(null)`，否则取 Damage、
+/// 再否则取 OstyDamage 的当前基础值（不分角色）。铁甲战士分区自带完整表；其余分区只手写
+/// CalculatedDamage 的牌，战斗中会改写 Damage 的牌（Claw、KinglyPunch、Maul 等）取比较值里的
+/// 当前 Damage，剩下的查 `thrash_vars` 静态表（由 tools/gen_thrash_vars.py 生成）。
 pub fn card_thrash_damage_variable(
     state: &BattleState,
     card: CardHandle,
 ) -> Result<Dec, KernelError> {
-    let id = state
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    match card_partition(id) {
-        CardPartition::Ironclad => ironclad::thrash_damage_variable(state, card),
-        CardPartition::Silent => silent::thrash_damage_variable(state, card),
-        CardPartition::Defect => defect::thrash_damage_variable(state, card),
-        CardPartition::Regent => regent::thrash_damage_variable(state, card),
-        CardPartition::Necrobinder => necrobinder::thrash_damage_variable(state, card),
-        CardPartition::Fool => fool::thrash_damage_variable(state, card),
-        CardPartition::ColorlessSpecial => colorless_special::thrash_damage_variable(state, card),
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let (id, upgrade_level) = (c.id, c.upgrade_level);
+    let calculated = match card_partition(id) {
+        CardPartition::Ironclad => return ironclad::thrash_damage_variable(state, card),
+        CardPartition::Silent => silent::thrash_damage_variable(state, card)?,
+        CardPartition::Defect => defect::thrash_damage_variable(state, card)?,
+        CardPartition::Regent => regent::thrash_damage_variable(state, card)?,
+        CardPartition::Necrobinder => necrobinder::thrash_damage_variable(state, card)?,
+        CardPartition::Fool => fool::thrash_damage_variable(state, card)?,
+        CardPartition::ColorlessSpecial => colorless_special::thrash_damage_variable(state, card)?,
+    };
+    if let Some(v) = calculated {
+        return Ok(v);
     }
+    if let Some(&(_, v)) = card_comparison_base_values(state, card)?
+        .iter()
+        .find(|(k, _)| *k == "Damage" || *k == "OstyDamage")
+    {
+        return Ok(v);
+    }
+    Ok(thrash_vars::static_damage_var(id, upgrade_level).unwrap_or(Dec::ZERO))
 }
 
 #[inline]
@@ -250,4 +265,36 @@ pub fn card_default_result_location(
         }
         _ => Ok(None),
     }
+}
+
+/// 原版 `CardModel.SetToFreeThisTurn`：`EnergyCost.SetThisTurnOrUntilPlayed(0)` +
+/// `SetStarCostThisTurn(0)`。前者只在 `cost != 0 || Canonical >= 0` 时加修正
+/// （X 费牌的 Canonical 记 0，照加；规范费用为 -1 的不能打出的牌不加）；后者无条件。
+/// X 费牌的能量覆盖字段内核不写（X 费的费用不看本地修正，只按原版补上修正列表）。
+pub fn set_to_free_this_turn(state: &mut BattleState, handle: CardHandle) {
+    let Some(card) = state.card(handle) else {
+        return;
+    };
+    let canonical = i32::from(card.canonical_base_energy_cost);
+    let is_x = sts2_types::generated_card_meta(card.id)
+        .flags
+        .contains(sts2_types::CardStaticFlags::IS_X_ENERGY_COST);
+    if is_x || canonical >= 0 {
+        if !is_x {
+            if let Some(c) = state.card_mut(handle) {
+                c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
+            }
+        }
+        if let Some(ext) = state.card_ext_mut(handle) {
+            ext.push_local_energy_modifier(sts2_kernel::LocalEnergyModifier {
+                kind: sts2_types::LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
+                amount: 0,
+                is_reduce_only: false,
+            });
+        }
+    }
+    if let Some(c) = state.card_mut(handle) {
+        c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
+    }
+    state.mark_eot_card_cleanup_dirty();
 }

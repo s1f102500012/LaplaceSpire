@@ -1567,3 +1567,110 @@ fn ghost_seed_makes_basic_strike_defend_entering_mid_combat_ethereal() {
     .unwrap();
     assert!(!state.card(bash).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
 }
+
+// 原版 Hook.ModifyEnergyCostInCombat / CardEnergyCost.GetWithModifiers：
+// 原费用 < 0（不可打出）的牌不交给监听者，实际费用保持 -1。
+#[test]
+fn energy_cost_hook_skips_unplayable_cards() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad, CardId::DefendIronclad];
+    let (mut state, _pc, _enemy) =
+        build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::BrilliantScarf], 100);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let r = state
+        .player
+        .relics
+        .iter_mut()
+        .find(|r| r.id == RelicId::BrilliantScarf)
+        .unwrap();
+    r.private_fields
+        .insert(std::borrow::Cow::Borrowed("BrilliantScarf._cardsPlayed"), FieldValue::Int(5));
+    let dazed = sts2_kernel::commands::card_pile::create_card_in_combat(&mut state, &content, CardId::Dazed, 0)
+        .unwrap();
+    sts2_kernel::commands::card_pile::add_sync(
+        &mut state,
+        dazed,
+        PileType::Hand,
+        sts2_types::CardPilePosition::Bottom,
+    );
+    // 辉煌围巾第 6 张：可打出的牌照常改成 0
+    let strike = find_hand_card(&state, CardId::StrikeIronclad);
+    assert_eq!(
+        sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, strike).unwrap(),
+        0
+    );
+    // 不可打出的晕眩保持 -1（修复前被改成 0）
+    assert_eq!(
+        sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, dazed).unwrap(),
+        -1
+    );
+}
+
+// 原版 LoopPower.AfterPlayerTurnStart：OrbCmd.Passive(ctx, Orbs[0], null) 不问触发次数钩子，
+// 金镀线缆 GoldPlatedCables 不让 Loop 的额外被动多触发一次。
+#[test]
+fn loop_power_passive_ignores_gold_plated_cables() {
+    let content = Sts2Content;
+    let deck = [CardId::DefendDefect; 5];
+    let (mut state, pc, _enemy) =
+        build_test_battle(CharacterId::Defect, &deck, &[RelicId::GoldPlatedCables], 60);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    // 只留一个冰霜球
+    state.player.orbs.clear();
+    state.invalidate_orb_hooks();
+    orb::channel(&mut state, &content, OrbId::FrostOrb).unwrap();
+    power::apply(&mut state, &content, PowerId::LoopPower, pc, Dec::ONE, Some(pc), None).unwrap();
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    assert_eq!(state.player.turn_number, 2);
+    // 回合开始格挡清零后，Loop 1 层：冰霜被动 1 次 = 2 格挡（修复前金镀线缆让它触发 2 次 = 4）
+    assert_eq!(state.player.block, 2);
+}
+
+// 原版 IronClub.AfterCardPlayed 第 4 张抽 1：抽牌堆空时洗牌，StratagemPower 在 AfterShuffle 里要玩家从
+// 抽牌堆选 1 张进手，选完再抽 1。Rust 原来钩子里的待选项被丢掉，既没问选择也没抽牌。
+#[test]
+fn iron_club_draw_shuffle_pauses_for_stratagem_choice() {
+    let content = Sts2Content;
+    let deck = [
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::DefendDefect,
+        CardId::DefendDefect,
+        CardId::Zap,
+        CardId::DefendDefect,
+        CardId::StrikeDefect,
+    ];
+    let (mut state, pc, enemy) =
+        build_test_battle(CharacterId::Defect, &deck, &[RelicId::IronClub], 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    // 抽牌堆清空到弃牌堆；IronClub 计数 3，下一张就是第 4 张
+    for h in state.player.draw.clone() {
+        sts2_kernel::commands::card_pile::add_sync(
+            &mut state,
+            h,
+            PileType::Discard,
+            sts2_types::CardPilePosition::Bottom,
+        );
+    }
+    assert!(state.player.draw.is_empty() && !state.player.discard.is_empty());
+    let r = state.player.relics.iter_mut().find(|r| r.id == RelicId::IronClub).unwrap();
+    r.private_fields
+        .insert(std::borrow::Cow::Borrowed("IronClub._cardsPlayed"), FieldValue::Int(3));
+    power::apply(&mut state, &content, PowerId::StratagemPower, pc, Dec::ONE, Some(pc), None).unwrap();
+    state.invalidate_hook_cache();
+    let strike = find_hand_card(&state, CardId::StrikeDefect);
+    let hand_before = state.player.hand.len();
+    let mut choices = SmallVec::new();
+    let out = CombatEngine::play_card(&mut state, &content, strike, Some(enemy), &mut choices).unwrap();
+    let sts2_kernel::StepOutcome::NeedsChoice(req) = out else {
+        panic!("expected Stratagem choice, got {out:?}");
+    };
+    let picked = req.candidates[0];
+    let out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+    assert!(!matches!(out, sts2_kernel::StepOutcome::NeedsChoice(_)), "{out:?}");
+    // 打出 1 张，选 1 张，再抽 1 张
+    assert_eq!(state.player.hand.len(), hand_before - 1 + 2);
+    assert!(state.player.hand.contains(&picked));
+    assert!(state.pending.is_none());
+}

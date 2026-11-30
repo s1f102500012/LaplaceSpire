@@ -152,17 +152,5 @@
     }
    ]
   }
- ],
- "other_methods": [],
- "issues": [],
- "vocab": [
-  "api:CardCmd.Upgrade",
-  "api:CardSelectCmd.FromHandForUpgrade",
-  "api:CreatureCmd.GainBlock",
-  "api:PileType.GetPile",
-  "linq:Where",
-  "read:Card.IsUpgradable",
-  "read:Pile.Cards"
- ],
- "ignored": []
+ ]
 }

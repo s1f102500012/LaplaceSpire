@@ -898,6 +898,19 @@ def lift_stmt(s, ctx):
         raise Unsup("语法:" + s.get("syn", k), "")
     except Presentation as p:
         if k in ("expr", "let"):
+            # 顶层是游戏逻辑调用、只是参数里用到了表现值（如 Debt 的 Mathf.Min 结果传给 PlayerCmd.LoseGold）时，
+            # 不能整句丢掉——记为失败，否则会静默生成一个空实现
+            tops = [s.get("e")] if k == "expr" else [d.get("e") for d in s.get("decls", [])]
+            for top in tops:
+                while isinstance(top, dict) and top.get("k") == "await":
+                    top = top.get("e")
+                if isinstance(top, dict) and top.get("k") == "call":
+                    try:
+                        key = A.call_key(top, ctx.locals)
+                    except Exception:
+                        key = "?"
+                    if not is_presentation_key(key, top) and key.split(".")[-1] not in ("Execute",):
+                        raise Unsup("表现调用嵌入逻辑", f"{p.key} → {key}")
             ctx.ignored.append(p.key)
             return []
         raise Unsup("表现调用嵌入逻辑", p.key)
@@ -1095,6 +1108,9 @@ CARD_HOOKS_IGNORED = {"OnEnqueuePlayVfx", "GetPortraitFilename", "GetPortraitPat
                       "AddExtraArgsToDescription", "GetResultLocationForCardPlay"}
 
 
+LIFTED_CARD_HOOKS = ("OnTurnEndInHand",)
+
+
 def lift_card(cls, pool):
     issues = []
     card = {"id": cls["name"], "pool": pool}
@@ -1121,7 +1137,31 @@ def lift_card(cls, pool):
                 if "api" in n:
                     vocab.append(("api", n["api"]))
     card["other_methods"] = [x["name"] for x in cls["methods"] if x["name"] not in ("OnPlay", "OnUpgrade")]
+    # 牌的其它钩子（目前只提升 OnTurnEndInHand；问题单独记，不影响 OnPlay 的结构完整率）
+    card["hooks"] = {}
+    for hk in LIFTED_CARD_HOOKS:
+        hm = A.find_method(cls, hk)
+        if hm:
+            hbody, hiss, _ = lift_method(cls, hm)
+            card["hooks"][hk] = {"body": hbody, "issues": hiss}
     card["issues"] = issues
     card["vocab"] = sorted(set(f"{a}:{b}" for a, b in vocab))
     card["ignored"] = sorted(set(ignored))
     return card
+
+
+def lift_potion(cls):
+    """药水：变量 + OnUse(choiceContext, target)。没有升级。"""
+    issues = []
+    pot = {"id": cls["name"], "vars": lift_vars(cls, issues), "upgrade": [], "pool": "Potion"}
+    m = A.find_method(cls, "OnUse")
+    if m:
+        body, iss, ctx = lift_method(cls, m, entity="Potion")
+        pot["on_play"] = body
+        issues.extend(iss)
+        pot["vocab"] = sorted(set(f"{a}:{b}" for a, b in ctx.vocab))
+    else:
+        pot["on_play"] = None
+        pot["vocab"] = []
+    pot["issues"] = issues
+    return pot

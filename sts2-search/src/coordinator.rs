@@ -8646,6 +8646,33 @@ fn should_run_smart_potion_pass(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// 只读诊断：环境变量 `STS2_ADAPTIVE_TRACE=1` 时，自适应分级每一段向 stderr 打一行
+/// `[adaptive] {...}`（JSON）。默认关闭，不改变任何搜索行为。
+fn adaptive_trace_enabled() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var("STS2_ADAPTIVE_TRACE").is_ok_and(|v| v == "1"))
+}
+
+fn adaptive_trace_pass(tag: &str, width: usize, budget: usize, total_after: usize, out: &BeamRunOutput) {
+    if !adaptive_trace_enabled() {
+        return;
+    }
+    eprintln!(
+        "[adaptive] {{\"ev\":\"pass\",\"tag\":\"{}\",\"width\":{},\"budget\":{},\"nodes\":{},\"totalAfter\":{},\"termination\":\"{}\",\"won\":{},\"hp\":{},\"effLoss\":{},\"paid\":{},\"turn\":{}}}",
+        tag,
+        width,
+        budget,
+        out.expanded_nodes,
+        total_after,
+        out.termination,
+        out.won,
+        out.player_hp,
+        out.strategic_hp_deficit.max(0),
+        out.optional_paid_potion_count,
+        out.completed_ongoing_turn,
+    );
+}
+
 fn run_adaptive_stage(
     root: &BattleState,
     content: &(dyn ContentDispatcher + Sync),
@@ -8758,6 +8785,13 @@ fn run_adaptive_stage(
     *total_tt_pruned += phase_a.tt_pruned;
     *total_incumbent_pruned += phase_a.incumbent_pruned;
     *total_por_pruned += phase_a.por_pruned;
+    adaptive_trace_pass(
+        if phase_a_allow_paid { "A(paid-ok)" } else { "A" },
+        stage_width.max(1),
+        phase_a_nodes.max(1),
+        *total_expanded,
+        &phase_a,
+    );
 
     let phase_a_is_zero_baseline = phase_a.optional_paid_potion_count == 0;
     let mut take_a = match selected_best.as_ref() {
@@ -8889,6 +8923,7 @@ fn run_adaptive_stage(
             *total_tt_pruned += phase_b.tt_pruned;
             *total_incumbent_pruned += phase_b.incumbent_pruned;
             *total_por_pruned += phase_b.por_pruned;
+            adaptive_trace_pass("B", potion_width, phase_b_nodes, *total_expanded, &phase_b);
 
             let take_b = match selected_best.as_ref() {
                 None => true,
@@ -9182,6 +9217,31 @@ fn solve_beam_or_portfolio(
                 && stage1_paid == 0
                 && stage1_out.termination == "None");
 
+        if adaptive_trace_enabled() {
+            eprintln!(
+                "[adaptive] {{\"ev\":\"stage1\",\"default\":{},\"eliteOrBoss\":{},\"smart\":{},\"paidAtRoot\":{},\"ceil\":[{},{},{}],\"width\":[{},{},{}],\"total\":{},\"meetsTarget\":{},\"clean\":{},\"effLoss\":{},\"paid\":{},\"termination\":\"{}\",\"earlyExit\":{},\"exitByLe3\":{}}}",
+                is_default_adaptive_profile,
+                is_elite_or_boss,
+                smart_mode,
+                root_baseline_info.paid_optional_potion_count,
+                stage1_ceiling,
+                stage2_ceiling,
+                stage3_ceiling,
+                stage1_width,
+                stage2_width,
+                stage3_width,
+                *total_expanded,
+                stage1_meets_target,
+                stage1_clean,
+                stage1_eff_loss,
+                stage1_paid,
+                stage1_out.termination,
+                stage1_early_exit,
+                !stage1_meets_target
+                    && !(stage1_clean && stage1_eff_loss <= 0 && stage1_paid == 0)
+                    && stage1_early_exit,
+            );
+        }
         let has_time_left = profile.soft_time_budget_ms == 0
             || (started.elapsed().as_millis() as u64) < profile.soft_time_budget_ms;
         if !stage1_early_exit
@@ -9258,6 +9318,25 @@ fn solve_beam_or_portfolio(
                     || stage2_eff_loss * 4 >= root_hp
                     || (is_elite_or_boss && (stage2_eff_loss >= 12 || stage2_paid >= 2)));
 
+            if adaptive_trace_enabled() {
+                eprintln!(
+                    "[adaptive] {{\"ev\":\"stage2\",\"total\":{},\"won\":{},\"clean\":{},\"effLoss\":{},\"paid\":{},\"meetsTarget\":{},\"needStage3\":{},\"stage3BlockedByNonDefault\":{}}}",
+                    *total_expanded,
+                    stage2_out.won,
+                    stage2_clean,
+                    stage2_eff_loss,
+                    stage2_paid,
+                    stage2_meets_target,
+                    need_stage3,
+                    !is_default_adaptive_profile
+                        && !stage2_meets_target
+                        && (!stage2_out.won
+                            || !stage2_clean
+                            || stage2_eff_loss >= 18
+                            || stage2_eff_loss * 4 >= root_hp
+                            || (is_elite_or_boss && (stage2_eff_loss >= 12 || stage2_paid >= 2))),
+                );
+            }
             if need_stage3 {
                 let stage3_mode = if !stage2_out.won {
                     EvalMode::Offense
@@ -9296,6 +9375,18 @@ fn solve_beam_or_portfolio(
             }
         }
 
+        if adaptive_trace_enabled() {
+            if let Some(b) = selected_best.as_ref() {
+                eprintln!(
+                    "[adaptive] {{\"ev\":\"final\",\"total\":{},\"won\":{},\"hp\":{},\"effLoss\":{},\"paid\":{}}}",
+                    *total_expanded,
+                    b.won,
+                    b.player_hp,
+                    b.strategic_hp_deficit.max(0),
+                    b.optional_paid_potion_count,
+                );
+            }
+        }
         return Ok(selected_best.expect("adaptive stages produced no output"));
     }
 

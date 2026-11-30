@@ -5435,6 +5435,10 @@ pub fn modify_energy_cost_in_combat_cached_ready(
         debug_assert_eq!(state.hook_cache.dirty_mask, 0);
         debug_assert!(state.hook_cache.cached_tables.is_some());
     }
+    // 原版 Hook.ModifyEnergyCostInCombat：原费用 < 0（不可打出）的牌不交给监听者
+    if original_cost < Dec::ZERO {
+        return Ok((original_cost, false));
+    }
     let mut cost = original_cost;
     let mut modified = false;
     let (w_early, b_early) = HookMask::slot_parts(HookSlot::TryModifyEnergyCostInCombat);
@@ -5494,6 +5498,9 @@ pub fn modify_energy_cost_in_combat_unchecked_active(
     card: CardHandle,
     original_cost: Dec,
 ) -> Result<(Dec, bool), KernelError> {
+    if original_cost < Dec::ZERO {
+        return Ok((original_cost, false));
+    }
     #[cfg(not(debug_assertions))]
     let cached_hit = state.hook_cache.dirty_mask == 0 && state.hook_cache.cached_tables.is_some();
     #[cfg(debug_assertions)]

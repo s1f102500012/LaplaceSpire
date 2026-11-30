@@ -4,208 +4,208 @@
 #       无对应 = 内核命令层没有可复用的函数，手写实现里是每张牌各自内联（或内容包私有辅助），生成器要自带实现；
 #       IR构造 = 不是游戏 API，由 IR 本身表达（集合运算、随机）。
 # 没登记的键在覆盖率统计里算「未登记」。
-#键	状态	内核对应	说明
-api:PowerCmd.Apply	一一对应	commands::power::apply	返回新实例下标；对一组目标的重载要展开成循环
+#键	状态	内核对应	说明	适配函数 ← 依据的游戏接口定义（本轮）
+api:PowerCmd.Apply	一一对应	commands::power::apply	返回新实例下标；对一组目标的重载要展开成循环	rt::apply_power ← PowerCmd.Apply<T>(ctx, target, amount, applier?, cardSource?)
 api:PowerCmd.ModifyAmount	一一对应	commands::power::modify_amount	按实例下标
-api:PowerCmd.Remove	一一对应	commands::power::remove_by_id / remove_by_index
-api:PowerCmd.FindExistingInstanceForStacking	一一对应	commands::power::find_existing_instance_for_stacking
+api:PowerCmd.Remove	一一对应	commands::power::remove_by_id / remove_by_index		commands::power::remove_by_id ← PowerCmd.Remove<T>(creature) = Remove(GetPower<T>())
+api:PowerCmd.FindExistingInstanceForStacking	一一对应	commands::power::find_existing_instance_for_stacking	
 api:DamageCmd.Attack	一一对应	commands::damage::AttackBuilder	构造器；表现参数忽略
-api:AttackCommand.FromCard	一一对应	AttackBuilder::from_card
+api:AttackCommand.FromCard	一一对应	AttackBuilder::from_card	
 api:AttackCommand.Execute	一一对应	AttackBuilder::execute	返回 DamageResult 列表
-api:AttackCommand.Targeting	一一对应	AttackTargetSpec::Single
-api:AttackCommand.TargetingAllOpponents	一一对应	AttackTargetSpec::AllOpponents
-api:AttackCommand.TargetingRandomOpponents	一一对应	AttackTargetSpec::RandomOpponents
-api:AttackCommand.WithHitCount	一一对应	AttackBuilder::with_hit_count
-api:AttackCommand.FromArrow	一一对应	AttackBuilder::from_arrow
-api:AttackCommand.Unpowered	一一对应	AttackBuilder::unpowered
+api:AttackCommand.Targeting	一一对应	AttackTargetSpec::Single	
+api:AttackCommand.TargetingAllOpponents	一一对应	AttackTargetSpec::AllOpponents	
+api:AttackCommand.TargetingRandomOpponents	一一对应	AttackTargetSpec::RandomOpponents	
+api:AttackCommand.WithHitCount	一一对应	AttackBuilder::with_hit_count	
+api:AttackCommand.FromArrow	一一对应	AttackBuilder::from_arrow	
+api:AttackCommand.Unpowered	一一对应	AttackBuilder::unpowered	
 api:AttackCommand.FromOsty	需适配	AttackBuilder::from_card(osty 作攻击者)	内核没有专门入口，手写实现把攻击者换成 osty 句柄
 api:AttackCommand.BeforeDamage	无对应	—	构造器没有回调；手写实现把回调内容放到攻击前/逐击内联
 api:AttackCommand.AfterAttackerAnim	无对应	—	同上
 api:AttackCommand.CreateContextAsync	无对应	—	逐击手动构造攻击（EchoingSlash 等）；内核只有整体 execute
-api:CreatureCmd.GainBlock	一一对应	commands::block::gain_block	传 BlockVar 的重载取变量值与 props
-api:CreatureCmd.Damage	一一对应	commands::damage::damage_targets	来源参数语义见 KNOWN-ISSUES「自伤牌的伤害来源」
-api:CreatureCmd.Heal	一一对应	commands::creature::heal
-api:CreatureCmd.GainMaxHp	一一对应	commands::creature::gain_max_hp
+api:CreatureCmd.GainBlock	一一对应	commands::block::gain_block	传 BlockVar 的重载取变量值与 props	rt::gain_block / rt::gain_block_ex（cardPlay 为 null）← CreatureCmd.GainBlock，返回实得格挡
+api:CreatureCmd.Damage	一一对应	commands::damage::damage_targets	来源参数语义见 KNOWN-ISSUES「自伤牌的伤害来源」	rt::damage_ex ← 按 C# 重载解析 dealer/cardSource/cardPlay；只给 cardSource 时 dealer = cardSource.Owner.Creature
+api:CreatureCmd.Heal	一一对应	commands::creature::heal	
+api:CreatureCmd.GainMaxHp	一一对应	commands::creature::gain_max_hp	
 api:CreatureCmd.LoseMaxHp	需适配	commands::creature::set_max_hp	内核没有 lose_max_hp
-api:CreatureCmd.LoseBlock	一一对应	commands::block::lose_block
-api:CreatureCmd.SetCurrentHp	一一对应	commands::creature::set_current_hp
-api:CreatureCmd.Kill	一一对应	commands::creature::kill
-api:CreatureCmd.Stun	一一对应	commands::creature::stun
-api:CardPileCmd.Draw	一一对应	commands::card_pile::draw	返回抽到的牌
+api:CreatureCmd.LoseBlock	一一对应	commands::block::lose_block		commands::block::lose_block_by ← CreatureCmd.LoseBlock(ctx, target, amount, remover)
+api:CreatureCmd.SetCurrentHp	一一对应	commands::creature::set_current_hp		commands::creature::set_current_hp ← CreatureCmd.SetCurrentHp
+api:CreatureCmd.Kill	一一对应	commands::creature::kill		rt::kill ← CreatureCmd.Kill(creature, source)
+api:CreatureCmd.Stun	一一对应	commands::creature::stun	
+api:CardPileCmd.Draw	一一对应	commands::card_pile::draw	返回抽到的牌	card_pile::draw / rt::draw（返回抽到的牌）
 api:CardPileCmd.DrawWithoutBlockingOnOtherPlayers	需适配	commands::card_pile::draw	单人下等同 Draw
 api:CardPileCmd.Add	需适配	commands::card_pile::add_sync / add_and_notify	两个入口通知语义不同，要按情形选
-api:CardPileCmd.AddGeneratedCardToCombat	需适配	card_pile::enter_combat + hooks::after_card_generated + after_card_generated_for_combat	三步拼；生成者参数手写里时有时无
-api:CardPileCmd.AddGeneratedCardsToCombat	需适配	同上，逐张
-api:CardPileCmd.AddToCombatAndPreview	需适配	同上
-api:CardPileCmd.AutoPlayFromDrawPile	一一对应	commands::autoplay::from_top_of_draw_pile
-api:CardPileCmd.Shuffle	一一对应	commands::card_pile::shuffle
-api:CardPileCmd.ShuffleIfNecessary	一一对应	commands::card_pile::shuffle_if_necessary
+api:CardPileCmd.AddGeneratedCardToCombat	需适配	card_pile::enter_combat + hooks::after_card_generated + after_card_generated_for_combat	三步拼；生成者参数手写里时有时无	rt::add_generated ← AddGeneratedCardsToCombat(cards, pile, creator, position)：IsInProgress 才做；逐张记生成→Add(position)→钩子
+api:CardPileCmd.AddGeneratedCardsToCombat	需适配	同上，逐张		rt::add_generated（逐张）
+api:CardPileCmd.AddToCombatAndPreview	需适配	同上	
+api:CardPileCmd.AutoPlayFromDrawPile	一一对应	commands::autoplay::from_top_of_draw_pile	
+api:CardPileCmd.Shuffle	一一对应	commands::card_pile::shuffle	
+api:CardPileCmd.ShuffleIfNecessary	一一对应	commands::card_pile::shuffle_if_necessary	
 api:CardPileCmd.RemoveFromDeck	无对应	—	战斗外
 api:PileType.GetPile	需适配	state.player.{hand,draw,discard,exhaust,play}	读状态字段
-api:CardPile.GetCards	需适配	state.player.<pile>
+api:CardPile.GetCards	需适配	state.player.<pile>	
 api:CardCmd.Upgrade	一一对应	commands::card::upgrade	列表重载要展开
-api:CardCmd.Exhaust	一一对应	commands::card_pile::exhaust
-api:CardCmd.Discard	一一对应	commands::card::discard_single / discard_batch
-api:CardCmd.DiscardAndDraw	需适配	card::discard_batch + card_pile::draw
-api:CardCmd.Transform	需适配	commands::card::transform / transform_with_upgrade / transform_with_clone	游戏传新牌对象，内核传 CardId+升级级数；批量重载顺序语义见 KNOWN-ISSUES「压缩」
-api:CardCmd.TransformTo	需适配	commands::card::transform
-api:CardCmd.AutoPlay	需适配	commands::autoplay::prepay_and_autoplay_card / from_cards
-api:CardCmd.ApplyKeyword	需适配	直接改 CardInst.local_keywords
-api:CardCmd.ApplySingleTurnSly	一一对应	commands::card::apply_single_turn_sly
-api:CardCmd.Enchant	需适配	直接写附魔字段
+api:CardCmd.Exhaust	一一对应	commands::card_pile::exhaust	
+api:CardCmd.Discard	一一对应	commands::card::discard_single / discard_batch		rt::discard ← CardCmd.Discard = DiscardAndDraw(cards, 0)：IsOverOrEnding 不做
+api:CardCmd.DiscardAndDraw	需适配	card::discard_batch + card_pile::draw	
+api:CardCmd.Transform	需适配	commands::card::transform / transform_with_upgrade / transform_with_clone	游戏传新牌对象，内核传 CardId+升级级数；批量重载顺序语义见 KNOWN-ISSUES「压缩」	rt::transform_to（只认「CreateCard<T> + 可选 Upgrade + Transform」模式，生成器改写）
+api:CardCmd.TransformTo	需适配	commands::card::transform		rt::transform_to ← CardCmd.TransformTo<T> = Transform(card, CreateCard<T>)：IsEnding 不做
+api:CardCmd.AutoPlay	需适配	commands::autoplay::prepay_and_autoplay_card / from_cards	
+api:CardCmd.ApplyKeyword	需适配	直接改 CardInst.local_keywords	
+api:CardCmd.ApplySingleTurnSly	一一对应	commands::card::apply_single_turn_sly	
+api:CardCmd.Enchant	需适配	直接写附魔字段	
 api:Combat.CreateCard	需适配	commands::card_pile::create_card_in_combat	游戏先建对象再入堆，内核建好即有句柄
-api:Shiv.CreateInHand	需适配	create_card_in_combat(Shiv) + enter_combat
-api:Soul.Create	需适配	create_card_in_combat(Soul)
+api:Shiv.CreateInHand	需适配	create_card_in_combat(Shiv) + enter_combat		rt::shiv_create_in_hand ← Shiv.CreateInHand：IsOverOrEnding 不做；先全部建好再逐张 AddGeneratedCardsToCombat(Hand, creator ?? owner)
+api:Soul.Create	需适配	create_card_in_combat(Soul)		rt::create_cards ← Soul.Create：建 n 张，不入堆
 api:Card.CreateClone	无对应	—	内容包各文件私有的 clone_card_in_combat
 api:Card.CreateCloneForPlayer	无对应	—	多人
-api:Card.SetToFreeThisTurn	无对应	—	内容包私有 set_to_free_this_turn（每个角色文件一份）
+api:Card.SetToFreeThisTurn	无对应	—	内容包私有 set_to_free_this_turn（每个角色文件一份）	rt::set_to_free_this_turn ← CardModel.SetToFreeThisTurn = EnergyCost.SetThisTurnOrUntilPlayed(0) + SetStarCostThisTurn(0)（后者无条件）
 api:Card.SetToFreeThisCombat	无对应	—	同上
-api:Card.ResolveEnergyXValue	一一对应	hooks::modify_x_value(ctx.energy_value)
-api:Card.ResolveStarXValue	需适配	hooks（星费 X）
-api:Card.GetPowerAmount	需适配	读 creature.powers
-api:EnergyCost.AddThisCombat	需适配	CardExt::push_local_energy_modifier(AddThisCombat)
-api:EnergyCost.AddUntilPlayed	需适配	CardExt::push_local_energy_modifier(AddUntilPlayed)
-api:EnergyCost.SetThisCombat	需适配	CardExt::push_local_energy_modifier + temp_cost_override_this_combat
-api:EnergyCost.SetThisTurnOrUntilPlayed	需适配	同上（ThisTurnOrUntilPlayed）
-api:EnergyCost.GetWithModifiers	需适配	hooks::modify_energy_cost_in_combat
-api:CardSelectCmd.FromHand	需适配	commands::card_select::select_cards	要按内核的暂停/续接协议（NeedsChoice + resume_step）拆分 OnPlay
-api:CardSelectCmd.FromCombatPile	需适配	commands::card_select::select_cards	同上
-api:CardSelectCmd.FromHandForDiscard	一一对应	commands::card_select::from_hand_for_discard	仍要走暂停/续接
-api:CardSelectCmd.FromHandForUpgrade	需适配	select_cards(可升级的手牌)
+api:Card.ResolveEnergyXValue	一一对应	hooks::modify_x_value(ctx.energy_value)	
+api:Card.ResolveStarXValue	需适配	hooks（星费 X）	
+api:Card.GetPowerAmount	需适配	读 creature.powers	
+api:EnergyCost.AddThisCombat	需适配	CardExt::push_local_energy_modifier(AddThisCombat)		rt::energy_add_this_combat ← CardEnergyCost.AddThisCombat：amount != 0
+api:EnergyCost.AddUntilPlayed	需适配	CardExt::push_local_energy_modifier(AddUntilPlayed)	
+api:EnergyCost.SetThisCombat	需适配	CardExt::push_local_energy_modifier + temp_cost_override_this_combat		rt::energy_set ← CardEnergyCost.SetThisCombat(cost, reduceOnly)：cost != 0 || Canonical >= 0（Canonical = CostsX ? 0 : 规范费用）
+api:EnergyCost.SetThisTurnOrUntilPlayed	需适配	同上（ThisTurnOrUntilPlayed）		rt::energy_set ← CardEnergyCost.SetThisTurnOrUntilPlayed(cost, reduceOnly)：同上条件
+api:EnergyCost.GetWithModifiers	需适配	hooks::modify_energy_cost_in_combat	
+api:CardSelectCmd.FromHand	需适配	commands::card_select::select_cards	要按内核的暂停/续接协议（NeedsChoice + resume_step）拆分 OnPlay	rt::select_from_hand ← FromHand(ctx, player, prefs, filter, source)：IsOverOrEnding/玩家死亡返回空
+api:CardSelectCmd.FromCombatPile	需适配	commands::card_select::select_cards	同上	rt::select_from_combat_pile ← FromCombatPile：抽牌堆候选按 orderby Rarity, CardModel.CompareTo 排（实现到 稀有度→ModelId→升级级数）
+api:CardSelectCmd.FromHandForDiscard	一一对应	commands::card_select::from_hand_for_discard	仍要走暂停/续接	rt::select_from_hand ← FromHandForDiscard 只多设界面高亮后调 FromHand
+api:CardSelectCmd.FromHandForUpgrade	需适配	select_cards(可升级的手牌)		rt::select_from_hand_for_upgrade（小样已有）
 api:CardSelectCmd.FromChooseACardScreen	需适配	select_cards	三选一界面
 api:CardFactory.GetDistinctForCombat	一一对应	commands::card_factory::get_distinct_for_combat(_filtered)	牌池由建局写入
-api:CardFactory.GetForCombat	一一对应	commands::card_factory::get_for_combat(_filtered)
+api:CardFactory.GetForCombat	一一对应	commands::card_factory::get_for_combat(_filtered)	
 api:CardPool.GetUnlockedCards	需适配	card_factory::character_combat_pool / *_card_pool_raw	解锁与多人约束在建局时已折算
-api:ModelDb.CardPool	需适配	card_factory::*_card_pool_raw
-api:PlayerCmd.GainEnergy	一一对应	commands::gold::gain_energy
-api:PlayerCmd.GainStars	一一对应	commands::gold::gain_stars
-api:PlayerCmd.GainGold	一一对应	commands::gold::gain_gold
-api:PlayerCmd.EndTurn	需适配	state.end_player_turn_requested
-api:OrbCmd.Channel	一一对应	commands::orb::channel
-api:OrbCmd.EvokeNext	一一对应	commands::orb::evoke_next
-api:OrbCmd.Passive	一一对应	commands::orb::passive
-api:OrbCmd.AddSlots	一一对应	commands::orb::add_slots
-api:OrbCmd.RemoveSlots	一一对应	commands::orb::remove_slots
-api:OrbModel.GetRandomOrb	需适配	随机流 + OrbId 表
-api:OstyCmd.Summon	一一对应	commands::osty::summon
-api:Osty.CheckMissingWithAnim	需适配	state.is_osty_alive	表现与逻辑混在一个方法里
-api:ForgeCmd.Forge	一一对应	commands::forge::forge
-api:ArrowCmd.ShootArrowAtTarget	一一对应	commands::arrow::shoot_arrow_at_target
-api:ArrowCmd.TryShootArrow	一一对应	commands::arrow::try_shoot_arrow
-api:ArrowCmd.DislodgeArrow	一一对应	commands::arrow::dislodge_first_arrow
-api:ArrowCmd.GainArrowSlot	一一对应	commands::arrow::gain_arrow_slot
-api:ArrowCmd.PlayerHasAnyArrows	一一对应	commands::arrow::player_has_any_arrows
-api:ArrowCmd.CreatureIsImpaledByArrow	需适配	读 ImpaledPower
-api:ArrowCmd.CreatureIsImpaledByPlayersArrow	需适配	读 ImpaledPower
-api:MelodyCmd.MelodiesThisTurn	一一对应	commands::melody::melodies_this_turn
-api:PotionCmd.TryToProcure	一一对应	commands::potion::try_to_procure
-api:PotionFactory.CreateRandomPotionInCombat	需适配	随机流 + 药水池
-api:Creature.HasPower	需适配	读 creature.powers
-api:Creature.GetPower	需适配	读 creature.powers
-api:Creature.GetPowerAmount	需适配	读 creature.powers
-api:Combat.GetTeammatesOf	需适配	state.ally_handles
-api:Combat.GetOpponentsOf	需适配	state.enemy_handles
+api:ModelDb.CardPool	需适配	card_factory::*_card_pool_raw	
+api:PlayerCmd.GainEnergy	一一对应	commands::gold::gain_energy	
+api:PlayerCmd.GainStars	一一对应	commands::gold::gain_stars		rt::gain_stars ← PlayerCmd.GainStars
+api:PlayerCmd.GainGold	一一对应	commands::gold::gain_gold	
+api:PlayerCmd.EndTurn	需适配	state.end_player_turn_requested	
+api:OrbCmd.Channel	一一对应	commands::orb::channel		rt::channel ← OrbCmd.Channel(ctx, orb, player)：无栏位先补 1 栏、满了先激发最前
+api:OrbCmd.EvokeNext	一一对应	commands::orb::evoke_next		rt::evoke_next ← OrbCmd.EvokeNext(ctx, player, dequeue=true)：有球才激发最前一个
+api:OrbCmd.Passive	一一对应	commands::orb::passive	
+api:OrbCmd.AddSlots	一一对应	commands::orb::add_slots		rt::add_orb_slots ← OrbCmd.AddSlots
+api:OrbCmd.RemoveSlots	一一对应	commands::orb::remove_slots		rt::remove_orb_slots ← OrbCmd.RemoveSlots
+api:OrbModel.GetRandomOrb	需适配	随机流 + OrbId 表	
+api:OstyCmd.Summon	一一对应	commands::osty::summon		rt::summon_osty ← OstyCmd.Summon（ModifySummonAmount、存活则加上限、否则复活/新建）
+api:Osty.CheckMissingWithAnim	需适配	state.is_osty_alive	表现与逻辑混在一个方法里	rt::osty_missing ← Osty.CheckMissingWithAnim = owner.IsOstyMissing（另含表现调用）
+api:ForgeCmd.Forge	一一对应	commands::forge::forge		rt::forge ← ForgeCmd.Forge(amount, player, source)
+api:ArrowCmd.ShootArrowAtTarget	一一对应	commands::arrow::shoot_arrow_at_target		rt::shoot_arrow_at_target ← ShootArrowAtTarget(target, player, attackCommand, ctx) 重载；带局部函数回调的重载不支持
+api:ArrowCmd.TryShootArrow	一一对应	commands::arrow::try_shoot_arrow	
+api:ArrowCmd.DislodgeArrow	一一对应	commands::arrow::dislodge_first_arrow	
+api:ArrowCmd.GainArrowSlot	一一对应	commands::arrow::gain_arrow_slot	
+api:ArrowCmd.PlayerHasAnyArrows	一一对应	commands::arrow::player_has_any_arrows		arrow::player_has_any_arrows ← TryGetNextArrowToShoot != null
+api:ArrowCmd.CreatureIsImpaledByArrow	需适配	读 ImpaledPower		rt::has_power(ImpaledPower) ← creature.HasPower<ImpaledPower>()
+api:ArrowCmd.CreatureIsImpaledByPlayersArrow	需适配	读 ImpaledPower		rt::impaled_by ← ImpaledPower 实例的 Applier == player.Creature
+api:MelodyCmd.MelodiesThisTurn	一一对应	commands::melody::melodies_this_turn		melody::melodies_this_turn ← MelodyCmd.MelodiesThisTurn：本回合 CardPlaysStarted 里出现过的 Wah/Cho/Ki 种数
+api:PotionCmd.TryToProcure	一一对应	commands::potion::try_to_procure	
+api:PotionFactory.CreateRandomPotionInCombat	需适配	随机流 + 药水池	
+api:Creature.HasPower	需适配	读 creature.powers	
+api:Creature.GetPower	需适配	读 creature.powers	
+api:Creature.GetPowerAmount	需适配	读 creature.powers	
+api:Combat.GetTeammatesOf	需适配	state.ally_handles	
+api:Combat.GetOpponentsOf	需适配	state.enemy_handles	
 api:Power.ShouldOwnerDeathTriggerFatal	需适配	hooks::should_owner_death_trigger_fatal	游戏逐能力判断后取 All，内核是对整个生物的汇总
 api:Power.IncrementSelfDamage	需适配	powers::batch_a_m::{crimson_mantle,inferno}_increment_self_damage	内容包辅助，按能力类型选
-api:Power.IncrementSadnessAmount	需适配	内容包辅助
+api:Power.IncrementSadnessAmount	需适配	内容包辅助	
 api:Power.SetSelectedCard	无对应	—	能力私有字段
 api:Power.SetDamage	无对应	—	能力私有字段
 api:Power.SetBlock	无对应	—	能力私有字段
-api:Power.Trigger	无对应	—
-api:Hook.ModifyDamage	一一对应	hooks::modify_damage
-api:Hook.ModifyBlock	一一对应	hooks::modify_block
+api:Power.Trigger	无对应	—	
+api:Hook.ModifyDamage	一一对应	hooks::modify_damage	
+api:Hook.ModifyBlock	一一对应	hooks::modify_block	
 api:DoomPower.DoomKill	无对应	—	内容包内联
-api:DoomPower.GetDoomedCreatures	无对应	—
-api:Math.Min	IR构造	min
-api:Math.Max	IR构造	max
-api:Array.Empty	IR构造	空列表
+api:DoomPower.GetDoomedCreatures	无对应	—	
+api:Math.Min	IR构造	min		Dec::min
+api:Math.Max	IR构造	max		Dec::max
+api:Array.Empty	IR构造	空列表	
 api:Vars.ContainsKey	无对应	—	读另一张牌的变量表；内核没有通用变量表
 api:Entry.HappenedThisTurn	无对应	—	战斗历史条目；内核只有 semantic_history 的若干专用计数
 api:Claw.BuffFromClawPlay	无对应	—	另一张牌的私有状态
-api:Maul.BuffFromMaulPlay	无对应	—
-read:Pile.Cards	需适配	state.player.<pile>
-read:Card.Owner	需适配	state.player（单人）
+api:Maul.BuffFromMaulPlay	无对应	—	
+read:Pile.Cards	需适配	state.player.<pile>	
+read:Card.Owner	需适配	state.player（单人）	
 read:Combat.HittableEnemies	需适配	活着的敌人 + hooks::should_allow_hitting	手写实现各自有 hittable_enemies 辅助
-read:Combat.Enemies	需适配	state.enemy_handles
-read:Combat.PlayerCreatures	需适配	state.ally_handles
-read:Player.Creature	一一对应	state.player.creature_handle
-read:Player.Osty	一一对应	state.osty_handle()
-read:Player.IsOstyAlive	一一对应	state.is_osty_alive()
-read:Player.PlayerCombatState	需适配	state.player
-read:PlayerCombat.AllCards	需适配	五个战斗牌堆拼接
-read:PlayerCombat.ExhaustPile	一一对应	state.player.exhaust
-read:PlayerCombat.Hand	一一对应	state.player.hand
-read:PlayerCombat.Energy	一一对应	state.player.energy
-read:PlayerCombat.OrbQueue	一一对应	state.player.orbs
-read:OrbQueue.Orbs	一一对应	state.player.orbs
-read:Player.Gold	一一对应	state.player.gold
-read:Creature.Block	一一对应	CreatureInst.block
-read:Creature.CurrentHp	一一对应	CreatureInst.current_hp
-read:Creature.MaxHp	一一对应	CreatureInst.max_hp
-read:Creature.IsAlive	一一对应	CreatureInst::is_alive
-read:Creature.IsDead	一一对应	CreatureInst::is_dead
-read:Creature.Powers	需适配	CreatureInst.powers
-read:Creature.Player	需适配	state.player
-read:Creature.Side	一一对应	CreatureInst.side
-read:Creature.CombatState	需适配	state
-read:Creature.Monster	需适配	CreatureInst.monster
-read:Power.Amount	一一对应	PowerInst.amount
-read:Card.Type	需适配	content.card_resolved_type / card_meta.card_type
-read:Card.Rarity	需适配	card_meta.rarity
-read:Card.TargetType	需适配	card_resolved_target_type
-read:Card.Keywords	需适配	card_pile::card_has_keyword（含钩子）
-read:Card.Tags	需适配	card_meta.base_tags
-read:Card.IsUpgradable	需适配	upgrade_level < card_meta.max_upgrade_level
-read:Card.IsTransformable	需适配	card_meta 标志
-read:Card.EnergyCost	需适配	CardInst 费用字段
-read:Card.CombatState	需适配	state
-read:Card.Pile	一一对应	CardInst.pile
-read:Card.BaseReplayCount	一一对应	CardInst.base_replay_count
-read:Card.CanonicalStarCost	一一对应	card_meta.canonical_star_cost
-read:Card.HasStarCostX	一一对应	card_meta 标志 IS_X_STAR_COST
+read:Combat.Enemies	需适配	state.enemy_handles	
+read:Combat.PlayerCreatures	需适配	state.ally_handles	
+read:Player.Creature	一一对应	state.player.creature_handle	
+read:Player.Osty	一一对应	state.osty_handle()		rt::osty ← Player.Osty（可为 null）
+read:Player.IsOstyAlive	一一对应	state.is_osty_alive()		!rt::osty_missing ← Player.IsOstyAlive
+read:Player.PlayerCombatState	需适配	state.player	
+read:PlayerCombat.AllCards	需适配	五个战斗牌堆拼接		rt::all_combat_cards ← AllPiles = Hand, Draw, Discard, Exhaust, Play
+read:PlayerCombat.ExhaustPile	一一对应	state.player.exhaust	
+read:PlayerCombat.Hand	一一对应	state.player.hand	
+read:PlayerCombat.Energy	一一对应	state.player.energy	
+read:PlayerCombat.OrbQueue	一一对应	state.player.orbs	
+read:OrbQueue.Orbs	一一对应	state.player.orbs	
+read:Player.Gold	一一对应	state.player.gold	
+read:Creature.Block	一一对应	CreatureInst.block	
+read:Creature.CurrentHp	一一对应	CreatureInst.current_hp	
+read:Creature.MaxHp	一一对应	CreatureInst.max_hp	
+read:Creature.IsAlive	一一对应	CreatureInst::is_alive	
+read:Creature.IsDead	一一对应	CreatureInst::is_dead	
+read:Creature.Powers	需适配	CreatureInst.powers	
+read:Creature.Player	需适配	state.player		rt::player_of ← 单人战斗里只有玩家生物有 Player
+read:Creature.Side	一一对应	CreatureInst.side	
+read:Creature.CombatState	需适配	state	
+read:Creature.Monster	需适配	CreatureInst.monster	
+read:Power.Amount	一一对应	PowerInst.amount	
+read:Card.Type	需适配	content.card_resolved_type / card_meta.card_type	
+read:Card.Rarity	需适配	card_meta.rarity	
+read:Card.TargetType	需适配	card_resolved_target_type	
+read:Card.Keywords	需适配	card_pile::card_has_keyword（含钩子）	
+read:Card.Tags	需适配	card_meta.base_tags	
+read:Card.IsUpgradable	需适配	upgrade_level < card_meta.max_upgrade_level	
+read:Card.IsTransformable	需适配	card_meta 标志	
+read:Card.EnergyCost	需适配	CardInst 费用字段	
+read:Card.CombatState	需适配	state	
+read:Card.Pile	一一对应	CardInst.pile	
+read:Card.BaseReplayCount	一一对应	CardInst.base_replay_count	
+read:Card.CanonicalStarCost	一一对应	card_meta.canonical_star_cost	
+read:Card.HasStarCostX	一一对应	card_meta 标志 IS_X_STAR_COST	
 read:Card.DynamicVars	无对应	—	内核没有通用变量表
-read:EnergyCost.CostsX	一一对应	card_meta 标志 IS_X_ENERGY_COST
-read:CardList.Count	IR构造	len
-read:CreatureList.Count	IR构造	len
-read:CardList.Length	IR构造	len
-read:CardList.Contains	IR构造	contains
-read:Attack.Results	一一对应	AttackBuilder::execute 的返回值
-read:Result.WasTargetKilled	一一对应	DamageResult.was_target_killed
-read:Result.TotalDamage	一一对应	DamageResult.total_damage
-read:Result.OverkillDamage	一一对应	DamageResult.overkill_damage
-read:Result.Receiver	一一对应	DamageResult.receiver
-read:CardPlay.Card	一一对应	CardPlayContext.card
-read:CardPlay.Player	需适配	state.player
-read:CardPlay.IsLastInSeries	需适配	play_index + 1 == play_count
-read:Run.CardMultiplayerConstraint	需适配	建局时已折算进牌池
-read:Player.Character	需适配	static_ctx.character_id
-read:Player.UnlockState	需适配	建局时已折算进牌池
-read:Character.CardPool	需适配	card_factory::character_combat_pool
-read:CardPile.MaxCardsInHand	一一对应	常量 10（内核同值）
-read:CombatManager.Instance	需适配	战斗历史入口
+read:EnergyCost.CostsX	一一对应	card_meta 标志 IS_X_ENERGY_COST	
+read:CardList.Count	IR构造	len	
+read:CreatureList.Count	IR构造	len	
+read:CardList.Length	IR构造	len	
+read:CardList.Contains	IR构造	contains	
+read:Attack.Results	一一对应	AttackBuilder::execute 的返回值	
+read:Result.WasTargetKilled	一一对应	DamageResult.was_target_killed	
+read:Result.TotalDamage	一一对应	DamageResult.total_damage	
+read:Result.OverkillDamage	一一对应	DamageResult.overkill_damage	
+read:Result.Receiver	一一对应	DamageResult.receiver	
+read:CardPlay.Card	一一对应	CardPlayContext.card	
+read:CardPlay.Player	需适配	state.player	
+read:CardPlay.IsLastInSeries	需适配	play_index + 1 == play_count	
+read:Run.CardMultiplayerConstraint	需适配	建局时已折算进牌池	
+read:Player.Character	需适配	static_ctx.character_id	
+read:Player.UnlockState	需适配	建局时已折算进牌池	
+read:Character.CardPool	需适配	card_factory::character_combat_pool	
+read:CardPile.MaxCardsInHand	一一对应	常量 10（内核同值）	
+read:CombatManager.Instance	需适配	战斗历史入口	
 read:CombatManager.History	无对应	—	内核没有通用战斗历史，只有 damage_history 与 semantic_history 的专用记录
 read:History.Entries	无对应	—	同上
-linq:Where	IR构造	filter
-linq:ToList	IR构造	collect
-linq:ToArray	IR构造	collect
-linq:FirstOrDefault	IR构造	first
-linq:Contains	IR构造	contains
-linq:OfType	IR构造	按实体类型过滤
-linq:Any	IR构造	any
-linq:All	IR构造	all
-linq:Count	IR构造	count
-linq:Add	IR构造	push
-linq:SelectMany	IR构造	flatten
-linq:Take	IR构造	take
-linq:Except	IR构造	差集
-linq:Sum	IR构造	sum
-linq:Reverse	IR构造	rev
-linq:MinBy	IR构造	min_by
-rng:NextItem	IR构造	Rng::next_item(state.run_rngs.get_mut(流))
-rng:StableShuffle	IR构造	Rng 稳定洗牌
-rng:TakeRandom	IR构造	Rng 随机取
+linq:Where	IR构造	filter	
+linq:ToList	IR构造	collect	
+linq:ToArray	IR构造	collect	
+linq:FirstOrDefault	IR构造	first	
+linq:Contains	IR构造	contains	
+linq:OfType	IR构造	按实体类型过滤	
+linq:Any	IR构造	any	
+linq:All	IR构造	all	
+linq:Count	IR构造	count	
+linq:Add	IR构造	push	
+linq:SelectMany	IR构造	flatten	
+linq:Take	IR构造	take	
+linq:Except	IR构造	差集	
+linq:Sum	IR构造	sum	
+linq:Reverse	IR构造	rev	
+linq:MinBy	IR构造	min_by	
+rng:NextItem	IR构造	Rng::next_item(state.run_rngs.get_mut(流))	
+rng:StableShuffle	IR构造	Rng 稳定洗牌	
+rng:TakeRandom	IR构造	Rng 随机取	
 state:Var.BaseValue=	需适配	CardExt.private_fields	游戏改牌自身变量；内核按手写约定的键名存私有字段
-read:Creature.IsPlayer	一一对应	CreatureInst.is_player
+read:Creature.IsPlayer	一一对应	CreatureInst.is_player	
 read:Entry.Actor	无对应	—	战斗历史条目
 read:Entry.Receiver	无对应	—	战斗历史条目
 read:Entry.Result	无对应	—	战斗历史条目
@@ -214,7 +214,9 @@ read:Entry.Dealer	无对应	—	战斗历史条目
 read:Entry.Card	无对应	—	战斗历史条目
 read:Entry.CardPlay	无对应	—	战斗历史条目
 read:History.CardPlaysFinished	无对应	—	战斗历史
-read:Task.CompletedTask	IR构造	lambda 的空返回
-read:OrbList.Count	IR构造	len
+read:Task.CompletedTask	IR构造	lambda 的空返回	
+read:OrbList.Count	IR构造	len	
 read:Character.AttackAnimDelay	表现	—	动画延时，漏进了非表现调用的参数
 read:Character.CastAnimDelay	表现	—	同上
+api:OrbCmd.EvokeLast	需适配		本轮新增	rt::evoke_last ← OrbCmd.EvokeLast
+api:PotionModel.AssertValidForTargetedPotion	需适配		本轮新增	（只检查目标非空）

@@ -487,6 +487,17 @@ pub fn discard_batch(
     content: &dyn ContentDispatcher,
     cards: &[CardHandle],
 ) -> Result<(), KernelError> {
+    discard_and_draw(state, content, cards, 0)
+}
+
+/// 原版 `CardCmd.DiscardAndDraw`：逐张弃牌并触发 AfterCardDiscarded，然后抽 `draw_count` 张，
+/// 最后才自动打出被弃掉的奇巧（Sly）牌——这时它们可能已经被洗回抽牌堆、甚至又被抽回手里。
+pub fn discard_and_draw(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    cards: &[CardHandle],
+    draw_count: i32,
+) -> Result<(), KernelError> {
     if cards.is_empty() {
         return Ok(());
     }
@@ -504,6 +515,9 @@ pub fn discard_batch(
         card_pile::add_sync(state, h, PileType::Discard, CardPilePosition::Bottom);
         state.player.counters.cards_discarded_this_turn += 1;
         hooks::after_card_discarded(state, content, h)?;
+    }
+    if draw_count > 0 {
+        let _ = card_pile::draw(state, content, draw_count, false)?;
     }
     card_pile::notify_hand_departure(state, content, departed_hand)?;
     if !sly_cards.is_empty() {

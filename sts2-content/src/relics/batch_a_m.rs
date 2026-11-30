@@ -603,29 +603,7 @@ fn enter_generated_into_hand_with_creator(
 }
 
 fn set_to_free_this_turn(state: &mut BattleState, handle: CardHandle) {
-    let Some(card) = state.card(handle) else {
-        return;
-    };
-    let meta = generated_card_meta(card.id);
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
 }
 
 fn make_free_this_combat(state: &mut BattleState, handle: CardHandle) {
@@ -3496,8 +3474,8 @@ pub fn resume_hook_choice(
     match (id, slot) {
         (RelicId::GamblingChip, HookSlot::AfterPlayerTurnStart) => {
             if !selected.is_empty() && !hooks::is_over_or_ending_checked(state, content)? {
-                card::discard_batch(state, content, selected)?;
-                let _ = card_pile::draw(state, content, selected.len() as i32, false)?;
+                // 原版 CardCmd.DiscardAndDraw：先弃、再抽，最后才自动打出被弃的奇巧牌
+                card::discard_and_draw(state, content, selected, selected.len() as i32)?;
             }
             Ok(HookResult::default())
         }

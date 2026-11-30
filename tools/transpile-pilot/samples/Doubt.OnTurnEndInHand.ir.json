@@ -1,0 +1,100 @@
+{
+ "id": "Doubt",
+ "vars": [
+  {
+   "name": "WeakPower",
+   "kind": "PowerVar",
+   "base": "1",
+   "power": "WeakPower"
+  }
+ ],
+ "OnTurnEndInHand": [
+  {
+   "s": "let",
+   "n": "alreadyHasWeak",
+   "e": {
+    "api": "Creature.HasPower",
+    "recv": {
+     "ctx": "owner"
+    },
+    "args": [],
+    "targs": [
+     "WeakPower"
+    ]
+   }
+  },
+  {
+   "s": "let",
+   "n": "powerModel",
+   "e": {
+    "api": "PowerCmd.Apply",
+    "args": [
+     {
+      "e": {
+       "ctx": "choice"
+      }
+     },
+     {
+      "e": {
+       "ctx": "owner"
+      }
+     },
+     {
+      "e": {
+       "var": "WeakPower"
+      }
+     },
+     {
+      "e": {
+       "null": true
+      }
+     },
+     {
+      "e": {
+       "ctx": "self"
+      }
+     }
+    ],
+    "targs": [
+     "WeakPower"
+    ]
+   }
+  },
+  {
+   "s": "if",
+   "c": {
+    "bin": "&&",
+    "l": {
+     "bin": "!=",
+     "l": {
+      "local": "powerModel"
+     },
+     "r": {
+      "null": true
+     }
+    },
+    "r": {
+     "not": {
+      "local": "alreadyHasWeak"
+     }
+    }
+   },
+   "then": [
+    {
+     "s": "set",
+     "lhs": {
+      "write": "SkipNextDurationTick",
+      "of": {
+       "local": "powerModel"
+      },
+      "on": "Power"
+     },
+     "op": "=",
+     "e": {
+      "bool": true
+     }
+    }
+   ]
+  }
+ ]
+}

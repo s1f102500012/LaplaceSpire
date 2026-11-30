@@ -490,6 +490,27 @@ fn enter_combat_internal(
     hooks::after_card_entered_combat(state, content, card_handle)
 }
 
+/// 原版 `CardPileCmd.AddGeneratedCardsToCombat`（单张、牌已建好）：战斗不在进行中就什么也不做
+/// （返回 false）；进行中则记生成、放进牌堆（正在结束时 `enter_combat` 不放进牌堆，但仍记生成），
+/// 再发生成钩子。
+pub fn add_existing_generated_card_to_combat(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    card_handle: CardHandle,
+    pile: PileType,
+    pos: CardPilePosition,
+    creator: Option<CreatureHandle>,
+    after_generated_creator: Option<CreatureHandle>,
+) -> Result<bool, KernelError> {
+    if !state.is_in_progress {
+        return Ok(false);
+    }
+    enter_combat(state, content, card_handle, pile, pos, true)?;
+    hooks::after_card_generated(state, content, card_handle, after_generated_creator)?;
+    hooks::after_card_generated_for_combat(state, content, card_handle, creator)?;
+    Ok(true)
+}
+
 pub fn add_generated_card_to_combat(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,

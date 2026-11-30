@@ -621,12 +621,9 @@ pub fn monster_setup_for_combat(
                 c.max_hp = respawn_hp;
                 c.current_hp = respawn_hp;
             }
-            if state.is_live_combat() {
-                let _ = state
-                    .run_rngs
-                    .get_mut(RunRngType::Niche)
-                    .next_int_range(0, 1)?;
-            }
+            // 原版 StockPower.AfterDeath → CreatureCmd.Add → CombatState.CreateCreature 只在
+            // SetUniqueMonsterHpValue 掷一次 Niche，这一次已在 create_monster_creature 里掷过，
+            // 这里不再掷。
         }
         let initial = if stock_opt.is_some() {
             "BOOT_UP_MOVE"

@@ -656,10 +656,13 @@ impl CombatEngine {
         }
 
         if meta.target_type == sts2_types::TargetType::AnyAlly {
-            let has_ally = state.ally_handles.iter().any(|&h| {
-                h != state.player.creature_handle
-                    && state.creature(h).is_some_and(|c| c.is_alive())
-            });
+            // 原版 CardModel.CanPlay：活着的玩家生物（IsPlayer）要有 2 个以上，Osty 等召唤物不算
+            let has_ally = state
+                .ally_handles
+                .iter()
+                .filter(|&&h| state.creature(h).is_some_and(|c| c.is_player && c.is_alive()))
+                .count()
+                >= 2;
             if !has_ally {
                 return Ok(None);
             }
@@ -1197,6 +1200,21 @@ impl CombatEngine {
             )? {
                 return Self::finish_action_boundary(state, content);
             }
+            if let Some(outcome) = pause_after_played_hooks(
+                state,
+                card_handle,
+                original_owner_creature,
+                target,
+                play_index,
+                play_count,
+                is_auto_play,
+                result_pile,
+                result_pos,
+                resources,
+                SmallVec::new(),
+            ) {
+                return Ok(outcome);
+            }
             if let Some(transformed) = Self::try_transform_after_play(state, content, card_handle)?
             {
                 result_card = transformed;
@@ -1584,6 +1602,22 @@ impl CombatEngine {
                     }
                     return Self::finish_action_boundary(state, content);
                 }
+                if state.pending.is_some() {
+                    return Ok(pause_after_played_hooks(
+                            state,
+                            card,
+                            original_owner_creature,
+                            target,
+                            play_index,
+                            play_count,
+                            is_auto_play,
+                            result_pile,
+                            result_position,
+                            resources,
+                            pending.frames,
+                        )
+                    .expect("pending checked"));
+                }
                 if let Some(transformed) = Self::try_transform_after_play(state, content, card)? {
                     let outcome = Self::conclude_card_play(
                         state,
@@ -1838,9 +1872,10 @@ impl CombatEngine {
                     result_pile,
                     result_position,
                     resources,
-                    ..
+                    on_play_resume_step,
                 }) = pending.frames.pop()
                 {
+                    let hooks_done = on_play_resume_step == RESUME_AFTER_PLAYED_HOOKS;
                     let ctx = CardPlayContext {
                         card,
                         target,
@@ -1854,18 +1889,36 @@ impl CombatEngine {
                         stars_spent: resources.stars_spent,
                         star_value: resources.captured_star_x.unwrap_or(resources.star_value),
                     };
-                    if Self::finish_single_card_play_iteration(
-                        state,
-                        content,
-                        card,
-                        &ctx,
-                        is_auto_play,
-                    )? {
+                    if !hooks_done
+                        && Self::finish_single_card_play_iteration(
+                            state,
+                            content,
+                            card,
+                            &ctx,
+                            is_auto_play,
+                        )?
+                    {
                         if !pending.frames.is_empty() && !Self::check_win_condition(state, content)?
                         {
                             return Self::unwind_outer_frames(state, content, pending.frames);
                         }
                         return Self::finish_action_boundary(state, content);
+                    }
+                    if state.pending.is_some() {
+                        return Ok(pause_after_played_hooks(
+                            state,
+                            card,
+                            original_owner_creature,
+                            target,
+                            play_index,
+                            play_count,
+                            is_auto_play,
+                            result_pile,
+                            result_position,
+                            resources,
+                            pending.frames,
+                        )
+                        .expect("pending checked"));
                     }
                     if let Some(transformed) =
                         Self::try_transform_after_play(state, content, card)?
@@ -2287,7 +2340,9 @@ impl CombatEngine {
                     result_position,
                     resources,
                     on_play_resume_step,
-                } if on_play_resume_step != u8::MAX => {
+                } if on_play_resume_step != u8::MAX
+                    && on_play_resume_step != RESUME_AFTER_PLAYED_HOOKS =>
+                {
                     // 牌效果里的循环自动出牌：内层的选择处理完，回到这张牌的续行步接着打剩下的
                     let ctx = CardPlayContext {
                         card,
@@ -2351,7 +2406,10 @@ impl CombatEngine {
                     result_position,
                     resources,
                     on_play_resume_step,
-                } if on_play_resume_step == u8::MAX => {
+                } if on_play_resume_step == u8::MAX
+                    || on_play_resume_step == RESUME_AFTER_PLAYED_HOOKS =>
+                {
+                    let hooks_done = on_play_resume_step == RESUME_AFTER_PLAYED_HOOKS;
                     let ctx = CardPlayContext {
                         card,
                         target,
@@ -2365,17 +2423,35 @@ impl CombatEngine {
                         stars_spent: resources.stars_spent,
                         star_value: resources.captured_star_x.unwrap_or(resources.star_value),
                     };
-                    if Self::finish_single_card_play_iteration(
-                        state,
-                        content,
-                        card,
-                        &ctx,
-                        is_auto_play,
-                    )? {
+                    if !hooks_done
+                        && Self::finish_single_card_play_iteration(
+                            state,
+                            content,
+                            card,
+                            &ctx,
+                            is_auto_play,
+                        )?
+                    {
                         if Self::check_win_condition(state, content)? {
                             return Ok(StepOutcome::CombatEnded { won: state.won });
                         }
                         continue;
+                    }
+                    if state.pending.is_some() {
+                        return Ok(pause_after_played_hooks(
+                            state,
+                            card,
+                            original_owner_creature,
+                            target,
+                            play_index,
+                            play_count,
+                            is_auto_play,
+                            result_pile,
+                            result_position,
+                            resources,
+                            outer,
+                        )
+                        .expect("pending checked"));
                     }
                     if let Some(transformed) =
                         Self::try_transform_after_play(state, content, card)?
@@ -2944,6 +3020,51 @@ impl CombatEngine {
 }
 
 /// 内层自动出牌留下待选项时，外层出牌帧的续行步：牌给了续行步就用它，否则 u8::MAX（只收尾）。
+/// CardPlayResume 的续行步哨兵：这次出牌的 AfterCardPlayed 钩子已经跑完，只是其中某个钩子
+/// （如 IronClub 抽牌触发洗牌、StratagemPower 要选牌）留下了待选项；选完后跳过
+/// finish_single_card_play_iteration，直接接着变形 / 下一次出牌 / 收尾。牌效果自己的续行步都远小于它。
+pub(crate) const RESUME_AFTER_PLAYED_HOOKS: u8 = u8::MAX - 1;
+
+/// AfterCardPlayed 钩子留下待选项时，在它下面垫一帧出牌续行（步为 RESUME_AFTER_PLAYED_HOOKS），
+/// 交给玩家选择。原版钩子里的选择会当场等待，这里其余 AfterCardPlayed 监听者已先跑完（近似）。
+#[allow(clippy::too_many_arguments)]
+fn pause_after_played_hooks(
+    state: &mut BattleState,
+    card: CardHandle,
+    original_owner_creature: CreatureHandle,
+    target: Option<CreatureHandle>,
+    play_index: i32,
+    play_count: i32,
+    is_auto_play: bool,
+    result_pile: PileType,
+    result_position: CardPilePosition,
+    resources: CardPlayResources,
+    outer: SmallVec<[ContinuationFrame; 2]>,
+) -> Option<StepOutcome> {
+    let mut inner = state.pending.take()?;
+    inner.frames.insert(
+        0,
+        ContinuationFrame::CardPlayResume {
+            card,
+            original_owner_creature,
+            target,
+            play_index,
+            play_count,
+            is_auto_play,
+            result_pile,
+            result_position,
+            resources,
+            on_play_resume_step: RESUME_AFTER_PLAYED_HOOKS,
+        },
+    );
+    for (i, frame) in outer.into_iter().enumerate() {
+        inner.frames.insert(i, frame);
+    }
+    let req = Box::new(inner.request.clone());
+    state.pending = Some(inner);
+    Some(StepOutcome::NeedsChoice(req))
+}
+
 fn nested_resume_step(outcome: &crate::content_dispatch::CardPlayOutcome) -> u8 {
     if outcome.resume_after_nested_step != 0 { outcome.resume_after_nested_step } else { u8::MAX }
 }

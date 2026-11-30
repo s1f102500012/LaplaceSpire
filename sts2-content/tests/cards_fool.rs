@@ -938,3 +938,58 @@ fn imported_whole_combat_play_ordinal_does_not_retrigger_first_wah() {
     // 边界：本回合还没打过哇时，这张就是首张，暴烈和弦触发 5 点
     assert_eq!(as_first - already_played, 5, "first={as_first} imported={already_played}");
 }
+
+// 原版 ArrowCmd.ImpaleTarget → PowerCmd.Apply：射击这一击打死目标后，目标不能再接受能力，
+// ImpaledPower 挂不上；箭加进没挂上的实例后随即被取回。死者身上不留 ImpaledPower。
+#[test]
+fn shot_that_kills_target_leaves_no_impaled_power_on_corpse() {
+    let content = Sts2Content;
+    for enemy_hps in [&[3, 200][..], &[3][..]] {
+        let (mut state, enemies) = build_fool_battle(enemy_hps, &[], &[], &[]);
+        let enemy = enemies[0];
+        assert!(!state.player.arrows.is_empty());
+        let shot = add_card_to_hand(&mut state, &content, CardId::HeavyShot, 0);
+        play_hand_card(&mut state, &content, shot, Some(enemy));
+        assert!(state.creature(enemy).unwrap().is_dead());
+        assert_eq!(
+            power_amount(&state, enemy, PowerId::ImpaledPower),
+            0,
+            "hps {enemy_hps:?}: corpse must not carry ImpaledPower"
+        );
+        assert!(
+            state
+                .player
+                .arrows
+                .iter()
+                .all(|a| a.status == ArrowStatus::Retrieved),
+            "hps {enemy_hps:?}: arrow must be retrieved"
+        );
+    }
+}
+
+// 原版 StretchPower 按 CardPlay 引用认出牌：合唱 ChoChorus 自动打出哇奇 WahKi（其中要选择）后回来收尾，
+// AfterCardPlayed 仍认得合唱这次出牌，减去给过的格挡加成（6 → 0，能力移除）。
+#[test]
+fn stretch_power_matches_outer_card_after_nested_autoplay_choice() {
+    let content = Sts2Content;
+    let (mut state, _enemies) = build_fool_battle(
+        &[100],
+        &[],
+        &[],
+        &[CardId::StrikeFool, CardId::DefendFool, CardId::StrikeFool, CardId::DefendFool],
+    );
+    let pc = state.player.creature_handle;
+    let cho = add_card_to_hand(&mut state, &content, CardId::ChoChorus, 0);
+    let _wahki = add_card_to_hand(&mut state, &content, CardId::WahKi, 0);
+    power::apply(&mut state, &content, PowerId::StretchPower, pc, Dec::from_i32(6), Some(pc), None).unwrap();
+    let mut choices: SmallVec<[Vec<usize>; 2]> = SmallVec::new();
+    let mut out = CombatEngine::play_card(&mut state, &content, cho, None, &mut choices).unwrap();
+    let mut guard = 0;
+    while matches!(out, StepOutcome::NeedsChoice(_)) {
+        out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+        guard += 1;
+        assert!(guard < 5);
+    }
+    assert!(guard > 0, "WahKi should ask a choice so ChoChorus resumes");
+    assert_eq!(power_amount(&state, pc, PowerId::StretchPower), 0);
+}

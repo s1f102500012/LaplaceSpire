@@ -711,7 +711,14 @@ fn axebot_stock_respawn_and_battle_friend_escape_and_gas_bomb() {
         axe_state.creature(axe0).unwrap().monster.as_ref().unwrap().next_move_id.as_deref(),
         Some("HAMMER_UPPERCUT_MOVE")
     );
+    // 原版 StockPower 重生只在 SetUniqueMonsterHpValue 掷一次 Niche
+    let niche_before = axe_state.run_rngs.get(sts2_types::RunRngType::Niche).counter;
     creature::kill(&mut axe_state, &content, axe0, None).unwrap();
+    assert_eq!(
+        axe_state.run_rngs.get(sts2_types::RunRngType::Niche).counter - niche_before,
+        1,
+        "Axebot respawn must roll Niche exactly once"
+    );
     assert_eq!(axe_state.enemy_handles.len(), 1);
     let axe1 = axe_state.enemy_handles[0];
     assert_ne!(axe1, axe0);
