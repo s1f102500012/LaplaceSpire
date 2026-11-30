@@ -1234,18 +1234,18 @@ pub fn on_play(
                 RunRngType::CombatCardGeneration,
             );
             let upg_level = if upg { 1 } else { 0 };
+            // 原版 AddGeneratedCardsToCombat：消耗途中战斗已不在进行中就整批不加
             for gen_id in generated {
                 let h = card_pile::create_card_in_combat(state, content, gen_id, upg_level)?;
-                card_pile::enter_combat(
+                let _ = card_pile::add_existing_generated_card_to_combat(
                     state,
                     content,
                     h,
                     PileType::Hand,
                     CardPilePosition::Bottom,
-                    true,
+                    Some(owner),
+                    None,
                 )?;
-                hooks::after_card_generated(state, content, h, None)?;
-                hooks::after_card_generated_for_combat(state, content, h, Some(owner))?;
             }
             Ok(CardPlayOutcome::default())
         }

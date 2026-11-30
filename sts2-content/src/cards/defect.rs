@@ -329,18 +329,17 @@ pub fn on_play(
                 .execute(state, content)?;
             let clone_h = clone_card_in_combat(state, ctx.card)?;
             set_temp_cost_this_combat(state, clone_h, 0);
-            if !hooks::is_over_or_ending_checked(state, content)? {
-                card_pile::enter_combat(
-                    state,
-                    content,
-                    clone_h,
-                    PileType::Discard,
-                    CardPilePosition::Bottom,
-                    true,
-                )?;
-                hooks::after_card_generated(state, content, clone_h, Some(owner))?;
-                hooks::after_card_generated_for_combat(state, content, clone_h, Some(owner))?;
-            }
+            // 原版 AddGeneratedCardToCombat：战斗正在结束（打死了最后一个敌人）时仍记生成、发钩子，
+            // 只是不放进牌堆；战斗已不在进行中才什么也不做
+            card_pile::add_existing_generated_card_to_combat(
+                state,
+                content,
+                clone_h,
+                PileType::Discard,
+                CardPilePosition::Bottom,
+                Some(owner),
+                Some(owner),
+            )?;
             Ok(CardPlayOutcome::default())
         }
 
