@@ -42,6 +42,14 @@
 
 ---
 
+### 自动出牌 / 自动用药时遇到选择直接报不支持 CardAutoplayChoice / PotionAutoplayChoice（机制）
+
+- **Rust 位置**：报错文本 `unsupported CardAutoplayChoice: <牌 ID>`、`projection_unsupported`（PotionAutoplayChoice）；具体抛出点未定位
+- **Rust 值**：被自动打出的牌或自动使用的药水需要玩家做选择时，内核返回「不支持」，整次求解失败
+- **原版值**：原版会弹出选择（或按规则自动选），战斗照常进行；原版的确切行为尚未对照源码核实
+- **影响判断**：会改变战斗结果（求解直接失败）。实测：社区语料 `q011-o046-regent-test-subject-boss` 在自适应分级策略下报 `unsupported CardAutoplayChoice: CARD.GLIMMER`（默认单束宽策略不触发）；求解器对比的 50 场随机阵容里有 2 场因 PotionAutoplayChoice 不支持，Rust 没给出路线，游戏内会回退到 C# 求解
+- **来源**：`docs/POLICY-LAB-2026-11-30.md`、`docs/VERSUS-2026-11-30.md`，2026-11-30 实测；尚未读源码归因
+
 ## 抓取器与内核的接口约定问题
 
 两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。
