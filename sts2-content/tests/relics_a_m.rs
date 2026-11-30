@@ -1567,3 +1567,41 @@ fn ghost_seed_makes_basic_strike_defend_entering_mid_combat_ethereal() {
     .unwrap();
     assert!(!state.card(bash).unwrap().has_local_keyword(CardKeywords::ETHEREAL));
 }
+
+// 原版 Hook.ModifyEnergyCostInCombat / CardEnergyCost.GetWithModifiers：
+// 原费用 < 0（不可打出）的牌不交给监听者，实际费用保持 -1。
+#[test]
+fn energy_cost_hook_skips_unplayable_cards() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad, CardId::DefendIronclad];
+    let (mut state, _pc, _enemy) =
+        build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::BrilliantScarf], 100);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let r = state
+        .player
+        .relics
+        .iter_mut()
+        .find(|r| r.id == RelicId::BrilliantScarf)
+        .unwrap();
+    r.private_fields
+        .insert(std::borrow::Cow::Borrowed("BrilliantScarf._cardsPlayed"), FieldValue::Int(5));
+    let dazed = sts2_kernel::commands::card_pile::create_card_in_combat(&mut state, &content, CardId::Dazed, 0)
+        .unwrap();
+    sts2_kernel::commands::card_pile::add_sync(
+        &mut state,
+        dazed,
+        PileType::Hand,
+        sts2_types::CardPilePosition::Bottom,
+    );
+    // 辉煌围巾第 6 张：可打出的牌照常改成 0
+    let strike = find_hand_card(&state, CardId::StrikeIronclad);
+    assert_eq!(
+        sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, strike).unwrap(),
+        0
+    );
+    // 不可打出的晕眩保持 -1（修复前被改成 0）
+    assert_eq!(
+        sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, dazed).unwrap(),
+        -1
+    );
+}
