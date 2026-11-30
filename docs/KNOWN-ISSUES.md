@@ -32,14 +32,6 @@
 - **影响判断**：大概率无影响。复制牌会带上原牌的虚无，v0.114.0 里也没找到在战斗中新生成基础打击 / 防御的效果；只有先去掉某张打击 / 防御的虚无、再让它的复制品进入战斗这类组合才会出现差别
 - **来源**：`tools/audit_hooks.py` 钩子覆盖对照，2026-11-30 人工复核；见 `docs/HOOKS-AUDIT-2026-11-30.md`
 
-### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
-
-- **Rust 位置**：`sts2-kernel/src/commands/arrow.rs:9` 的 `gain_arrow_slot` 是唯一的加箭位入口，唯一调用者是 Quiver（`sts2-content/src/cards/fool.rs:1048`）；牌入堆的路径里没有对应逻辑
-- **Rust 值**：非愚者角色（`BaseArrowSlotCount == 0`）牌组里有射击牌时，`player.arrows` 始终为空，之后打出的射击牌没有箭可射
-- **原版值**：`CardPile.AddInternal`（`MegaCrit.Sts2.Core.Entities.Cards/CardPile.cs:106-111`）在战斗进行中，一张带 `CardTag.Shoot` 的牌加入任一战斗牌堆、角色基础箭位为 0 且当前没有箭位时，调用 `ArrowCmd.GainArrowSlot` 补一个 Retrieved 箭位。回合结束弃手牌、Reboot 洗回手牌等逐张入堆都会触发
-- **影响判断**：会改变战斗结果。锁步对拍连走模式实测 3 次实质发散都由它引起：Defect 打 Reboot 后打出 Trick Shot（`f02-s008`）、Regent 结束回合后打出 Blossom Shot（`f09-s015`）、Necrobinder 打出 Scourge 后打出 Foolish Shot（`f10-s014`）；原版射出箭、怪物掉血并获得 ImpaledPower，Rust 都没有。逐步对齐模式看不到，因为每步都把真游戏的箭位导入了
-- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-20/repro/subst/creatures._.currentHp/f02-s008/`；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
-
 ### 压缩 Compact（卡牌）
 
 - **Rust 位置**：`sts2-content/src/cards/defect.rs:613` 的 `CardId::Compact` 臂，对每张状态牌单独调 `card_cmd::transform`（原位替换）
@@ -94,3 +86,18 @@
 - **读取方**：`sts2-content/src/powers/batch_n_z.rs:5830`（SongPath/Cho）、`:6780`（Tune/Ki）、`:6907`（ViolentChord/Wah）作相等比较；`:6855-6867`（Unmovable）按序号排除与去重
 - **影响判断**：会改变战斗结果，但只在「第 2 回合起、本回合已打出首张旋律牌之后、从抓取状态导入」时：整场序号可能与之后某张牌的回合内序号相撞。合成实测（`target/lockstep/fr-a-synth/`，基于真实抓取 `f17-s016` 加一层 ViolentChordPower 5）：`firstWah` 取整场写法的 2 时，再打一张哇（Wah）触发 5 点伤害（恐怖鳗 52→47）；取回合内写法的 1 时不触发（52）。Rust 从开战自己推进、或在回合开始导入时都不会错（连走对拍 70 场实测记账层有差异、实质层从未因此发散）
 - **来源**：连走对拍 2026-11-30；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` A 类
+
+---
+
+## 已修复
+
+分叉（标签 `upstream-pristine`）之后在 `fork/known-issues` 分支上修复的条目，原文保留，末尾补「修复」一行。
+
+### 射击牌进入战斗牌堆时自动补箭位 CardPile.AddInternal（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/arrow.rs:9` 的 `gain_arrow_slot` 是唯一的加箭位入口，唯一调用者是 Quiver（`sts2-content/src/cards/fool.rs:1048`）；牌入堆的路径里没有对应逻辑
+- **Rust 值**：非愚者角色（`BaseArrowSlotCount == 0`）牌组里有射击牌时，`player.arrows` 始终为空，之后打出的射击牌没有箭可射
+- **原版值**：`CardPile.AddInternal`（`MegaCrit.Sts2.Core.Entities.Cards/CardPile.cs:106-111`）在战斗进行中，一张带 `CardTag.Shoot` 的牌加入任一战斗牌堆、角色基础箭位为 0 且当前没有箭位时，调用 `ArrowCmd.GainArrowSlot` 补一个 Retrieved 箭位。回合结束弃手牌、Reboot 洗回手牌等逐张入堆都会触发
+- **影响判断**：会改变战斗结果。锁步对拍连走模式实测 3 次实质发散都由它引起：Defect 打 Reboot 后打出 Trick Shot（`f02-s008`）、Regent 结束回合后打出 Blossom Shot（`f09-s015`）、Necrobinder 打出 Scourge 后打出 Foolish Shot（`f10-s014`）；原版射出箭、怪物掉血并获得 ImpaledPower，Rust 都没有。逐步对齐模式看不到，因为每步都把真游戏的箭位导入了
+- **来源**：`tools/lockstep-host` 连走对拍 2026-11-30，复现包 `target/lockstep/fr-fight-20/repro/subst/creatures._.currentHp/f02-s008/`；见 `docs/LOCKSTEP-FREERUN-2026-11-30.md` G 类
+- **修复**：（哈希见 docs/FORK-FIXES-2026-11-30.md），`commands/arrow.rs` 新增 `gain_arrow_slot_if_shoot_card_entered`，在 `add_card_to_pile_at_with_tables`、`card_pile.rs` 的同步移动、洗牌、抽牌各入堆点调用
