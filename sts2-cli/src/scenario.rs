@@ -713,6 +713,26 @@ mod tests {
         assert_eq!(legacy.next_attack_id, 1);
     }
 
+    // 升级使费用下降的牌（如 BodySlam+）不应带空的 CardExtension：空扩展不改变结算，却进搜索打包，
+    // 导入时又被丢弃，造成「场景直接求解」与「导出根状态再求解」展开顺序不同。
+    #[test]
+    fn cheaper_upgrade_leaves_no_empty_extension_and_round_trips() {
+        use sts2_kernel::snapshot::{export_live_state, import_live_state};
+        let mut v = base(json!(["BodySlam+", "BodySlam+", "StrikeIronclad", "StrikeIronclad", "DefendIronclad", "DefendIronclad"]));
+        v["character"] = json!("Ironclad");
+        let s = build_json(v).unwrap();
+        assert!(s.card_extensions.is_empty(), "{:?}", s.card_extensions);
+        assert!(s.cards.iter().all(|c| c.ext_index.is_none()));
+        let back = import_live_state(&export_live_state(&s).unwrap(), &Sts2Content).unwrap();
+        assert_eq!(back.card_extensions.len(), s.card_extensions.len());
+
+        // 边界：本来就有扩展（附魔）的牌升级后扩展保留
+        let mut v = base(json!([{"id": "BodySlam+", "enchantment": {"id": "Sharp", "amount": 1}}, "StrikeIronclad", "DefendIronclad"]));
+        v["character"] = json!("Ironclad");
+        let s = build_json(v).unwrap();
+        assert!(copies(&s, 1).iter().all(|c| s.card_ext(c.ext_index).is_some_and(|e| e.enchantment.is_some())));
+    }
+
     #[test]
     fn string_form_has_no_extensions() {
         let s = build_json(base(json!(FILLER))).unwrap();
