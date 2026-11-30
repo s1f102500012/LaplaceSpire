@@ -665,6 +665,7 @@ fn damage_single(
         None
     };
     let mut damage_remaining = modified_amount;
+    let mut pre_block_result: Option<DamageResult> = None;
 
     if let Some(pbt) = pre_block_target {
         let hp_loss = hooks::modify_hp_lost_no_notify(
@@ -681,7 +682,7 @@ fn damage_single(
         absorbed.intended_hp_loss = damage_remaining.to_i32_trunc()?;
         absorbed.original_target = target;
         damage_remaining = Dec::from_i32(absorbed.overkill_damage);
-        results.push((absorbed, false));
+        pre_block_result = Some(absorbed);
     }
 
     let blocked_damage = damage_block_internal(state, block_owner, damage_remaining, props)?;
@@ -761,13 +762,18 @@ fn damage_single(
         && (blocked_damage > Dec::ZERO || target_block_after > 0)
         && unblocked_after_osty.to_i32_trunc()? == 0;
 
+    // 原版 DamageResults.AllResults() 的顺序：原目标、blockRedirect、preBlockRedirect、unblockedRedirect。
+    // 返回值、伤害记录和随后的结算后钩子都按这个顺序，所以照它压入。
     if receiver == target {
         received.blocked_damage = blocked_damage.to_i32_trunc()?;
         received.was_block_broken = block_broken;
         received.was_fully_blocked = fully_blocked;
         results.push((received, false));
+        if let Some(pb) = pre_block_result {
+            results.push((pb, false));
+        }
     } else {
-        results.push((received, false));
+        let unblocked_redirect = received;
         let overflow = hooks::modify_hp_lost_and_notify(
             state,
             content,
@@ -799,13 +805,13 @@ fn damage_single(
         original.was_block_broken = block_broken;
         original.was_fully_blocked = fully_blocked;
         results.push((original, false));
+        if let Some(pb) = pre_block_result {
+            results.push((pb, false));
+        }
+        results.push((unblocked_redirect, false));
     }
 
-    // 原版按 DamageResults.AllResults() 追加：原目标、（blockRedirect）、preBlockRedirect、unblockedRedirect。
-    // 上面压入的顺序是 preBlock、（转移承伤）、原目标，原目标总在最后，所以先记它，其余保持原序。
-    let end = results.len();
-    let history_order = std::iter::once(end - 1).chain(start_len..end - 1);
-    for i in history_order {
+    for i in start_len..results.len() {
         let r = &results[i].0;
         state.damage_history.push(DamageHistoryEntry {
             receiver_creature_handle: r.receiver,

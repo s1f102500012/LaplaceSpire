@@ -1508,3 +1508,52 @@ fn decisions_decisions_autoplayed_glimmer_pauses_for_each_choice() {
     assert!(s.player.exhaust.contains(&dec_h));
     assert_eq!(s.player.card_or_potion_effect_depth, 0);
 }
+
+// 原版 CreatureCmd.Damage 把 DamageResults.AllResults()（原目标、blockRedirect、preBlockRedirect、
+// unblockedRedirect）依次加入返回结果，结算后钩子也按这个顺序遍历：Osty 替玩家承伤时先玩家、后 Osty。
+#[test]
+fn damage_results_and_post_hooks_follow_all_results_order() {
+    let content = Sts2Content;
+    let (mut s, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    osty::summon(&mut s, &content, Dec::from_i32(10)).unwrap();
+    let pc = s.player.creature_handle;
+    let osty_h = s.osty_handle().unwrap();
+    s.invalidate_hook_cache();
+    let res = sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[pc],
+        Dec::from_i32(6),
+        sts2_types::ValueProp::MOVE,
+        Some(enemies[0]),
+        None,
+        None,
+    )
+    .unwrap();
+    let recv: Vec<_> = res.iter().map(|r| r.receiver).collect();
+    assert_eq!(recv, vec![pc, osty_h]);
+    assert!(res.iter().all(|r| r.original_target == pc));
+
+    // 边界：没有转移时只有一条
+    let res = sts2_kernel::commands::damage::damage_targets(
+        &mut s,
+        &content,
+        &[enemies[0]],
+        Dec::from_i32(3),
+        sts2_types::ValueProp::MOVE,
+        Some(pc),
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(res[0].receiver, enemies[0]);
+}

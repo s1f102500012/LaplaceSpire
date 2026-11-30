@@ -205,7 +205,7 @@ pub fn canonicalize(top: &Map<String, Value>) -> Map<String, Value> {
                 // Rust 读取方：cards/ironclad.rs:292（查存在）、:304（计数）、relics/batch_a_m.rs:2064（查存在）、
                 // cards/colorless_special.rs:1231 与 cards/regent.rs:577（按条件计数）、state.rs:6003（按回合裁剪）；
                 // 原版 v0.114.0 的追加顺序是先原目标、后 Osty 等转移目标（CreatureCmd.Damage + DamageResults.AllResults），
-                // Rust（commands/damage.rs:684/770/801）先推转移部分。顺序不同但没有读取方依赖顺序。
+                // Rust 现已同序（commands/damage.rs）；仍按多重集比较，因为没有读取方依赖顺序。
                 list.sort_by_cached_key(|v| serde_json::to_string(v).unwrap_or_default());
                 out.insert(k.clone(), Value::Array(list));
             }
