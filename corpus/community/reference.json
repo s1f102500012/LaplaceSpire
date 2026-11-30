@@ -28784,7 +28784,7 @@
  "notes": "第三轮修复后内核、口径 v2、全部并行度 1 不限时；候选配置与命令见 docs/REFERENCE-V2-2026-11-30.md 第 2 节",
  "split": {
   "method": "batch",
-  "rule": "按对局批次（名字第一段）排序后交替：第 1、3、5…个批次进调试集，其余进保留集",
+  "rule": "按对局批次（名字第一段）排序后交替：第 1、3、5…个批次进调试集，其余进保留集；再把强制名单（forcedDebug）里原局键命中的根移进调试集",
   "debug": [
    "q001-q01-defect-the-insatiable-boss",
    "q001-q03-silent-aeonglass-boss",
@@ -28795,6 +28795,7 @@
    "q001-q08-ironclad-ovicopter-normal",
    "q001-q09-silent-knowledge-demon-boss",
    "q001-q10-defect-knights-elite",
+   "q003-o008-defect-kaiser-crab-boss",
    "q006-o021-silent-tunneler-weak",
    "q006-o022-ironclad-waterfall-giant-boss",
    "q006-o023-ironclad-entomancer-elite",
@@ -28815,6 +28816,7 @@
    "q012-o053-silent-vantom-boss",
    "q012-o054-defect-test-subject-boss",
    "q012-o055-regent-the-insatiable-boss",
+   "q013-o058-ironclad-queen-boss",
    "q014-o061-regent-aeonglass-boss",
    "q014-o062-ironclad-infested-prisms-elite",
    "q014-o063-silent-phantasmal-gardeners-elite",
@@ -28824,7 +28826,6 @@
   "holdout": [
    "q003-o006-regent-soul-nexus-elite",
    "q003-o007-regent-ceremonial-beast-boss",
-   "q003-o008-defect-kaiser-crab-boss",
    "q003-o009-ironclad-decimillipede-elite",
    "q003-o010-ironclad-knowledge-demon-boss",
    "q007-o026-regent-mytes-normal",
@@ -28844,7 +28845,6 @@
    "q011-o050-necrobinder-phrog-parasite-elite",
    "q013-o056-ironclad-aeonglass-boss",
    "q013-o057-defect-decimillipede-elite",
-   "q013-o058-ironclad-queen-boss",
    "q013-o059-ironclad-infested-prisms-elite",
    "q013-o060-regent-queen-boss",
    "q015-o066-regent-phrog-parasite-elite",
@@ -28852,7 +28852,46 @@
    "q015-o068-regent-seapunk-weak",
    "q015-o069-necrobinder-soul-nexus-elite",
    "q015-o070-defect-aeonglass-boss"
-  ]
+  ],
+  "forcedDebug": [
+   {
+    "key": "q003-o008",
+    "reason": "败局救援的 3 倍回合内束宽在这根上试出（docs/LOST-ROOTS-2026-11-30.md，trace-ref 逐段追踪）；外部评审第三轮第 1 条，决定第 3 条",
+    "roots": [
+     "q003-o008-defect-kaiser-crab-boss"
+    ],
+    "movedFromHoldout": [
+     "q003-o008-defect-kaiser-crab-boss"
+    ]
+   },
+   {
+    "key": "q013-o058",
+    "reason": "docs/LOST-ROOTS-2026-11-30.md 结论第 2 条：价格 ×0.5 下用 trace-ref 追踪了丢路位置（第 2 回合回合内束截断）；按决定第 3 条「凡逐步追踪过的根移出保留集」",
+    "roots": [
+     "q013-o058-ironclad-queen-boss"
+    ],
+    "movedFromHoldout": [
+     "q013-o058-ironclad-queen-boss"
+    ]
+   },
+   {
+    "key": "q001-q01",
+    "reason": "败局救援调参用的三根之一（trace-ref 逐段追踪）；按批次规则本来就在调试集，写进名单防止将来改规则后落进保留集",
+    "roots": [
+     "q001-q01-defect-the-insatiable-boss"
+    ],
+    "movedFromHoldout": []
+   },
+   {
+    "key": "q012-o051",
+    "reason": "败局救援调参用的三根之一（trace-ref 逐段追踪）；按批次规则本来就在调试集，写进名单防止将来改规则后落进保留集",
+    "roots": [
+     "q012-o051-ironclad-phrog-parasite-elite"
+    ],
+    "movedFromHoldout": []
+   }
+  ],
+  "overridesFile": "corpus/split-overrides.json"
  },
  "merges": [
   {

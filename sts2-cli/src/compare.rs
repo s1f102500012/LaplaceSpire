@@ -524,6 +524,8 @@ mod tests {
             final_outcome: None,
             boss_policy: false,
             refine: None,
+            closure_healing_certified: None,
+            closure_growth_zero_certified: None,
         }
     }
 

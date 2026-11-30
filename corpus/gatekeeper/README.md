@@ -11,6 +11,8 @@
 | `roots/<名>.json` | LiveStateJson + 宿主元数据（与 `--lockstep --export-roots` 同一写法），另补 `actIndex/mapCol/mapRow`；`sts2 solve` / `sts2 bench` 直接读 |
 | `host-requests/<名>.json` | `sts2 solve-host` 的完整请求（同 `--restore-bundle`：生产配置策略、模组默认设置，最长求解 30 秒、并行度 4） |
 | `manifest.json` | 每场一条：文件名、种子、phase、场次编号、生成器标签、角色、遭遇、房间类型、模式与统治、进阶、怪物数、幕与地图位置、开战生命；另有按 phase / 角色 / 房间类型 / 模式的计数与跳过原因 |
+| `split.json` | 分类（平凡 / 两遍都输 / 非平凡）与调试集 / 保留集 / 守门集划分，由 `tools/gatekeeper_split.py` 生成（规则、种子、各集名单、每根的生成单元、分布）；**已冻结**，建参照表、改搜索后不要重跑 |
+| `force-debug.json` | 划分前后逐根看过（结果或 `STS2_ADAPTIVE_TRACE` 追踪）的根，连同所在生成单元强制进调试集，带原因 |
 
 名字是 `s<种子>-<phase>-f<场次>`，场次是该种子、该 phase、生成场数下的全局编号（与对拍 `target/lockstep/cov-*/` 的 `fNN` 相同）。
 
@@ -38,6 +40,13 @@ python3 -I tools/gatekeeper_corpus.py build target/gatekeeper/raw corpus/gatekee
 ```
 
 内容只取决于游戏版本（v0.114.0）、上游副本与这些参数；宿主请求里的策略取决于模组默认设置。
+
+## 评测用法（2026-12-01 起）
+
+批跑与参照表一律走**宿主请求**（`python3 -I tools/batch_bench.py prepare-host --host-requests corpus/gatekeeper/host-requests -o target/gk/hostroots`，再 `run --host-roots target/gk/hostroots`）：入库 `roots/` 少了 `isNonFinalAct3Boss`，对 3 根第 3 幕非终局首领口径不对。
+
+- 387 根 = 平凡 36（守门集，全部）+ 非平凡 351（调试集 176 / 保留集 175，含生产配置两遍都输的 30 根）。保留集只看合计，不逐根分析、不追踪。
+- 建参照表、算遗憾、按集与房间类型汇总的完整命令见 `docs/GATEKEEPER-YARDSTICK-2026-12-01.md` 第 6 节（`reference.py merge --split-file corpus/gatekeeper/split.json`）。
 
 ## 验证
 
