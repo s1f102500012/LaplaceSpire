@@ -1621,3 +1621,56 @@ fn damage_to_osty_adds_block_redirect_for_owner() {
     assert_eq!(res.len(), 1);
     assert_eq!(s.damage_history.len(), before + 1);
 }
+
+#[test]
+fn guards_transforms_any_selected_hand_cards_into_minion_sacrifice() {
+    let content = Sts2Content;
+    let mut choices = SmallVec::new();
+    let (mut s, _) = build_battle(
+        CharacterId::Regent,
+        &[CardId::Guards, CardId::StrikeRegent, CardId::DefendRegent, CardId::Glow],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let guards = s.player.hand[0];
+    let strike = s.player.hand[1];
+    let glow = s.player.hand[3];
+    let out = CombatEngine::play_card(&mut s, &content, guards, None, &mut choices).unwrap();
+    let StepOutcome::NeedsChoice(req) = out else { panic!("卫队应停在选牌上: {out:?}") };
+    assert_eq!((req.min_count, req.max_count, req.candidates.len()), (0, 3, 3));
+    assert!(!req.candidates.contains(&guards));
+    let pick: Vec<usize> = [strike, glow]
+        .iter()
+        .map(|h| req.candidates.iter().position(|c| c == h).unwrap())
+        .collect();
+    CombatEngine::resume_choice(&mut s, &content, &pick).unwrap();
+    let ids: Vec<_> = s.player.hand.iter().map(|&h| (s.card(h).unwrap().id, s.card(h).unwrap().upgrade_level)).collect();
+    assert_eq!(
+        ids,
+        vec![(CardId::MinionSacrifice, 0), (CardId::DefendRegent, 0), (CardId::MinionSacrifice, 0)]
+    );
+
+    // 升级版：生成的献祭随从也升级；一张都不选时手牌不变
+    let (mut s, _) = build_battle(
+        CharacterId::Regent,
+        &[CardId::Guards, CardId::StrikeRegent],
+        &[],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let guards = s.player.hand[0];
+    s.card_mut(guards).unwrap().upgrade_level = 1;
+    let out = CombatEngine::play_card(&mut s, &content, guards, None, &mut choices).unwrap();
+    assert!(matches!(out, StepOutcome::NeedsChoice(_)));
+    let mut s2 = s.clone();
+    CombatEngine::resume_choice(&mut s, &content, &[0]).unwrap();
+    let c = s.card(s.player.hand[0]).unwrap();
+    assert_eq!((c.id, c.upgrade_level), (CardId::MinionSacrifice, 1));
+    CombatEngine::resume_choice(&mut s2, &content, &[]).unwrap();
+    assert_eq!(s2.card(s2.player.hand[0]).unwrap().id, CardId::StrikeRegent);
+}

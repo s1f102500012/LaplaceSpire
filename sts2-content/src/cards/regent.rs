@@ -1043,7 +1043,24 @@ pub fn on_play(
             apply_self_power(content, state, ctx, PowerId::DrawCardsNextTurnPower, 1)?;
             Ok(CardPlayOutcome::default())
         }
-        CardId::Guards => Ok(CardPlayOutcome::default()),
+        CardId::Guards => {
+            // 原版 Guards.OnPlay：FromHand(0..999999999) 任选手牌，逐张变成献祭随从（升级版再升级）
+            let cands: SmallVec<[CardHandle; 16]> = state
+                .player
+                .hand
+                .iter()
+                .copied()
+                .filter(|&h| h != ctx.card)
+                .collect();
+            let max = cands.len();
+            match select_from_hand(state, &cands, 0, max, source_id, choice_queue)? {
+                SelectResult::Selected(sel) => {
+                    on_play_resume(content, state, ctx, &sel, 1)?;
+                    Ok(CardPlayOutcome::default())
+                }
+                SelectResult::NeedsChoice(req) => Ok(CardPlayOutcome::with_choice(req, 1)),
+            }
+        }
         CardId::GuidingStar => {
             let target = require_target(ctx, "GuidingStar")?;
             let dmg = Dec::from_i32(if upg { 13 } else { 12 });
@@ -1649,6 +1666,13 @@ pub fn on_play_resume(
                 // 交给 from_cards：停在选择上时剩余次数记进 AutoPlayResume，选完接着打。
                 // 没有可打目标时原版 AutoPlay 自己把牌移到结算牌堆，from_cards 同样处理。
                 let _ = autoplay::from_cards(state, content, &[sel, sel, sel], None, false)?;
+            }
+            Ok(CardPlayOutcome::default())
+        }
+        CardId::Guards => {
+            // 原版逐张 await CardCmd.Transform(单张)，不是批量变化，所以按选择顺序原位替换
+            for &sel in selected {
+                card_cmd::transform_with_upgrade(state, content, sel, CardId::MinionSacrifice, i32::from(upg))?;
             }
             Ok(CardPlayOutcome::default())
         }
