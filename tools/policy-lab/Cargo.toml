@@ -1,0 +1,28 @@
+[package]
+name = "policy-lab"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# 独立 crate，不加入根工作区。
+[workspace]
+
+[[bin]]
+name = "policy-lab"
+path = "src/main.rs"
+
+[dependencies]
+# 版本与特性和根工作区 [workspace.dependencies] 一致。
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+smallvec = { version = "1.15", features = ["serde", "union"] }
+sts2-types = { path = "../../sts2-types" }
+sts2-kernel = { path = "../../sts2-kernel" }
+sts2-content = { path = "../../sts2-content" }
+sts2-search = { path = "../../sts2-search" }
+
+# 与根工作区一致。
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

@@ -1,0 +1,371 @@
+{
+ "note": "suite.py 读取；nodes 默认 2000000，dop 4。r1/r2 是依赖墙钟时间的配置的两次重复。",
+ "experiments": [
+  {
+   "name": "base-b10",
+   "policy": "default",
+   "beam": 10,
+   "group": "base"
+  },
+  {
+   "name": "base-b30",
+   "policy": "default",
+   "beam": 30,
+   "group": "base"
+  },
+  {
+   "name": "base-b60",
+   "policy": "default",
+   "beam": 60,
+   "group": "base"
+  },
+  {
+   "name": "base-b120",
+   "policy": "default",
+   "beam": 120,
+   "group": "base"
+  },
+  {
+   "name": "base-b480",
+   "policy": "default",
+   "beam": 480,
+   "group": "base"
+  },
+  {
+   "name": "pf-adaptive-b60",
+   "policy": "pf-adaptive",
+   "beam": 60,
+   "group": "pf"
+  },
+  {
+   "name": "pf-adaptive-b120",
+   "policy": "pf-adaptive",
+   "beam": 120,
+   "group": "pf"
+  },
+  {
+   "name": "pf-adaptive-noreallocate-b60",
+   "policy": "pf-adaptive-noreallocate",
+   "beam": 60,
+   "group": "pf"
+  },
+  {
+   "name": "pf-w30-120-480",
+   "policy": "pf-w30-120-480",
+   "beam": 30,
+   "group": "pf"
+  },
+  {
+   "name": "pf-w10-30-120",
+   "policy": "pf-w10-30-120",
+   "beam": 10,
+   "group": "pf"
+  },
+  {
+   "name": "pf-w120-480",
+   "policy": "pf-w120-480",
+   "beam": 120,
+   "group": "pf"
+  },
+  {
+   "name": "pf-prod-noplain-b60",
+   "policy": "pf-prod-noplain",
+   "beam": 60,
+   "group": "pfsub"
+  },
+  {
+   "name": "pf-prod-offensive-b60",
+   "policy": "pf-prod-offensive",
+   "beam": 60,
+   "group": "pfsub"
+  },
+  {
+   "name": "pf-prod-bounded-b60",
+   "policy": "pf-prod-bounded",
+   "beam": 60,
+   "group": "pfsub"
+  },
+  {
+   "name": "pf-prod-offensive-nostop-b60",
+   "policy": "pf-prod-offensive-nostop",
+   "beam": 60,
+   "group": "pfsub"
+  },
+  {
+   "name": "pf-prod-offensive-noreallocate-b60",
+   "policy": "pf-prod-offensive-noreallocate",
+   "beam": 60,
+   "group": "pfsub"
+  },
+  {
+   "name": "pf-prod-parallel-b60-r1",
+   "policy": "pf-prod-parallel",
+   "beam": 60,
+   "group": "pfsub"
+  },
+  {
+   "name": "pf-prod-parallel-b60-r2",
+   "policy": "pf-prod-parallel",
+   "beam": 60,
+   "group": "pfsub"
+  },
+  {
+   "name": "novelty-t0-b60",
+   "policy": "novelty-t0",
+   "beam": 60,
+   "group": "timectl"
+  },
+  {
+   "name": "early-d1-t0-b60",
+   "policy": "early-d1-t0",
+   "beam": 60,
+   "group": "timectl"
+  },
+  {
+   "name": "novelty-t10s-b60-r1",
+   "policy": "novelty-t10s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "novelty-t10s-b60-r2",
+   "policy": "novelty-t10s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "novelty-t10s-b120-r1",
+   "policy": "novelty-t10s",
+   "beam": 120,
+   "group": "time"
+  },
+  {
+   "name": "novelty-t10s-b120-r2",
+   "policy": "novelty-t10s",
+   "beam": 120,
+   "group": "time"
+  },
+  {
+   "name": "novelty-adaptive-t10s-b60-r1",
+   "policy": "novelty-adaptive-t10s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "novelty-adaptive-t10s-b60-r2",
+   "policy": "novelty-adaptive-t10s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "early-d1-2s-b60-r1",
+   "policy": "early-d1-2s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "early-d1-2s-b60-r2",
+   "policy": "early-d1-2s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "early-d1-2s-b120-r1",
+   "policy": "early-d1-2s",
+   "beam": 120,
+   "group": "time"
+  },
+  {
+   "name": "early-d1-2s-b120-r2",
+   "policy": "early-d1-2s",
+   "beam": 120,
+   "group": "time"
+  },
+  {
+   "name": "early-d2-2s-b60-r1",
+   "policy": "early-d2-2s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "early-d2-2s-b60-r2",
+   "policy": "early-d2-2s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "boss-tempo-t5s-b60-r1",
+   "policy": "boss-tempo-t5s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "boss-tempo-t5s-b60-r2",
+   "policy": "boss-tempo-t5s",
+   "beam": 60,
+   "group": "time"
+  },
+  {
+   "name": "boss-tempo-t5s-b120-r1",
+   "policy": "boss-tempo-t5s",
+   "beam": 120,
+   "group": "time"
+  },
+  {
+   "name": "boss-tempo-t5s-b120-r2",
+   "policy": "boss-tempo-t5s",
+   "beam": 120,
+   "group": "time"
+  },
+  {
+   "name": "potion-split-45-15-b60",
+   "policy": "potion-split-45-15",
+   "beam": 60,
+   "group": "potion"
+  },
+  {
+   "name": "potion-split-full-b60",
+   "policy": "potion-split-full",
+   "beam": 60,
+   "group": "potion"
+  },
+  {
+   "name": "potion-split-40-40-b60",
+   "policy": "potion-split-40-40",
+   "beam": 60,
+   "group": "potion"
+  },
+  {
+   "name": "potion-split-full-b120",
+   "policy": "potion-split-full",
+   "beam": 120,
+   "group": "potion"
+  },
+  {
+   "name": "branches-card16-b60",
+   "policy": "branches-card16",
+   "beam": 60,
+   "group": "branch"
+  },
+  {
+   "name": "branches-card128-b60",
+   "policy": "branches-card128",
+   "beam": 60,
+   "group": "branch"
+  },
+  {
+   "name": "branches-choice-half-b60",
+   "policy": "branches-choice-half",
+   "beam": 60,
+   "group": "branch"
+  },
+  {
+   "name": "branches-choice-double-b60",
+   "policy": "branches-choice-double",
+   "beam": 60,
+   "group": "branch"
+  },
+  {
+   "name": "accel-none-b60",
+   "policy": "accel-none",
+   "beam": 60,
+   "group": "accel"
+  },
+  {
+   "name": "accel-none-b120",
+   "policy": "accel-none",
+   "beam": 120,
+   "group": "accel"
+  },
+  {
+   "name": "accel-no-enablePor-b60",
+   "policy": "accel-no-enablePor",
+   "beam": 60,
+   "group": "accelflag"
+  },
+  {
+   "name": "accel-no-enableHandPotionDedup-b60",
+   "policy": "accel-no-enableHandPotionDedup",
+   "beam": 60,
+   "group": "accelflag"
+  },
+  {
+   "name": "accel-no-enableMultisetChoiceDedup-b60",
+   "policy": "accel-no-enableMultisetChoiceDedup",
+   "beam": 60,
+   "group": "accelflag"
+  },
+  {
+   "name": "accel-no-enableEndTurnPrefixReuse-b60",
+   "policy": "accel-no-enableEndTurnPrefixReuse",
+   "beam": 60,
+   "group": "accelflag"
+  },
+  {
+   "name": "accel-no-enableClosurePruning-b60",
+   "policy": "accel-no-enableClosurePruning",
+   "beam": 60,
+   "group": "accelflag"
+  },
+  {
+   "name": "accel-forced-eot-b60",
+   "policy": "accel-forced-eot",
+   "beam": 60,
+   "group": "accelflag"
+  },
+  {
+   "name": "tt-64k-b120",
+   "policy": "tt-64k",
+   "beam": 120,
+   "group": "misc"
+  },
+  {
+   "name": "tt-4m-b480",
+   "policy": "tt-4m",
+   "beam": 480,
+   "group": "misc"
+  },
+  {
+   "name": "acceptable-loss-5-b60",
+   "policy": "acceptable-loss-5",
+   "beam": 60,
+   "group": "misc"
+  },
+  {
+   "name": "rec-adaptive-accelnone-b60",
+   "policy": "rec-adaptive-accelnone",
+   "beam": 60,
+   "group": "recipe"
+  },
+  {
+   "name": "rec-adaptive-choice2x-b60",
+   "policy": "rec-adaptive-choice2x",
+   "beam": 60,
+   "group": "recipe"
+  },
+  {
+   "name": "rec-adaptive-b90",
+   "policy": "pf-adaptive",
+   "beam": 90,
+   "group": "recipe"
+  },
+  {
+   "name": "rec-adaptive-b30",
+   "policy": "pf-adaptive",
+   "beam": 30,
+   "group": "recipe"
+  },
+  {
+   "name": "rec-adaptive-early-b60-r1",
+   "policy": "rec-adaptive-early",
+   "beam": 60,
+   "group": "recipe-time"
+  },
+  {
+   "name": "rec-adaptive-early-b60-r2",
+   "policy": "rec-adaptive-early",
+   "beam": 60,
+   "group": "recipe-time"
+  }
+ ]
+}
