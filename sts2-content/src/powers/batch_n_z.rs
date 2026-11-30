@@ -2020,8 +2020,10 @@ pub fn on_after_removed(
                 if let Some(target) =
                     get_creature_handle_field(state, p, "SandpitPower.<Target>k__BackingField")
                 {
+                    // 原版 SandpitPower.AfterRemoved 用 CreatureCmd.Kill(..., force: true)：
+                    // 妖精瓶等死亡阻止不生效
                     if state.creature(target).is_some_and(|c| c.is_alive()) {
-                        creature_cmd::kill(state, content, target, None)?;
+                        creature_cmd::kill_forced(state, content, target, None)?;
                     }
                 }
             }

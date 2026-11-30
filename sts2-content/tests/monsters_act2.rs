@@ -1132,3 +1132,27 @@ fn louse_progenitor_curled_flag_follows_curl_up_and_moves() {
     CombatEngine::end_player_turn(&mut state, &content).unwrap();
     assert!(!curled(&state));
 }
+
+// 原版 SandpitPower.AfterRemoved：拥有者与目标都活着时 CreatureCmd.Kill(玩家, force: true)，
+// 妖精瓶不能阻止；锁步实测这一场真游戏战败、妖精瓶留在药水栏。
+#[test]
+fn sandpit_removal_force_kills_player_through_fairy_in_a_bottle() {
+    let content = Sts2Content;
+    let (mut state, ins) = single_enemy_battle(MonsterId::TheInsatiable, 321, 0, GameMode::Standard, "INS_F");
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    state.player.potion_slots[0] = Some(sts2_types::PotionId::FairyInABottle);
+    state.invalidate_hook_cache();
+    let sandpit = state
+        .creature(ins)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::SandpitPower)
+        .unwrap()
+        .handle;
+    sts2_kernel::commands::power::remove_by_handle(&mut state, &content, ins, sandpit).unwrap();
+    let pc = state.player.creature_handle;
+    assert!(state.creature(pc).unwrap().is_dead(), "player must die despite FairyInABottle");
+    assert_eq!(state.player.potion_slots[0], Some(sts2_types::PotionId::FairyInABottle));
+}

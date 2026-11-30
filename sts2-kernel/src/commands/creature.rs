@@ -337,6 +337,35 @@ pub fn kill(
     resolve_potential_death(state, content, creature, card_source)
 }
 
+/// 原版 `CreatureCmd.Kill(creature, cardSource, force: true)`：照常扣光生命、触发 BeforeDeath，
+/// 但不问 ShouldDie（妖精瓶等死亡阻止都不生效）；玩家死亡时连带 Osty 也强制击杀。
+pub fn kill_forced(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    creature: CreatureHandle,
+    card_source: Option<CardHandle>,
+) -> Result<(), KernelError> {
+    let hp = match state.creature_mut(creature) {
+        Some(c) if c.is_alive() => {
+            let cur = c.current_hp;
+            c.current_hp = 0;
+            cur
+        }
+        _ => return Ok(()),
+    };
+    if creature == state.player.creature_handle {
+        state.player.current_hp = 0;
+    }
+    if hp > 0 {
+        hooks::after_current_hp_changed(state, content, creature, -hp)?;
+    }
+    if state.creature(creature).is_none_or(|c| c.is_alive()) {
+        return Ok(());
+    }
+    hooks::before_death(state, content, creature)?;
+    resolve_confirmed_death_with_force(state, content, creature, card_source, true)
+}
+
 pub fn resolve_potential_death(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
@@ -368,6 +397,16 @@ fn resolve_confirmed_death(
     content: &dyn ContentDispatcher,
     target: CreatureHandle,
     card_source: Option<CardHandle>,
+) -> Result<(), KernelError> {
+    resolve_confirmed_death_with_force(state, content, target, card_source, false)
+}
+
+fn resolve_confirmed_death_with_force(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    target: CreatureHandle,
+    card_source: Option<CardHandle>,
+    force: bool,
 ) -> Result<(), KernelError> {
     let (side, is_player, is_primary_enemy, is_performing_move) = {
         let c = state
@@ -440,7 +479,11 @@ fn resolve_confirmed_death(
     } else if is_player {
         if let Some(osty) = state.osty_handle() {
             if state.creature(osty).is_some_and(|c| c.is_alive()) {
-                kill(state, content, osty, card_source)?;
+                if force {
+                    kill_forced(state, content, osty, card_source)?;
+                } else {
+                    kill(state, content, osty, card_source)?;
+                }
             }
         }
     }
