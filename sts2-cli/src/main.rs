@@ -1,3 +1,4 @@
+mod audit;
 mod bench;
 mod canonical;
 mod compare;
@@ -25,6 +26,7 @@ const USAGE: &str = "\
   sts2 bench <路径...> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
   sts2 compare <base.json> <cand.json> [--exact]
   sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json] [--canonical]
+  sts2 audit-divergence <scenario.json|root.json> --reference <参照.json> [--name 根名] [--policy <策略.json>] [--tolerance N] [--no-refine] [--json-out <结果.json>]
 
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
@@ -35,6 +37,7 @@ const USAGE: &str = "\
   bench    批跑一组场景/根状态；--time-ms 默认 0 = 不限时（sts2 bench --help）
   compare  对比两份 bench 结果（sts2 compare --help）
   diff-state  按字段路径比较两份状态或 step 响应；退出码 0 相同、1 有差异、2 出错（sts2 diff-state --help）
+  audit-divergence  关键分歧步审计：沿参照路线逐前缀交给被审策略续解，找它在哪一步走偏（sts2 audit-divergence --help）
 ";
 
 fn main() -> ExitCode {
@@ -52,6 +55,7 @@ fn main() -> ExitCode {
         Some("solve-host") => solve_host::cmd_solve_host(&args[1..]),
         Some("bench") => bench::run(&args[1..]),
         Some("compare") => compare::run(&args[1..]),
+        Some("audit-divergence") => audit::run(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
         Some("diff-state") => return diff_state::main(&args[1..]),
         Some(other) => Err(format!("未知子命令: {other}\n\n{USAGE}")),
