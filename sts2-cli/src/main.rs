@@ -24,7 +24,8 @@ const USAGE: &str = "\
 用法:
   sts2 info
   sts2 new <scenario.json> [-o <root.json>]
-  sts2 solve <scenario.json|root.json> [--policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--refine-turns N] [--json]
+  sts2 solve <scenario.json|root.json|host-request.json> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N]
+             [--time-ms N] [--refine-turns N] [--total-ms N [--main-share X] [--grace-ms N]] [--json]
   sts2 step <request.json>
   sts2 step-host <request.json>
   sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--refine-turns N] [--jobs N] [-o <results.json>]
@@ -39,7 +40,14 @@ const USAGE: &str = "\
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
            --policy 是对 SearchPolicy::default() 的部分覆盖（JSON 对象，不认识的键报错），
            命令行显式给的 --beam/--nodes/--dop/--time-ms 再覆盖文件里的值；
-           --refine-turns N 做逐回合重解精修（见 sts2 bench --help）
+           --refine-turns N 做逐回合重解精修（见 sts2 bench --help）；--time-ms 对主求解与每次重解各自生效，
+           重解的时间不算在同一个预算里
+           输入顶层有 liveState 视为宿主求解请求（同 solve-host 的导入；请求里 isNonFinalAct3Boss 为真时写进策略）
+           --boss-policy F 首领房改用这份策略文件（同 bench）
+           --total-ms N 总墙钟预算：主求解与逐回合重解共用（从根导入完成后开始算），主求解最多占 --main-share
+           （默认 0.5；不重解时拿满），剩余时间逐次均分给重解，剩余不足 20 ms 不再开始新的重解；
+           到 N + --grace-ms（默认 max(50, N/10)）时置取消标志硬停，交回手里最好的路线。给了它时 --time-ms 被忽略。
+           --json 输出另带 timing（各段预算与墙钟、停止原因、是否硬停）
   step     请求为 {\"state\": <LiveStateJson>, \"actions\": [...]}，输出响应 JSON
   step-host  同 step，请求可另带 actIndex/mapCol/mapRow 写进静态上下文；响应另带 hostContext 与 derived.costs（各牌实际费用）
   bench    批跑一组场景/根状态；--time-ms 默认 0 = 不限时（sts2 bench --help）
@@ -128,8 +136,12 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
     let mut input = None;
     let mut cli = policy::CliOverrides::default();
     let mut policy_file = None;
+    let mut boss_policy_file = None;
     let mut as_json = false;
     let mut refine_turns = 0usize;
+    let mut total_ms: Option<u64> = None;
+    let mut main_share = refine::DEFAULT_MAIN_SHARE;
+    let mut grace_ms: Option<u64> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if cli.take(a, &mut it)? {
@@ -137,17 +149,44 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
         }
         match a.as_str() {
             "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
+            "--boss-policy" => boss_policy_file = Some(it.next().ok_or("--boss-policy 后面缺少文件路径")?.clone()),
             "--json" => as_json = true,
             "--refine-turns" => refine_turns = parse_num(a, it.next())?,
+            "--total-ms" => total_ms = Some(parse_num(a, it.next())?),
+            "--main-share" => main_share = parse_num(a, it.next())?,
+            "--grace-ms" => grace_ms = Some(parse_num(a, it.next())?),
             s if s.starts_with('-') => return Err(format!("solve 不认识的参数: {s}")),
             s if input.is_none() => input = Some(s.to_owned()),
             s => return Err(format!("多余的参数: {s}")),
         }
     }
     let input = input.ok_or("solve 需要场景或根状态文件路径")?;
-    let (policy, _) = policy::resolve(SearchPolicy::default(), policy_file.as_deref(), &cli)?;
-    let state = load_root(&input)?;
-    let solved = refine::solve(&state, &policy, refine_turns, outcome::MetricKind::V2)?;
+    let (mut policy, _) = policy::resolve(SearchPolicy::default(), policy_file.as_deref(), &cli)?;
+    let boss = match &boss_policy_file {
+        Some(f) => Some(policy::resolve(SearchPolicy::default(), Some(f), &cli)?.0),
+        None => None,
+    };
+    let (state, root_kind) = teacher::load_any_root(&input)?;
+    let mut used_boss = false;
+    if let Some(b) = &boss {
+        let (p, u) = bench::pick_policy(&state, &policy, Some(b));
+        policy = p.clone();
+        used_boss = u;
+    }
+    if root_kind == "hostRequest" && teacher::host_request_is_non_final_act3_boss(&input)? {
+        policy.is_non_final_act3_boss = true;
+    }
+    let budget = match total_ms {
+        Some(t) => Some(refine::TimeBudget::new(t, main_share, grace_ms.unwrap_or_else(|| refine::TimeBudget::default_grace_ms(t)))?),
+        None => None,
+    };
+    let solved = match &budget {
+        Some(b) => refine::solve_budgeted(&state, &policy, refine_turns, outcome::MetricKind::V2, b)?,
+        None => refine::solve(&state, &policy, refine_turns, outcome::MetricKind::V2)?,
+    };
+    if let Some(t) = &solved.timing {
+        eprintln!("solve_wall_ms={} stopped_by={} hard_stopped={}", t.wall_ms, t.stopped_by, t.hard_stopped);
+    }
     let mut resp = solved.resp.clone();
     resp.actions = solved.actions.clone();
     let fin = solved.final_outcome.clone();
@@ -162,6 +201,13 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
                 obj.insert("refine".to_owned(), serde_json::to_value(r).map_err(|e| format!("序列化失败: {e}"))?);
                 obj.insert("nodesExpandedTotal".to_owned(), serde_json::json!(solved.nodes_total));
             }
+            if let Some(t) = &solved.timing {
+                obj.insert("timing".to_owned(), serde_json::to_value(t).map_err(|e| format!("序列化失败: {e}"))?);
+                obj.insert("nodesExpandedTotal".to_owned(), serde_json::json!(solved.nodes_total));
+            }
+            obj.insert("rootKind".to_owned(), serde_json::json!(root_kind));
+            obj.insert("bossPolicy".to_owned(), serde_json::json!(used_boss));
+            obj.insert("isNonFinalAct3Boss".to_owned(), serde_json::json!(policy.is_non_final_act3_boss));
         }
         let text = serde_json::to_string_pretty(&v).map_err(|e| format!("序列化失败: {e}"))?;
         println!("{text}");

@@ -199,6 +199,30 @@ python3 tools/lockstep-host/versus_report.py target/lockstep/versus-t5/results.j
 - 设环境变量 `VERSUS_TRACE=1` 会在标准错误打印每场的进度点（定位崩溃用）。
 - 原局上的汇总加 `--manifest corpus/restored/manifest.json`，多一段与包里旧求解器/更优路线预测的并排（仅供参考）。
 
+## 同时间对比（`--timed-versus`）
+
+同一个真实根、同样的墙钟预算与并行度，C#、Rust 单次搜索、Rust 含逐回合重解（重解算在同一个预算里）各跑若干次，路线都交给同一个裁判（Rust 内核进程内回放，v2 口径）。设计、现状差距、小样验证与正式测量的命令见 `docs/TIMED-VERSUS-2026-12-01.md`。
+
+```bash
+TAGS=$(python3 -I tools/lockstep-host/timed_versus.py restored-tags)
+tools/lockstep-host/run.sh timed-restored-b500 --timed-versus --sts2 $PWD/target/release/sts2 --bundles $PWD/target/restore/bundles --only $TAGS --budgets-ms 500 --repeats 3 --dop 4 --configs cs,rust-single,rust-refine --policy-dir $PWD/tools/policy-lab/policies --out $PWD/target/lockstep/timed-restored
+python3 -I tools/lockstep-host/timed_versus.py report target/lockstep/timed-restored/results.jsonl --json target/lockstep/timed-restored/summary.json
+```
+
+| 参数 | 默认 | 含义 |
+|---|---|---|
+| `--bundles DIR [--only TAG,...]` / `--gatekeeper 列表` | 二选一 | 恢复出的原局 / 守门语料（列表由 `timed_versus.py gatekeeper-sample` 写，入库一份 `gatekeeper-sample-60.txt`） |
+| `--budgets-ms` | `500,3000,30000` | 各档墙钟预算。C# 用 `BudgetOverrideMilliseconds`，Rust 用 `sts2 solve --total-ms` |
+| `--grace-ms` | max(50, B/10) | 硬停余量：到 B + 余量时 C# 取消（用阶段性结果）、Rust 置取消标志 |
+| `--repeats` | 3 | 每根每档每个配置的次数（报告取中位） |
+| `--dop` | 4 | 两边的并行度 |
+| `--configs` | `cs,rust-single,rust-refine` | 另有 `rust-host`（游戏内入口 `solve-host`，只有单次、无硬停，作对照） |
+| `--refine-turns` / `--main-share` | 3 / 0.5 | `rust-refine` 的重解回合数与主求解占预算的比例 |
+| `--warmup` | 2 | 开测前在第一场上跑几次 C#（每次 3 秒，不记录） |
+| `--policy-dir` | 工程的 `tools/policy-lab/policies` | Rust 用的 `prod.json` / `prod-boss.json` |
+
+产物（`--out`）：`results.jsonl`（每次运行一行，逐条追加；重跑同一命令跳过已有的（场，档，次，配置））、`requests/<场>.json`（按当时真游戏状态写的宿主请求，Rust 从它导入）、`routes/<配置>/<场>-b<B>-r<次>.json`（路线；C# 另有 `.judge.json` 裁判结果）、`logs/`。
+
 ## 恢复社区对局包（`--restore-bundle`）
 
 把社区公开的对局包恢复成原局第 1 回合可操作的真游戏战斗，逐场核对并导出根。设计与实测见 `docs/RESTORED-CORPUS-2026-11-30.md`，导出的语料见 `corpus/restored/README.md`。
