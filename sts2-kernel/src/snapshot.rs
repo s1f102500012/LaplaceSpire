@@ -1558,10 +1558,45 @@ pub fn import_live_state(
         extra_clutter_hint: crate::state::ExtraClutterHintFlag(!has_root_clutter_indices),
         eot_card_cleanup_dirty,
     };
+    synthesize_chains_of_binding_events(&mut out_state);
     let init_tk = out_state.current_turn_key();
     out_state.semantic_history.refresh_turn_cache(&init_tk);
     out_state.recompute_handle_layout();
     Ok(out_state)
+}
+
+/// 抓取器把 ChainsOfBindingPower「本回合已束缚的张数」导出为私有字段
+/// `ChainsOfBindingPower._cardsAfflictedThisTurn`（原版按战斗历史里本回合的 CardAfflictedEntry 计数），
+/// 不导出对应的 `BoundAfflicted` 事件；内核按事件计数。导入时按字段补齐本回合缺的事件，
+/// 否则回合中途导入后再抽到的牌会被多束缚。
+fn synthesize_chains_of_binding_events(state: &mut BattleState) {
+    let pc = state.player.creature_handle;
+    let want = state
+        .creature(pc)
+        .and_then(|c| c.powers.iter().find(|p| p.id == PowerId::ChainsOfBindingPower).copied())
+        .and_then(|p| p.ext_index)
+        .and_then(|e| state.power_extensions.get(e as usize))
+        .and_then(|ext| match ext.private_fields.get("ChainsOfBindingPower._cardsAfflictedThisTurn") {
+            Some(FieldValue::Int(n)) => Some(*n),
+            _ => None,
+        })
+        .unwrap_or(0);
+    if want <= 0 {
+        return;
+    }
+    let tk = state.current_turn_key();
+    let have = state
+        .semantic_history
+        .actor_events
+        .iter()
+        .filter(|(kind, turn, _)| kind.as_ref() == "BoundAfflicted" && *turn == tk)
+        .count() as i32;
+    for _ in have..want {
+        state
+            .semantic_history
+            .actor_events
+            .push((std::borrow::Cow::Borrowed("BoundAfflicted"), tk, 0));
+    }
 }
 
 pub fn export_rng_streams(state: &BattleState) -> OracleRngStreamsDto {

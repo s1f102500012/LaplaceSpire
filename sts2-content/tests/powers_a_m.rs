@@ -1425,3 +1425,46 @@ fn master_planner_sly_is_recorded_as_added_from_outside() {
     assert!(c.local_keywords.contains(CardKeywords::SLY));
     assert!(c.keywords_added_from_outside.contains(CardKeywords::SLY));
 }
+
+// 抓取器把 ChainsOfBindingPower 本回合已束缚的张数导出为 _cardsAfflictedThisTurn，内核按
+// BoundAfflicted 事件计数。导入时没换算，回合中途导入后再抽的牌会被多束缚（原版每回合只束缚
+// Amount 张）。
+#[test]
+fn chains_of_binding_import_counts_cards_afflicted_this_turn() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 10];
+    let (mut state, pc, enemy) = build_test_battle(CharacterId::Ironclad, &deck, 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    power::apply(&mut state, &content, PowerId::ChainsOfBindingPower, pc, Dec::ONE, Some(enemy), None)
+        .unwrap();
+    let mut dto = sts2_kernel::snapshot::export_live_state(&state).unwrap();
+    let player_dto = dto
+        .creatures
+        .iter_mut()
+        .find(|c| c.handle == pc.0 as i32)
+        .unwrap();
+    let chains = player_dto
+        .powers
+        .iter_mut()
+        .find(|p| p.power_id == "POWER.CHAINS_OF_BINDING_POWER")
+        .unwrap();
+    chains.private_fields.insert(
+        "ChainsOfBindingPower._cardsAfflictedThisTurn".to_owned(),
+        sts2_kernel::snapshot::FieldValueDto {
+            kind: "Int".to_owned(),
+            int_value: Some(1),
+            decimal_value: None,
+            bool_value: None,
+            string_value: None,
+            int_array_value: None,
+            card_int_map_value: None,
+            creature_decimal_map_value: None,
+            card_pair_array_value: None,
+        },
+    );
+    let mut restored = sts2_kernel::snapshot::import_live_state(&dto, &content).unwrap();
+    let before = restored.player.hand.clone();
+    card_pile::draw(&mut restored, &content, 1, false).unwrap();
+    let drawn = *restored.player.hand.iter().find(|h| !before.contains(h)).unwrap();
+    assert!(restored.card(drawn).unwrap().affliction.is_none());
+}
