@@ -57,7 +57,14 @@ target/debug/sts2 solve scenarios/silent-two-enemies.json --nodes 20000
 | `--nodes N` | 120000 | 最多展开节点数 |
 | `--dop N` | 1 | 并行度 |
 | `--time-ms N` | 120000 | 时间预算（毫秒） |
+| `--policy F` | 无 | 策略文件，见下 |
 | `--json` | 关 | 输出 `InCombatSolveResponse` JSON（另加顶层 `finalOutcome`，见下面 bench 的终局字段），代替文字摘要 |
+
+**策略文件**（`--policy`，`solve` 与 `bench` 都支持）：JSON 对象，对基准策略的部分覆盖，键名是 `SearchPolicy` 的 serde 名字（camelCase），对象逐键递归合并、其它值整体替换，不认识的键（包括嵌在整体替换的值里的）报错；做法与 `tools/policy-lab` 相同，`tools/policy-lab/policies/` 里的文件可以直接用。基准在 `solve` 里是 `SearchPolicy::default()`，在 `bench` 里另把 `timeBudgetMs` 设为 0。命令行上显式给的 `--beam/--nodes/--dop/--time-ms` 覆盖文件里的值。例：
+
+```bash
+target/release/sts2 bench corpus/community/scenarios --policy tools/policy-lab/policies/pf-adaptive.json --beam 90 --nodes 2000000 --dop 4 -o target/bench-adaptive90.json
+```
 
 求解后在进程内从同一个根状态把动作序列走一遍，摘要里给出终局生命、用药瓶数与折算终局生命。文字摘要中，出牌按根状态里的牌柄查牌名；战斗中才生成的牌查不到，显示为 `牌#柄号`。
 
@@ -101,7 +108,7 @@ target/debug/sts2 bench scenarios --nodes 20000 -o target/bench-a.json
 | `finalHpSource` | `replay`；回放走不通时为 `lowerBoundFromHpLost`（与 `tools/reference.py` 的退路相同） |
 | `replay` | `ok`、`matchesSearch`（胜负与打赢时的 `hpLost` 与搜索声称一致）、`outcome`、`usePotionActions`、`potionSlotsConsumed`、`hpLost`、`issues` |
 
-口径与 `tools/reference.py` 开头的常量和 `metric()` 完全一致，Rust 侧集中在 `sts2-cli/src/outcome.rs`（`POTION_HP_COST = 9`）。汇总另有 `adjustedFinalHpTotal` 与 `replayIssues`。旧版结果没有这些字段，`compare` 与 `reference.py` 仍能读。
+口径与 `tools/reference.py` 开头的常量和 `metric()` 完全一致，Rust 侧集中在 `sts2-cli/src/outcome.rs`（`POTION_HP_COST = 9`）。汇总另有 `adjustedFinalHpTotal` 与 `replayIssues`。顶层另有 `policy`（完整生效策略）与 `policyFile`（给了 `--policy` 时）。旧版结果没有这些字段，`compare` 与 `reference.py` 仍能读。
 
 ### compare：两次结果对比
 
@@ -113,7 +120,7 @@ target/debug/sts2 compare target/bench-a.json target/bench-b.json --exact
 
 **质量口径**：两边结果都带终局字段时，按折算终局生命比（胜负按回放结果），净差 = Σ(base 折算 − cand 折算)，**负数为变好**（与旧口径的掉血净值同向），另列两边合计。任一边是旧格式时退回旧的掉血口径并以 `!!!` 提示：没打赢的根，上游的 `hpLost` 不统一（有的记全血，有的记 1–2），一律按「损失了开战时的全部当前生命」（`startHp`）计入，净值 = Σ(cand − base)；这个口径对战斗中回过血的根有漏洞（掉血可大于开战生命，「负→胜」会被记成退化）。
 
-**参数一致性**只看束宽和节点上限，不同时醒目提示，`--exact` 下算不通过；并行度和时间预算不计入（实测 `--dop 1` 与 `--dop 4` 结果逐字相同），时间预算非 0 时另行警告。
+**参数一致性**看完整生效策略（结果里的 `policy`；旧格式结果没有，按当前程序的默认策略 + 束宽/节点上限推定并提示）：束宽、节点上限与其它策略键不同都醒目提示，`--exact` 下算不通过；并行度和时间预算不计入（实测 `--dop 1` 与 `--dop 4` 结果逐字相同），时间预算非 0 时另行警告。
 
 ### diff-state：两份状态按字段比较
 
