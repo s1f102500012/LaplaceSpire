@@ -12,7 +12,7 @@
 | `sts2-search` | 战斗搜索（`SearchEngine` / `SearchPolicy`） |
 | `sts2-ffi` | C ABI 与 JSON 接口（库名 `sts2_combat_rs`） |
 | `tools/gen_metadata` | 上游的元数据生成工具 |
-| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、结果对比（`src/compare.rs`） |
+| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`） |
 | `scenarios/` | 示例场景与上游基准战斗转写的合成场景，说明见 `scenarios/README.md` |
 
 以上前六项为上游原样拷贝，不在本工程里修改。
@@ -90,6 +90,20 @@ target/debug/sts2 compare target/bench-a.json target/bench-b.json --exact
 **掉血口径**：没打赢的根，上游的 `hpLost` 不统一（有的记全血，有的记 1–2），对比时一律按「损失了开战时的全部当前生命」（`startHp`）计入，输出里注明两边各有几根是这样折算的。
 
 **参数一致性**只看束宽和节点上限，不同时醒目提示，`--exact` 下算不通过；并行度和时间预算不计入（实测 `--dop 1` 与 `--dop 4` 结果逐字相同），时间预算非 0 时另行警告。
+
+### diff-state：两份状态按字段比较
+
+```bash
+target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignore 'rngStreams.*' --by-section
+```
+
+两边各自可以是裸 `LiveStateJson` 或 `step` 响应（顶层同时有 `state` 和 `outcome`），后者取 `state` 比较；两边都是 `step` 响应时另比 `rngStreams`、`outcome`、`won`、`pendingChoice`。比较在通用 JSON 上递归进行，不绑定具体字段。
+
+**路径**：对象用 `.键`、数组用 `[下标]`，数组元素带标识字段时附注，如 `creatures[1]{handle=2,monsterId=MONSTER.NIBBIT}.powers[0]{powerId=POWER.WEAK_POWER}.amount`；`*Handles` 类字段的整数值后注牌名或怪物名。数组按位置比较，长度不同先报长度差。数值按十进制精确比较（`1` 与 `1.0` 相同，无容差），`null` 与字段缺失视为相同。
+
+**忽略模式**：对不含附注的路径匹配，`*` / `[*]` 匹配一段，`**` 匹配任意多段，匹配到祖先也算，如 `creatures[*].monster.rng`、`**.floorAddedToDeck`。`--ignore` 可重复，`--ignore-file` 每行一个（`#` 注释）。被忽略的处数在摘要里单列。`--max N`（默认 50）限制文字输出条数，`--json` 输出全部差异（带附注路径、纯路径、两边的值）。
+
+**退出码**：无差异 0，有差异 1，用法或读文件错误 2。
 
 ## 场景 JSON
 

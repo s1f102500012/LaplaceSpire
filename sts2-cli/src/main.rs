@@ -1,5 +1,6 @@
 mod bench;
 mod compare;
+mod diff_state;
 mod scenario;
 
 use std::process::ExitCode;
@@ -17,12 +18,14 @@ const USAGE: &str = "\
   sts2 step <request.json>
   sts2 bench <路径...> [--beam N] [--nodes N] [--dop N] [--time-ms N] [-o <results.json>]
   sts2 compare <base.json> <cand.json> [--exact]
+  sts2 diff-state <a.json> <b.json> [--ignore <模式>]... [--ignore-file <文件>] [--max N] [--by-section] [--json]
 
   new      按场景建局，导出开战后的根状态（LiveStateJson）
   solve    求解；输入顶层同时有 deck 和 enemies 键视为场景，否则视为根状态
   step     请求为 {\"state\": <LiveStateJson>, \"actions\": [...]}，输出响应 JSON
   bench    批跑一组场景/根状态；--time-ms 默认 0 = 不限时（sts2 bench --help）
   compare  对比两份 bench 结果（sts2 compare --help）
+  diff-state  按字段路径比较两份状态或 step 响应；退出码 0 相同、1 有差异、2 出错（sts2 diff-state --help）
 ";
 
 fn main() -> ExitCode {
@@ -38,6 +41,8 @@ fn main() -> ExitCode {
         Some("step") => cmd_step(&args[1..]),
         Some("bench") => bench::run(&args[1..]),
         Some("compare") => compare::run(&args[1..]),
+        // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
+        Some("diff-state") => return diff_state::main(&args[1..]),
         Some(other) => Err(format!("未知子命令: {other}\n\n{USAGE}")),
     };
     match result {
