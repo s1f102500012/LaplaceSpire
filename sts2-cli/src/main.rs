@@ -56,6 +56,7 @@ const USAGE: &str = "\
   evaluate  进程内回放一条动作序列，输出终局字段与 v1/v2 口径（sts2 evaluate --help）
   potion-marginal  药水边际价值：每瓶开战药水「正常 / 禁用这瓶 / 全部禁用」各求解一次（sts2 potion-marginal --help）
   audit-divergence  关键分歧步审计：沿参照路线逐前缀交给被审策略续解，找它在哪一步走偏（sts2 audit-divergence --help）
+  score-parts 两条路线各自某一前缀局面的束排名分分项（sts2 score-parts --help）
   trace-ref  丢路诊断：报告参照路线（或同一局面）在搜索的每一趟、每一回合里的去留与原因（sts2 trace-ref --help）
 ";
 
@@ -79,6 +80,7 @@ fn main() -> ExitCode {
         Some("potion-marginal") => marginal::run(&args[1..]),
         Some("teacher-convert") => teacher::run(&args[1..]),
         Some("trace-ref") => trace_ref::run(&args[1..]),
+        Some("score-parts") => trace_ref::score_parts(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
         Some("diff-state") => return diff_state::main(&args[1..]),
         Some(other) => Err(format!("未知子命令: {other}\n\n{USAGE}")),

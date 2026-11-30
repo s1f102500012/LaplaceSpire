@@ -48,6 +48,7 @@ python3 -I tools/gatekeeper_corpus.py build target/gatekeeper/raw corpus/gatekee
 
 - 387 根 = 平凡 36（守门集，全部）+ 非平凡 351（调试集 176 / 保留集 175，含生产配置两遍都输的 30 根）。保留集只看合计，不逐根分析、不追踪。
 - 建参照表、算遗憾、按集与房间类型汇总的完整命令见 `docs/GATEKEEPER-YARDSTICK-2026-12-01.md` 第 6 节（`reference.py merge --split-file corpus/gatekeeper/split.json`）。
+- C# 老师路线（`teacher-csharp.json`）作参照候选：`merge` 加 `--teacher corpus/gatekeeper/teacher-csharp.json --teacher-actions hostActions`（`--scenarios` 用 `prepare-host` 的目录）。与 Rust 批跑逐根对比、按集 / 房间类型 / 角色 / phase 分栏：`python3 -I tools/gatekeeper_teacher.py compare r0=<bench.json> r3=<bench.json>`；调试集里 C# 更好的普通战：`… targets <bench.json>`；分级追踪 + `trace-ref`：`… trace <名单>`。2026-12-01 的结果（r0 合计差 −381、r3 +12.7，普通战仍落后）与普通战落后的原因见 `docs/GATEKEEPER-TEACHER-2026-12-01.md`。
 
 ## 验证
 

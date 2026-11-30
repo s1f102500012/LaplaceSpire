@@ -359,6 +359,119 @@ def cmd_targets(a):
     return 0
 
 
+def gate_of(loss):
+    """trace-ref 的丢失描述 → 关口分类。"""
+    if not loss:
+        return "保住到底（参照终局没作为候选出现）"
+    if "作为终局候选出现" in loss:
+        return "终局候选出现（保住了，终选没选）"
+    if "回合内束截断" in loss:
+        return "回合内截断"
+    if "短名单" in loss:
+        return "回合边界短名单"
+    if "回合边界最终截断" in loss:
+        return "回合边界最终截断"
+    if "没有生成" in loss:
+        return "没生成"
+    if "置换表" in loss:
+        return "置换表"
+    if "现任解" in loss:
+        return "现任解剪枝"
+    if "节点额度" in loss:
+        return "回合节点额度"
+    return "其他"
+
+
+def patched_policies(a):
+    """生产策略（prod / prod-boss），--patch 给出 JSON 时合并进两份（对照用，写到工作目录）。"""
+    prod, boss = os.path.join(POL_DIR, "prod.json"), os.path.join(POL_DIR, "prod-boss.json")
+    if not a.patch:
+        return prod, boss
+    extra = json.loads(a.patch)
+    out = []
+    for src in (prod, boss):
+        d = load_json(src)
+        d.update(extra)
+        dst = os.path.join(a.work, "patched-" + os.path.basename(src))
+        with open(dst, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        out.append(dst)
+    return tuple(out)
+
+
+def trace_one(a, name, room):
+    scen = os.path.join(a.hostroots, name + ".json")
+    os.makedirs(a.work, exist_ok=True)
+    prod, boss = patched_policies(a)
+    pol = boss if room == "Boss" else prod
+    out = {"name": name, "room": room}
+    # 1) 自适应分级追踪（生产配置不重解，同批跑）
+    bo = os.path.join(a.work, f"{name}.bench.json")
+    env = dict(os.environ, STS2_ADAPTIVE_TRACE="1")
+    p = subprocess.run([a.sts2, "bench", scen, "--policy", prod, "--boss-policy", boss, "--dop", "1", "-o", bo] + a.extra,
+                       capture_output=True, text=True, env=env, timeout=a.timeout)
+    if p.returncode != 0:
+        out["benchError"] = p.stderr.strip()[-300:]
+    else:
+        ev = [json.loads(l.split(" ", 1)[1]) for l in p.stderr.splitlines() if l.startswith("[adaptive] ")]
+        r = load_json(bo)["roots"][0]
+        passes = [e for e in ev if e["ev"] == "pass"]
+        st1 = next((e for e in ev if e["ev"] == "stage1"), {})
+        st2 = next((e for e in ev if e["ev"] == "stage2"), {})
+        out["adaptive"] = {
+            "tiers": sum(1 for e in passes if e["tag"].startswith("A")),
+            "stage1": {k: st1.get(k) for k in ("effLoss", "paid", "clean", "meetsTarget", "earlyExit", "exitByLe3", "termination")},
+            "stage2": {k: st2.get(k) for k in ("won", "effLoss", "paid", "clean", "needStage3")} if st2 else None,
+            "passes": [{k: e[k] for k in ("tag", "width", "nodes", "termination", "won", "hp", "effLoss", "paid", "bestTurn")} for e in passes],
+            "tierEvents": [e for e in ev if e["ev"] == "tier"],
+            "final": next((e for e in ev if e["ev"] == "final"), None),
+        }
+        out["rust"] = {"v2": round(r["metricV2"]["adjustedCenti"] / 100, 2), "won": r["metricWon"], "finalHp": r["finalHp"],
+                       "potions": r["potionsUsed"], "nodes": r.get("nodesExpanded"), "actions": len(r.get("actions") or [])}
+    if a.no_trace:
+        return out
+    # 2) 以 C# 路线为参照的丢路追踪
+    tj = os.path.join(a.work, f"{name}.trace.json")
+    p = subprocess.run([a.sts2, "trace-ref", scen, "--policy", pol, "--reference", a.teacher, "--name", name,
+                        "--json-out", tj] + a.extra, capture_output=True, text=True, timeout=a.timeout)
+    out["traceText"] = p.stdout
+    if p.returncode != 0 or not os.path.exists(tj):
+        out["traceError"] = p.stderr.strip()[-300:]
+        return out
+    t = load_json(tj)
+    out["refTurns"] = t["referenceTurns"] + 1
+    out["refLen"] = t["referenceLen"]
+    ps = []
+    for x in t["passes"]:
+        ce = x.get("cutEvent") or {}
+        ps.append({"pass": x["pass"], "label": x["label"], "keptThroughTurn": None if x["keptThroughTurn"] is None else x["keptThroughTurn"] + 1,
+                   "gate": gate_of(x.get("loss")), "loss": x.get("loss"), "explain": x.get("explain"),
+                   "cut": {k: ce.get(k) for k in ("stage", "turnLayer", "depth", "k", "rank", "total", "width", "keptCount",
+                                                  "score", "cutoff", "best", "potionCount")} if ce else None})
+    out["passes"] = ps
+    return out
+
+
+def cmd_trace(a):
+    man = {e["name"]: e for e in load_json(a.manifest)["entries"]}
+    names = [n.strip() for n in open(a.names, encoding="utf-8") if n.strip() and not n.startswith("#")] \
+        if os.path.exists(a.names) else a.names.split(",")
+    names = [n.split()[0] for n in names]
+    res = {}
+    if a.output and os.path.exists(a.output):
+        res = load_json(a.output)
+    for n in names:
+        if n in res and not a.force:
+            continue
+        res[n] = trace_one(a, n, man[n]["roomType"])
+        x = res[n]
+        print(f"{n}: 级 {x.get('adaptive', {}).get('tiers')} stage1 {x.get('adaptive', {}).get('stage1')} "
+              f"| " + "; ".join(f"[{p['label']}] 保住到 {p['keptThroughTurn']} {p['gate']}" for p in x.get("passes", [])), flush=True)
+        with open(a.output, "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False, indent=1)
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -382,8 +495,21 @@ def main():
     p.add_argument("--manifest", default="corpus/gatekeeper/manifest.json")
     p.add_argument("--split", default="corpus/gatekeeper/split.json")
     p.add_argument("--rooms", default="Monster")
+    p = sub.add_parser("trace")
+    p.add_argument("names", help="根名逗号分隔，或每行一个根名的文件（targets 的输出可直接用）")
+    p.add_argument("--sts2", default="target/release/sts2")
+    p.add_argument("--teacher", default="corpus/gatekeeper/teacher-csharp.json")
+    p.add_argument("--manifest", default="corpus/gatekeeper/manifest.json")
+    p.add_argument("--hostroots", default="target/gk/hostroots")
+    p.add_argument("--work", default="target/gkteacher/trace")
+    p.add_argument("--timeout", type=int, default=900)
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--patch", help="合并进生产策略的 JSON（如 '{\"postVictoryExtraTurns\": 99}'），对照用")
+    p.add_argument("--no-trace", action="store_true", help="只跑自适应分级追踪，不跑 trace-ref")
+    p.add_argument("--extra", nargs=argparse.REMAINDER, default=[], help="追加给 sts2 bench / trace-ref 的参数（对照用）")
+    p.add_argument("-o", "--output", required=True)
     a = ap.parse_args()
-    return {"build": cmd_build, "compare": cmd_compare, "targets": cmd_targets}[a.cmd](a)
+    return {"build": cmd_build, "compare": cmd_compare, "targets": cmd_targets, "trace": cmd_trace}[a.cmd](a)
 
 
 if __name__ == "__main__":
