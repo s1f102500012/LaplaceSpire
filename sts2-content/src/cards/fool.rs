@@ -125,6 +125,7 @@ fn impale_target_after_action(
             .position(|p| p.id == PowerId::ImpaledPower && p.applier_handle == Some(player_creature))
     });
 
+    let mut orphan = false;
     if existing_idx.is_none() {
         let mut ext = PowerExtension::default();
         ext.hit_counter = 3;
@@ -138,6 +139,7 @@ fn impale_target_after_action(
             Some(source_card),
             ext,
         )?;
+        orphan = existing_idx.is_none();
     }
 
     if let Some(pidx) = existing_idx {
@@ -153,7 +155,11 @@ fn impale_target_after_action(
 
     hooks::after_arrow_impaled(state, content, target, Some(source_card))?;
 
-    if state.creature(target).is_some_and(|c| c.is_dead()) {
+    if orphan {
+        if state.creature(target).is_some_and(|c| c.is_dead()) {
+            arrow::dislodge_orphan_arrow(state, content, target, arrow_idx, Some(source_card))?;
+        }
+    } else if state.creature(target).is_some_and(|c| c.is_dead()) {
         let contains_arrow = state
             .creature(target)
             .and_then(|c| {
@@ -174,23 +180,6 @@ fn impale_target_after_action(
         }
     }
     Ok(())
-}
-
-/// C# `CardRarity` enum order (differs from Rust `sts2_types::CardRarity` discriminant).
-const fn csharp_rarity_rank(rarity: CardRarity) -> u8 {
-    match rarity {
-        CardRarity::None => 0,
-        CardRarity::Basic => 1,
-        CardRarity::Common => 2,
-        CardRarity::Uncommon => 3,
-        CardRarity::Rare => 4,
-        CardRarity::Ancient => 5,
-        CardRarity::Event => 6,
-        CardRarity::Token => 7,
-        CardRarity::Status => 8,
-        CardRarity::Curse => 9,
-        CardRarity::Quest => 10,
-    }
 }
 
 fn from_combat_pile_select<F>(
@@ -226,16 +215,13 @@ where
         .collect();
 
     if pile == PileType::Draw && (min_count != max_count || candidates.len() > min_count) {
-        let mut keyed: SmallVec<[(u32, CardHandle); 64]> = SmallVec::with_capacity(candidates.len());
-        for &h in &candidates {
-            let cid = state
+        let mut keyed: SmallVec<[(u64, CardHandle); 64]> = SmallVec::with_capacity(candidates.len());
+        for (orig_idx, &h) in candidates.iter().enumerate() {
+            let c = state
                 .card(h)
-                .ok_or_else(|| KernelError::InvalidState("missing candidate card".to_owned()))?
-                .id;
-            let meta = content.card_meta(cid)?;
-            let key = (u32::from(csharp_rarity_rank(meta.rarity)) << 16)
-                | u32::from(cid.model_entry_sort_rank());
-            keyed.push((key, h));
+                .ok_or_else(|| KernelError::InvalidState("missing candidate card".to_owned()))?;
+            let _ = content;
+            keyed.push((crate::card_draw_order_key(c.id, c.upgrade_level, orig_idx), h));
         }
         keyed.sort_by_key(|&(k, _)| k);
         candidates = keyed.into_iter().map(|(_, h)| h).collect();
@@ -255,29 +241,7 @@ where
 }
 
 fn set_to_free_this_turn(state: &mut BattleState, handle: CardHandle) {
-    let Some(card) = state.card(handle) else {
-        return;
-    };
-    let meta = generated_card_meta(card.id);
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(sts2_kernel::LocalEnergyModifier {
-                kind: sts2_types::LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
 }
 
 fn set_power_card_handle_field(
@@ -1856,13 +1820,40 @@ pub fn resolved_target_type(
     Ok(card_meta(id)?.target_type)
 }
 
-pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Dec, KernelError> {
-    let id = state
+/// Thrash 读被消耗牌的 CalculatedDamage（原版 `CalculatedDamageVar.Calculate(null)`，目标为空）。
+/// 只处理本分区里用 CalculatedDamage 的攻击牌；其余由 `cards::card_thrash_damage_variable`
+/// 按「当前 Damage 比较值 → 静态表」处理，返回 None。
+pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Option<Dec>, KernelError> {
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    let _ = card_meta(id)?;
-    Ok(Dec::ZERO)
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let _ = card_meta(c.id)?;
+    let upg = c.upgrade_level > 0;
+    Ok(match c.id {
+        CardId::Anguish => {
+            let per = if upg { 7 } else { 6 };
+            Some(Dec::from_i32(per + per * state.player.counters.sadness_generated_this_combat))
+        }
+        CardId::WahSymphony => {
+            let n = [
+        &state.player.hand[..],
+        &state.player.draw[..],
+        &state.player.discard[..],
+        &state.player.exhaust[..],
+        &state.player.play[..],
+    ]
+    .into_iter()
+    .flatten()
+            .filter(|&&h| {
+                state.card(h).is_some_and(|c| {
+                    generated_card_meta(c.id).base_tags.intersects(CardTags::CHO | CardTags::KI)
+                })
+            })
+            .count() as i32;
+            Some(Dec::from_i32(6 + (if upg { 6 } else { 4 }) * n))
+        }
+        _ => None,
+    })
 }
 
 pub fn default_result_location(

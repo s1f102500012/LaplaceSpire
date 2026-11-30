@@ -3596,29 +3596,7 @@ fn lose_max_hp(
 }
 
 fn set_to_free_this_turn(state: &mut BattleState, handle: CardHandle) {
-    let Some(card) = state.card(handle) else {
-        return;
-    };
-    let meta = generated_card_meta(card.id);
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
 }
 
 fn make_free_this_combat(state: &mut BattleState, handle: CardHandle) {
@@ -3854,7 +3832,7 @@ fn sort_draw_candidates(
                 .card(h)
                 .ok_or_else(|| KernelError::InvalidState("missing draw card".to_owned()))?
                 .id;
-            let key = (u64::from(crate::card_draw_sort_key(cid)) << 16) | (orig_idx as u64);
+            let key = crate::card_draw_order_key(cid, state.card(h).map_or(0, |c| c.upgrade_level), orig_idx);
             pairs.push((key, h));
         }
         pairs.sort_unstable_by_key(|&(k, _)| k);
@@ -3910,7 +3888,7 @@ where
             }
             if let Some(c) = state.card(h) {
                 if filter(state, c) {
-                    let key = (u64::from(crate::card_draw_sort_key(c.id)) << 16) | (i as u64);
+                    let key = crate::card_draw_order_key(c.id, c.upgrade_level, i);
                     pairs.push((key, h));
                 }
             }
@@ -4086,13 +4064,25 @@ pub fn resolved_target_type(
     }
 }
 
-pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Dec, KernelError> {
-    let id = state
+/// Thrash 读被消耗牌的 CalculatedDamage（原版 `CalculatedDamageVar.Calculate(null)`，目标为空）。
+/// 只处理本分区里用 CalculatedDamage 的攻击牌；其余由 `cards::card_thrash_damage_variable`
+/// 按「当前 Damage 比较值 → 静态表」处理，返回 None。
+pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Option<Dec>, KernelError> {
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    let _ = card_meta(id)?;
-    Ok(Dec::ZERO)
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let _ = card_meta(c.id)?;
+    let upg = c.upgrade_level > 0;
+    Ok(match c.id {
+        // 倍数看目标本回合被队友攻击的次数，目标为空时为 0
+        CardId::GangUp => Some(Dec::from_i32(5)),
+        CardId::GoldAxe => Some(Dec::from_i32(state.player.counters.cards_played_this_combat)),
+        CardId::MindBlast => Some(Dec::from_i32(state.player.draw.len() as i32)),
+        // 倍数看目标身上的减益，目标为空时为 0
+        CardId::Rend => Some(Dec::from_i32(if upg { 12 } else { 10 })),
+        CardId::TheTower => Some(the_tower_damage(upg, state.static_ctx.total_floor)),
+        _ => None,
+    })
 }
 
 pub fn default_result_location(

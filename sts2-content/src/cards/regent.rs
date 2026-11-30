@@ -405,7 +405,7 @@ fn sorted_draw_candidates(
                     .card(h)
                     .ok_or_else(|| KernelError::InvalidState("missing draw card".to_owned()))?
                     .id;
-                let key = (u64::from(crate::card_draw_sort_key(cid)) << 16) | (orig_idx as u64);
+                let key = crate::card_draw_order_key(cid, state.card(h).map_or(0, |c| c.upgrade_level), orig_idx);
                 pairs.push((key, h));
             }
             pairs.sort_unstable_by_key(|&(k, _)| k);
@@ -1964,13 +1964,40 @@ pub fn resolved_target_type(
     Ok(card_meta(id)?.target_type)
 }
 
-pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Dec, KernelError> {
-    let id = state
+/// Thrash 读被消耗牌的 CalculatedDamage（原版 `CalculatedDamageVar.Calculate(null)`，目标为空）。
+/// 只处理本分区里用 CalculatedDamage 的攻击牌；其余由 `cards::card_thrash_damage_variable`
+/// 按「当前 Damage 比较值 → 静态表」处理，返回 None。
+pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Option<Dec>, KernelError> {
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    let _ = card_meta(id)?;
-    Ok(Dec::ZERO)
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let _ = card_meta(c.id)?;
+    let upg = c.upgrade_level > 0;
+    Ok(match c.id {
+        CardId::CrescentSpear => {
+            let n = [
+        &state.player.hand[..],
+        &state.player.draw[..],
+        &state.player.discard[..],
+        &state.player.exhaust[..],
+        &state.player.play[..],
+    ]
+    .into_iter()
+    .flatten()
+            .filter(|&&h| {
+                state.card(h).is_some_and(|c| {
+                    let m = generated_card_meta(c.id);
+                    m.canonical_star_cost >= 0 || m.flags.contains(CardStaticFlags::IS_X_STAR_COST)
+                })
+            })
+            .count() as i32;
+            Some(Dec::from_i32(8 + (if upg { 3 } else { 2 }) * n))
+        }
+        CardId::Supermassive => Some(Dec::from_i32(
+            5 + (if upg { 4 } else { 3 }) * state.player.counters.cards_generated_this_combat,
+        )),
+        _ => None,
+    })
 }
 
 pub fn default_result_location(

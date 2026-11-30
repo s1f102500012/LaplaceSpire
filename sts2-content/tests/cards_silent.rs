@@ -694,3 +694,55 @@ fn echoing_slash_the_hunt_bullet_time_expose_burst_memento_precise_cut_finisher_
     play(&mut ms, mh[6], Some(men[0]), &[]);
     assert_eq!(ms.creature(men[0]).unwrap().current_hp, 80 - 6 - 10 - 7 - 24);
 }
+
+// 原版 BladeSymphony（多人专属）：给同侧每个活着的玩家各生成 2 张 Shiv；单人时给自己 2 张。
+#[test]
+fn blade_symphony_gives_each_living_player_two_shivs() {
+    let (mut state, hand, _enemies) = build_combat(&[CardId::BladeSymphony], &[], &[100], 5);
+    play(&mut state, hand[0], None, &[]);
+    let shivs = state
+        .player
+        .hand
+        .iter()
+        .filter(|&&h| state.card(h).is_some_and(|c| c.id == CardId::Shiv))
+        .count();
+    assert_eq!(shivs, 2);
+}
+
+// 原版 GamblersBrew → CardCmd.DiscardAndDraw：先弃、再抽，最后才自动打出被弃的奇巧牌。
+// 手 [Reflex, Strike]、抽牌堆 [Defend]：抽 2（Defend，再洗牌抽 1）之后 Reflex 才自动打出，最后落在弃牌堆。
+// Rust 原来先自动打出 Reflex（抽走 Defend 与 Strike）再抽 2，又把 Reflex 抽回手里。
+#[test]
+fn gamblers_brew_draws_before_sly_autoplay() {
+    let (mut state, hand, _enemies) =
+        build_combat(&[CardId::Reflex, CardId::StrikeSilent], &[CardId::DefendSilent], &[100], 5);
+    let reflex = hand[0];
+    sts2_content::potions::gamblers_brew_resume(&Sts2Content, &mut state, &hand).unwrap();
+    assert!(state.player.discard.contains(&reflex), "Reflex should end in discard");
+    assert!(!state.player.hand.contains(&reflex));
+}
+
+// 原版 BulletTime 跳过 X 费牌；SetToFreeThisTurn 对规范费用 -1 的不能打出的牌不加能量修正。
+#[test]
+fn bullet_time_skips_x_cost_and_unplayable_energy_modifiers() {
+    let (mut state, hand, _enemies) = build_combat(
+        &[CardId::BulletTime, CardId::Injury, CardId::Skewer, CardId::StrikeSilent],
+        &[],
+        &[100],
+        5,
+    );
+    play(&mut state, hand[0], None, &[]);
+    let mods = |s: &BattleState, h: CardHandle| {
+        s.card(h)
+            .and_then(|c| s.card_ext(c.ext_index))
+            .map_or(0, |e| e.local_energy_modifiers.len())
+    };
+    let (injury, skewer, strike) = (hand[1], hand[2], hand[3]);
+    assert_eq!(mods(&state, injury), 0, "Injury gets no energy modifier");
+    assert!(state.card(injury).unwrap().temp_cost_override_this_turn_or_until_played.get().is_none());
+    assert_eq!(mods(&state, skewer), 0, "X-cost skipped by BulletTime");
+    assert!(state.card(skewer).unwrap().temp_star_cost_override_this_turn.get().is_none());
+    assert_eq!(mods(&state, strike), 1);
+    assert_eq!(state.card(strike).unwrap().temp_cost_override_this_turn_or_until_played.get(), Some(0));
+    assert_eq!(state.card(strike).unwrap().temp_star_cost_override_this_turn.get(), Some(0));
+}

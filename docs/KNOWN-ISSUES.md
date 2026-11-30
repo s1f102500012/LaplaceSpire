@@ -8,14 +8,6 @@
 
 ---
 
-### 怪物招式收尾无条件置「可离开」 act2 / act3_shared monster_perform_move（机制）
-
-- **Rust 位置**：`sts2-content/src/monsters/act2.rs` 约 1085 行、`sts2-content/src/monsters/act3_shared.rs` 的招式收尾（`m.next_move_can_transition_away = true`）
-- **Rust 值**：招式执行完一律置可离开，即使招式途中被 SetMoveImmediate 强制换成了「必须先执行一次」的状态
-- **原版值**：`MoveState.PerformMove` 只给刚执行的招式置 `_performedAtLeastOnce`，被强制换入的新状态能否离开由它自己的 `MustPerformOnceBeforeTransitioning` 决定
-- **影响判断**：不确定。act1 的同一问题让瀑布巨人不爆炸（第三轮 887729b 只改了 act1）；act2 / act3 里有没有「招式途中被强制换成必须执行一次的状态」的怪物没有逐个核对（读码推断，未构造实例）
-- **来源**：第三轮修复瀑布巨人时读码，2026-11-30；见 `docs/FORK-FIXES-ROUND3-2026-11-30.md`
-
 ### 搜索侧部分剪枝仍用未检查的「正在结束」判断 por.rs collect_combat_hook_listeners（搜索）
 
 - **Rust 位置**：`sts2-search/src/por.rs:59` 调 `hooks::collect_combat_hook_listeners`（内部用不问钩子的 `is_over_or_ending`）
@@ -45,70 +37,6 @@
 - **影响判断**：大概率无影响，只在「停在选择上之后、剩余某张被拦下」时随机数消耗次序不同；没有停在选择上时逐张逻辑与原版相同
 - **来源**：第三轮修复循环自动出牌，2026-11-30；见 ddb5a64
 
-### 带扩展数据施加能力时不做守卫 power::apply_new_with_extension（机制；表现为射击牌打死目标后仍给死者挂 ImpaledPower）
-
-- **Rust 位置**：`sts2-kernel/src/commands/power.rs:80` `apply_new_with_extension`（直接调 `apply_new`）；受影响调用者之一 `sts2-kernel/src/commands/arrow.rs` `impale_target_with_attack` / `impale_target_with_action`（约 110、196 行）
-- **Rust 值**：跳过 `power::apply` 的三道守卫（战斗正在结束、目标已脱离或不在战斗中、`should_allow_hitting`）直接新建能力。射击牌（FoolishShot、HeavyShot、RepeatShot、DivineShot 等）这一击把目标打死后，死者身上仍被挂上 ImpaledPower 1（随后箭被取回，但能力留在死者身上）
-- **原版值**：`ArrowCmd.ImpaleTarget` 用 `PowerCmd.Apply(...)`，它在 `!target.CanReceivePowers`（死亡后被移出战斗，`CombatState == null`）时直接返回；死者身上没有任何能力
-- **影响判断**：不确定。死者身上的能力一般不再参与结算，但会被「遍历全部生物的能力」的效果或复活类机制看到；`apply_new_with_extension` 共 7 处调用，其余 6 处没有逐个核对
-- **来源**：锁步对拍覆盖扩大（`docs/LOCKSTEP-COVERAGE-2026-11-30.md`），2026-11-30；`--anchor fight` 中实质发散最多的一类。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/creatures._.powers___/f11-s006/`
-
-### 能量费用全局修正钩子缺「原费用 < 0 不修正」守卫 hooks::modify_energy_cost_in_combat（钩子）
-
-- **Rust 位置**：`sts2-kernel/src/ordering.rs:58-64` `resolve_energy_cost` → `hooks::modify_energy_cost_in_combat`
-- **Rust 值**：不可打出牌（基础费用 -1，实测 AscendersBane、Dazed、Decay）在有 TryModifyEnergyCostInCombat 监听者报告「已修改」时（实测出现于 BorrowedTimePower 在场时等），实际费用变成 `max(0, …)` = 0
-- **原版值**：`CardEnergyCost.GetWithModifiers` 在 `_base < 0` 时直接返回 -1；`Hook.ModifyEnergyCostInCombat` 也在 `originalCost < 0m` 时不调监听者（Hook.cs:1637-1642）
-- **影响判断**：不确定。可打出性另由关键词判断，多数读取方取 `max(0)`；与已修复的「星费修正钩子」是同一类缺口
-- **来源**：锁步对拍覆盖扩大，2026-11-30；`player.{hand,draw}[*].(实际费用)` 类实质发散。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/player.draw___._实际费用_/f56-s006/`
-
-### Axebot（官方中文名未核对）重生时多消耗一次 Niche 随机数（怪物）
-
-- **Rust 位置**：`sts2-content/src/monsters/act3_shared.rs` 约 602-629 行（`mid == MonsterId::Axebot` 且有 `_stockAmount` 设置时 `run_rngs.get_mut(RunRngType::Niche).next_int_range(0, 1)`）
-- **Rust 值**：StockPower 让 Axebot 重生时，`create_monster_creature` 已按 Niche 掷过一次生命，招式初始化里又空掷一次，共 2 次
-- **原版值**：`StockPower.AfterDeath` → `CreatureCmd.Add` → `CombatState.CreateCreature` → `SetUniqueMonsterHpValue` 只掷 1 次（`NextItem` / `NextInt` 各一次 `NextInt`）；实测真游戏 Niche 计数 +1，Rust +2
-- **影响判断**：不确定。之后所有用 Niche 的结算（新生成怪物的生命、ToughEgg 孵化等）随机结果都会错开
-- **来源**：锁步对拍覆盖扩大，2026-11-30；`runRngs.Niche.*` 类实质发散。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/runRngs.Niche.counter/f57-s021/`
-
-### GigantificationPower（官方中文名未核对）不作用于奥斯提 Osty 发出的牌攻击（能力）
-
-- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` 约 3334-3375 行（`BeforeAttack` 要求 `info.attacker == creature`，`ModifyDamageMultiplicative` 要求 `dealer == Some(creature)`）
-- **Rust 值**：Necrobinder 的 Osty 攻击牌（如 Rattle，`FromOsty`）攻击者是 Osty，不被认领：伤害不乘 3，能力也不消耗
-- **原版值**：`GigantificationPower.BeforeAttack` / `ModifyDamageMultiplicative` 检查的是 `cardSource.Owner.Creature == Owner`（牌的主人），不看攻击者；Osty 的牌攻击照样 ×3 并在 `AfterAttack` 减 1 层
-- **影响判断**：会改变战斗结果（实测一击 7 对 21）
-- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/creatures._.currentHp/f70-s020/`
-
-### SandpitPower（官方中文名未核对）归零后没有击杀玩家（能力，失效环节未定位）
-
-- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` 约 2017-2028 行（`on_after_removed` 的 SandpitPower 臂）与约 3912 行（`AfterSideTurnStartLate` 减层）
-- **Rust 值**：TheInsatiable 的 SandpitPower 在敌方回合开始从 1 减到 0 被移除，但玩家没有被击杀，战斗继续（实测把同一状态单独 `step-host` 结束回合、或去掉其他能力后重跑，都不击杀）
-- **原版值**：`SandpitPower.AfterRemoved` 在拥有者与目标都活着时 `CreatureCmd.Kill(玩家, force: true)`（及 Osty）；真游戏这一步战斗失败
-- **影响判断**：会改变战斗结果（胜负不同）。Rust 代码里有对应的击杀逻辑，但这一步没有生效；读码没有找到是哪一环（钩子掩码、监听者资格、目标字段都看过，未用调试构建验证），**原因未定位**
-- **来源**：锁步对拍覆盖扩大，2026-11-30；`(结局) live=Defeat rust=Ok` 类。复现包 `target/lockstep/cov-sweep-4026-b/repro/subst/_结局__live_Defeat_rust_Ok/-/f170-s032/`
-
-### 痛击乱打 Thrash（官方中文名未核对）只认铁甲战士攻击牌的伤害（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/mod.rs:218` `card_thrash_damage_variable` 按牌的分区分派；只有 `ironclad.rs:1733` 的 `thrash_damage_variable` 列了牌，`silent.rs`、`defect.rs`、`regent.rs`、`necrobinder.rs`、`fool.rs`、`colorless_special.rs` 里的同名函数一律返回 0
-- **Rust 值**：Thrash 消耗手里一张非铁甲战士的攻击牌（实测储君的 FallingStar，伤害 8）时，自身伤害加 0
-- **原版值**：`Thrash.OnPlay` 读被消耗牌的 `CalculatedDamage` / `Damage` / `OstyDamage` 动态变量（不分角色），经 `Hook.ModifyDamage` 后加到自身伤害（实测 4 → 12）
-- **影响判断**：会改变战斗结果（之后每次打出 Thrash 伤害都偏低；实测一次因此少打死一个敌人）
-- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-hr-4026-a/repro/subst/creatures._.monster/f27-s018/`（发散在第 18 步；第 2 步打出第一张 Thrash 起记账外的 `Thrash._damage` 私有字段就已不同）
-
-### 循环 LoopPower（官方中文名未核对）额外触发的充能球被动受触发次数钩子加成（能力）
-
-- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs:4460` `orb::passive(state, content, 0, None, true)`
-- **Rust 值**：最后一个参数（是否经 `ModifyOrbPassiveTriggerCount`）传 true；带 GoldPlatedCables 时，Loop 每次额外触发的首个充能球被动都再 +1 次
-- **原版值**：`LoopPower.AfterPlayerTurnStart` 调 `OrbCmd.Passive(ctx, Orbs[0], null)`，`countAffectedByHooks` 默认 false，直接 `orb.Passive` 一次，不问触发次数钩子（对比 EmotionChip 显式传 true）
-- **影响判断**：会改变战斗结果（实测等离子球 + Loop 2 + GoldPlatedCables：回合开始能量 Rust 13、原版 11）
-- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-syn-4026/repro/subst/player.energy/f31-s005/`
-
-### BladeSymphony（官方中文名未核对）空实现（卡牌，多人专属）
-
-- **Rust 位置**：`sts2-content/src/cards/silent.rs:384` `CardId::BladeSymphony => Ok(CardPlayOutcome::default())`
-- **Rust 值**：打出后什么都不做
-- **原版值**：`BladeSymphony.OnPlay` 给同侧每个活着的玩家（`GetTeammatesOf` 含自己）各生成 `Cards` 张 Shiv 进手牌；单人时实测给自己 2 张
-- **影响判断**：大概率无影响：这张牌是 `CardMultiplayerConstraint.MultiplayerOnly`，单人局正常拿不到（只在定向补漏强行塞进牌组时出现）
-- **来源**：锁步对拍定向补漏，2026-11-30。复现包 `target/lockstep/cov-tgt1-4026/repro/subst/player.hand/f04-s000/`
-
 ### 「达到可接受掉血就停」不检查战斗中回血 has_reached_acceptable_battle_hp_loss（搜索）
 
 - **Rust 位置**：`sts2-search/src/coordinator.rs:8131-8166`（波内判定）、8188-8208（自适应各级提前退出）；对比 8210-8221 `can_finish_target_portfolio` 多了 `cert.healing_certified && out.recovered_hp == 0`
@@ -133,7 +61,79 @@
 - **影响判断**：大概率无影响（不改结果），但会误导分析：社区 64 场里 11 场两证都成立，实际只有 6 场在剪（实测）
 - **来源**：现任解剪枝分析，2026-11-30
 
+### 出牌续行重建的出牌序号是最后开始的那张牌的 engine.rs CardPlayResume（机制）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` 里各处从 `ContinuationFrame::CardPlayResume` 重建 `CardPlayContext` 的地方（`play_ordinal: state.player.counters.last_started_play_ordinal()`，约 5 处）
+- **Rust 值**：一张牌的效果里先自动打出别的牌、在那张牌的选择上停下，选完回到外层牌收尾时，外层牌 AfterCardPlayed 等钩子拿到的出牌序号是内层（最后开始的）牌的
+- **原版值**：钩子拿到的是同一个 CardPlay 对象
+- **影响判断**：不确定。第四轮实测的 StretchPower（合唱 + 哇奇，`cov-sweep-7002-a f58 s6`）已改为按牌句柄匹配（d9bb1bd）；其余按序号匹配的读取方（SongPath / Tune / ViolentChord 的「本回合首张」、Unmovable）在这个窗口里可能匹配错（读码推断，未构造实例）。根治要给 `CardPlayResume` 加出牌序号字段，搜索的打包器（`sts2-search/src/packer.rs`）逐字段编码这个帧，不在第四轮范围
+- **来源**：第四轮定位对拍未归因项，2026-11-30；见 `docs/FORK-FIXES-ROUND4-2026-11-30.md`
+
+### 钩子在改动能力列表的命令之后继续用旧的 power_idx（能力，同类风险）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs`、`batch_n_z.rs` 各能力臂里，先 `power::apply` / `remove_*`（可能让同一生物的别的能力归零移除、下标前移）再用 `power_idx` 读写自己字段的写法
+- **Rust 值**：下标指到别的能力上，字段写错地方
+- **原版值**：能力对象引用不受影响
+- **影响判断**：不确定。第四轮实测并修了 MonologuePower（ba212f6，力量 -1 → 0 被移除后 `_strengthApplied` 写错）；其余能力没有逐个核对（读码推断）
+- **来源**：第四轮定位对拍未归因项 `cov-sweep-7002-b f107`，2026-11-30
+
+### AfterCardPlayed 钩子里的选择在同一时机的其余监听者之后才问 engine.rs RESUME_AFTER_PLAYED_HOOKS（机制，近似）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` `pause_after_played_hooks`（ef2d548）；`hooks::after_card_played` 的 `dispatch_void_combat_slot` 不在监听者之间检查待选项
+- **Rust 值**：某个 AfterCardPlayed 监听者（如 IronClub 抽牌 → 洗牌 → StratagemPower）留下待选项后，其余 AfterCardPlayed / AfterCardPlayedLate 监听者先跑完，再问选择、做剩余抽牌
+- **原版值**：钩子里的选择当场等待，后面的监听者在选择处理完之后才执行
+- **影响判断**：大概率无影响，只在同一次出牌有多个 AfterCardPlayed 监听者、且它们之间有先后依赖时不同。别的「不支持暂停」的钩子时机（回合结束、伤害后等）里留下的待选项是否同样被丢掉，没有逐个核对（读码推断）
+- **来源**：第四轮修 IronClub（对拍 `cov-sweep-7002-b f152 s10`），2026-11-30
+
+### 内核在出牌中途就把 is_in_progress 置假（机制，待核实）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` `check_win_condition`（出牌中途也会调用）
+- **Rust 值**：最后一个敌人死后、同一张牌的效果还没做完时，`is_in_progress` 可能已为假，之后生成牌按「战斗不在进行中」处理（5b80488 起什么也不做）
+- **原版值**：`CombatManager.IsInProgress` 何时变假没有核对；如果原版在牌效果结束前一直是「进行中但正在结束」，那生成牌应记一笔生成、发钩子、不放进牌堆
+- **影响判断**：大概率无影响，差在 `cardsGeneratedThisCombat` 计数与生成钩子（战斗已在结束）
+- **来源**：第四轮修转译审计第 3 条（Stoke），2026-11-30
+
+### 洗牌时多张「完美契合」PerfectFit 置顶的先后次序 card_pile 洗牌（附魔）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card_pile.rs` 洗牌（约 548–562 行）：按**洗好之后**的 `combined` 次序逐张调 `enchantment_modify_shuffle_order`
+- **Rust 值**：有两张以上带 PerfectFit 的牌时，洗好后次序靠后的那张最后被插到顶上
+- **原版值**：`Hook.ModifyShuffleOrder` 按 `CombatState.IterateHookListeners` 遍历，牌按各牌堆**当前**次序（洗牌时牌还在原牌堆里，弃牌堆按弃牌次序）列出；`PerfectFit.ModifyShuffleOrder` 每次把自己的牌移到列表首位，所以原牌堆里靠后的那张最终在顶上（读码）
+- **影响判断**：会改变战斗结果（抽到哪一张不同；两张若关键词、附魔外的状态不同，打出效果也不同）。只在同时有两张以上 PerfectFit 牌参与洗牌时出现
+- **来源**：选牌按身份映射后的重跑（`docs/LOCKSTEP-PICK-MAPPING-2026-12-01.md`），`pm-hr-4026-b f147 s11`：弃牌堆里两张 PerfectFit 的 SolarStrike（一张是复制出的、带外加 Ethereal），回合结束洗牌，真游戏抽到带 Ethereal 的那张，Rust 抽到另一张（实测，复现包 `target/lockstep/pm-hr-4026-b/repro/other/player.hand___.localKeywords/f147-s011`）。此前这类互换只表现为未分层的 `localKeywords` 差异，连走不重新对齐；新的出牌身份检查在第 13 步把它报成映射发散
+
 ---
+
+### 永噬者的流沙估值与上游 C# 不同 sandpit_bonus（搜索）
+
+- **Rust 位置**：`sts2-search/src/eval.rs` 束排名分里的 `sandpit_bonus`（`compute_beam_rank_score_with_centi` 非终局分支）
+- **Rust 值**：每剩一回合流沙 +3 万分（封顶 6 回合）；只在剩 ≤1 回合且敌人总血 > 60 时 −14 万
+- **原版值**：不是原版规则问题；上游现行 C#（`HotEvaluator.cs` 约 1749–1761 行）在敌人总血 > 40 时每回合 +6 万，剩 ≤1 / 2 / 3 回合分别 −120 万 / −45 万 / −15 万，另把流沙回合数计入铺场与投入
+- **影响判断**：会改变搜索结果。实测（临时改成 C# 写法、未提交）：恢复语料 `q001-q01`（永噬者）原代码三级全输，改后第 2 级就赢 75 血，与 C# 在第 2 级得到结果一致；现在由败局救援赢下，不依赖这一处。只影响永噬者战，没有在语料上整体评估
+- **来源**：丢路审计，2026-11-30；见 `docs/LOST-ROOTS-2026-11-30.md` 2.1
+
+### 败局缺少上游的「复活救援」（搜索）
+
+- **Rust 位置**：`sts2-search/src/eval.rs` 束排名分（复活一律 −5 亿）、`sts2-search/src/pruning.rs` 生存小生境 `cmp_survival`（复活次数排第一）、`coordinator.rs` 自适应分级（第 3 级只有一档）
+- **Rust 值**：任何模式下复活（蜥蜴尾巴、瓶装妖精）都按 5 亿分惩罚；没有「没赢时放宽复活」的级
+- **原版值**：不是原版规则问题；上游现行 C# 在第 2 级没赢时的第 3a（Offense）/ 3b（DesperateRescue，W384、最多 65 万节点）级打开 `allowDeathSaveRescue`：这两种模式复活惩罚只有 150 万，保留时生存排序把复活次数排到生命之后、不跨复活次数做帕累托支配（`HotSearchCoordinator.cs` 约 890–960 行，`HotEvaluator.cs` 约 1075–1110 行，`HotBeamRetention.cs` 约 60 行）
+- **影响判断**：不确定。恢复语料 `q012-o051` 的 C# 路线就是「吃血到 2、靠蜥蜴尾巴复活后打赢」；单把 Offense 的复活惩罚改成 150 万（临时、未提交）结果与节点数完全不变，因为这条路线在复活之前（2 血时）就被生命项压掉了。其余部分没有移植，没有实测
+- **来源**：丢路审计，2026-11-30；见 `docs/LOST-ROOTS-2026-11-30.md` 2.2、第 6 节
+
+### 前 3 回合不加宽束（搜索）
+
+- **Rust 位置**：`sts2-search/src/coordinator.rs` `run_beam_pass_with_resources_inner` 回合内与回合边界截断（宽度恒为本趟束宽）
+- **Rust 值**：每回合同宽
+- **原版值**：不是原版规则问题；上游现行 C# 在第 0–2 回合层、还没有「干净胜利」时，回合内宽 ×1.25、回合边界宽 ×1.5（上限 640，`HotSearchCoordinator.cs` 约 1229–1232、1620–1624、1789 行，`KeepEarlyBeamWidth`）
+- **影响判断**：不确定。三根生死题上单加这一条（临时、未提交）全都仍输；没有在语料上评估
+- **来源**：丢路审计，2026-11-30；见 `docs/LOST-ROOTS-2026-11-30.md` 第 3 节
+
+### 推演把能赢的局面压到中游 q003-o008 第 3 回合（搜索，待查）
+
+- **Rust 位置**：`sts2-search/src/rollout.rs` 回合边界推演（`evaluate_turn_boundary_rollouts_into`），混分 0.35 × 束排名分 + 0.65 × 推演分
+- **Rust 值**：恢复语料 `q003-o008`（帝王蟹）C# 路线第 3 回合开头的局面束排名分 −323 万（不差），推演分 −402 万，混分后在回合边界最终截断排 349/640 被丢；放宽短名单到 6W 后仍被推演分压下去
+- **原版值**：不是原版规则问题；C# 的推演叶子分档截断（进行中截到 [−5000 万, 1 亿]，见 `docs/EVAL-INVENTORY-2026-11-30.md` 4.2），Rust 不截
+- **影响判断**：不确定，推演为什么看坏这个局面没有查
+- **来源**：丢路审计，2026-11-30；见 `docs/LOST-ROOTS-2026-11-30.md` 2.3
 
 ## 抓取器与内核的接口约定问题
 
@@ -150,7 +150,7 @@
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），最后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），最后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项）。
 
 ### 自适应分级只认束宽 96 / 节点上限 150000 coordinator.rs solve_beam_or_portfolio（搜索）
 
@@ -355,3 +355,156 @@
 - **影响判断**：不改变战斗结果，影响游戏内可用性（该场永远回退 C#、后台空转）；见第 4.1 节
 - **来源**：本次对比与复现，2026-11-30
 - **修复**：7b62ca4。原版核实：卡住的分支是掠夺 Pillage 的 do/while 抽牌 + HellraiserPower 自动打出抽到的打击，攻击 0 伤害、弃牌堆不断洗回；原版这条连锁同样没有上限，内核行为与原版一致。内核加单个动作内自动出牌 1000 次的保险上限（超过报 InvalidAction、搜索丢弃分支）；束搜索加时限看门狗，波次内工作线程到点不再展开。q010-o041 生产请求由挂住变为 2.1 秒返回
+
+### 怪物招式收尾无条件置「可离开」 act2 / act3_shared monster_perform_move（机制）
+
+- **Rust 位置**：`sts2-content/src/monsters/act2.rs` 约 1085 行、`sts2-content/src/monsters/act3_shared.rs` 的招式收尾（`m.next_move_can_transition_away = true`）
+- **Rust 值**：招式执行完一律置可离开，即使招式途中被 SetMoveImmediate 强制换成了「必须先执行一次」的状态
+- **原版值**：`MoveState.PerformMove` 只给刚执行的招式置 `_performedAtLeastOnce`，被强制换入的新状态能否离开由它自己的 `MustPerformOnceBeforeTransitioning` 决定
+- **影响判断**：不确定。act1 的同一问题让瀑布巨人不爆炸（第三轮 887729b 只改了 act1）；act2 / act3 里有没有「招式途中被强制换成必须执行一次的状态」的怪物没有逐个核对（读码推断，未构造实例）
+- **来源**：第三轮修复瀑布巨人时读码，2026-11-30；见 `docs/FORK-FIXES-ROUND3-2026-11-30.md`
+- **修复**：不需要改（第四轮读码核实）。act2 / act3 的通用招式收尾（`act2.rs` 两处、`act3_shared.rs` 一处 `performed_first_move = true`）本来就不置 `next_move_can_transition_away`；无条件置位的只有 act2 的 STUNNED 分支（眩晕本身不会在执行中被强制换状态）与几个招式自己的臂（Decimillipede 的 DEAD / REATTACH、EyeWithTeeth / Parafright 的 REVIVE、TestSubject 的 RESPAWN），这些招式的动作里没有 SetMoveImmediate 一类的强制换状态（读码逐个看过），清单里「同 act1」的推断不成立。没有构造实例。见 `docs/FORK-FIXES-ROUND4-2026-11-30.md` C 节
+
+### 带扩展数据施加能力时不做守卫 power::apply_new_with_extension（机制；表现为射击牌打死目标后仍给死者挂 ImpaledPower）
+
+- **Rust 位置**：`sts2-kernel/src/commands/power.rs:80` `apply_new_with_extension`（直接调 `apply_new`）；受影响调用者之一 `sts2-kernel/src/commands/arrow.rs` `impale_target_with_attack` / `impale_target_with_action`（约 110、196 行）
+- **Rust 值**：跳过 `power::apply` 的三道守卫（战斗正在结束、目标已脱离或不在战斗中、`should_allow_hitting`）直接新建能力。射击牌（FoolishShot、HeavyShot、RepeatShot、DivineShot 等）这一击把目标打死后，死者身上仍被挂上 ImpaledPower 1（随后箭被取回，但能力留在死者身上）
+- **原版值**：`ArrowCmd.ImpaleTarget` 用 `PowerCmd.Apply(...)`，它在 `!target.CanReceivePowers`（死亡后被移出战斗，`CombatState == null`）时直接返回；死者身上没有任何能力
+- **影响判断**：不确定。死者身上的能力一般不再参与结算，但会被「遍历全部生物的能力」的效果或复活类机制看到；`apply_new_with_extension` 共 7 处调用，其余 6 处没有逐个核对
+- **来源**：锁步对拍覆盖扩大（`docs/LOCKSTEP-COVERAGE-2026-11-30.md`），2026-11-30；`--anchor fight` 中实质发散最多的一类。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/creatures._.powers___/f11-s006/`
+- **修复**：d229981，`apply_new_with_extension` 补上原版 `PowerCmd.Apply(power, ...)` 的守卫（正在结束、数量 0、已脱离、ShouldAllowHitting）与叠加分支；不看 `contains_creature`（SurprisePower 给刚创建未加入的胖地精挂 HeistPower）。7 处调用者逐个对照：3 处穿刺在没挂上时照原版把箭取回并触发 AfterArrowDislodged（新增 `arrow::dislodge_orphan_arrow`），Misery、HeistPower、ImitationLearning 调用前已有等价判断
+
+### 能量费用全局修正钩子缺「原费用 < 0 不修正」守卫 hooks::modify_energy_cost_in_combat（钩子）
+
+- **Rust 位置**：`sts2-kernel/src/ordering.rs:58-64` `resolve_energy_cost` → `hooks::modify_energy_cost_in_combat`
+- **Rust 值**：不可打出牌（基础费用 -1，实测 AscendersBane、Dazed、Decay）在有 TryModifyEnergyCostInCombat 监听者报告「已修改」时（实测出现于 BorrowedTimePower 在场时等），实际费用变成 `max(0, …)` = 0
+- **原版值**：`CardEnergyCost.GetWithModifiers` 在 `_base < 0` 时直接返回 -1；`Hook.ModifyEnergyCostInCombat` 也在 `originalCost < 0m` 时不调监听者（Hook.cs:1637-1642）
+- **影响判断**：不确定。可打出性另由关键词判断，多数读取方取 `max(0)`；与已修复的「星费修正钩子」是同一类缺口
+- **来源**：锁步对拍覆盖扩大，2026-11-30；`player.{hand,draw}[*].(实际费用)` 类实质发散。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/player.draw___._实际费用_/f56-s006/`
+- **修复**：3a0fa99，`modify_energy_cost_in_combat_cached_ready` 与 `_unchecked_active` 开头加 `original_cost < 0` 原样返回、不算修改
+
+### Axebot（官方中文名未核对）重生时多消耗一次 Niche 随机数（怪物）
+
+- **Rust 位置**：`sts2-content/src/monsters/act3_shared.rs` 约 602-629 行（`mid == MonsterId::Axebot` 且有 `_stockAmount` 设置时 `run_rngs.get_mut(RunRngType::Niche).next_int_range(0, 1)`）
+- **Rust 值**：StockPower 让 Axebot 重生时，`create_monster_creature` 已按 Niche 掷过一次生命，招式初始化里又空掷一次，共 2 次
+- **原版值**：`StockPower.AfterDeath` → `CreatureCmd.Add` → `CombatState.CreateCreature` → `SetUniqueMonsterHpValue` 只掷 1 次（`NextItem` / `NextInt` 各一次 `NextInt`）；实测真游戏 Niche 计数 +1，Rust +2
+- **影响判断**：不确定。之后所有用 Niche 的结算（新生成怪物的生命、ToughEgg 孵化等）随机结果都会错开
+- **来源**：锁步对拍覆盖扩大，2026-11-30；`runRngs.Niche.*` 类实质发散。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/runRngs.Niche.counter/f57-s021/`
+- **修复**：7b5e009，删去 `monster_setup_for_combat` 里的空掷
+
+### GigantificationPower（官方中文名未核对）不作用于奥斯提 Osty 发出的牌攻击（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` 约 3334-3375 行（`BeforeAttack` 要求 `info.attacker == creature`，`ModifyDamageMultiplicative` 要求 `dealer == Some(creature)`）
+- **Rust 值**：Necrobinder 的 Osty 攻击牌（如 Rattle，`FromOsty`）攻击者是 Osty，不被认领：伤害不乘 3，能力也不消耗
+- **原版值**：`GigantificationPower.BeforeAttack` / `ModifyDamageMultiplicative` 检查的是 `cardSource.Owner.Creature == Owner`（牌的主人），不看攻击者；Osty 的牌攻击照样 ×3 并在 `AfterAttack` 减 1 层
+- **影响判断**：会改变战斗结果（实测一击 7 对 21）
+- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-sweep-4026-a/repro/subst/creatures._.currentHp/f70-s020/`
+- **修复**：50a4d64，BeforeAttack / ModifyDamageMultiplicative 改看牌的主人（单人局即拥有者是玩家），后者去掉 dealer 条件、未认领时也 ×3，与原版一致
+
+### SandpitPower（官方中文名未核对）归零后没有击杀玩家（能力，失效环节未定位）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` 约 2017-2028 行（`on_after_removed` 的 SandpitPower 臂）与约 3912 行（`AfterSideTurnStartLate` 减层）
+- **Rust 值**：TheInsatiable 的 SandpitPower 在敌方回合开始从 1 减到 0 被移除，但玩家没有被击杀，战斗继续（实测把同一状态单独 `step-host` 结束回合、或去掉其他能力后重跑，都不击杀）
+- **原版值**：`SandpitPower.AfterRemoved` 在拥有者与目标都活着时 `CreatureCmd.Kill(玩家, force: true)`（及 Osty）；真游戏这一步战斗失败
+- **影响判断**：会改变战斗结果（胜负不同）。Rust 代码里有对应的击杀逻辑，但这一步没有生效；读码没有找到是哪一环（钩子掩码、监听者资格、目标字段都看过，未用调试构建验证），**原因未定位**
+- **来源**：锁步对拍覆盖扩大，2026-11-30；`(结局) live=Defeat rust=Ok` 类。复现包 `target/lockstep/cov-sweep-4026-b/repro/subst/_结局__live_Defeat_rust_Ok/-/f170-s032/`
+- **修复**：cdf354f。失效环节（实测，复现包重放加临时打印）：减层、AfterRemoved、Target 字段都正常，击杀也调了，但药水栏的妖精瓶在 ShouldDie 里救活了玩家（57 → 0 → 33 = 110 × 30%）。原版用 `CreatureCmd.Kill(..., force: true)`，不问 ShouldDie。内核新增 `creature::kill_forced`（玩家死亡连带 Osty 也强制），Sandpit 改用它
+
+### 痛击乱打 Thrash（官方中文名未核对）只认铁甲战士攻击牌的伤害（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/mod.rs:218` `card_thrash_damage_variable` 按牌的分区分派；只有 `ironclad.rs:1733` 的 `thrash_damage_variable` 列了牌，`silent.rs`、`defect.rs`、`regent.rs`、`necrobinder.rs`、`fool.rs`、`colorless_special.rs` 里的同名函数一律返回 0
+- **Rust 值**：Thrash 消耗手里一张非铁甲战士的攻击牌（实测储君的 FallingStar，伤害 8）时，自身伤害加 0
+- **原版值**：`Thrash.OnPlay` 读被消耗牌的 `CalculatedDamage` / `Damage` / `OstyDamage` 动态变量（不分角色），经 `Hook.ModifyDamage` 后加到自身伤害（实测 4 → 12）
+- **影响判断**：会改变战斗结果（之后每次打出 Thrash 伤害都偏低；实测一次因此少打死一个敌人）
+- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-hr-4026-a/repro/subst/creatures._.monster/f27-s018/`（发散在第 18 步；第 2 步打出第一张 Thrash 起记账外的 `Thrash._damage` 私有字段就已不同）
+- **修复**：941d8fc，新增生成表 `cards/thrash_vars.rs`（`tools/gen_thrash_vars.py` 从反编译源码生成，与铁甲战士手写表逐项一致）；非铁甲战士分区只手写 CalculatedDamage 的牌，战斗中会改写 Damage 的牌取比较值里的当前值
+
+### 循环 LoopPower（官方中文名未核对）额外触发的充能球被动受触发次数钩子加成（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs:4460` `orb::passive(state, content, 0, None, true)`
+- **Rust 值**：最后一个参数（是否经 `ModifyOrbPassiveTriggerCount`）传 true；带 GoldPlatedCables 时，Loop 每次额外触发的首个充能球被动都再 +1 次
+- **原版值**：`LoopPower.AfterPlayerTurnStart` 调 `OrbCmd.Passive(ctx, Orbs[0], null)`，`countAffectedByHooks` 默认 false，直接 `orb.Passive` 一次，不问触发次数钩子（对比 EmotionChip 显式传 true）
+- **影响判断**：会改变战斗结果（实测等离子球 + Loop 2 + GoldPlatedCables：回合开始能量 Rust 13、原版 11）
+- **来源**：锁步对拍覆盖扩大，2026-11-30。复现包 `target/lockstep/cov-syn-4026/repro/subst/player.energy/f31-s005/`
+- **修复**：addf76d，`orb::passive` 最后一个参数改 false
+
+### BladeSymphony（官方中文名未核对）空实现（卡牌，多人专属）
+
+- **Rust 位置**：`sts2-content/src/cards/silent.rs:384` `CardId::BladeSymphony => Ok(CardPlayOutcome::default())`
+- **Rust 值**：打出后什么都不做
+- **原版值**：`BladeSymphony.OnPlay` 给同侧每个活着的玩家（`GetTeammatesOf` 含自己）各生成 `Cards` 张 Shiv 进手牌；单人时实测给自己 2 张
+- **影响判断**：大概率无影响：这张牌是 `CardMultiplayerConstraint.MultiplayerOnly`，单人局正常拿不到（只在定向补漏强行塞进牌组时出现）
+- **来源**：锁步对拍定向补漏，2026-11-30。复现包 `target/lockstep/cov-tgt1-4026/repro/subst/player.hand/f04-s000/`
+- **修复**：9fc5132，拥有者活着时生成 2 张 Shiv 进手牌
+
+### 抽牌堆选牌的候选次序 select_from_draw_pile / card_draw_sort_key（卡牌）
+
+- **Rust 位置**：`sts2-content/src/lib.rs` 约 134 行（`card_draw_sort_keys = (meta.rarity as u32) << 16 | model_entry_sort_rank`）；使用者 `colorless_special.rs` 的 `select_from_draw_pile` / `sort_draw_candidates`，以及 `necrobinder.rs`、`regent.rs`、`potions/mod.rs` 里的同类调用
+- **Rust 值**：候选按内核 `CardRarity` 的判别值排（None, Basic, Common, Uncommon, Rare, Curse, Status, Event, Ancient, Token, Quest），再按条目名、再按牌堆位置；不比较升级级数
+- **原版值**：`CardSelectCmd.FromCombatPile` 在抽牌堆上 `orderby x.Rarity, x`：游戏 `CardRarity` 的声明顺序是 None, Basic, Common, Uncommon, Rare, Ancient, Event, Token, Status, Curse, Quest；`CardModel.CompareTo` 依次比 ModelId、升级级数、附魔、苦痛、费用、重放次数、变量值（OrderBy 稳定）
+- **影响判断**：大概率无影响。候选集合相同，只是下标 → 牌的对应不同；上游接口按「牌 ID + 升级级数 + 出现序号」回传选择
+- **来源**：转译审计扩大，2026-11-30；见 `docs/TRANSPILE-ALL-CARDS-2026-11-30.md`（Wish 8/120、Cleanse 2/120）
+- **修复**：b5cd55a，排序键改为稀有度（游戏顺序）→ ModelId → 升级级数 → 原位置，五个文件的抽牌堆候选排序都改用 `card_draw_order_key`；CompareTo 的附魔、苦痛等后续键未实现。转译对拍适配层本来就按游戏顺序排，无需同步
+
+### 子弹时间 BulletTime 与各文件的 set_to_free_this_turn 条件（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/silent.rs` 的辅助与 `CardId::BulletTime` 臂；同样条件的副本在 `ironclad.rs`、`defect.rs`、`fool.rs`、`colorless_special.rs`、`relics/batch_a_m.rs`、`relics/batch_n_z.rs`、`potions/mod.rs`
+- **Rust 值**：BulletTime 对手里每张牌都调辅助；辅助只在「不是 X 费」时写能量覆盖字段并加 `SetThisTurnOrUntilPlayed(0)`，星费覆盖则除 X 星费外一律写 0
+- **原版值**：`BulletTime.OnPlay` 跳过 `EnergyCost.CostsX` 的牌；`CardModel.SetToFreeThisTurn` = `EnergyCost.SetThisTurnOrUntilPlayed(0)` + `SetStarCostThisTurn(0)`，前者只在 `cost != 0 || Canonical >= 0` 时加修正（X 费牌照加，规范费用 -1 的不能打出的牌不加）；后者无条件
+- **影响判断**：大概率无影响（不能打出由关键词决定；X 费的费用不看本地修正）
+- **来源**：转译审计扩大，2026-11-30（BulletTime 54/120）
+- **修复**：5c53d58，8 份副本合并为 `cards::set_to_free_this_turn`，照原版条件（X 费牌只补修正列表、不写内核的能量覆盖字段）；BulletTime 跳过 X 费牌
+
+### 战斗正在结束 / 已结束时生成牌的处理 AdaptiveStrike、Stoke 与 enter_combat（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/defect.rs`（`CardId::AdaptiveStrike` 臂）；`sts2-content/src/cards/ironclad.rs`（`CardId::Stoke` 臂）；`sts2-kernel/src/commands/card_pile.rs` 的 `enter_combat_internal`（只查「正在结束」，不查「战斗进行中」）
+- **Rust 值**：① AdaptiveStrike 正在结束就整段跳过（不记生成、不发钩子）；② Stoke 消耗手牌途中战斗已经结束时，仍把新牌放进手牌、记生成、发钩子
+- **原版值**：`CardPileCmd.AddGeneratedCardsToCombat` 先查 `IsInProgress`，不在进行中就什么也不做；在进行中但正在结束时照样记生成、发 `AfterCardGeneratedForCombat`，只是不放进牌堆
+- **影响判断**：大概率无影响
+- **来源**：转译审计扩大，2026-11-30（AdaptiveStrike 30/120、Stoke 6/120）
+- **修复**：5b80488，内核新增 `card_pile::add_existing_generated_card_to_combat`（不在进行中返回 false；否则 `enter_combat` + 两个生成钩子），两张牌改用它。`is_in_progress` 在出牌中途就变假是否对应原版「已结束」没有核对，另记一条
+
+### AnyAlly 牌的可打出判断把召唤物算作队友 engine.rs（机制）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` 约 657–665 行（`TargetType::AnyAlly` 的 `has_ally`）
+- **Rust 值**：除玩家外只要有一个活着的友方生物（包括 Osty）就算可打出
+- **原版值**：`CardModel.CanPlay` 要求活着的玩家生物 ≥ 2，否则 `NoLivingAllies`
+- **影响判断**：大概率无影响（16 张 AnyAlly 牌全是多人专用）
+- **来源**：转译审计扩大，2026-11-30
+- **修复**：57f219a，改为数活着的玩家生物 ≥ 2
+
+### 对拍未归因：IronClub 计数到了但没抽牌（机制）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` 出牌流程（AfterCardPlayed 之后不检查待选项）
+- **Rust 值**：IronClub 第 8 张牌抽 1，抽牌堆空、洗牌后 StratagemPower 要选牌；待选项被丢掉，既没问选择也没做剩余抽牌
+- **原版值**：抽牌 → 洗牌 → StratagemPower 选 1 张进手 → 继续抽牌（真游戏手牌 +2）
+- **影响判断**：会改变战斗结果（手牌不同）
+- **来源**：锁步对拍覆盖扩大 `cov-sweep-7002-b f152 s10`（未归因第 1 项）；第四轮定位（实测）
+- **修复**：ef2d548，AfterCardPlayed 留下待选项时垫一帧出牌续行（哨兵 `RESUME_AFTER_PLAYED_HOOKS`），选完跳过已做的 AfterCardPlayed 接着收尾；复现包重放与真游戏 0 处差异
+
+### 对拍未归因：MonologuePower `_strengthApplied` 差 1（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` `PowerId::MonologuePower` 的 AfterCardPlayed
+- **Rust 值**：施加力量让力量从 -1 归零被移除后，用旧下标写计数，写到别的能力上
+- **原版值**：StrengthApplied 每次 +Strength，回合结束回退
+- **影响判断**：会改变战斗结果（回合结束力量回退量不同）
+- **来源**：锁步对拍覆盖扩大 `cov-sweep-7002-b f107`（未归因第 2 项）；第四轮定位（实测）
+- **修复**：ba212f6，施加后按句柄重新找自己；两个复现包重放与真游戏 0 处差异
+
+### 对拍未归因：ChoChorus 自动打出 WahKi 后 StretchPower 没移除（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` `PowerId::StretchPower`
+- **Rust 值**：按出牌序号匹配；外层合唱收尾时序号被重建成内层哇奇的，匹配失败
+- **原版值**：按 CardPlay 引用匹配，减层并移除
+- **影响判断**：会改变战斗结果（之后的格挡加成不同）
+- **来源**：锁步对拍覆盖扩大 `cov-sweep-7002-a f58 s6`（未归因第 3 项）；第四轮定位（实测）
+- **修复**：d9bb1bd，改按牌句柄匹配；根因另记一条（出牌续行的序号）
+
+### 对拍未归因：GamblersBrew 弃多张奇巧牌（药水）
+
+- **Rust 位置**：`sts2-content/src/potions/mod.rs` `gamblers_brew_resume`；`relics/batch_a_m.rs` GamblingChip
+- **Rust 值**：先弃牌并立即自动打出奇巧牌，再抽牌
+- **原版值**：`CardCmd.DiscardAndDraw`：先弃、再抽，最后才自动打出奇巧牌
+- **影响判断**：会改变战斗结果（牌的去向不同）
+- **来源**：锁步对拍覆盖扩大 `cov-hr-4026-b f100 s0`、`f190 s2`（未归因第 4 项）；第四轮定位（实测），不是对拍器映射问题
+- **修复**：53ebbcd，内核新增 `card::discard_and_draw`，GamblersBrew 与 GamblingChip 改用它；两个复现包重放与真游戏 0 处差异

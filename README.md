@@ -251,6 +251,16 @@ python3 -I tools/divergence_audit.py --work-dir target/metric/audit summary --gr
 
 生产配置（上游模组给 Rust 的策略，见 `docs/VERSUS-2026-11-30.md` 第 3 节）是 `tools/policy-lab/policies/prod.json`，首领房用 `prod-boss.json`（只差 `maxTurns` 40）。结果与方法见 [`docs/DIVERGENCE-AUDIT-2026-11-30.md`](docs/DIVERGENCE-AUDIT-2026-11-30.md)（v1 口径）与 [`docs/METRIC-REFINE-POTION-2026-11-30.md`](docs/METRIC-REFINE-POTION-2026-11-30.md)（v2 口径重算）。
 
+### trace-ref：丢路诊断（参照路线在搜索里的去留）
+
+```bash
+target/release/sts2 trace-ref target/ref2/hostroots/q012-o051-ironclad-phrog-parasite-elite.json --policy tools/policy-lab/policies/prod.json --reference corpus/restored/reference.json --json-out target/lost/trace-q012-o051.json
+```
+
+给一条参照路线（PlannedAction 数组，或 bench 结果 / 参照表里按 `--name` 找的根），从根逐步执行、记下每个前缀状态的规范化哈希（与搜索节点同一函数，与牌柄号和回合内出牌次序无关），装进 `sts2_search::ref_trace` 后照常求解（策略规则同 `bench`，并行度强制 1、不限时，可带 `--refine-turns`）。搜索每碰到这些状态就记一条事件：生成、现任解剪枝、选择树内重复、置换表支配 / 不收、束截断（回合内 / 回合边界短名单 / 回合边界最终，记保留与否、按截断主分数的名次、入围线）、作为父节点展开、参照父节点的每个子动作去向。文字报告逐趟（自适应各级、A / B 两段、败局救援、精修各步）给出参照回合边界保住到第几回合、第一处丢失在哪道关口；被截断时把参照局面与入围线 / 第一名的束排名分逐项比较（`ongoingHp`、`threat`、`setup`……，正数表示参照这一项更高）。「入围线」是保留下来的节点里最低的主分数——束截断按生存 / 速攻 / 铺场等小生境配额挑节点，不是纯按分数，所以分数高过入围线也可能被丢。诊断关着时每个钩子只读一个原子数，开着时不改变搜索结果（有测试）。三根生死题的审计见 [`docs/LOST-ROOTS-2026-11-30.md`](docs/LOST-ROOTS-2026-11-30.md)。
+
+策略键 `defeatRescue`（默认开）：自适应分级全部跑完仍一条胜路都没有时，按同样的级序重搜一遍，每级在找到第一条胜路之前把回合内束放宽到 3 倍；打赢了的根不受影响。
+
 ### potion-marginal：药水边际价值
 
 ```bash

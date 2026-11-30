@@ -1063,3 +1063,46 @@ fn hologram_still_selects_while_a_power_stops_combat_from_ending() {
     assert!(!state.player.hand.contains(&d1));
     assert!(state.player.discard.contains(&d1));
 }
+
+// 原版 AdaptiveStrike → CardPileCmd.AddGeneratedCardToCombat：打死最后一个敌人后战斗正在结束，
+// 仍记一笔生成（不放进牌堆）；战斗已不在进行中则什么也不做。
+#[test]
+fn adaptive_strike_records_generation_when_combat_is_ending() {
+    let content = Sts2Content;
+    let (mut state, enemy) = build_defect_battle(&[CardId::AdaptiveStrike], &[], 5);
+    let before = state.player.counters.cards_generated_this_combat;
+    let h = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    let _ = CombatEngine::play_card(&mut state, &content, h, Some(enemy), &mut choices).unwrap();
+    assert!(state.creature(enemy).unwrap().is_dead());
+    assert_eq!(state.player.counters.cards_generated_this_combat, before + 1);
+    assert_eq!(
+        state
+            .player
+            .discard
+            .iter()
+            .filter(|&&c| state.card(c).unwrap().id == CardId::AdaptiveStrike)
+            .count(),
+        1,
+        "only the played card itself, no clone"
+    );
+
+    // 战斗已不在进行中：不记生成、不进牌堆
+    let (mut state, _enemy) = build_defect_battle(&[], &[], 50);
+    state.is_in_progress = false;
+    let c = sts2_kernel::commands::card_pile::create_card_in_combat(&mut state, &content, CardId::Zap, 0).unwrap();
+    let before = state.player.counters.cards_generated_this_combat;
+    let added = sts2_kernel::commands::card_pile::add_existing_generated_card_to_combat(
+        &mut state,
+        &content,
+        c,
+        PileType::Hand,
+        sts2_types::CardPilePosition::Bottom,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(!added);
+    assert!(!state.player.hand.contains(&c));
+    assert_eq!(state.player.counters.cards_generated_this_combat, before);
+}

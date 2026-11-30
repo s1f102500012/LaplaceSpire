@@ -1705,3 +1705,60 @@ fn eternal_cards_in_combat_piles_can_be_transformed() {
     let err = sts2_kernel::commands::card::transform(&mut s, &content, deck_bane, CardId::MinionDiveBomb);
     assert!(err.is_err(), "{err:?}");
 }
+
+// 原版 GigantificationPower 看的是牌的主人，不是攻击者：Osty 打出的 Rattle 也 ×3，并在攻击后减 1 层。
+#[test]
+fn gigantification_applies_to_osty_card_attacks() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Bodyguard, CardId::Rattle],
+        &[CardId::StrikeNecrobinder, CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        1,
+        200,
+    );
+    let bg_h = state.player.hand[0];
+    let rattle_h = state.player.hand[1];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, bg_h, None, &mut choices).unwrap();
+    assert!(state.is_osty_alive());
+    let pc = state.player.creature_handle;
+    power::apply(&mut state, &content, PowerId::GigantificationPower, pc, Dec::ONE, Some(pc), None)
+        .unwrap();
+    CombatEngine::play_card(&mut state, &content, rattle_h, Some(enemies[0]), &mut choices).unwrap();
+    // Rattle 7 × 3 = 21
+    assert_eq!(state.creature(enemies[0]).unwrap().current_hp, 200 - 21);
+    assert!(
+        !state
+            .creature(pc)
+            .unwrap()
+            .powers
+            .iter()
+            .any(|p| p.id == PowerId::GigantificationPower && p.amount > 0),
+        "GigantificationPower should be consumed"
+    );
+}
+
+// 原版 CardModel.CanPlay：AnyAlly 牌要求活着的玩家生物 ≥ 2（NoLivingAllies），Osty 不算。
+#[test]
+fn any_ally_card_not_playable_with_only_osty() {
+    let content = Sts2Content;
+    let (mut state, _enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Bodyguard],
+        &[CardId::StrikeNecrobinder, CardId::StrikeNecrobinder],
+        &[],
+        &[],
+        1,
+        200,
+    );
+    let bg_h = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, bg_h, None, &mut choices).unwrap();
+    assert!(state.is_osty_alive());
+    let h = card_pile::create_card_in_combat(&mut state, &content, CardId::BelieveInYou, 0).unwrap();
+    card_pile::add_sync(&mut state, h, PileType::Hand, sts2_types::CardPilePosition::Bottom);
+    assert!(!CombatEngine::can_play_card(&mut state, &content, h).unwrap());
+}

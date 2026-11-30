@@ -383,29 +383,7 @@ fn create_offer_card_instance(state: &mut BattleState, card_id: CardId) -> CardH
 }
 
 fn set_to_free_this_turn(state: &mut BattleState, handle: CardHandle) {
-    let Some(card) = state.card(handle) else {
-        return;
-    };
-    let meta = generated_card_meta(card.id);
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
 }
 
 fn make_free_this_combat(state: &mut BattleState, handle: CardHandle) {
@@ -550,8 +528,8 @@ pub fn gamblers_brew_resume(
     if selected.is_empty() || hooks::is_over_or_ending_checked(state, content)? {
         return Ok(());
     }
-    card::discard_batch(state, content, selected)?;
-    let _ = card_pile::draw(state, content, selected.len() as i32, false)?;
+    // 原版 CardCmd.DiscardAndDraw：先弃、再抽，最后才自动打出被弃的奇巧牌
+    card::discard_and_draw(state, content, selected, selected.len() as i32)?;
     Ok(())
 }
 
@@ -573,7 +551,7 @@ pub fn droplet_of_precognition_candidates(
                     .card(h)
                     .ok_or_else(|| KernelError::InvalidState("missing draw card".to_owned()))?
                     .id;
-                let key = (u64::from(crate::card_draw_sort_key(cid)) << 16) | (orig_idx as u64);
+                let key = crate::card_draw_order_key(cid, state.card(h).map_or(0, |c| c.upgrade_level), orig_idx);
                 pairs.push((key, h));
             }
             pairs.sort_unstable_by_key(|&(k, _)| k);

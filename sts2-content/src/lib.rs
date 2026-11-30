@@ -131,8 +131,9 @@ pub(crate) static CONTENT_TABLES: LazyLock<ContentMetaTables> = LazyLock::new(||
                 upg_bonus: 35,
             }
         };
+        // 原版 CardSelectCmd.FromCombatPile 在抽牌堆上 orderby Rarity（游戏枚举声明顺序）, CardModel.CompareTo
         card_draw_sort_keys[idx] =
-            ((meta.rarity as u32) << 16) | u32::from(id.model_entry_sort_rank());
+            (u32::from(csharp_card_rarity_rank(meta.rarity)) << 16) | u32::from(id.model_entry_sort_rank());
         all_cards = all_cards.union(mask);
     }
 
@@ -513,6 +514,33 @@ pub(crate) static CONTENT_TABLES: LazyLock<ContentMetaTables> = LazyLock::new(||
 #[inline(always)]
 pub(crate) fn card_draw_sort_key(id: CardId) -> u32 {
     CONTENT_TABLES.card_draw_sort_keys[id as usize]
+}
+
+/// 游戏 `CardRarity` 的声明顺序（None, Basic, Common, Uncommon, Rare, Ancient, Event, Token, Status,
+/// Curse, Quest），与内核 `CardRarity` 的判别值不同。
+pub(crate) const fn csharp_card_rarity_rank(rarity: sts2_types::CardRarity) -> u8 {
+    use sts2_types::CardRarity as R;
+    match rarity {
+        R::None => 0,
+        R::Basic => 1,
+        R::Common => 2,
+        R::Uncommon => 3,
+        R::Rare => 4,
+        R::Ancient => 5,
+        R::Event => 6,
+        R::Token => 7,
+        R::Status => 8,
+        R::Curse => 9,
+        R::Quest => 10,
+    }
+}
+
+/// 抽牌堆选牌候选的排序键：稀有度（游戏顺序）→ ModelId → 升级级数 → 原位置（OrderBy 稳定）。
+/// 原版 CompareTo 在升级级数之后还比附魔、苦痛、费用等，这里没有（同 ID 同升级的副本按原位置）。
+pub(crate) fn card_draw_order_key(id: CardId, upgrade_level: i32, orig_idx: usize) -> u64 {
+    (u64::from(card_draw_sort_key(id)) << 24)
+        | ((upgrade_level.clamp(0, 255) as u64) << 16)
+        | (orig_idx as u64 & 0xFFFF)
 }
 
 static HOOK_MASK_TABLE_VIEW: LazyLock<HookMaskTableView> = LazyLock::new(|| HookMaskTableView {

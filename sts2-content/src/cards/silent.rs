@@ -218,32 +218,10 @@ fn add_local_energy_modifier(
 
 fn set_to_free_this_turn(
     state: &mut BattleState,
-    content: &dyn ContentDispatcher,
+    _content: &dyn ContentDispatcher,
     handle: CardHandle,
 ) -> Result<(), KernelError> {
-    let Some(card) = state.card(handle) else {
-        return Ok(());
-    };
-    let meta = content.card_meta(card.id)?;
-    if !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_cost_override_this_turn_or_until_played = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-        if let Some(ext) = state.card_ext_mut(handle) {
-            ext.push_local_energy_modifier(LocalEnergyModifier {
-                kind: LocalEnergyModifierKind::SetThisTurnOrUntilPlayed,
-                amount: 0,
-                is_reduce_only: false,
-            });
-        }
-    }
-    if !meta.flags.contains(CardStaticFlags::IS_X_STAR_COST) {
-        if let Some(c) = state.card_mut(handle) {
-            c.temp_star_cost_override_this_turn = sts2_kernel::OptI16::some(0);
-            state.mark_eot_card_cleanup_dirty();
-        }
-    }
+    crate::cards::set_to_free_this_turn(state, handle);
     Ok(())
 }
 
@@ -381,7 +359,14 @@ pub fn on_play(
             create_shivs_in_hand(state, content, owner, count, false, false)?;
             Ok(CardPlayOutcome::default())
         }
-        CardId::BladeSymphony => Ok(CardPlayOutcome::default()),
+        CardId::BladeSymphony => {
+            // 原版：给同侧每个活着的玩家（GetTeammatesOf 含自己）各生成 Cards(2) 张 Shiv 进手牌；
+            // 内核只有单个玩家
+            if state.creature(owner).is_some_and(|c| c.is_alive()) {
+                create_shivs_in_hand(state, content, owner, 2, false, false)?;
+            }
+            Ok(CardPlayOutcome::default())
+        }
         CardId::Blur => {
             let blk = Dec::from_i32(if upg { 8 } else { 5 });
             block::gain_block(state, content, owner, blk, ValueProp::MOVE, src, Some(*ctx))?;
@@ -425,7 +410,13 @@ pub fn on_play(
         CardId::BulletTime => {
             let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
             for h in hand {
-                set_to_free_this_turn(state, content, h)?;
+                // 原版跳过 EnergyCost.CostsX 的牌
+                let is_x = state.card(h).is_some_and(|c| {
+                    sts2_types::generated_card_meta(c.id).flags.contains(CardStaticFlags::IS_X_ENERGY_COST)
+                });
+                if !is_x {
+                    set_to_free_this_turn(state, content, h)?;
+                }
             }
             power::apply(state, content, PowerId::NoDrawPower, owner, Dec::ONE, Some(owner), src)?;
             Ok(CardPlayOutcome::default())
@@ -1303,13 +1294,29 @@ pub fn resolved_target_type(
     Ok(card_meta(id)?.target_type)
 }
 
-pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Dec, KernelError> {
-    let id = state
+/// Thrash 读被消耗牌的 CalculatedDamage（原版 `CalculatedDamageVar.Calculate(null)`，目标为空）。
+/// 只处理本分区里用 CalculatedDamage 的攻击牌；其余由 `cards::card_thrash_damage_variable`
+/// 按「当前 Damage 比较值 → 静态表」处理，返回 None。
+pub fn thrash_damage_variable(state: &BattleState, card: CardHandle) -> Result<Option<Dec>, KernelError> {
+    let c = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
-    let _ = card_meta(id)?;
-    Ok(Dec::ZERO)
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let _ = card_meta(c.id)?;
+    let upg = c.upgrade_level > 0;
+    let _ = upg;
+    Ok(match c.id {
+        // 1 + 本场抽过的牌数
+        CardId::Murder => Some(Dec::from_i32(1 + state.player.counters.cards_drawn_this_combat)),
+        // 13(+3) - 2 × 除自己以外的手牌数
+        CardId::PreciseCut => {
+            let mut n = state.player.hand.len() as i32;
+            if c.pile == sts2_types::PileType::Hand {
+                n -= 1;
+            }
+            Some(Dec::from_i32((if upg { 16 } else { 13 }) - 2 * n))
+        }
+        _ => None,
+    })
 }
 
 pub fn default_result_location(

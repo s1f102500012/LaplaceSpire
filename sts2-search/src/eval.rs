@@ -4057,6 +4057,60 @@ pub fn compute_beam_rank_score_with_centi(
     net_potion_cost_centi: i32,
     action_count: u16,
 ) -> f64 {
+    beam_rank_score_impl(
+        fast,
+        full,
+        root,
+        base_score_only,
+        boss_tempo_hp_pricing,
+        perturbation,
+        eval_mode,
+        net_potion_cost_centi,
+        action_count,
+        None,
+    )
+}
+
+/// 诊断用：同 [`compute_beam_rank_score_with_centi`]，另返回非终局分支的各分项（终局 / 死亡 / 事件判负时分项为空）。
+#[allow(clippy::too_many_arguments)]
+pub fn beam_rank_score_breakdown(
+    fast: &FastEvalSummary,
+    full: &FullEvalDetails,
+    root: &RootEvalBaseline,
+    eval_mode: EvalMode,
+    net_potion_cost_centi: i32,
+    action_count: u16,
+) -> (f64, Vec<(&'static str, f64)>) {
+    let mut terms = Vec::new();
+    let score = beam_rank_score_impl(
+        fast,
+        full,
+        root,
+        false,
+        false,
+        None,
+        eval_mode,
+        net_potion_cost_centi,
+        action_count,
+        Some(&mut terms),
+    );
+    (score, terms)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[inline(always)]
+fn beam_rank_score_impl(
+    fast: &FastEvalSummary,
+    full: &FullEvalDetails,
+    root: &RootEvalBaseline,
+    base_score_only: bool,
+    boss_tempo_hp_pricing: bool,
+    perturbation: Option<BeamWeightPerturbation>,
+    eval_mode: EvalMode,
+    net_potion_cost_centi: i32,
+    action_count: u16,
+    breakdown: Option<&mut Vec<(&'static str, f64)>>,
+) -> f64 {
     if base_score_only || fast.player_dead || fast.projected_player_hp <= 0 {
         return fast.base_score;
     }
@@ -4249,24 +4303,37 @@ pub fn compute_beam_rank_score_with_centi(
         - full.hand_clutter as f64 * 4_000.0
         - fast.live_deck_clutter as f64 * 4_500.0;
 
-    let mut score = ongoing_hp_score
-        + threat_score_delta
-        + carryover_bonus
-        + fast.energy.clamp(0, 6) as f64 * 55_000.0
-        + fast.stars.clamp(0, 8) as f64 * 18_000.0
-        + buff_term * setup_scale
-        + enemy_kill_bonus
-        - fast.enemy_block.max(0) as f64 * 2_000.0
-        - reviving_penalty
-        + full.effective_doom_value.max(0) as f64 * 5_500.0
-        + sandpit_bonus
-        + fool_bonus
-        + orb_and_osty_bonus
-        + focus_or_reattach_term
-        + hand_potential_bonus
-        + fast.growth_reward_count as f64 * 5_000.0
-        - action_count as f64 * 5.0
-        + (offense_scale - 1.0) * (fast.enemy_hp as f64 * weights::ENEMY_HP);
+    // 各项按原式的加法次序排列（a − b 与 a + (−b) 在浮点下逐位相同），诊断工具可以拿到分项。
+    let terms: [(&'static str, f64); 18] = [
+        ("ongoingHp", ongoing_hp_score),
+        ("threat", threat_score_delta),
+        ("carryover", carryover_bonus),
+        ("energy", fast.energy.clamp(0, 6) as f64 * 55_000.0),
+        ("stars", fast.stars.clamp(0, 8) as f64 * 18_000.0),
+        ("setup", buff_term * setup_scale),
+        ("enemyKill", enemy_kill_bonus),
+        ("enemyBlock", -(fast.enemy_block.max(0) as f64 * 2_000.0)),
+        ("reviving", -reviving_penalty),
+        ("doom", full.effective_doom_value.max(0) as f64 * 5_500.0),
+        ("sandpit", sandpit_bonus),
+        ("fool", fool_bonus),
+        ("orbOsty", orb_and_osty_bonus),
+        ("focusOrReattach", focus_or_reattach_term),
+        ("handPotential", hand_potential_bonus),
+        ("growth", fast.growth_reward_count as f64 * 5_000.0),
+        ("actionCount", -(action_count as f64 * 5.0)),
+        ("offenseAdj", (offense_scale - 1.0) * (fast.enemy_hp as f64 * weights::ENEMY_HP)),
+    ];
+    if let Some(sink) = breakdown {
+        sink.extend_from_slice(&terms);
+        sink.push(("ongoingHp.hpDelta", (ongoing_net_hp_delta_centi as f64) * 300.0));
+        sink.push(("ongoingHp.potionCost", -(net_potion_cost_centi as f64) * 300.0));
+        sink.push(("ongoingHp.enemyHp", fast.enemy_hp as f64 * weights::ENEMY_HP));
+    }
+    let mut score = terms[0].1;
+    for &(_, v) in &terms[1..] {
+        score += v;
+    }
 
     if root.theft_policy == SolverTheftPolicy::PreserveResources {
         score -= fast.outstanding_stolen as f64 * 1_000_000.0;

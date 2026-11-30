@@ -2020,8 +2020,10 @@ pub fn on_after_removed(
                 if let Some(target) =
                     get_creature_handle_field(state, p, "SandpitPower.<Target>k__BackingField")
                 {
+                    // 原版 SandpitPower.AfterRemoved 用 CreatureCmd.Kill(..., force: true)：
+                    // 妖精瓶等死亡阻止不生效
                     if state.creature(target).is_some_and(|c| c.is_alive()) {
-                        creature_cmd::kill(state, content, target, None)?;
+                        creature_cmd::kill_forced(state, content, target, None)?;
                     }
                 }
             }
@@ -6059,12 +6061,14 @@ fn dispatch_hook_cold(
                         && !in_flight
                     {
                         set_bool_field(state, creature, p.handle, "StretchPower._active", true);
+                        // 原版比较 CardPlay 引用。出牌续行（牌效果里先自动打出别的牌、再回来收尾）时
+                        // 内核重建的出牌序号是最后开始的那张牌的，不可靠，所以按牌句柄认这次出牌
                         set_int_field(
                             state,
                             creature,
                             p.handle,
-                            "StretchPower._playOrdinal",
-                            cp.play_ordinal,
+                            "StretchPower._card",
+                            cp.card.0 as i32,
                         );
                         set_int_field(
                             state,
@@ -6095,8 +6099,8 @@ fn dispatch_hook_cold(
                         return Ok(HookResult::default());
                     }
                     let in_flight = get_bool_field(state, &p, "StretchPower._active", false);
-                    let tracked_ord = get_int_field(state, &p, "StretchPower._playOrdinal", -1);
-                    if in_flight && card_play.is_some_and(|cp| cp.play_ordinal != tracked_ord) {
+                    let tracked_card = get_int_field(state, &p, "StretchPower._card", -1);
+                    if in_flight && card_play.is_some_and(|cp| cp.card.0 as i32 != tracked_card) {
                         return Ok(HookResult::default());
                     }
                     if card_play.is_none() {
@@ -6131,14 +6135,14 @@ fn dispatch_hook_cold(
             HookSlot::AfterCardPlayed => {
                 if let HookArgs::CardPlay(cp) = args {
                     let in_flight = get_bool_field(state, &p, "StretchPower._active", false);
-                    let tracked_ord = get_int_field(state, &p, "StretchPower._playOrdinal", -1);
-                    if in_flight && cp.play_ordinal == tracked_ord {
+                    let tracked_card = get_int_field(state, &p, "StretchPower._card", -1);
+                    if in_flight && cp.card.0 as i32 == tracked_card {
                         let gave =
                             get_bool_field(state, &p, "StretchPower._gaveBonusBlock", false);
                         let started_amt =
                             get_int_field(state, &p, "StretchPower._amountWhenCardStarted", 0);
                         remove_field_key(state, creature, p.handle, "StretchPower._active");
-                        remove_field_key(state, creature, p.handle, "StretchPower._playOrdinal");
+                        remove_field_key(state, creature, p.handle, "StretchPower._card");
                         remove_field_key(
                             state,
                             creature,
