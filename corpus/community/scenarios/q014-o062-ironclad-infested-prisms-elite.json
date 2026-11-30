@@ -41,7 +41,12 @@
     "BurningBlood",
     "CursedPearl",
     "BloodVial",
-    "Pendulum",
+    {
+      "id": "Pendulum",
+      "privateFields": {
+        "Pendulum._turnCounter": 2
+      }
+    },
     "PrayerWheel",
     "RedSkull",
     "Permafrost",

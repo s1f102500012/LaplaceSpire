@@ -11,7 +11,13 @@
   "maxEnergy": 3,
   "gold": 8,
   "deck": [
-    "Hologram+",
+    {
+      "id": "Hologram+",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "Chill+",
     "Skim+",
     "BeamCell+",
@@ -28,7 +34,13 @@
     "MasterOfStrategy+",
     "Darkness+",
     "DefendDefect",
-    "MadScience+",
+    {
+      "id": "MadScience+",
+      "privateFields": {
+        "MadScience.<Rider>k__BackingField": "Energized",
+        "MadScience._type": "Skill"
+      }
+    },
     "Apparition+",
     "Sunder+",
     "Apparition+",
@@ -64,6 +76,7 @@
     "RunicCapacitor"
   ],
   "potions": [
+    null,
     "DexterityPotion"
   ],
   "potionSlots": 2,

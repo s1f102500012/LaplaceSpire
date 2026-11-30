@@ -45,12 +45,18 @@
     "Pear",
     "Bellows",
     "PaelsWing",
-    "VenerableTeaSet",
+    {
+      "id": "VenerableTeaSet",
+      "privateFields": {
+        "VenerableTeaSet._isArmed": true
+      }
+    },
     "BeatingRemnant",
     "TinyMailbox",
     "JuzuBracelet"
   ],
   "potions": [
+    null,
     "FairyInABottle"
   ],
   "potionSlots": 2,

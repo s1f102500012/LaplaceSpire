@@ -48,7 +48,12 @@
     "BurningBlood",
     "NewLeaf",
     "ChosenCheese",
-    "Nunchaku",
+    {
+      "id": "Nunchaku",
+      "privateFields": {
+        "Nunchaku._attacksPlayed": 162
+      }
+    },
     "VenerableTeaSet",
     "BronzeScales",
     "VeryHotCocoa",
@@ -64,6 +69,7 @@
     "EternalFeather"
   ],
   "potions": [
+    null,
     "FlexPotion"
   ],
   "potionSlots": 2,

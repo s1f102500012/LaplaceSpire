@@ -33,7 +33,12 @@
   "relics": [
     "BoundPhylactery",
     "CursedPearl",
-    "Pendulum",
+    {
+      "id": "Pendulum",
+      "privateFields": {
+        "Pendulum._turnCounter": 1
+      }
+    },
     "SwordOfStone",
     "OrnamentalFan",
     "Strawberry",

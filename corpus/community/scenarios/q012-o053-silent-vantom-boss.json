@@ -26,7 +26,13 @@
     "StrikeSilent",
     "AscendersBane",
     "StrikeSilent",
-    "LegSweep",
+    {
+      "id": "LegSweep",
+      "enchantment": {
+        "id": "Slither",
+        "amount": 1
+      }
+    },
     "Survivor"
   ],
   "relics": [

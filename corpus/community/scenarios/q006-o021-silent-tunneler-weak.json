@@ -26,7 +26,13 @@
     "StrikeSilent",
     "DefendSilent",
     "StrikeSilent",
-    "Snakebite+"
+    {
+      "id": "Snakebite+",
+      "enchantment": {
+        "id": "Sown",
+        "amount": 1
+      }
+    }
   ],
   "relics": [
     "RingOfTheSnake",

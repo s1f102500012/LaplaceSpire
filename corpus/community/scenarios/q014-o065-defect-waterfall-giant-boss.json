@@ -12,7 +12,13 @@
   "gold": 335,
   "deck": [
     "Greed",
-    "Refract+",
+    {
+      "id": "Refract+",
+      "enchantment": {
+        "id": "Glam",
+        "amount": 1
+      }
+    },
     "DefendDefect+",
     "DefendDefect",
     "Zap",
@@ -37,7 +43,12 @@
     "SilkenTress",
     "OddlySmoothStone",
     "WarPaint",
-    "JossPaper"
+    {
+      "id": "JossPaper",
+      "privateFields": {
+        "JossPaper._cardsExhausted": 1
+      }
+    }
   ],
   "potions": [
     "SpeedPotion",

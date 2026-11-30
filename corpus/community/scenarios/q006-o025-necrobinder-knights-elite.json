@@ -70,7 +70,12 @@
     "Akabeko",
     "MiniatureTent",
     "IvoryTile",
-    "BookOfFiveRings",
+    {
+      "id": "BookOfFiveRings",
+      "privateFields": {
+        "BookOfFiveRings._cardsAdded": 2
+      }
+    },
     "JuzuBracelet",
     "WarPaint"
   ],

@@ -12,7 +12,13 @@
   "gold": 142,
   "deck": [
     "StrikeRegent",
-    "Hegemony",
+    {
+      "id": "Hegemony",
+      "enchantment": {
+        "id": "Slither",
+        "amount": 1
+      }
+    },
     "DefendRegent",
     "HeavenlyDrill+",
     "DefendRegent",
@@ -32,7 +38,12 @@
   "relics": [
     "DivineRight",
     "PrecariousShears",
-    "BookOfFiveRings",
+    {
+      "id": "BookOfFiveRings",
+      "privateFields": {
+        "BookOfFiveRings._cardsAdded": 3
+      }
+    },
     "WhiteStar",
     "Regalite"
   ],

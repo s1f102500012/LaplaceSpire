@@ -19,25 +19,65 @@
     "SwordSage",
     "SpoilsOfBattle",
     "StrikeRegent",
-    "Stardust",
-    "CloakOfStars",
+    {
+      "id": "Stardust",
+      "enchantment": {
+        "id": "Vigorous",
+        "amount": 8
+      }
+    },
+    {
+      "id": "CloakOfStars",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "BlackHole",
-    "ParticleWall",
+    {
+      "id": "ParticleWall",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "AscendersBane",
     "Conqueror",
     "DefendRegent",
     "Apotheosis+",
     "DefendRegent",
-    "ManifestAuthority",
+    {
+      "id": "ManifestAuthority",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "Glimmer+",
     "Tyranny",
     "ChildOfTheStars",
-    "CosmicIndifference",
+    {
+      "id": "CosmicIndifference",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "DefendRegent",
     "RefineBlade",
     "StrikeRegent",
     "HiddenCache+",
-    "MadScience",
+    {
+      "id": "MadScience",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      },
+      "privateFields": {
+        "MadScience.<Rider>k__BackingField": "Wisdom",
+        "MadScience._type": "Skill"
+      }
+    },
     "Arsenal+",
     "Clumsy",
     "NeowsFury+",
@@ -53,7 +93,12 @@
     "BeatingRemnant",
     "LastingCandy",
     "Storybook",
-    "Nunchaku",
+    {
+      "id": "Nunchaku",
+      "privateFields": {
+        "Nunchaku._attacksPlayed": 84
+      }
+    },
     "Kusarigama",
     "Whetstone",
     "Pear",
@@ -61,7 +106,12 @@
     "FencingManual",
     "RegalPillow",
     "JewelryBox",
-    "Pendulum",
+    {
+      "id": "Pendulum",
+      "privateFields": {
+        "Pendulum._turnCounter": 1
+      }
+    },
     "RedMask",
     "ArtOfWar"
   ],

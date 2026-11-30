@@ -34,7 +34,12 @@
     "RingOfTheSnake",
     "GoldenPearl",
     "Anchor",
-    "VenerableTeaSet",
+    {
+      "id": "VenerableTeaSet",
+      "privateFields": {
+        "VenerableTeaSet._isArmed": true
+      }
+    },
     "Gorget"
   ],
   "potions": [

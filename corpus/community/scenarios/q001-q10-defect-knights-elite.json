@@ -27,7 +27,13 @@
     "Darkness",
     "Darkness",
     "Skim",
-    "Hologram+",
+    {
+      "id": "Hologram+",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "DefendDefect",
     "FightThrough+",
     "Chaos+",

@@ -12,7 +12,13 @@
   "gold": 47,
   "deck": [
     "Breakthrough+",
-    "Cinder+",
+    {
+      "id": "Cinder+",
+      "enchantment": {
+        "id": "Slither",
+        "amount": 1
+      }
+    },
     "DefendIronclad",
     "TearAsunder",
     "Rupture",

@@ -11,11 +11,29 @@
   "maxEnergy": 3,
   "gold": 394,
   "deck": [
-    "Footwork+",
+    {
+      "id": "Footwork+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "Backflip",
     "DefendSilent",
-    "Prepared+",
-    "Backflip",
+    {
+      "id": "Prepared+",
+      "enchantment": {
+        "id": "Adroit",
+        "amount": 3
+      }
+    },
+    {
+      "id": "Backflip",
+      "enchantment": {
+        "id": "Adroit",
+        "amount": 3
+      }
+    },
     "Survivor",
     "DefendSilent",
     "BubbleBubble+",
@@ -32,7 +50,13 @@
     "Clumsy",
     "StrikeSilent",
     "Backflip",
-    "Neutralize+",
+    {
+      "id": "Neutralize+",
+      "enchantment": {
+        "id": "Adroit",
+        "amount": 3
+      }
+    },
     "Folly",
     "AscendersBane",
     "Accuracy+",

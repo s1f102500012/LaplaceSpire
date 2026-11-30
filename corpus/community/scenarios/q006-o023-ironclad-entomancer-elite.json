@@ -36,7 +36,12 @@
     "CursedPearl",
     "PrecariousShears",
     "BagOfPreparation",
-    "Pendulum",
+    {
+      "id": "Pendulum",
+      "privateFields": {
+        "Pendulum._turnCounter": 2
+      }
+    },
     "AmethystAubergine",
     "WarPaint",
     "PaelsEye",

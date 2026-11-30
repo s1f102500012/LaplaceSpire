@@ -19,7 +19,13 @@
     "Prepared+",
     "Speedster",
     "Accuracy+",
-    "FanOfKnives",
+    {
+      "id": "FanOfKnives",
+      "enchantment": {
+        "id": "Sown",
+        "amount": 1
+      }
+    },
     "DefendSilent",
     "Footwork+",
     "StrikeSilent",
@@ -27,7 +33,13 @@
     "Prepared+",
     "StrikeSilent",
     "DefendSilent",
-    "WellLaidPlans+",
+    {
+      "id": "WellLaidPlans+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "Clumsy",
     "DefendSilent",
     "HiddenDaggers",

@@ -15,7 +15,13 @@
     "FlashOfSteel",
     "Capacitor+",
     "DefendDefect",
-    "FightThrough",
+    {
+      "id": "FightThrough",
+      "enchantment": {
+        "id": "Nimble",
+        "amount": 2
+      }
+    },
     "StrikeDefect",
     "DefendDefect",
     "Turbo",

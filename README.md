@@ -12,8 +12,9 @@
 | `sts2-search` | 战斗搜索（`SearchEngine` / `SearchPolicy`） |
 | `sts2-ffi` | C ABI 与 JSON 接口（库名 `sts2_combat_rs`） |
 | `tools/gen_metadata` | 上游的元数据生成工具 |
-| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、单步入口（`src/step_host.rs`，`step-host`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`）、状态规范化（`src/canonical.rs`，供 `diff-state --canonical`） |
+| `sts2-cli` | 本工程新增：`sts2` 命令行（`src/main.rs` 参数分发）、场景建局（`src/scenario.rs`）、批跑（`src/bench.rs`）、终局回放与指标（`src/outcome.rs`）、策略文件（`src/policy.rs`）、单步入口（`src/step_host.rs`，`step-host`）、结果对比（`src/compare.rs`）、状态比较（`src/diff_state.rs`）、状态规范化（`src/canonical.rs`，供 `diff-state --canonical`） |
 | `scenarios/` | 示例场景与上游基准战斗转写的合成场景，说明见 `scenarios/README.md` |
+| `corpus/community/` | 社区真实阵容语料（64 场景）与参照表 `reference.json`，说明见其 `README.md`。**参照表待重建**：场景已按新格式重新生成，`reference.json` 是旧语料上的结果，已过时 |
 | `tools/lockstep-host` | 本工程新增：Rust 内核 vs 真游戏锁步对拍宿主（C#，链接上游离线宿主源码），忽略名单 `ignore.txt`，运行脚本 `run.sh`，说明见其 `README.md` |
 | `docs/` | 上游宿主在本机的跑法、数值审计、性能剖析、锁步对拍结果、已知问题 |
 
@@ -144,7 +145,7 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 
 ## 场景 JSON
 
-字段名为 camelCase，不认识的字段会报错。ID 用内核枚举名（如 `Neutralize`、`RingOfTheSnake`、`Nibbit`），牌名后加一个 `+` 表示升级。
+字段名为 camelCase，不认识的字段会报错。ID 用内核枚举名（如 `Neutralize`、`RingOfTheSnake`、`Nibbit`），牌名后加一个 `+` 表示升级。牌和遗物除了字符串写法，还可以写成对象（见下）；旧写法照样能读，结果不变。
 
 | 字段 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
@@ -153,15 +154,16 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 | `ascension` | 整数 | | 0 | 进阶等级 |
 | `roomType` | 房间类型 | | `Monster` | 如 `Monster` `Elite` `Boss` |
 | `encounterId` | 字符串 | | `SCENARIO_<seed>` | 遭遇 ID |
+| `encounterIsWeak` | 布尔 | | false | 弱遭遇标志；遭遇 ID 以 `_WEAK` 结尾时总是 true（与内核导入规则一致） |
 | `actIndex` | 整数 | | 0 | 幕序号 |
 | `totalFloor` | 整数 | | 1 | 总层数 |
 | `currentHp` | 整数 | | 同 `maxHp` | 当前生命，须在 1..=maxHp |
 | `maxHp` | 整数 | | 角色初始生命 | 最大生命 |
 | `maxEnergy` | 整数 | | 角色默认能量 | 每回合能量 |
 | `gold` | 整数 | | 0 | 金币 |
-| `deck` | 字符串数组 | 是 | | 牌组，如 `"Neutralize+"` |
-| `relics` | 遗物 ID 数组 | | 空 | |
-| `potions` | 药水 ID 数组 | | 空 | 不能超过栏位数 |
+| `deck` | 数组 | 是 | | 牌组：字符串如 `"Neutralize+"`，或牌对象（见下） |
+| `relics` | 数组 | | 空 | 遗物 ID 字符串，或遗物对象（见下） |
+| `potions` | 数组 | | 空 | 按栏位写药水 ID，`null` 为空栏位（可以排在药水前面）；长度不能超过栏位数 |
 | `potionSlots` | 整数 | | 3 | 药水栏位数 |
 | `enemies` | 数组 | 是 | | 每项见下表，不能为空 |
 
@@ -170,13 +172,41 @@ target/debug/sts2 diff-state target/demo-root.json target/demo-root.json --ignor
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `id` | 怪物 ID | 是 | |
-| `hp` | 整数 | 是 | 生命（同时作为最大生命），须大于 0 |
+| `hp` | 整数 | 是 | 当前生命，须大于 0 |
+| `maxHp` | 整数 | | 最大生命，默认同 `hp`；`hp` 不能超过它 |
 | `slot` | 字符串 | | 站位名，默认 `slot_<序号>` |
+
+牌对象（除 `id` 外都可省略）。这些都是「进入本场战斗前」的牌组牌状态，写在牌组牌上，开战时由内核复制进战斗牌，表示方式与 `import_live_state` 设置同样字段一致：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `id` | 字符串 | 卡牌 ID，可带一个 `+`（等于 `upgrades: 1`） |
+| `upgrades` | 整数 | 升级次数（走内核升级命令；牌升不到这么多级报错）；与 `+` 不能同时写 |
+| `enchantment` | 对象 | 附魔：`id`（如 `Sharp` `Nimble` `PerfectFit`）、`amount`（必填）、`status`（`Normal`/`Disabled`，默认 `Normal`）、`privateFields` |
+| `affliction` | 对象 | 苦痛：`id`（如 `Hexed`）、`amount` |
+| `keywordsAdded` / `keywordsRemoved` | 字符串数组 | 额外加上 / 去掉的关键词（`Exhaust` `Ethereal` `Innate` `Retain` `Sly` `Unplayable` `Eternal`），同一个不能既加又去 |
+| `energyCost` | 整数 | 升级之后的基础能量费用；X 费牌和不能打出的牌不能写 |
+| `floorAddedToDeck` | 整数 | 入组层数，默认 1（内核的结算不读它） |
+| `privateFields` | 对象 | 牌的私有字段，键名用内核写法 `<卡牌ID>.<字段>`（如 `GeneticAlgorithm._currentBlock`） |
+
+遗物对象：
+
+| 字段 | 类型 | 默认 | 说明 |
+|---|---|---|---|
+| `id` | 遗物 ID | | |
+| `isMelted` / `isWax` | 布尔 | false | 熔化 / 蜡制 |
+| `stackCount` | 整数 | 1 | 层数，须 ≥ 1 |
+| `floorAddedToDeck` | 整数 | 无 | 入手层数 |
+| `privateFields` | 对象 | 空 | 进入本场战斗前的私有计数/状态，键名用内核写法 `<遗物ID>.<字段>`（如 `Nunchaku._attacksPlayed`、`VenerableTeaSet._isArmed`）。开战时遗物的开战效果照常触发：写的是战斗前的值，不要写本场开战效果产生的值 |
+
+私有字段的值：整数 → `Int`，布尔 → `Bool`，字符串 → `String`，`null` → 空的可空整数，整数数组 → `IntArray`，`{"nullableInt": n}`、`{"decimal": "1.5"}` 分别为可空整数与十进制数；牌柄、生物柄类字段不支持。键名前缀必须是这张牌 / 这件遗物 / 这个附魔自己的 ID；内核里没有一张已知字段表，键名拼错不会报错，只是不起作用。
+
+场景格式**没有**的：玩家开战已有的能力、星数、充能球；敌人开战已有的能力、格挡、指定首招；单牌星耗改动。前几项都和内核开战时自己会做的事（遗物开战效果、怪物登场时自带的能力、首招选择）重叠，没有一个不重复也不冲突的定义；内核也没有持久的单牌星耗字段（只有本回合覆盖）。
 
 ## 已知限制
 
 - 数值硬编码对应游戏 v0.114.0，游戏更新后不会自动跟上。
 - 怪物血量不会按游戏规则随机或按进阶调整，必须在场景里手填。
 - 场景建局时，随机生成牌、药水、变化用的卡池（`card_generation_pools` 等）都是空的；`solve` 默认也不搜索随机出牌（`allow_random_cards` 为 false）。依赖这些卡池的效果在场景建局下不能如实模拟。
-- 遗物只按场景列出的 ID 建立初始实例（层数 1、无私有计数），不能设置遗物计数等中途状态；要从中途状态开始，需要自备 `LiveStateJson`。
+- 场景只能表达「进入本场战斗前」的牌组与遗物状态；要从战斗中途开始，需要自备 `LiveStateJson`。
 - 与真游戏的逐步对拍只做过一批（种子 4026，50 场），已确认的内核错误见 `docs/KNOWN-ISSUES.md`，其余差异的归类见 `docs/LOCKSTEP-2026-11-30.md` 与 `docs/LOCKSTEP-FREERUN-2026-11-30.md`；对拍覆盖之外的机制仍只代表内核自身的模拟。

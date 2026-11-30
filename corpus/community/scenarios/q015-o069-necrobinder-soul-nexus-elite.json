@@ -12,20 +12,44 @@
   "gold": 169,
   "deck": [
     "Invoke",
-    "Sacrifice",
+    {
+      "id": "Sacrifice",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "Spur",
     "StrikeNecrobinder",
-    "GraveWarden+",
+    {
+      "id": "GraveWarden+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "PullFromBelow+",
     "BorrowedTime+",
     "Eradicate+",
     "Defy",
     "Severance+",
-    "Wisp",
+    {
+      "id": "Wisp",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "Wisp+",
     "Reap+",
     "Reave+",
-    "DefendNecrobinder+",
+    {
+      "id": "DefendNecrobinder+",
+      "enchantment": {
+        "id": "Swift",
+        "amount": 2
+      }
+    },
     "Flatten+",
     "Debilitate",
     "DramaticEntrance",
