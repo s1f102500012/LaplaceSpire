@@ -5127,10 +5127,19 @@ pub fn after_power_amount_changed(
     )
 }
 
+/// 手动出牌的可打出判断（原版 `Hook.ShouldPlay(…, AutoPlayType.None)`）。
 pub fn should_play_unchecked_active(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
     card: CardHandle,
+) -> Result<bool, KernelError> {
+    should_play_with_args(state, content, &HookArgs::CardOnly(card))
+}
+
+fn should_play_with_args(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    args: &HookArgs<'_>,
 ) -> Result<bool, KernelError> {
     let mut allowed = true;
     dispatch_cached_query_listeners_slot(state, content, HookSlot::ShouldPlay, |s, c, listener| {
@@ -5139,7 +5148,7 @@ pub fn should_play_unchecked_active(
             c,
             listener,
             HookSlot::ShouldPlay,
-            &HookArgs::CardOnly(card),
+            args,
         )?;
         if res.bool_val == Some(false) {
             allowed = false;
@@ -5150,6 +5159,8 @@ pub fn should_play_unchecked_active(
     Ok(allowed)
 }
 
+/// 自动打出时的 ShouldPlay（原版 `CardCmd.AutoPlay` 里的 `Hook.ShouldPlay(…, AutoPlayType.Default)`；
+/// 内核里调它的都是自动打出路径）。监听者收到 `HookArgs::AutoPlayCard`。
 pub fn should_play(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
@@ -5159,7 +5170,7 @@ pub fn should_play(
     if skip_combat_hook_mask_checked(state, content, MASK)? {
         return Ok(true);
     }
-    should_play_unchecked_active(state, content, card)
+    should_play_with_args(state, content, &HookArgs::AutoPlayCard(card))
 }
 
 pub fn before_card_played(

@@ -683,7 +683,7 @@ pub fn dispatch_hook(
                 Ok(HookResult::default())
             }
             HookSlot::ShouldPlay => {
-                if let HookArgs::CardOnly(card_h) = args {
+                if let HookArgs::CardOnly(card_h) | HookArgs::AutoPlayCard(card_h) = args {
                     if creature == state.player.creature_handle
                         && state
                             .card(*card_h)

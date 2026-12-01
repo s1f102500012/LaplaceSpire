@@ -856,6 +856,47 @@ fn regent_bombardment_glitterstream_knockout_and_decisions() {
     assert_eq!(state.creature(enemies[0]).unwrap().current_hp, hp_before_t2 - 18);
 }
 
+/// 原版 `Enthralled.ShouldPlay` 只拦手动出牌（AutoPlayType.None）；`CardCmd.AutoPlay` 传 Default，放行。
+/// 整局冒烟 SMOKE-REGENT-06 第 43 层：第 3 回合开始抽到 Enthralled 后，消耗堆里的 Bombardment
+/// 仍应自动打出（随机目标掷 CombatTargets）。修复前内核按「被打出的牌在不在打出区」猜是不是自动打出，
+/// 从消耗堆自动打出的牌不在打出区，被 Enthralled 拦下（不打、不掷随机数）。
+#[test]
+fn regent_bombardment_autoplays_from_exhaust_with_enthralled_in_hand() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Regent,
+        &[CardId::Bombardment],
+        &[CardId::Enthralled],
+        &[],
+        &[],
+        1,
+        100,
+    );
+    let bomb_h = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, bomb_h, Some(enemies[0]), &mut choices).unwrap();
+    assert_eq!(state.creature(enemies[0]).unwrap().current_hp, 82);
+    assert!(state.player.exhaust.contains(&bomb_h));
+    let targets_before = state.run_rngs.get_mut(sts2_types::RunRngType::CombatTargets).counter;
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    // 第 2 回合开始先抽牌（Enthralled 进手牌），再进自动出牌阶段：Bombardment 仍自动打出。
+    let enthralled_h = *state
+        .player
+        .hand
+        .iter()
+        .find(|&&h| state.card(h).unwrap().id == CardId::Enthralled)
+        .expect("Enthralled 应在手牌");
+    assert_eq!(state.creature(enemies[0]).unwrap().current_hp, 64);
+    assert!(state.player.exhaust.contains(&bomb_h));
+    assert_eq!(
+        state.run_rngs.get_mut(sts2_types::RunRngType::CombatTargets).counter,
+        targets_before + 1
+    );
+    // 手动出牌照样被拦（Enthralled 本身除外）。
+    state.player.energy = 3;
+    assert!(CombatEngine::can_play_card(&mut state, &content, enthralled_h).unwrap());
+}
+
 #[test]
 fn necrobinder_osty_summon_attack_flatten_fetch_rattle_right_hand() {
     let content = Sts2Content;

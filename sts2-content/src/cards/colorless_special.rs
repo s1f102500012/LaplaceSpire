@@ -3107,14 +3107,15 @@ pub fn dispatch_hook(
                 if ci.pile != PileType::Hand {
                     return Ok(bool_result(true));
                 }
-                if let HookArgs::CardOnly(target_card) = args {
-                    if *target_card == card {
-                        return Ok(bool_result(true));
+                // 原版 `Enthralled.ShouldPlay`：只拦手动出牌（AutoPlayType.None）；自动打出
+                // （AutoPlayType.Default，例如回合开始从消耗堆自动打出的 Bombardment）一律放行，
+                // 与被自动打出的牌当时在哪个牌堆无关。
+                match args {
+                    HookArgs::AutoPlayCard(_) => return Ok(bool_result(true)),
+                    HookArgs::CardOnly(target_card) => {
+                        return Ok(bool_result(*target_card == card));
                     }
-                    let is_autoplay = state
-                        .card(*target_card)
-                        .is_some_and(|c| c.pile == PileType::Play);
-                    return Ok(bool_result(is_autoplay));
+                    _ => {}
                 }
             }
             Ok(HookResult::default())
