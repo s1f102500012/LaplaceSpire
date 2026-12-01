@@ -9,7 +9,8 @@ use crate::outcome::FinalOutcome;
 pub const USAGE: &str = "\
 用法:
   sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N]
-             [--time-ms N] [--refine-turns N] [--jobs N] [-o <results.json>]
+             [--time-ms N] [--refine-turns N [--refine-mode serial|parallel] [--refine-lanes N] [--refine-lane-dop N]
+             [--refine-openings K]] [--jobs N] [-o <results.json>]
 
   路径可以是目录（取其中所有 *.json，按文件名排序，不递归）或单个文件，可给多个。
   每个文件按 solve 的规则识别为场景或根状态。
@@ -27,6 +28,12 @@ pub const USAGE: &str = "\
   --refine-turns N  逐回合重解精修：沿当前最好路线依次在第 2…N+1 回合开头定住前缀、用同一策略重解，
                 按 v2 口径严格更好才换路线（sts2-cli/src/refine.rs）。默认 0 = 不精修。
                 结果里 refine.steps[i].bestAfter 就是 N = i+1 的结果；nodesExpanded 等含额外展开
+  --refine-mode M  serial（默认，即上面的串行语义）或 parallel（分轮并行重解：第 1 轮从主路线第 1…N 回合末
+                同时重解、取严格更好里最好的，采纳了从第 t* 回合末出发的就从新路线第 t*+1…N 回合末再来一轮）。
+                并行版结果里 steps 另有 round / turn，refine 另有 rounds / criticalPathNodes / lanes / laneDop
+  --refine-lanes N  并行版同时跑的路数，默认 3，上限 4；与 --jobs 相乘就是同时求解数，批跑时不要超过 6
+  --refine-lane-dop N  并行版每路并行度，默认 1（每路单线程时结果与线程调度无关、逐字可复现）
+  --refine-openings K  并行版多开局候选个数，默认 0
   --jobs N      同时求解的根数（每根仍按 --dop 求解，结果与 --jobs 1 相同），默认 1
   -o PATH       写出结果 JSON
 
@@ -116,6 +123,14 @@ pub struct Summary {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ParallelRefineParams {
+    pub lanes: usize,
+    pub lane_dop: usize,
+    pub openings: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BenchResults {
     pub format_version: u32,
     pub search: SearchParams,
@@ -134,6 +149,9 @@ pub struct BenchResults {
     /// 逐回合重解回合数（0 不写）。
     #[serde(default, skip_serializing_if = "is_zero")]
     pub refine_turns: usize,
+    /// 并行重解的参数（`--refine-mode parallel` 时写；串行不写）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refine_parallel: Option<ParallelRefineParams>,
     /// 结果里终局字段的口径版本（v2 起写；没有这个键的是 v1 结果）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metric_version: Option<u32>,
@@ -194,11 +212,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut cli = crate::policy::CliOverrides::default();
     let mut policy_file = None;
     let mut boss_policy_file = None;
-    let mut refine_turns = 0usize;
+    let mut ropts = crate::refine::RefineOpts::default();
     let mut jobs = 1usize;
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        if cli.take(a, &mut it)? {
+        if cli.take(a, &mut it)? || ropts.take(a, &mut it)? {
             continue;
         }
         match a.as_str() {
@@ -208,13 +226,14 @@ pub fn run(args: &[String]) -> Result<(), String> {
             }
             "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "--boss-policy" => boss_policy_file = Some(it.next().ok_or("--boss-policy 后面缺少文件路径")?.clone()),
-            "--refine-turns" => refine_turns = crate::parse_num(a, it.next())?,
             "--jobs" => jobs = crate::parse_num::<usize>(a, it.next())?.max(1),
             "-o" | "--output" => output = Some(it.next().ok_or("-o 后面缺少文件路径")?.clone()),
             s if s.starts_with('-') => return Err(format!("bench 不认识的参数: {s}\n\n{USAGE}")),
             s => inputs.push(s.to_owned()),
         }
     }
+    ropts.validate()?;
+    let refine_turns = ropts.turns;
     let (policy, policy_value) = crate::policy::resolve(bench_base_policy(), policy_file.as_deref(), &cli)?;
     let boss = match &boss_policy_file {
         Some(f) => Some(crate::policy::resolve(bench_base_policy(), Some(f), &cli)?),
@@ -250,7 +269,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         params.max_nodes,
         params.dop,
         if params.time_budget_ms == 0 { "不限".to_owned() } else { format!("{} ms", params.time_budget_ms) },
-        refine_turns,
+        if ropts.mode == crate::refine::RefineMode::Parallel && refine_turns > 0 {
+            format!("{refine_turns}（并行 {} 路 × 每路并行度 {}，开局候选 {}）", ropts.lanes, ropts.lane_dop, ropts.openings)
+        } else {
+            refine_turns.to_string()
+        },
         jobs
     );
     let name_w = names.iter().map(|n| display_width(n)).max().unwrap_or(0).max(display_width("名字"));
@@ -260,7 +283,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let print_lock = std::sync::Mutex::new(());
     let solve_rec = |path: &PathBuf, name: &String| -> RootRecord {
         let path_text = path.display().to_string();
-        let res = solve_one(&path_text, &policy, boss_pol, refine_turns);
+        let res = solve_one(&path_text, &policy, boss_pol, &ropts);
         let _g = print_lock.lock().unwrap_or_else(|e| e.into_inner());
         match res {
             Ok(o) => {
@@ -329,6 +352,11 @@ pub fn run(args: &[String]) -> Result<(), String> {
         boss_policy: boss.map(|(_, v)| v),
         boss_policy_file,
         refine_turns,
+        refine_parallel: (ropts.mode == crate::refine::RefineMode::Parallel && refine_turns > 0).then(|| ParallelRefineParams {
+            lanes: ropts.lanes,
+            lane_dop: ropts.lane_dop,
+            openings: ropts.openings,
+        }),
         metric_version: Some(crate::outcome::METRIC_VERSION),
     };
     if let Some(path) = output {
@@ -383,10 +411,10 @@ pub fn pick_policy<'a>(state: &sts2_kernel::BattleState, policy: &'a SearchPolic
     }
 }
 
-fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>, refine_turns: usize) -> Result<RootOutcome, String> {
+fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>, ropts: &crate::refine::RefineOpts) -> Result<RootOutcome, String> {
     let state = crate::load_root(path)?;
     let (pol, used_boss) = pick_policy(&state, policy, boss);
-    let solved = crate::refine::solve(&state, pol, refine_turns, crate::outcome::MetricKind::V2)?;
+    let solved = crate::refine::solve_with(&state, pol, ropts, crate::outcome::MetricKind::V2)?;
     let actions = solved
         .actions
         .iter()

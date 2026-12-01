@@ -515,6 +515,41 @@ impl RefineOpts {
     fn lanes_clamped(&self) -> usize {
         self.lanes.clamp(1, MAX_LANES)
     }
+
+    /// 命令行参数：`--refine-turns N`、`--refine-mode serial|parallel`、`--refine-lanes N`、`--refine-lane-dop N`、
+    /// `--refine-openings K`。认得返回 true。
+    pub fn take<'a>(&mut self, a: &str, it: &mut impl Iterator<Item = &'a String>) -> Result<bool, String> {
+        match a {
+            "--refine-turns" => self.turns = crate::parse_num(a, it.next())?,
+            "--refine-mode" => self.mode = RefineMode::parse(it.next().ok_or("--refine-mode 缺少参数")?)?,
+            "--refine-lanes" => {
+                let n: usize = crate::parse_num(a, it.next())?;
+                if !(1..=MAX_LANES).contains(&n) {
+                    return Err(format!("--refine-lanes 只能是 1…{MAX_LANES}：{n}"));
+                }
+                self.lanes = n;
+            }
+            "--refine-lane-dop" => self.lane_dop = crate::parse_num::<usize>(a, it.next())?.max(1),
+            "--refine-openings" => self.openings = crate::parse_num(a, it.next())?,
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// 只给了 `--refine-turns` 时与原来完全相同（串行）。并行专用的参数在串行下给了报错，免得以为生效了。
+    pub fn validate(&self) -> Result<(), String> {
+        if self.mode == RefineMode::Serial && self.openings > 0 {
+            return Err("--refine-openings 只在 --refine-mode parallel 下有效".to_owned());
+        }
+        Ok(())
+    }
+}
+
+impl Default for RefineOpts {
+    /// 命令行默认：不重解；给了 `--refine-turns` 时串行（含义不变），并行要显式 `--refine-mode parallel`。
+    fn default() -> Self {
+        Self { turns: 0, mode: RefineMode::Serial, lanes: DEFAULT_LANES, lane_dop: DEFAULT_LANE_DOP, openings: 0 }
+    }
 }
 
 impl TimeBudget {

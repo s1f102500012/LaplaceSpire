@@ -25,7 +25,8 @@ const USAGE: &str = "\
   sts2 info
   sts2 new <scenario.json> [-o <root.json>]
   sts2 solve <scenario.json|root.json|host-request.json> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N]
-             [--time-ms N] [--refine-turns N] [--total-ms N [--main-share X] [--grace-ms N]] [--json]
+             [--time-ms N] [--refine-turns N [--refine-mode serial|parallel] [--refine-lanes N] [--refine-lane-dop N]
+             [--refine-openings K]] [--total-ms N [--main-share X] [--grace-ms N]] [--json]
   sts2 step <request.json>
   sts2 step-host <request.json>
   sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N] [--time-ms N] [--refine-turns N] [--jobs N] [-o <results.json>]
@@ -42,6 +43,9 @@ const USAGE: &str = "\
            命令行显式给的 --beam/--nodes/--dop/--time-ms 再覆盖文件里的值；
            --refine-turns N 做逐回合重解精修（见 sts2 bench --help）；--time-ms 对主求解与每次重解各自生效，
            重解的时间不算在同一个预算里
+           --refine-mode 默认 serial（原有语义）；parallel 为分轮并行重解，--refine-lanes 同时跑的路数（默认 3，上限 4），
+           --refine-lane-dop 每路并行度（默认 1，结果可逐字复现），--refine-openings K 多开局候选（默认 0），
+           详见 docs/PARALLEL-REFINE-2026-12-01.md
            输入顶层有 liveState 视为宿主求解请求（同 solve-host 的导入；请求里 isNonFinalAct3Boss 为真时写进策略）
            --boss-policy F 首领房改用这份策略文件（同 bench）
            --total-ms N 总墙钟预算：主求解与逐回合重解共用（从根导入完成后开始算），主求解最多占 --main-share
@@ -140,20 +144,19 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
     let mut policy_file = None;
     let mut boss_policy_file = None;
     let mut as_json = false;
-    let mut refine_turns = 0usize;
+    let mut ropts = refine::RefineOpts::default();
     let mut total_ms: Option<u64> = None;
     let mut main_share = refine::DEFAULT_MAIN_SHARE;
     let mut grace_ms: Option<u64> = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
-        if cli.take(a, &mut it)? {
+        if cli.take(a, &mut it)? || ropts.take(a, &mut it)? {
             continue;
         }
         match a.as_str() {
             "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "--boss-policy" => boss_policy_file = Some(it.next().ok_or("--boss-policy 后面缺少文件路径")?.clone()),
             "--json" => as_json = true,
-            "--refine-turns" => refine_turns = parse_num(a, it.next())?,
             "--total-ms" => total_ms = Some(parse_num(a, it.next())?),
             "--main-share" => main_share = parse_num(a, it.next())?,
             "--grace-ms" => grace_ms = Some(parse_num(a, it.next())?),
@@ -163,6 +166,7 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
         }
     }
     let input = input.ok_or("solve 需要场景或根状态文件路径")?;
+    ropts.validate()?;
     let (mut policy, _) = policy::resolve(SearchPolicy::default(), policy_file.as_deref(), &cli)?;
     let boss = match &boss_policy_file {
         Some(f) => Some(policy::resolve(SearchPolicy::default(), Some(f), &cli)?.0),
@@ -183,8 +187,8 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
         None => None,
     };
     let solved = match &budget {
-        Some(b) => refine::solve_budgeted(&state, &policy, refine_turns, outcome::MetricKind::V2, b)?,
-        None => refine::solve(&state, &policy, refine_turns, outcome::MetricKind::V2)?,
+        Some(b) => refine::solve_budgeted_with(&state, &policy, &ropts, outcome::MetricKind::V2, b)?,
+        None => refine::solve_with(&state, &policy, &ropts, outcome::MetricKind::V2)?,
     };
     if let Some(t) = &solved.timing {
         eprintln!("solve_wall_ms={} stopped_by={} hard_stopped={}", t.wall_ms, t.stopped_by, t.hard_stopped);
@@ -220,10 +224,14 @@ fn cmd_solve(args: &[String]) -> Result<(), String> {
                 "逐回合重解: 做了 {} 次，额外展开 {} 节点（合计 {}）",
                 r.solves, r.nodes_extra, solved.nodes_total
             );
+            if let (Some(rounds), Some(crit)) = (r.rounds, r.critical_path_nodes) {
+                println!("  并行：{rounds} 轮，关键路径节点 {crit}");
+            }
             for st in &r.steps {
                 println!(
-                    "  第 {} 回合开头（前缀 {} 步）: 候选 v2 {}{}  节点 {}{}",
-                    st.step + 1,
+                    "  {}第 {} 回合开头（前缀 {} 步）: 候选 v2 {}{}  节点 {}{}",
+                    st.round.map_or(String::new(), |x| format!("[第 {x} 轮{}] ", st.kind.as_deref().map_or("", |_| " 开局候选"))),
+                    st.turn.unwrap_or(st.step) + 1,
                     st.prefix_len,
                     st.candidate_centi.map_or("-".to_owned(), outcome::fmt_centi),
                     if st.candidate_won { "" } else { "（负）" },
