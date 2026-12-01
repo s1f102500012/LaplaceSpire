@@ -11,6 +11,25 @@ use sts2_search::SearchPolicy;
 /// ID 拼错由反序列化报错。
 pub const MAP_KEYS: &[&str] = &["potionHpThresholdOverrides"];
 
+/// 改过名的顶层策略键：（旧名，新名）。策略文件里写旧名照收（等同新名）；比较两份生效策略时旧名按新名算。
+pub const KEY_ALIASES: &[(&str, &str)] = &[("allowRandomCards", "allowRngPotions")];
+
+/// 把顶层的旧键名换成新名；两个名字同时出现时报错。
+pub fn normalize_aliases(v: &Value) -> Result<Value, String> {
+    let mut out = v.clone();
+    if let Value::Object(o) = &mut out {
+        for (old, new) in KEY_ALIASES {
+            if let Some(val) = o.remove(*old) {
+                if o.contains_key(*new) {
+                    return Err(format!("策略键 {old} 是 {new} 的旧名，两个不能同时写"));
+                }
+                o.insert((*new).to_owned(), val);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// 比较「参数是否相同」时不计入的策略键（并行度大于 1 时结果不保证可复现，见 compare 的 --exact 提示）。
 pub const RESULT_NEUTRAL_KEYS: &[&str] = &["maxDegreeOfParallelism", "timeBudgetMs"];
 
@@ -123,7 +142,8 @@ pub fn apply_overrides(base: SearchPolicy, over: &Value) -> Result<SearchPolicy,
         return Err("策略文件顶层必须是 JSON 对象".to_owned());
     }
     let mut merged = serde_json::to_value(base).map_err(|e| format!("序列化基准策略: {e}"))?;
-    merge(&mut merged, over, "policy")?;
+    let over = normalize_aliases(over)?;
+    merge(&mut merged, &over, "policy")?;
     let policy: SearchPolicy =
         serde_json::from_value(merged.clone()).map_err(|e| format!("策略反序列化失败: {e}"))?;
     let back = serde_json::to_value(&policy).map_err(|e| format!("序列化生效策略: {e}"))?;
@@ -137,7 +157,10 @@ pub fn apply_overrides(base: SearchPolicy, over: &Value) -> Result<SearchPolicy,
 /// 两份生效策略里影响结果的差异（跳过 [`RESULT_NEUTRAL_KEYS`]），每项 `路径: a → b`。
 pub fn result_diffs(a: &Value, b: &Value) -> Vec<String> {
     let mut out = Vec::new();
-    collect_diffs(a, b, "", &mut out);
+    // 旧结果文件里的 allowRandomCards 与新的 allowRngPotions 是同一个键。
+    let a = normalize_aliases(a).unwrap_or_else(|_| a.clone());
+    let b = normalize_aliases(b).unwrap_or_else(|_| b.clone());
+    collect_diffs(&a, &b, "", &mut out);
     out
 }
 

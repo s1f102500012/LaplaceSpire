@@ -360,6 +360,6 @@ python3 -I tools/potion_marginal.py summary target/metric/marginal/community.jso
 
 - 数值硬编码对应游戏 v0.114.0，游戏更新后不会自动跟上。
 - 怪物血量不会按游戏规则随机或按进阶调整，必须在场景里手填。
-- 场景建局时，随机生成牌、药水、变化用的卡池（`card_generation_pools` 等）都是空的；`solve` 默认也不搜索随机出牌（`allow_random_cards` 为 false）。依赖这些卡池的效果在场景建局下不能如实模拟。
+- 场景建局时，随机生成牌、药水、变化用的卡池（`card_generation_pools` 等）都是空的；`solve` 默认也不使用 11 种带随机的药水（策略键 `allowRngPotions` 为 false；旧名 `allowRandomCards` 照收，它从来不排除任何牌）。依赖这些卡池的效果在场景建局下不能如实模拟。
 - 场景只能表达「进入本场战斗前」的牌组与遗物状态；要从战斗中途开始，需要自备 `LiveStateJson`。
 - 与真游戏的逐步对拍只做过一批（种子 4026，50 场），已确认的内核错误见 `docs/KNOWN-ISSUES.md`，其余差异的归类见 `docs/LOCKSTEP-2026-11-30.md` 与 `docs/LOCKSTEP-FREERUN-2026-11-30.md`；对拍覆盖之外的机制仍只代表内核自身的模拟。

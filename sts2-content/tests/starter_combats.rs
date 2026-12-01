@@ -536,10 +536,11 @@ fn unsupported_entity_returns_explicit_err() {
         floor_added_to_deck: None,
         private_fields: Default::default(),
     });
+    // 导入时不认识的 ID 归为 UnknownId（与执行途中的 Unsupported 区分）。
     let relic_err = sts2_kernel::snapshot::import_live_state(&bad_relic, &content).unwrap_err();
     assert!(matches!(
         relic_err.kind(),
-        sts2_kernel::KernelErrorKind::Unsupported { kind: "Relic", .. }
+        sts2_kernel::KernelErrorKind::UnknownId { kind: "Relic", .. }
     ));
 
     let mut bad_card = base_dto.clone();
@@ -547,7 +548,7 @@ fn unsupported_entity_returns_explicit_err() {
     let card_err = sts2_kernel::snapshot::import_live_state(&bad_card, &content).unwrap_err();
     assert!(matches!(
         card_err.kind(),
-        sts2_kernel::KernelErrorKind::Unsupported { kind: "Card", .. }
+        sts2_kernel::KernelErrorKind::UnknownId { kind: "Card", .. }
     ));
 
     let mut bad_monster = base_dto;
@@ -555,7 +556,7 @@ fn unsupported_entity_returns_explicit_err() {
     let monster_err = sts2_kernel::snapshot::import_live_state(&bad_monster, &content).unwrap_err();
     assert!(matches!(
         monster_err.kind(),
-        sts2_kernel::KernelErrorKind::Unsupported { kind: "Monster", .. }
+        sts2_kernel::KernelErrorKind::UnknownId { kind: "Monster", .. }
     ));
 }
 

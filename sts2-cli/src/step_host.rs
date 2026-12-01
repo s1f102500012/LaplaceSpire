@@ -13,6 +13,8 @@
 //! 响应是 `step` 的响应再加两个顶层键（`diff-state` 只看 `state` 与 `rngStreams/outcome/won/pendingChoice`，
 //! 不受影响）：
 //! - `hostContext`：实际写进 `static_ctx` 的三个值；
+//! - `terminalSummary`（`outcome = "CombatEnded"` 时，在 `sts2-ffi` 的响应结构里）：终局摘要，「开战」口径是
+//!   导入并写好宿主上下文之后、执行动作之前（`docs/TERMINAL-SUMMARY-2026-12-01.md`）；`importWarnings`：池核对告警；
 //! - `derived.costs`：各牌堆（hand/draw/discard/exhaust/play）每张牌的实际费用，
 //!   能量用 `ordering::resolve_energy_cost`（本地修正 + 全局钩子），星用 `ordering::resolve_star_cost`，
 //!   写作 `"E<能量>/S<星>"`，X 费牌能量写 `EX`。供锁步对拍比较「实际费用」，与费用的内部表示无关。
@@ -21,7 +23,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use smallvec::SmallVec;
 use std::sync::Arc;
-use sts2_combat_rs::{OracleActionJson, OracleStepRequest, OracleStepResponse, ABI_VERSION};
+use sts2_combat_rs::{
+    OracleActionJson, OracleStepRequest, OracleStepResponse, check_import_pools, import_error_response,
+};
 use sts2_content::Sts2Content;
 use sts2_kernel::snapshot::{export_live_state, export_rng_streams, import_live_state};
 use sts2_kernel::state::CardTempFlags;
@@ -41,16 +45,7 @@ pub struct HostContext {
 }
 
 fn error_response(code: &str, msg: String) -> OracleStepResponse {
-    OracleStepResponse {
-        abi_version: ABI_VERSION,
-        outcome: if code == "Unsupported" { "Unsupported".to_owned() } else { "Error".to_owned() },
-        won: None,
-        state: None,
-        rng_streams: None,
-        pending_choice: None,
-        error_code: Some(code.to_owned()),
-        error: Some(msg),
-    }
+    sts2_combat_rs::error_response(code, msg)
 }
 
 // 与 sts2-ffi/src/lib.rs 的同名私有函数相同。
@@ -83,16 +78,9 @@ pub fn step_host(req_json: &[u8]) -> (OracleStepResponse, HostContext, Option<Ba
     let content = Sts2Content;
     let mut state: BattleState = match import_live_state(&req.state, &content) {
         Ok(s) => s,
-        Err(e) => {
-            let resp = match e.kind() {
-                KernelErrorKind::Unsupported { kind, id } => {
-                    error_response("Unsupported", format!("unsupported {kind}: {id}"))
-                }
-                _ => error_response("SnapshotImport", e.to_string()),
-            };
-            return (resp, ctx, None);
-        }
+        Err(e) => return (import_error_response(&e), ctx, None),
     };
+    let import_warnings = check_import_pools(&state);
     if ctx.act_index.is_some() || ctx.map_col.is_some() || ctx.map_row.is_some() {
         let sc = Arc::make_mut(&mut state.static_ctx);
         if let Some(v) = ctx.act_index {
@@ -105,6 +93,9 @@ pub fn step_host(req_json: &[u8]) -> (OracleStepResponse, HostContext, Option<Ba
             sc.map_row = v;
         }
     }
+
+    // 终局摘要的「开战」口径：导入并写好宿主上下文之后、执行任何动作之前。
+    let root = state.clone();
 
     let mut last_outcome = StepOutcome::Completed;
     for action in req.actions {
@@ -163,24 +154,21 @@ pub fn step_host(req_json: &[u8]) -> (OracleStepResponse, HostContext, Option<Ba
         }
     }
     let rng_streams = export_rng_streams(&state);
-    let (outcome, won, pending) = match last_outcome {
-        StepOutcome::Completed => ("Ok", None, None),
+    let mut resp = match last_outcome {
+        StepOutcome::Completed => OracleStepResponse::ok("Ok", None, exported, rng_streams),
         StepOutcome::NeedsChoice(req) => {
             // 响应里的 state 带 pendingContinuation（待选项、续行帧与动作中途的引擎字段），可以单独喂回来接着选。
-            ("NeedsChoice", None, Some(*req))
+            let mut r = OracleStepResponse::ok("NeedsChoice", None, exported, rng_streams);
+            r.pending_choice = Some(*req);
+            r
         }
-        StepOutcome::CombatEnded { won } => ("CombatEnded", Some(won), None),
+        StepOutcome::CombatEnded { won } => {
+            let mut r = OracleStepResponse::ok("CombatEnded", Some(won), exported, rng_streams);
+            r.terminal_summary = Some(sts2_kernel::build_terminal_summary(&root, &state, won));
+            r
+        }
     };
-    let resp = OracleStepResponse {
-        abi_version: ABI_VERSION,
-        outcome: outcome.to_owned(),
-        won,
-        state: Some(exported),
-        rng_streams: Some(rng_streams),
-        pending_choice: pending,
-        error_code: None,
-        error: None,
-    };
+    resp.import_warnings = import_warnings;
     (resp, ctx, Some(state))
 }
 
