@@ -1,0 +1,8 @@
+<Project>
+  <!-- 构建产物与中间文件放进仓库的 target/laplace-spike/build（被 .gitignore 的 target/ 忽略），与对拍器的 target/lockstep/build 分开。 -->
+  <PropertyGroup>
+    <SpikeRepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../..'))</SpikeRepoRoot>
+    <BaseOutputPath>$(SpikeRepoRoot)target/laplace-spike/build/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(SpikeRepoRoot)target/laplace-spike/build/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>
