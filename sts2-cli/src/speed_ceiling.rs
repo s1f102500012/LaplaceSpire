@@ -22,6 +22,7 @@ pub const USAGE: &str = "\
   定价：pot0 / pot0.5 / pot1（= 缺省）/ pot2 / pot4（开战每栏药价乘倍数，终局首领的每瓶药价、补给抵扣下限、
   掉落抵扣同乘）、rest70（生命价值整表在 70% 最大生命以上持平）、dying30（30% 最大生命以下每点价值 ×3）。
   --no-resolve 只做重排（不重新求解）。
+  --extra-pool-pricing NAME  补救试验：另按定价 NAME 各搜一次（可重复），胜利终局并进同一个池再筛选、重排。
 ";
 
 struct Cand {
@@ -122,6 +123,7 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
     let mut boss_file = None;
     let mut cap = 64usize;
     let mut resolve = true;
+    let mut extra_pool: Vec<String> = Vec::new();
     let mut output = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -134,6 +136,7 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
             "--boss-policy" => boss_file = Some(it.next().ok_or("--boss-policy 后面缺少文件")?.clone()),
             "--cap" => cap = crate::parse_num(a, it.next())?,
             "--no-resolve" => resolve = false,
+            "--extra-pool-pricing" => extra_pool.push(it.next().ok_or("--extra-pool-pricing 后面缺少定价名")?.clone()),
             "-o" => output = Some(it.next().ok_or("-o 后面缺少文件")?.clone()),
             s if s.starts_with('-') => return Err(format!("pricing-pool 不认识的参数: {s}\n\n{USAGE}")),
             s => input = Some(s.to_owned()),
@@ -153,7 +156,26 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
     // 1. 缺省定价下搜一次并收集
     sts2_search::victory_pool::install();
     let solved = crate::refine::solve(&root, &pol, 0, MetricKind::V2);
-    let (pool, hook_calls) = sts2_search::victory_pool::take().unwrap_or_default();
+    let (mut pool, mut hook_calls) = sts2_search::victory_pool::take().unwrap_or_default();
+    // 补救试验：再按别的定价各搜一次，把胜利终局并进同一个池（按定价名取 variants 里的覆盖）
+    let mut extra_nodes = 0usize;
+    for name in &extra_pool {
+        let over = variants(&root, &pol)
+            .into_iter()
+            .find(|(n, _)| n == name)
+            .ok_or_else(|| format!("没有定价 {name}"))?
+            .1;
+        let pv = match &over {
+            Some(o) => crate::policy::apply_overrides(pol.clone(), o)?,
+            None => pol.clone(),
+        };
+        sts2_search::victory_pool::install();
+        let r = crate::refine::solve(&root, &pv, 0, MetricKind::V2);
+        let (more, calls) = sts2_search::victory_pool::take().unwrap_or_default();
+        extra_nodes += r?.nodes_total;
+        hook_calls += calls;
+        pool.extend(more);
+    }
     let solved = solved?;
     let pool_raw = pool.len();
 
@@ -306,6 +328,8 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
             "actions": solved.actions,
         },
         "pool": {
+            "extraPoolPricings": extra_pool,
+            "extraPoolNodes": extra_nodes,
             "hookCalls": hook_calls,
             "distinctKeys": pool_raw,
             "replayFailed": replay_fail,
