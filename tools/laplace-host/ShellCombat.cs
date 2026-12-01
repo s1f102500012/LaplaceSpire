@@ -253,8 +253,17 @@ internal static partial class RustLockstepFuzzer
                     while (e is TargetInvocationException or AggregateException && e.InnerException != null) e = e.InnerException;
                     if (selector.LastError == null && (!CombatManager.Instance.IsInProgress || !ReferenceEquals(CombatManager.Instance.DebugOnlyGetState(), combat)))
                     {
+                        // 真游戏的战斗在执行这一步时结束了：上一步执行完时还在战斗中（否则下面的 goneAfterStep 已经接住），
+                        // 所以是这一步的动作打完了战斗。事件战（EnterCombatWithoutExitingEvent，BATTLEWORN_DUMMY 等）胜利后
+                        // 立刻恢复父事件、离开战斗，RealCombatDriver 在动作之后找本地玩家时抛异常。这一步算已执行，
+                        // 内核一侧也用这一步的响应比结局（同摸底 SmokeFight 的 goneDuringStep，fork-fixes-round8 甲 5）。
                         combatGone = true;
-                        seg["goneBeforeStep"] = k;
+                        liveMs += lsw.Elapsed.TotalMilliseconds;
+                        executed++;
+                        rustLast = rustResp;
+                        if (rustResp["state"] is JsonObject rkGone) rustCur = rkGone;
+                        seg["goneDuringStep"] = k;
+                        seg["goneInfo"] = $"{e.GetType().Name}: {Trim(e.Message, 120)}; room={ShellDriver.S.CurrentRoom?.GetType().Name} round={combat.RoundNumber}";
                         break;
                     }
                     status = selector.LastError != null ? "pick_map_fail" : "live_rejected";
@@ -287,7 +296,10 @@ internal static partial class RustLockstepFuzzer
 
             if (live != HotCombatOutcome.Ongoing || combatGone)
             {
-                bool dead = live is HotCombatOutcome.Defeat or HotCombatOutcome.EventDefeat || player.Creature.CurrentHp <= 0;
+                // 训练假人超时逃走（BattlewornDummyEventEncounter.RanOutOfTime）：父事件按失败收尾，内核记 EventDefeat，这里同样算负
+                bool timedOut = room.Encounter is MegaCrit.Sts2.Core.Models.Encounters.BattlewornDummyEventEncounter bde && bde.RanOutOfTime;
+                if (timedOut) seg["ranOutOfTime"] = true;
+                bool dead = live is HotCombatOutcome.Defeat or HotCombatOutcome.EventDefeat || player.Creature.CurrentHp <= 0 || timedOut;
                 bool liveWon = (live == HotCombatOutcome.Victory || combatGone) && !dead;
                 bool rustWon = rustEnded && rustLast?["won"]?.GetValue<bool>() == true;
                 log["live_outcome"] = combatGone ? "EndedWithoutOutcome" : live.ToString();
