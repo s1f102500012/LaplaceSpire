@@ -29,6 +29,7 @@
 | [`plan/combat-oracle-v1-impl.md`](plan/combat-oracle-v1-impl.md) | 战斗代理模型 v1 的实现：怎么跑、与规格的差异、第 8 节核对结论、流程冒烟数字、希望日志补的字段、束搜索数据的接入（去重 / 切分 / 降权 / 按来源统计，第 10 节） |
 | [`plan/macro-beam-v0-results.md`](plan/macro-beam-v0-results.md) | 整局束搜索 v0 的实现与第一批结果：4 个不确定项的核对、与规格的对应及偏离、外壳新增（cached_route 等）与修的外壳问题、与四种贪心启发式的对照、确定性核对 |
 | [`plan/counterfactual-rollouts-v0.md`](plan/counterfactual-rollouts-v0.md) | 续跑对比 v0：从束搜索快照出发把关键决策点的每个选项各续跑一次、导出成对标签；抽样规则、打分、分化判定、输出格式、第一批实跑数字（分化比例、耗时、确定性） |
+| [`plan/integration-night-1202.md`](plan/integration-night-1202.md) | 集成预演 night-1202：内核回合结束分段、外壳第二轮、续跑对比、束搜索数据接入四个分支合到一起的完整验证（与 main 参考逐项相同）与合入后要做的事 |
 | [`plan/step2-followup.md`](plan/step2-followup.md) | Step 2 方案的补充：恐惧模式下的调整、启发式规则、前瞻打分与规划器预算 |
 | [`plan/step2-m0-heuristics.md`](plan/step2-m0-heuristics.md) | Step 2 · M0：四种启发式局外策略的实现与进阶 10 基线 |
 | [`plan/kernel-readiness-audit.md`](plan/kernel-readiness-audit.md) | 作为整局系统「战斗内脏」的就绪度审计 |
