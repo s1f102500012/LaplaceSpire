@@ -918,3 +918,39 @@ Rust 键名改为原版真实字段名 `PumpkinCandle._kindleCount`（8aa0bc1，
 - **影响判断**：大概率无影响（实测的那一根路线与分数相同；抽 30 根各 3 个进程 0 根有差异），但会让跨进程的 `--exact` 回归、宿主子进程版与进程内版的对照出现与改动无关的差异
 - **来源**：整局宿主进程内对照，2026-12-01；见 `docs/host/inprocess.md` 第 4 节、`docs/search/dop-determinism.md` 第 7 节
 - **修复**：`search/xproc-determinism` 分支 af1dfef。哈希用的编码改写字符串内容，节点存储的打包编码不变；测试 `sts2-cli/tests/cross_process_determinism.rs`（同一根起 3 个进程逐字相同）。社区 64 根同进程结果修复前后逐根相同
+
+### 降级后不重放附魔的 OnEnchant，余烬的牌变回规范费用 card::downgrade（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card.rs` `downgrade_unchecked_not_ending`（DampenPower 去掉全部升级时调用）
+- **Rust 值**：基础费用重置为规范费用后不再处理附魔，带余烬（TezcatarasEmber）的牌降级、还原升级后从 0 费变成 1 费
+- **原版值**：`CardModel.DowngradeInternal` 末尾 `Enchantment?.ModifyCard()` → `OnEnchant()`，余烬再把基础费用归零
+- **影响判断**：会改变战斗结果（费用）。整局验收 NECROBINDER-ACCEPT-10 第 21 场（KNIGHTS_ELITE）回放选牌映射失败
+- **来源**：整局正式验收（accept-a10），2026-12-01；见 `docs/fidelity/fork-fixes-round9.md` 第 1 节
+- **修复**：9642dfc；测试 `powers_a_m::dampen_downgrade_reapplies_tezcataras_ember_cost`
+
+### Simpleton / Stampede 在战斗正在结束时不再挑牌 run_auto_post_play_power（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` `run_auto_post_play_power`；`sts2-kernel/src/hooks.rs` `continue_after_auto_post_play_phase_entered`
+- **Rust 值**：正在结束时跳出循环、监听者之间提前返回，少消耗 CombatCardSelection
+- **原版值**：循环与 `Hook.AfterAutoPostPlayPhaseEntered` 都不判正在结束，照常 `CombatCardSelection.NextItem`，只是 `CardCmd.AutoPlay` 直接返回
+- **影响判断**：大概率无影响（战斗已结束），只影响终局随机数流计数（整局验收 FOOL-ACCEPT-09 第 8 场 `rngRun` 差 1）
+- **来源**：整局正式验收（accept-a10），2026-12-01；见 `docs/fidelity/fork-fixes-round9.md` 第 2 节
+- **修复**：003f31a；测试 `powers_n_z::simpleton_keeps_consuming_selection_rng_after_combat_ends`
+
+### 终局摘要比较把事件给的特殊卡牌奖励当成小偷还回的牌（工具口径）
+
+- **Rust 位置**：不是内核规则；`tools/lockstep-host/RouteReplay.cs` `LiveTerminalExtra`（整局外壳链接同一文件）
+- **Rust 值**：真游戏一侧把房间 `ExtraRewards` 里所有 `SpecialCardReward` 都算进 `thiefReturnedCards`
+- **原版值**：事件 TheLanternKey 开战前就把 LANTERN_KEY 作为特殊卡牌奖励放进房间；小偷还牌的奖励另设描述来源 ThievingHopperWeak
+- **影响判断**：无（战斗过程一致），整局验收 MYSTERIOUS_KNIGHT 事件战 3 场误报
+- **来源**：整局正式验收（accept-a10），2026-12-01；见 `docs/fidelity/fork-fixes-round9.md` 第 4 节
+- **修复**：a71c0a6，只收描述来源是 ThievingHopperWeak 的；只编译验证，没重跑
+
+### 外壳压选牌器后回合开始的选择不暂停，与 AfterSideTurnStart 的次序与正式游戏相反（外壳）
+
+- **Rust 位置**：不是内核规则；整局外壳 / 对拍器回放用 `CardSelectorStack.PushSelector` 压 `RouteCardSelector`（`tools/lockstep-host/RouteReplay.cs`、`tools/laplace-host/ShellCombat.cs`）
+- **Rust 值**：内核按正式游戏（界面选择）的次序：`AfterPlayerTurnStart` 的选择暂停 → 先跑 `AfterSideTurnStart` / 球的回合开始 → 再完成选择
+- **原版值**：选牌器栈上有选牌器时 `CardSelectCmd.FromHand` 不发 `SignalPlayerChoiceBegun`、同步选完，选择的结果在 `AfterSideTurnStart` 之前就生效；正式游戏没有选牌器，与内核同序
+- **影响判断**：会改变回放结果（只在外壳里）：回合开始有手牌选择、同回合 `AfterSideTurnStart` 效果看得见或改变选择结果的场次。第八轮 ENTROPY_POWER + CROSSBOW（生成流位置互换）、第九轮 TYRANNY_POWER + FURNACE_POWER（君王之剑先被消耗再锻造，新建了一把，真游戏提前 3 步结束）
+- **来源**：第八轮甲 4、第九轮甲 3（整局验收 REGENT-ACCEPT-15 第 19 场），2026-12-01；见 `docs/fidelity/fork-fixes-round9.md` 第 3 节
+- **修复**：未修；外壳侧建议改走 `LocalSelector` 的暂停路径，或把这类场次单列为外壳已知差异（见第九轮文档第 3 节）
