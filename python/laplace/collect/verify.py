@@ -6,8 +6,8 @@ RESULTS 是结果根目录（或其中某个计划的目录）；几台机器各
 分片目录互不重叠，直接合并即可）。查的内容：
 - 错误（退出码 1）：同一种子出现在多个分片 / 多个计划里；同名战斗日志出现多份（data 管线会按文件名去重，必须先查清）；
   清单里记的日志文件不存在；日志目录里有清单没记的日志（poisoned/ 以外）；局外轨迹缺尾记；战斗日志条数与记录的战斗数不符；
-  给了 --plan-dir 时，计划里的局缺结果、结果里出现计划外的局、plan_hash 不符。
-- 提醒：失败局（failed / missing）、中止局、终局对不上的场次、各分片的提交哈希 / 构建指纹 / 静态目录不一致。
+  给了 --plan-dir 时，计划里的局没有结果（没跑 / 没跑完）、结果里出现计划外的局、plan_hash 不符。
+- 提醒：跑了但失败的局（failed，日志已挪进 poisoned/）、中止局、终局对不上的场次、各分片的提交哈希 / 构建指纹 / 静态目录不一致。
 --write-index 把所有局（状态、角色、种子、日志相对路径）写成一份 JSONL 总索引，供 data 管线或抽样使用。
 """
 import argparse
@@ -127,7 +127,10 @@ def verify(roots, plan_dirs=(), check_files=True):
             if m["plan_hash"] != plan["plan_hash"]:
                 errors.append(f"{plan['name']}/{m['shard']}: plan_hash {m['plan_hash']} 与计划目录 {plan['plan_hash']} 不符")
         got = {r["seed"]: r for _, m in mine for r in m.get("runs", [])}
-        missing = [s for s in jobs if s not in got or got[s].get("status") not in C.DONE]
+        missing = [s for s in jobs if s not in got or got[s].get("status") == "missing"]
+        failed = [s for s in jobs if s in got and got[s].get("status") == "failed"]
+        if failed:
+            warnings.append(f"{plan['name']}: {len(failed)} 局跑了但失败（崩溃 / 卡住 / 协议错误；可 --retry-failed 重试，确定性失败会照样复现）")
         extra = [s for s in got if s not in jobs]
         shards_seen = {m["shard"] for _, m in mine}
         no_shard = [s["shard"] for s in idx["shards"] if s["shard"] not in shards_seen]

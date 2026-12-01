@@ -252,7 +252,7 @@ def main(argv=None):
     ap.add_argument("--machine", type=int, default=0, help="本机序号（0 起），与 --machines 一起按编号取模分配分片")
     ap.add_argument("--machines", type=int, default=0)
     ap.add_argument("--all", action="store_true")
-    ap.add_argument("--procs", type=int, default=2, help="本机同时运行的外壳进程数（每个常驻约 0.65~1.4 GB）")
+    ap.add_argument("--procs", type=int, default=2, help="本机同时运行的外壳进程数（每个常驻中位约 0.65 GB、最大约 2.2 GB，按 2.5 GB 留）")
     ap.add_argument("--retry-failed", action="store_true")
     ap.add_argument("--max-retries", type=int, default=2)
     ap.add_argument("--max-attempts", type=int, default=3, help="一次调用里每个分片最多开几个 attempt（补跑没轮到的局）")

@@ -60,16 +60,11 @@ def _proc_game_running():
 
 def game_running():
     if sys.platform != "darwin":
-        if _proc_game_running():
-            return True
+        # Linux 的 pgrep -x 只比 15 字节的进程名，"Slay the Spire 2" 永远匹配不上（还会打警告），改扫 /proc
+        return _proc_game_running()
     for name in GAME_NAMES:
-        try:
-            if subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL).returncode == 0:
-                return True
-        except FileNotFoundError:
-            if sys.platform == "darwin":
-                raise
-            return False
+        if subprocess.run(["pgrep", "-x", name], stdout=subprocess.DEVNULL).returncode == 0:
+            return True
     return False
 
 

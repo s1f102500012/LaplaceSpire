@@ -8,9 +8,9 @@
 
 | 问题 | 结论 | 依据 |
 |---|---|---|
-| 外壳能不能在 Linux 的 .NET 9 上跑 | **能**（arm64 Linux 实测；x86_64 Linux 没有实测） | 第 3 节：游戏托管程序集全是纯托管代码，没有用到游戏 PCK、本地化文件、存档；`0Harmony.dll` 里自带 Linux arm64 / x86_64 的原生小助手；Steamworks、Sentry 的原生库从不加载 |
-| Rust 内核能不能在 Linux 上构建 | **能**：`cdylib` 产出 `libsts2_combat_rs.so`，无 build.rs、无链接参数、无自定义分配器 | 第 4 节读码；arm64 Linux 容器实测构建 |
-| arm64 macOS 与 Linux 的求解结果是否逐值相同 | arm64 Linux：**实测逐值相同**（见第 7 节）；x86_64：读码判断风险低，**上机自检会逐根比对** | 第 4 节 |
+| 外壳能不能在 Linux 的 .NET 9 上跑 | **能**（arm64 Linux 容器实测；x86_64 Linux 没有实测） | 第 2、3 节：游戏托管程序集全是纯托管代码，没有用到游戏 PCK、本地化文件、存档；`0Harmony.dll` 里自带 Linux arm64 / x86_64 的原生小助手；Steamworks、Sentry 的原生库从不加载 |
+| Rust 内核能不能在 Linux 上构建 | **能**：`cdylib` 产出 `libsts2_combat_rs.so`，无 build.rs、无链接参数、无自定义分配器 | 读码；arm64 Linux 容器实测构建（离线） |
+| arm64 macOS 与 Linux 的求解结果是否逐值相同 | arm64 Linux：**实测逐值相同**（见第 8.1 节）；x86_64：读码判断风险低，**上机自检会逐根比对** | 第 4 节 |
 | 要带哪些游戏 / 模组文件 | 9 个游戏托管程序集 + RitsuLib 5 个（只有构建时要）+ `CombatSolver.dll`，合计约 25 MB | 第 2 节，lsof 实测 + 引用闭包 |
 
 ## 2. 最小文件清单
@@ -38,7 +38,7 @@
 | 文件 | 行 | 是什么 | Linux 上怎么办 | 本次改了没有 |
 |---|---|---|---|---|
 | `python/laplace/host_client/client.py` | 12–13 | `.dylib` 路径 | 新文件 `platform_paths.py` 按平台选 `.so`，`LAPLACE_RUST_LIB` / `LAPLACE_HOST_DLL` 可覆盖 | 改（两行换成一行导入） |
-| `python/laplace/host_client/guard.py` | 9–14 | 存档、游戏、mods 目录是 macOS 路径；`pgrep` | 按平台选（Linux：`~/.local/share/SlayTheSpire2`、`~/.local/share/Steam/…`），Linux 上可用 `LAPLACE_GUARD_SAVE_DIR` / `LAPLACE_GUARD_GAME_DIR` 覆盖；没有 `pgrep` 时扫 `/proc/*/comm` | 改；macOS 上路径逐字不变、不受环境变量影响 |
+| `python/laplace/host_client/guard.py` | 9–14、17–21 | 存档、游戏、mods 目录是 macOS 路径；`pgrep -x "Slay the Spire 2"`（Linux 的 pgrep 只比 15 字节进程名，永远匹配不上还报警告） | 按平台选（Linux：`~/.local/share/SlayTheSpire2`、`~/.local/share/Steam/…`），Linux 上可用 `LAPLACE_GUARD_SAVE_DIR` / `LAPLACE_GUARD_GAME_DIR` 覆盖；Linux 上扫 `/proc/*/comm` 查游戏进程 | 改；macOS 上路径逐字不变、不受环境变量影响 |
 | `tools/laplace-host/run.sh` | 1、7、15–21 | `#!/bin/zsh`、zsh 专用 `${0:A:h}`、BSD `stat -f`、macOS 路径 | 换 bash；`stat -c`；Linux 路径 | 改；macOS 上快照输出逐字节相同（实测比对 5308 + 503 行） |
 | `tools/batch_bench.py` | 43、70、202 | `/usr/bin/time -l`（GNU time 不认 `-l`，每根都会失败）、`vm_stat` | 只在 macOS 用 `time -l`；Linux 读 `/proc/meminfo` 的 `MemAvailable` | 改 |
 | `tools/laplace-host/LaplaceHost.csproj` | 37–44 | 游戏 / RitsuLib / CombatSolver 的缺省路径是 macOS Steam | 不改：`remote_setup.sh` 生成被忽略的 `local.props` 覆盖 | 不改 |
@@ -74,7 +74,7 @@
 tools/cloud/make_bundle.sh            # → target/cloud/bundle-<提交>/（已存在就拒绝）
 ```
 
-- `src/`：`git archive HEAD`（只含已提交内容）+ `upstream/CombatSolver` 的 `git archive` + `vendor/`（`cargo vendor --offline`）+ `.nuget-local/`（Krafs.Publicizer）+ `BUNDLE_INFO.json`（提交哈希、工具链版本、私有文件的 sha256，不含本机路径）。
+- `src/`：`git archive HEAD`（只含已提交内容）+ `upstream/CombatSolver` 的 `git archive` + `.cargo-offline/`（从本机 cargo 缓存筛出的 `Cargo.lock` 依赖，约 10 MB；不用 `cargo vendor`，它要下载所有平台的包）+ `.nuget-local/`（Krafs.Publicizer）+ `BUNDLE_INFO.json`（提交哈希、工具链版本、私有文件的 sha256，不含本机路径）。
 - `private/`：第 2 节的游戏 / 模组程序集与 `SHA256SUMS`，目录权限 700。
 
 **`private/` 是游戏与模组文件：绝不入库、不进公开镜像、不上传任何公开位置，只拷到自己租的机器上，用完删除。** 仓库的 `.gitignore` 已忽略 `target/` 与 `upstream/`，运行包与上游源码都不会被提交。脚本最后会查运行包里有没有本机用户目录路径，有就报错退出。
@@ -161,14 +161,63 @@ python3 -m laplace.collect.throughput ../target/cloud/results --target-runs 2500
 
 data 管线直接吃结果根目录：`python/laplace/data/combat_dataset.py` 的 `expand_log_paths` 递归找 `*.combat.jsonl` 并跳过路径含 `poisoned` 的文件，同目录的 `.macro.jsonl` 用于补字段。
 
-## 8. 小试点与资源估算
+## 8. 实测记录
 
-（见第 9 节的实测数字）
+### 8.1 arm64 Linux 容器（Docker Desktop，linux/aarch64，12 核，内存上限 7 GB）
 
-## 9. 实测记录
+`tools/cloud/docker_selfcheck.sh target/cloud/bundle-943378b31c`（镜像构建与容器运行都是 `--network none`，私有目录只读挂载）：
 
-待补。
+| 步骤 | 结果 |
+|---|---|
+| 镜像构建：Rust（`rust:1.96.0-bookworm`，`--offline`，运行包带的 70 个缓存包够用） | 成功，出 `libsts2_combat_rs.so` 与 `sts2` |
+| `dotnet restore`（只用运行包里的 Krafs.Publicizer） | 成功 |
+| 容器里构建外壳（.NET SDK 9.0.321 / 运行时 9.0.23，只引用 `/private` 的程序集） | 成功 |
+| 自检 1：语料 64 根 | **64 根逐根与 macOS 相同**（胜负、节点数、转移数、v2、掉血、动作序列散列 0 处不同）；合计 64 胜、v2 1887.15、总节点 4 859 161；`--jobs 3` 墙钟 69 s |
+| 自检 2：整局 2 局 | 0 崩溃 / 0 中止 / 0 场对不上；IRONCLAD:CLOUDCHK1（第 2 幕 28 层死、12 场、134 步）与 SILENT:CLOUDCHK2（第 3 幕 48 层死于首领、18 场、209 步）的胜负、层、战斗数、步数、牌组与 macOS **逐值相同** |
+| 保护层 | 打印「本机没有游戏存档目录（~/.local/share/SlayTheSpire2），跳过比对」；mods / 用户目录 0 项、无差异 |
+
+即：**arm64 Linux 与 arm64 macOS 的求解结果与整局结果逐值相同**。x86_64 没有实测。
+
+### 8.2 macOS 小试点（12 局，贪心启发式 Balanced / GreedyElite × 6 角色，进阶 10，2 进程）
+
+计划 `tools/cloud/plans/pilot-12.json`（2 个分片各 6 局），经 `run_shard.sh`、保护层，**游戏 / 模组程序集只从运行包的 `private/` 加载**（`OFFLINE_HARNESS_*` 指过去；运行中 `lsof` 确认外壳打开的就是 `private/game/` 下 8 个文件与 `private/combatsolver/CombatSolver.dll`，RitsuLib 一个都没加载）。
+
+| 检查 | 结果 |
+|---|---|
+| 分片级续跑 | 先跑 s0000，再 `--all`：s0000 直接跳过 |
+| 分片内中断续跑 | s0001 跑到一半向进程组发 SIGINT：保护层照样做了运行后比对（无差异），2 局有记录；再跑 `--all`：3 个半截局的 6 份日志挪进 `poisoned/attempt-01/`，`attempt-02` 只补跑没记录的 4 局 |
+| 失败重试 | PLT1000001（IRONCLAD / GreedyElite）`no_legal_actions: 界面 map、局外步 218`；`--retry-failed` 重试 2 次都在同一步卡住（确定性的外壳问题，同 `docs/plan/step2-m0-heuristics.md` 第 7 节那类），日志都在 `poisoned/` |
+| 终局比较 | 10 局正常 + 1 局中止（PLT1000005，`ContinuationFrame: unsupported_outer_unwind_frame`，内核尚未支持的情形），207 场 **0 场对不上** |
+| 清单 | 每个分片 `manifest.json` 记了提交、构建指纹 `e77bd989d115c138`、静态目录 `6a09b30f109ab5ce`（4 个 attempt 导出的目录散列相同）、机器信息、每个 attempt 的起止 |
+| 合并校验 | `verify`：0 错误；提醒 1 局失败、1 局中止 |
+| data 管线 | `expand_log_paths` 在结果根目录找到 11 份战斗日志（失败局在 `poisoned/` 里被跳过），无同名重复 |
+
+注意：被中断的那次调用来不及写 `manifest.json`，下一次调用会补上；在这之前 `verify` 会把那些日志报成「清单没记的日志」（这是对的：结果还不完整）。
+
+## 9. 资源估算
+
+小试点（本机同时还有另一个子代理的束搜索在跑 3 个外壳进程，数字只当量级）：
+
+| 量 | 值 |
+|---|---|
+| 每局战斗数 | 18.8 |
+| 每局墙钟 | 中位 13 s，p90 83 s（通关的长局 66~84 s，早死的局 3~13 s） |
+| 进程口径吞吐（含启动、静态目录导出、负载不均） | **每进程每小时 69 局 / 1300 场** |
+| 单局口径 | 每小时 103 局 |
+| 外壳常驻内存（每局结束时） | 中位 639 MB，**最大 2.2 GB**（比之前记的 1.4 GB 高） |
+
+- 外壳求解是单线程（`solve_combat` 的 `dop` 缺省 1），一个外壳进程约占一个核。建议**进程数 = 物理核数**（有超线程的机器先按 vCPU 数的 0.5~1 倍各试一个小分片，看 `throughput` 的每进程吞吐有没有掉），**内存按每进程 2.5 GB 留**（64 进程约 160 GB）。
+- 链路打通批的贪心启发式 2500 局：约 36 进程·小时；64 核机器约 0.6 小时墙钟。正式批每局场数相近，几十万场 ≈ 几百进程·小时，按上面的吞吐线性估。
+- 束搜索的吞吐另量（按 `route-followup-2.md` 是中位约 75 秒一局、长尾重，比启发式慢一个量级以上）。
+- `batch_bench` 自检语料在 3 并发下约 70 s，整局 2 局约 30 s；每台机器开采前跑一次。
 
 ## 10. 已知风险与没验证的部分
 
-待补。
+- **x86_64 Linux 没有实测**（本机只能跑 arm64 容器）。读码判断风险低；上机自检逐根比对语料与 2 局整局，不过就不开采。特别要看的：`0Harmony.dll` 是 Mega Crit 自己构建的 MonoMod 版本（字符串里有 `release_net9.0\arm64\macos.dylib`），Linux x86_64 的绕过补丁能不能装上，只有上机才知道——装不上会在外壳启动时报错，自检第 2 步就会失败。
+- 用的是 **macOS 版游戏的托管程序集**。托管代码与平台无关，但游戏如果按平台条件编译过不同逻辑（`#if`），macOS 版与 Linux 版 `sts2.dll` 可能有细微差别；我们在 Linux 上跑的仍是 macOS 版的逻辑，与本机结果一致才是目标，所以这反而是想要的。
+- `Krafs.Publicizer` 与 Rust 依赖走运行包里的离线副本。本机 cargo 缓存缺 `wasi`、`zerocopy-derive` 两个包：arm64 Linux 离线构建不需要它们（实测）；x86_64 若需要 `zerocopy-derive`，离线构建会报缺包，远端设 `CARGO_ONLINE=1` 连 crates.io 构建即可（Docker 构建去掉 `--network none`）。
+- `--install-toolchains`（rustup / dotnet-install.sh）没有执行过。
+- .NET 运行时小版本不同（本机 Homebrew 9.0.8，镜像 9.0.23）：arm64 Linux 上结果逐值相同，说明至少这次没有影响。
+- 求解器限时必须保持 0（生产配置就是 0）；任何按墙钟截断的设置都会让跨机器结果对不上。
+- 束搜索任务只留了命令模板接口，等 `python/macro-beam` 合入后补命令与参考数字；束搜索的吞吐、内存没有量。
+- 吞吐数字是本机在有别的重型任务同时运行时量的，只当量级；租用机上请先跑一个小分片再按 `throughput` 的输出定总机时。

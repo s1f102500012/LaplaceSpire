@@ -129,7 +129,7 @@ class ShardTest(unittest.TestCase):
         summary, errors, warnings, index = V.verify([self.out])
         self.assertEqual(errors, [])
         self.assertEqual(summary["runs"], len(seeds))
-        # 计划里其它分片没跑 → 缺局
+        # 计划里其它分片没跑 → 缺局（没有记录才算缺；failed 只提醒）
         summary, errors, _, _ = V.verify([self.out], [self.pd])
         self.assertTrue(any("缺" in e for e in errors))
         # 全部分片跑完 → 无错误

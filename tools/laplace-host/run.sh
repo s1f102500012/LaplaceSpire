@@ -11,7 +11,7 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$ROOT/target/laplace-host/$tag
 SNAP=$ROOT/target/laplace-host/snap
 DLL=$ROOT/target/laplace-host/build/bin/Release/net9.0/OfflineSearchHarness.dll
-if pgrep -x "Slay the Spire 2" >/dev/null || pgrep -x SlayTheSpire2 >/dev/null; then
+if pgrep -x "Slay the Spire 2" >/dev/null 2>&1 || pgrep -x SlayTheSpire2 >/dev/null 2>&1 || pgrep -f "SlayTheSpire2\.(x86_64|arm64)" >/dev/null 2>&1; then
   echo "游戏本体 Slay the Spire 2 正在运行，不启动宿主"; exit 98
 fi
 mkdir -p "$OUT" "$SNAP"
@@ -41,7 +41,7 @@ rc=$?
 e=$(python3 -c "import time;print(round(time.time()-$s,2))")
 snap "$tag-post"
 echo "exit=$rc elapsed=${e}s log=$OUT/host.log"
-if pgrep -x "Slay the Spire 2" >/dev/null || pgrep -x SlayTheSpire2 >/dev/null; then
+if pgrep -x "Slay the Spire 2" >/dev/null 2>&1 || pgrep -x SlayTheSpire2 >/dev/null 2>&1 || pgrep -f "SlayTheSpire2\.(x86_64|arm64)" >/dev/null 2>&1; then
   echo "  注意：运行结束时游戏本体在跑（下面的差异可能来自游戏本体）"
 fi
 bad=0
