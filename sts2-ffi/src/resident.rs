@@ -90,6 +90,11 @@ pub struct ResidentSolveRequest {
     /// **未实现**：大于 1 时照常只返回最优一条，响应的 `routeAlternatives` 写明未实现。
     #[serde(default)]
     pub route_alternatives: Option<u32>,
+    /// 严格模式（缺省关）：战斗状态 `liveState` 里出现任何不认识的键（白名单之外）都返回 `InvalidRequest`
+    /// （`errorCode = "unknown_key"`，错误信息写出路径与键名）。请求顶层、`policy`、`policy.pricing` 的不认识的键
+    /// 不论这个开关都报错（顶层 `deny_unknown_fields`、策略按序列化后的键校验）。关着时不认识的键只进 `importWarnings`。
+    #[serde(default)]
+    pub strict: bool,
     /// 测试用：在搜索的第一个进度回调里 panic，用来验证 panic 不越过 FFI 边界、句柄之后照常可用。
     #[serde(default)]
     pub debug_inject_panic: bool,
@@ -166,6 +171,9 @@ pub struct ResidentSolveResponse {
     pub final_state_check: Option<FinalStateCheck>,
     /// 请求了 `routeAlternatives > 1` 时写明未实现。
     pub route_alternatives: Option<RouteAlternativesNote>,
+    /// 导入告警：战斗状态里不认识的键（`kind = "unknownKey"`）。没有时不出现（新增的可选字段）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub import_warnings: Vec<crate::import_check::ImportWarningDto>,
     /// 这次调用在 Rust 侧的总耗时（毫秒，含 JSON 解析、导入、搜索、回放）。计时字段，不参与确定性比较。
     pub elapsed_ms: f64,
 }
@@ -191,6 +199,7 @@ impl ResidentSolveResponse {
             final_state: None,
             final_state_check: None,
             route_alternatives: None,
+            import_warnings: Vec::new(),
             elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
         }
     }
@@ -359,6 +368,25 @@ pub fn resident_solve(handle: u64, req_json: &[u8]) -> ResidentSolveResponse {
 
 const MAP_KEYS: &[&str] = &["potionHpThresholdOverrides"];
 
+/// 顶层策略键的别名（别名，序列化名），同 `sts2-cli/src/policy.rs` 的 `KEY_ALIASES`：
+/// `allowRngPotions` 是 `allowRandomCards` 名副其实的新名，序列化仍写旧名。两个同时写报错。
+const KEY_ALIASES: &[(&str, &str)] = &[("allowRngPotions", "allowRandomCards")];
+
+fn normalize_aliases(v: &Value) -> Result<Value, String> {
+    let mut out = v.clone();
+    if let Value::Object(o) = &mut out {
+        for (old, new) in KEY_ALIASES {
+            if let Some(val) = o.remove(*old) {
+                if o.contains_key(*new) {
+                    return Err(format!("policy keys {old} and {new} are the same key; give only one"));
+                }
+                o.insert((*new).to_owned(), val);
+            }
+        }
+    }
+    Ok(out)
+}
+
 fn merge(base: &mut Value, over: &Value, path: &str) -> Result<(), String> {
     match (base, over) {
         (b, o) if path.strip_prefix("policy.").is_some_and(|k| MAP_KEYS.contains(&k)) => {
@@ -419,6 +447,7 @@ pub fn resolve_policy(over: Option<&Value>) -> Result<SearchPolicy, String> {
     if !over.is_object() {
         return Err("policy must be a JSON object".to_owned());
     }
+    let over = &normalize_aliases(over)?;
     let mut merged = serde_json::to_value(base).map_err(|e| e.to_string())?;
     merge(&mut merged, over, "policy")?;
     let policy: SearchPolicy =
@@ -483,6 +512,17 @@ fn solve_inner(req_json: &[u8], started: Instant) -> ResidentSolveResponse {
             "routeAlternatives must be >= 1".to_owned(),
         );
     }
+
+    // 战斗状态里不认识的键：严格模式拒绝，否则进 importWarnings。
+    let unknown_keys = serde_json::from_slice::<Value>(req_json)
+        .ok()
+        .and_then(|v| v.get("liveState").map(crate::import_check::unknown_live_state_keys))
+        .unwrap_or_default();
+    if req.strict && !unknown_keys.is_empty() {
+        let list: Vec<String> = unknown_keys.iter().map(|k| format!("{}.{}", k.path, k.key)).collect();
+        return fail(S::InvalidRequest, "unknown_key", format!("unknown liveState keys: {}", list.join(", ")));
+    }
+    let import_warnings = crate::import_check::unknown_key_warnings(&unknown_keys);
 
     let content = Sts2Content;
     let root = match import_live_state(&req.live_state, &content) {
@@ -580,6 +620,7 @@ fn solve_inner(req_json: &[u8], started: Instant) -> ResidentSolveResponse {
         final_state,
         final_state_check,
         route_alternatives,
+        import_warnings,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
     }
 }

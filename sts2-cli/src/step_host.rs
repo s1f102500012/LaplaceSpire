@@ -80,7 +80,13 @@ pub fn step_host(req_json: &[u8]) -> (OracleStepResponse, HostContext, Option<Ba
         Ok(s) => s,
         Err(e) => return (import_error_response(&e), ctx, None),
     };
-    let import_warnings = check_import_pools(&state);
+    let mut import_warnings = check_import_pools(&state);
+    // 战斗状态里不认识的键（只报告，不影响执行）
+    if let Some(raw) = serde_json::from_slice::<serde_json::Value>(req_json).ok().and_then(|v| v.get("state").cloned()) {
+        import_warnings.extend(sts2_combat_rs::import_check::unknown_key_warnings(
+            &sts2_combat_rs::import_check::unknown_live_state_keys(&raw),
+        ));
+    }
     if ctx.act_index.is_some() || ctx.map_col.is_some() || ctx.map_row.is_some() {
         let sc = Arc::make_mut(&mut state.static_ctx);
         if let Some(v) = ctx.act_index {
