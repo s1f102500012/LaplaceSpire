@@ -8,7 +8,7 @@
 |---|---|
 | 项目现在到哪一步、内核交付了什么 | [`plan/kernel-readiness-checklist.md`](plan/kernel-readiness-checklist.md) |
 | 整局外壳要做成什么样 | [`plan/step1-plan.md`](plan/step1-plan.md)、[`host/protocol.md`](host/protocol.md) |
-| 训练局外模型与动态定价的方案 | [`plan/route-search-first.md`](plan/route-search-first.md)（最新路线）、[`plan/step2-design.md`](plan/step2-design.md) |
+| 训练局外模型与动态定价的方案 | [`plan/route-search-first.md`](plan/route-search-first.md)（最新路线）、[`plan/route-followup-2.md`](plan/route-followup-2.md)（第二次协商：数据计划、代理模型曲线、局外标签）、[`plan/step2-design.md`](plan/step2-design.md) |
 | 命令行怎么用 | [`reference/cli.md`](reference/cli.md) |
 | 从别的进程调用求解器 | [`reference/ffi-resident-handle.md`](reference/ffi-resident-handle.md)、[`reference/resource-pricing.md`](reference/resource-pricing.md) |
 | 还有哪些已知的问题 | [`known-issues.md`](known-issues.md) |
