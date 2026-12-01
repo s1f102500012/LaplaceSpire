@@ -1231,6 +1231,9 @@ impl Sts2Content {
                         .inc_int(hot_keys::PEN_NIB_ATTACKS_PLAYED);
                     if next % 10 == 0 {
                         let r = &mut state.player.relics[ridx];
+                        // 原版 `PenNib.AttacksPlayed` 的 setter 存 `value % 10`。
+                        r.private_fields
+                            .set_int_inplace(hot_keys::PEN_NIB_ATTACKS_PLAYED, next % 10);
                         r.private_fields.set_int_inplace(
                             hot_keys::PEN_NIB_DOUBLE_DAMAGE_PLAY_ORDINAL,
                             cp.play_ordinal,

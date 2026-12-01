@@ -416,6 +416,26 @@ fn relic_persistent_counter_terminal_value() {
 }
 
 #[test]
+fn pen_nib_counter_is_stored_mod_10_like_vanilla() {
+    // 原版 `PenNib.AttacksPlayed` 的 setter 存 `value % 10`：第 10 次攻击（计数 9 → 加倍）之后存 0，不是 10。
+    let mut st = opening(MonsterId::FuzzyWurmCrawler, 1, &[RelicId::PenNib]);
+    for r in st["relics"].as_array_mut().unwrap() {
+        if r["relicId"] == "RELIC.PEN_NIB" {
+            r["privateFields"] = json!({"PenNib._attacksPlayed": int_field(9)});
+        }
+    }
+    let resp = step(&st, strike(&st));
+    let s = summary(&resp);
+    let nib = s["relics"].as_array().unwrap().iter().find(|r| r["relicId"] == "RELIC.PEN_NIB").unwrap();
+    let f = &nib["persistentFields"][0];
+    assert_eq!(f["start"]["intValue"], 9);
+    assert_eq!(f["end"]["intValue"], 0, "{nib}");
+    // 导出的状态里同样是取模后的值。
+    let relic = resp["state"]["relics"].as_array().unwrap().iter().find(|r| r["relicId"] == "RELIC.PEN_NIB").unwrap();
+    assert_eq!(relic["privateFields"]["PenNib._attacksPlayed"]["intValue"], 0, "{relic}");
+}
+
+#[test]
 fn unknown_ids_fail_the_whole_request_with_unknown_id() {
     let st = opening(MonsterId::FuzzyWurmCrawler, 1, &[]);
     for (path, bad, kind) in [
