@@ -28,9 +28,11 @@ internal sealed class SpikeCombat(string sts2, string repoRoot, string workDir)
     /// <summary>追加给 sts2 bench 的参数（E 的对照：故意用弱档求解，让同一场战斗打出不同的过程）。</summary>
     public List<string> ExtraBenchArgs = [];
     public int Fights;
+    /// <summary>冒烟模式（SmokeRunner）：非空时战斗走 SmokeFight（语料存盘、dop 4、终局摘要比较、在线重解）。</summary>
+    public SmokeContext? Smoke;
 
     public JsonObject FightCurrent(RunShell shell, CombatRoom room)
-        => RustLockstepFuzzer.SpikeFight(this, shell, room);
+        => Smoke != null ? RustLockstepFuzzer.SmokeFight(this, shell, room) : RustLockstepFuzzer.SpikeFight(this, shell, room);
 }
 
 internal static partial class RustLockstepFuzzer
