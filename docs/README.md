@@ -117,6 +117,7 @@
 | [`search/profile-queen.md`](search/profile-queen.md) | 发布版构建与 CPU 剖析 |
 | [`search/profile-real.md`](search/profile-real.md) | 真实场景 CPU 剖析 |
 | [`search/search-truncation.md`](search/search-truncation.md) | 搜索里与上界无关的截断：各值多少 |
+| [`search/slow-node-tail.md`](search/slow-node-tail.md) | 少数战斗求解特别慢：每节点慢在选择分支的展开与探针（储君为何突出） |
 | [`search/speed-ceiling-experiments.md`](search/speed-ceiling-experiments.md) | 单场求解能不能降一个数量级：三组天花板实验 |
 
 ## `eval/` 评测与语料
