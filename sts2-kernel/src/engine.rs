@@ -1351,9 +1351,9 @@ impl CombatEngine {
                 PlayerTurnPhase::AutoPrePlay | PlayerTurnPhase::AutoPostPlay
             )
         {
-            if Self::check_win_condition(state, content)? {
-                return Ok(StepOutcome::CombatEnded { won: state.won });
-            }
+            // 原版只在安全点判胜负（每个 GameAction 做完、回合开始自动出牌阶段整体做完、每个敌人行动后等），
+            // CardCmd.AutoPlay 嵌套打出的牌收尾时不判：外层效果做完之前战斗一直是「进行中但正在结束」
+            // （IsInProgress 为真、IsEnding 为真）。胜负留给外层动作边界的 finish_action_boundary。
             return Ok(StepOutcome::Completed);
         }
         Self::finish_action_boundary(state, content)
