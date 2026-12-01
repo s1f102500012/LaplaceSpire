@@ -834,32 +834,52 @@ impl NodeArena {
         chain.reverse();
         chain
             .into_iter()
-            .map(|(kind, c_off, c_len)| {
-                let choices = self.choices.materialize(c_off, c_len);
-                match kind {
-                    CompactActionKind::TurnSetup => PlannedAction::TurnSetup { choices },
-                    CompactActionKind::PlayCard {
-                        card_handle,
-                        target_handle,
-                    } => PlannedAction::PlayCard {
-                        card_handle: card_handle as i32,
-                        target_handle: target_handle.map(|h| h as i32),
-                        choices,
-                    },
-                    CompactActionKind::UsePotion {
-                        potion_slot,
-                        potion_id,
-                        target_handle,
-                    } => PlannedAction::UsePotion {
-                        potion_slot: potion_slot as usize,
-                        potion_id,
-                        target_handle: target_handle.map(|h| h as i32),
-                        choices,
-                    },
-                    CompactActionKind::EndTurn => PlannedAction::EndTurn { choices },
-                }
-            })
+            .map(|(kind, c_off, c_len)| compact_to_planned(kind, self.choices.materialize(c_off, c_len)))
             .collect()
+    }
+
+    /// 诊断用：父节点 `parent` 的动作序列再接上一个还没推进节点表的子候选的动作
+    /// （与把它推进节点表后 `reconstruct_actions` 的结果相同）。
+    pub fn reconstruct_actions_with_tail(
+        &self,
+        parent: NodeId,
+        has_extra_end_turn: bool,
+        action: CompactAction,
+        choices: Option<Vec<Vec<usize>>>,
+    ) -> Vec<PlannedAction> {
+        let mut out = self.reconstruct_actions(parent);
+        if has_extra_end_turn {
+            out.push(PlannedAction::EndTurn { choices: None });
+        }
+        if let Some(kind) = action.kind() {
+            out.push(compact_to_planned(kind, choices));
+        }
+        out
+    }
+}
+
+fn compact_to_planned(kind: CompactActionKind, choices: Option<Vec<Vec<usize>>>) -> PlannedAction {
+    match kind {
+        CompactActionKind::TurnSetup => PlannedAction::TurnSetup { choices },
+        CompactActionKind::PlayCard {
+            card_handle,
+            target_handle,
+        } => PlannedAction::PlayCard {
+            card_handle: card_handle as i32,
+            target_handle: target_handle.map(|h| h as i32),
+            choices,
+        },
+        CompactActionKind::UsePotion {
+            potion_slot,
+            potion_id,
+            target_handle,
+        } => PlannedAction::UsePotion {
+            potion_slot: potion_slot as usize,
+            potion_id,
+            target_handle: target_handle.map(|h| h as i32),
+            choices,
+        },
+        CompactActionKind::EndTurn => PlannedAction::EndTurn { choices },
     }
 }
 

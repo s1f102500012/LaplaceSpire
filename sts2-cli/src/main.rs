@@ -8,6 +8,7 @@ mod outcome;
 mod policy;
 mod refine;
 mod scenario;
+mod speed_ceiling;
 mod solve_host;
 mod step_host;
 mod teacher;
@@ -62,6 +63,7 @@ const USAGE: &str = "\
   audit-divergence  关键分歧步审计：沿参照路线逐前缀交给被审策略续解，找它在哪一步走偏（sts2 audit-divergence --help）
   score-parts 两条路线各自某一前缀局面的束排名分分项（sts2 score-parts --help）
   trace-ref  丢路诊断：报告参照路线（或同一局面）在搜索的每一趟、每一回合里的去留与原因（sts2 trace-ref --help）
+  pricing-pool  实验 P：一次搜索的胜利终局非支配集按多种定价重排，对比逐定价重解（sts2 pricing-pool --help）
 ";
 
 fn main() -> ExitCode {
@@ -84,6 +86,7 @@ fn main() -> ExitCode {
         Some("potion-marginal") => marginal::run(&args[1..]),
         Some("teacher-convert") => teacher::run(&args[1..]),
         Some("trace-ref") => trace_ref::run(&args[1..]),
+        Some("pricing-pool") => speed_ceiling::pricing_pool(&args[1..]),
         Some("score-parts") => trace_ref::score_parts(&args[1..]),
         // 退出码 0/1/2 自有约定，不走下面的统一错误处理。
         Some("diff-state") => return diff_state::main(&args[1..]),

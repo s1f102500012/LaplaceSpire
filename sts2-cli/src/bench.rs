@@ -10,7 +10,7 @@ pub const USAGE: &str = "\
 用法:
   sts2 bench <路径...> [--policy <策略.json>] [--boss-policy <策略.json>] [--beam N] [--nodes N] [--dop N]
              [--time-ms N] [--refine-turns N [--refine-mode serial|parallel] [--refine-lanes N] [--refine-lane-dop N]
-             [--refine-openings K]] [--jobs N] [-o <results.json>]
+             [--refine-openings K]] [--jobs N] [--escort-ref <参照.json> [--escort-stages all|mid|boundary]] [-o <results.json>]
 
   路径可以是目录（取其中所有 *.json，按文件名排序，不递归）或单个文件，可给多个。
   每个文件按 solve 的规则识别为场景或根状态。
@@ -36,6 +36,10 @@ pub const USAGE: &str = "\
   --refine-lane-dop N  并行版每路并行度，默认 1（不限时下任意每路并行度结果都相同、逐字可复现）
   --refine-openings K  并行版多开局候选个数，默认 1（第 1 轮另从 K 个不同的第 1 回合末局面出发；0 = 只沿主路线）
   --jobs N      同时求解的根数（每根仍按 --dop 求解，结果与 --jobs 1 相同），默认 1
+  --escort-ref F  诊断「参照保送」（实验 A，docs/SPEED-CEILING-EXPERIMENTS-2026-12-01.md）：F 是 bench 结果或
+                参照表，按根名取参照路线；搜索中参照路线上的局面在每次束截断时都保证留下（sts2_search::escort）。
+                结果里每根另带 escort 统计。只在并行度 1、不精修时有意义
+  --escort-stages S  保送生效的截断：all（默认）/ mid（只回合内）/ boundary（只回合边界：短名单、最终截断、开局待选项）
   -o PATH       写出结果 JSON
 
   每根求解后在进程内从同一个根状态回放动作序列，记录终局字段：v1 的 finalHp / potionsUsed /
@@ -87,6 +91,9 @@ pub struct RootOutcome {
     pub closure_healing_certified: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub closure_growth_zero_certified: Option<bool>,
+    /// 参照保送的统计（--escort-ref）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escort: Option<serde_json::Value>,
 }
 
 
@@ -215,6 +222,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut boss_policy_file = None;
     let mut ropts = crate::refine::RefineOpts::default();
     let mut jobs = 1usize;
+    let mut escort_ref: Option<String> = None;
+    let mut escort_stages = sts2_search::escort::STAGE_MID | sts2_search::escort::STAGE_BOUNDARY;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if cli.take(a, &mut it)? || ropts.take(a, &mut it)? {
@@ -228,6 +237,15 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--policy" => policy_file = Some(it.next().ok_or("--policy 后面缺少文件路径")?.clone()),
             "--boss-policy" => boss_policy_file = Some(it.next().ok_or("--boss-policy 后面缺少文件路径")?.clone()),
             "--jobs" => jobs = crate::parse_num::<usize>(a, it.next())?.max(1),
+            "--escort-ref" => escort_ref = Some(it.next().ok_or("--escort-ref 后面缺少文件路径")?.clone()),
+            "--escort-stages" => {
+                escort_stages = match it.next().map(String::as_str) {
+                    Some("all") => sts2_search::escort::STAGE_MID | sts2_search::escort::STAGE_BOUNDARY,
+                    Some("mid") => sts2_search::escort::STAGE_MID,
+                    Some("boundary") => sts2_search::escort::STAGE_BOUNDARY,
+                    other => return Err(format!("--escort-stages 取 all / mid / boundary，给的是 {other:?}")),
+                }
+            }
             "-o" | "--output" => output = Some(it.next().ok_or("-o 后面缺少文件路径")?.clone()),
             s if s.starts_with('-') => return Err(format!("bench 不认识的参数: {s}\n\n{USAGE}")),
             s => inputs.push(s.to_owned()),
@@ -284,7 +302,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let print_lock = std::sync::Mutex::new(());
     let solve_rec = |path: &PathBuf, name: &String| -> RootRecord {
         let path_text = path.display().to_string();
-        let res = solve_one(&path_text, &policy, boss_pol, &ropts);
+        let res = solve_one(&path_text, &policy, boss_pol, &ropts, escort_ref.as_deref().map(|f| (f, name.as_str(), escort_stages)));
         let _g = print_lock.lock().unwrap_or_else(|e| e.into_inner());
         match res {
             Ok(o) => {
@@ -412,10 +430,29 @@ pub fn pick_policy<'a>(state: &sts2_kernel::BattleState, policy: &'a SearchPolic
     }
 }
 
-fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>, ropts: &crate::refine::RefineOpts) -> Result<RootOutcome, String> {
+fn solve_one(
+    path: &str,
+    policy: &SearchPolicy,
+    boss: Option<&SearchPolicy>,
+    ropts: &crate::refine::RefineOpts,
+    escort_ref: Option<(&str, &str, u8)>,
+) -> Result<RootOutcome, String> {
     let state = crate::load_root(path)?;
     let (pol, used_boss) = pick_policy(&state, policy, boss);
-    let solved = crate::refine::solve_with(&state, pol, ropts, crate::outcome::MetricKind::V2)?;
+    if let Some((file, name, stages)) = escort_ref {
+        let acts = crate::load_actions(file, name)?;
+        let exact: Vec<_> = crate::trace_ref::reference_points(&state, &acts)?.into_iter().map(|(h, p)| (h, p.k)).collect();
+        let of: Vec<_> =
+            crate::trace_ref::reference_points_order_free(&state, &acts)?.into_iter().map(|(h, p)| (h, p.k)).collect();
+        sts2_search::escort::install_stages(&exact, &of, acts.len() as u32, stages);
+    }
+    let solved = crate::refine::solve_with(&state, pol, ropts, crate::outcome::MetricKind::V2);
+    let escort = if escort_ref.is_some() {
+        sts2_search::escort::take().and_then(|s| serde_json::to_value(s).ok())
+    } else {
+        None
+    };
+    let solved = solved?;
     let actions = solved
         .actions
         .iter()
@@ -438,6 +475,7 @@ fn solve_one(path: &str, policy: &SearchPolicy, boss: Option<&SearchPolicy>, rop
         closure_healing_certified: Some(solved.resp.stats.closure_healing_certified),
         closure_growth_zero_certified: Some(solved.resp.stats.closure_growth_zero_certified),
         refine: solved.refine,
+        escort,
     })
 }
 

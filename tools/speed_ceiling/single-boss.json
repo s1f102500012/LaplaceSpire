@@ -1,0 +1,1 @@
+{"useBeamWidthPortfolio": false, "defeatRescue": false, "beamWidth": 96, "maxNodes": 1000000, "maxCardBranchesPerNode": 64, "allowRandomCards": true, "maxTurns": 40, "timeBudgetMs": 0}

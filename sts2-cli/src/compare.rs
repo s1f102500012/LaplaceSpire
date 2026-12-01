@@ -527,6 +527,7 @@ mod tests {
             refine: None,
             closure_healing_certified: None,
             closure_growth_zero_certified: None,
+            escort: None,
         }
     }
 

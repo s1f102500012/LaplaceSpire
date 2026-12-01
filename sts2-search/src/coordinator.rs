@@ -5585,6 +5585,7 @@ fn run_beam_pass_with_resources_inner(
     resources: &mut PassResources,
 ) -> Result<BeamRunOutput, KernelError> {
     let started = Instant::now();
+    crate::victory_pool::begin_pass(fixed_prefix);
     // 束截断的实验旋钮（默认值与改动前逐字相同）
     let mid_tuning = PruneTuning {
         clone_cap: policy.mid_turn_clone_cap,
@@ -5975,6 +5976,23 @@ fn run_beam_pass_with_resources_inner(
         hp_target_reached: &mut bool,
     ) {
         if cand.is_terminal {
+            if cand.fast_eval.won() && crate::victory_pool::enabled() {
+                let key = crate::victory_pool::ResourceKey {
+                    player_hp: cand.fast_eval.player_hp,
+                    player_max_hp: cand.fast_eval.player_max_hp,
+                    used_potion_slot_mask: cand.used_potion_slot_mask,
+                    death_save_use_count: cand.fast_eval.death_save_use_count,
+                };
+                if crate::victory_pool::wants(&key, cand.action_count as usize) {
+                    let acts = arena.reconstruct_actions_with_tail(
+                        cand.parent_id,
+                        cand.has_extra_end_turn,
+                        cand.action,
+                        staged_choices.materialize(cand.choices_offset, cand.choices_len),
+                    );
+                    crate::victory_pool::record(key, acts);
+                }
+            }
             let turn = cand.turn.clamp(i16::MIN as i32, i16::MAX as i32);
             let optional_paid_potion_cost = cand
                 .optional_paid_potion_cost
@@ -6823,6 +6841,18 @@ fn run_beam_pass_with_resources_inner(
                 &mut current_turn_frontier,
                 prune_scratch,
             );
+            if crate::escort::enabled() {
+                let a: &NodeArena = &*arena;
+                crate::escort::fix_kept(
+                    crate::escort::STAGE_BOUNDARY,
+                    &next_step_candidates,
+                    &mut current_turn_frontier,
+                    beam_width,
+                    |id| a.get(id).state_hash,
+                    |id| a.clone_sig(id, false),
+                    |id| a.beam_score(id, use_setup_rollout),
+                );
+            }
             if crate::ref_trace::enabled() {
                 let a: &NodeArena = &*arena;
                 trace_prune(
@@ -7080,6 +7110,21 @@ fn run_beam_pass_with_resources_inner(
                     prune_scratch,
                     &mid_tuning,
                 );
+                if crate::escort::enabled() {
+                    let hash_of = |id: NodeId| {
+                        let acc = cand_source.accepted[id.0 as usize];
+                        cand_source.scratches[acc.w_idx as usize].candidates[acc.c_idx as usize].state_hash
+                    };
+                    crate::escort::fix_kept(
+                        crate::escort::STAGE_MID,
+                        mid_turn_ords,
+                        surviving_ords,
+                        mid_turn_width,
+                        hash_of,
+                        |id| cand_source.clone_sig(id, false),
+                        |id| cand_source.beam_score(id, false),
+                    );
+                }
                 if crate::ref_trace::enabled() {
                     let ords: &[NodeId] = mid_turn_ords;
                     let rerun = |t: &PruneTuning| -> Vec<NodeId> {
@@ -7523,6 +7568,18 @@ fn run_beam_pass_with_resources_inner(
                     prune_scratch,
                     &boundary_tuning,
                 );
+                if crate::escort::enabled() {
+                    let a: &NodeArena = &*arena;
+                    crate::escort::fix_kept(
+                        crate::escort::STAGE_BOUNDARY,
+                        &next_turn_candidates,
+                        &mut shortlist_buf,
+                        shortlist_cap,
+                        |id| a.get(id).state_hash,
+                        |id| a.clone_sig(id, false),
+                        |id| a.beam_score(id, false),
+                    );
+                }
                 if crate::ref_trace::enabled() {
                     let a: &NodeArena = &*arena;
                     let ins: &[NodeId] = &next_turn_candidates;
@@ -7772,6 +7829,18 @@ fn run_beam_pass_with_resources_inner(
             prune_scratch,
             &boundary_tuning,
         );
+        if crate::escort::enabled() {
+            let a: &NodeArena = &*arena;
+            crate::escort::fix_kept(
+                crate::escort::STAGE_BOUNDARY,
+                &next_turn_candidates,
+                &mut current_turn_frontier,
+                beam_width,
+                |id| a.get(id).state_hash,
+                |id| a.clone_sig(id, false),
+                |id| a.beam_score(id, ran_rollout),
+            );
+        }
         if crate::ref_trace::enabled() {
             let a: &NodeArena = &*arena;
             let ins: &[NodeId] = &next_turn_candidates;
@@ -7898,6 +7967,23 @@ fn run_beam_pass_with_resources_inner(
         }
     }
 
+    if crate::victory_pool::enabled() {
+        for &nid in &completed {
+            let n = arena.get(nid);
+            if !n.fast_eval.won() {
+                continue;
+            }
+            let key = crate::victory_pool::ResourceKey {
+                player_hp: n.fast_eval.player_hp,
+                player_max_hp: n.fast_eval.player_max_hp,
+                used_potion_slot_mask: n.used_potion_slot_mask,
+                death_save_use_count: n.fast_eval.death_save_use_count,
+            };
+            if crate::victory_pool::wants(&key, n.action_count as usize) {
+                crate::victory_pool::record(key, arena.reconstruct_actions(nid));
+            }
+        }
+    }
     let selected = select_final_plan(
         arena,
         &completed,
