@@ -2125,3 +2125,26 @@ fn unmovable_counts_unpowered_move_block_from_entrench() {
     CombatEngine::play_card(&mut state, &content, defend, None, &mut choices).unwrap();
     assert_eq!(state.creature(pc).unwrap().block, 20);
 }
+
+// 原版 CardCmd.AutoPlay 只在牌不在任何牌堆时才先放进打出区；从抽牌堆自动打出（Uproar 等）时，
+// 这次出牌的 EnergyValue 在牌还在抽牌堆里时算，VoidForm（只认手牌 / 打出区）不生效。
+#[test]
+fn autoplay_from_draw_pile_prices_card_in_draw_pile_not_play() {
+    let content = Sts2Content;
+    let (mut state, _enemy) =
+        build_battle(CharacterId::Ironclad, &[CardId::StrikeIronclad, CardId::StrikeIronclad], 100);
+    let pc = state.player.creature_handle;
+    let in_draw = state.player.hand[1];
+    sts2_kernel::commands::card_pile::add_sync(&mut state, in_draw, PileType::Draw, CardPilePosition::Top);
+    power::apply(&mut state, &content, PowerId::VoidFormPower, pc, Dec::from_i32(2), Some(pc), None).unwrap();
+    sts2_kernel::hooks::before_side_turn_start(&mut state, &content, CombatSide::Player, &[pc]).unwrap();
+    // 抽牌堆里的牌不受 VoidForm 影响，手牌里的受
+    assert_eq!(sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, in_draw).unwrap(), 1);
+    assert_eq!(state.player.counters.zero_cost_attacks_started_this_turn, 0);
+    sts2_kernel::commands::autoplay::from_cards(&mut state, &content, &[in_draw], None, false).unwrap();
+    assert_eq!(state.player.counters.attack_cards_started_this_turn, 1);
+    assert_eq!(
+        state.player.counters.zero_cost_attacks_started_this_turn, 0,
+        "从抽牌堆自动打出的 Strike 按抽牌堆里的 1 费计，不是 0 费攻击"
+    );
+}
