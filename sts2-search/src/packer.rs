@@ -1745,14 +1745,22 @@ fn read_hook_listener(r: &mut ByteReader<'_>) -> Result<HookListener, ()> {
     }
 }
 
-fn write_choice_request(w: &mut ByteWriter<'_>, req: &ChoiceRequest) {
+/// `FOR_HASH`：给规范哈希用的编码。打包编码里借用的 `&'static str` 只写地址与长度（解包时原样还原），
+/// 地址随进程的地址空间随机化变化；哈希若混进地址，同一局面在不同进程里哈希不同，置换表与缓存的
+/// 碰撞 / 替换跟着变，跨进程的展开节点数就差几个（`docs/DOP-DETERMINISM-2026-12-01.md`「跨进程」）。
+/// 所以哈希编码一律写字符串内容。
+fn write_choice_request<const FOR_HASH: bool>(w: &mut ByteWriter<'_>, req: &ChoiceRequest) {
     w.u8(match req.timing {
         ChoiceTiming::Action => 0,
         ChoiceTiming::PlayerTurnEnd => 1,
         ChoiceTiming::EnemyTurn => 2,
         ChoiceTiming::PlayerTurnStart => 3,
     });
-    w.cow_str(&req.source_id);
+    if FOR_HASH {
+        w.str(&req.source_id);
+    } else {
+        w.cow_str(&req.source_id);
+    }
     w.u8(req.source_pile as u8);
     w.var_u32(req.min_count as u32);
     w.var_u32(req.max_count as u32);
@@ -1786,13 +1794,14 @@ fn read_choice_request(r: &mut ByteReader<'_>) -> Result<ChoiceRequest, ()> {
     })
 }
 
-fn write_pending(w: &mut ByteWriter<'_>, pending: &Option<PendingContinuation>) {
+/// `FOR_HASH` 见 [`write_choice_request`]。
+fn write_pending<const FOR_HASH: bool>(w: &mut ByteWriter<'_>, pending: &Option<PendingContinuation>) {
     let Some(p) = pending else {
         w.u8(0);
         return;
     };
     w.u8(1);
-    write_choice_request(w, &p.request);
+    write_choice_request::<FOR_HASH>(w, &p.request);
     w.var_u32(p.frames.len() as u32);
     for frame in &p.frames {
         match frame {
@@ -3633,7 +3642,7 @@ pub fn pack_state(state: &BattleState, out: &mut Vec<u8>) {
             w.u16_unchecked((state.vakuu_auto_select_depth as u16) << 8);
         }
     } else {
-        write_pending(&mut w, &state.pending);
+        write_pending::<false>(&mut w, &state.pending);
         w.u8(state.vakuu_auto_select_depth);
     }
 }
@@ -5984,7 +5993,7 @@ pub fn pack_canonical_key(state: &BattleState, out: &mut Vec<u8>) {
     // 停在选择上的局面：待选项与续行帧（含出牌续行帧自己的出牌序号）整段进键。
     // 这里不做柄号规范化，只会让键更细（少并），不会把不同局面并掉。
     if state.pending.is_some() {
-        write_pending(&mut w, &state.pending);
+        write_pending::<true>(&mut w, &state.pending);
     }
 }
 
@@ -7271,7 +7280,7 @@ fn hash_pending_contents(h: &mut WordHasher128, pending: &Option<PendingContinua
     let mut buf = Vec::with_capacity(128);
     {
         let mut w = ByteWriter::new(&mut buf);
-        write_pending(&mut w, pending);
+        write_pending::<true>(&mut w, pending);
     }
     h.mix_bytes(&buf);
 }
