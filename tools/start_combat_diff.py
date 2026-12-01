@@ -53,19 +53,30 @@ COND = {
     "GIRYA": {"relicInts": {"GIRYA": {"_timesLifted": 2}}, "rustFields": {"Girya._timesLifted": 2}},
     "POWER_CELL": {"char": "IRONCLAD", "cards": [{"id": "ANGER", "copies": 3}]},
     "RUNIC_CAPACITOR": {"char": "DEFECT"},
-    "VENERABLE_TEA_SET": {"relicBools": {"VENERABLE_TEA_SET": {"GainEnergyInNextCombat": True}}},
-    "FAKE_VENERABLE_TEA_SET": {"relicBools": {"FAKE_VENERABLE_TEA_SET": {"GainEnergyInNextCombat": True}}},
+    "VENERABLE_TEA_SET": {"relicBools": {"VENERABLE_TEA_SET": {"GainEnergyInNextCombat": True}},
+                          "rustFields": {"VenerableTeaSet._isArmed": True}},
+    "FAKE_VENERABLE_TEA_SET": {"relicBools": {"FAKE_VENERABLE_TEA_SET": {"GainEnergyInNextCombat": True}},
+                               "rustFields": {"FakeVenerableTeaSet._isArmed": True}},
+    "JEWELED_MASK": {"cards": [{"id": "INFLAME", "copies": 2}], "char": "IRONCLAD"},
+    "BOOMING_CONCH": {"encounter": "KNIGHTS_ELITE"},
+    # 初始遗物重复：「带」局在真游戏里会被去重，Rust 场景会放两件，避开以该遗物为初始遗物的角色
+    "RING_OF_THE_SNAKE": {"char": "IRONCLAD"},
+    "BURNING_BLOOD": {"char": "SILENT"},
+    "CRACKED_CORE": {"char": "IRONCLAD"},
 }
 
 
 def pairs(catalog, only=None, chars=None):
     """每件开战期遗物两组（不同角色/遭遇）× 带/不带。"""
     scen = []
-    rows = [r for r in catalog["relics"] if r.get("preS0Only") and (only is None or r["id"] in only)]
+    rows = [r for r in catalog["relics"] if (r["id"] in only) if only is not None] if only is not None else \
+        [r for r in catalog["relics"] if r.get("preS0Only")]
     for n, r in enumerate(rows):
         cond = COND.get(r["id"], {})
         for v in range(2):
             ch = (chars or CHARS)[(n + v) % len(chars or CHARS)]
+            if "char" in cond:
+                ch = cond["char"]
             enc = ENCS[(n * 2 + v) % len(ENCS)]
             seed = f"SC{r['id'][:10]}{v}"
             base = {"char": ch, "encounter": enc, "seedStr": seed, "hp": 60, "maxHp": 100, "maxTurns": 1,
@@ -127,6 +138,23 @@ def features(s):
         ids = [ent(cards[h]["cardId"]) + ("+" if cards[h].get("upgradeLevel") else "") for h in p[pile + "Handles"]]
         f[pile + "N"] = len(ids)
         f[pile] = dict(Counter(ids))
+    # 牌上的外加关键词与临时费用（GhostSeed 的虚无、JeweledMask 的本场免费等）
+    allh = [h for pile in ("hand", "draw", "discard", "exhaust") for h in p[pile + "Handles"]]
+    kw, cost = Counter(), Counter()
+    for h in allh:
+        c = cards[h]
+        for k in c.get("keywordsAddedFromOutside") or []:
+            kw[f"{ent(c['cardId'])}:{k}"] += 1
+        for k in ("temporaryFreeThisTurn", "temporaryFreeUntilPlayed", "temporaryFreeThisCombat"):
+            if c.get(k):
+                cost[f"{ent(c['cardId'])}:{k}"] += 1
+        # temporaryCostOverride* 是费用修正的另一种表示（锁步的 ignore.txt 也忽略），只比本地费用修正本身
+        if c.get("localEnergyModifiers"):
+            # FreeThisCombat 与 SetThisCombat(0) 是同一修正的两种写法（都是本场绝对 0 费；原版 SetToFreeThisCombat = SetThisCombat(0)）
+            mods = [({**m, "kind": "SetThisCombat"} if m.get("kind") == "FreeThisCombat" else m) for m in c["localEnergyModifiers"]]
+            cost[f"{ent(c['cardId'])}:localMods={json.dumps(mods, sort_keys=True)}"] += 1
+    f["keywordsAdded"] = dict(kw)
+    f["costMods"] = dict(cost)
     en = []
     for h in s["enemyHandles"]:
         c = next(c for c in s["creatures"] if c.get("handle") == h)

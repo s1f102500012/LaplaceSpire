@@ -151,6 +151,15 @@
 - **涉及**：社区语料 q001-q07（烤手套）、q003-o006（赌博筹码）只能以场景文件形式求解
 - **来源**：第二轮修复 C 组，2026-11-30
 
+### 南瓜蜡烛（官方中文名未核对） PumpkinCandle 的剩余场数没被抓取（抓取，未修复）
+
+- **现状**：原版 `PumpkinCandle` 的剩余场数是普通私有字段 `_kindleCount`（拿到时设为 5，每场战斗结束减 1），大于 0 时 `ModifyMaxEnergy` 每回合 +1 最大能量。上游抓取器 `InCombatLiveStateCapturer.PrivateState.cs` 的 `CaptureRelic` 没有 PumpkinCandle 分支，导出的遗物私有字段为空；Rust（`sts2-content/src/relics/batch_n_z.rs` `RelicId::PumpkinCandle`）读的键是 `PumpkinCandle.<KindleCount>k__BackingField`（按自动属性的写法命名，原版没有这个字段），缺省 0
+- **后果**：从真游戏抓取的状态里，拿到南瓜蜡烛后的前 5 场战斗 Rust 每回合少 1 能量。定向对拍 `rc-tgt1 f32`（`_kindleCount = 3`）每次结束回合都在 `player.energy` 发散（真游戏 4、Rust 3），12 次
+- **影响判断**：会改变战斗结果（前 5 场每回合少 1 能量）
+- **建议**：抓取器补 `fields["PumpkinCandle._kindleCount"] = IntVal(candle._kindleCount)`，Rust 键名同步改为 `PumpkinCandle._kindleCount`（两边一起改，单改一边仍读不到）。本任务不改抓取，Rust 键名也没动
+- **同类（读码，均不影响锁步对拍）**：Rust 读、抓取器不写的遗物私有键还有 `BoneTea._combatsLeft`、`EmberTea._combatsLeft`、`TeaOfDiscourtesy._combatsLeft`、`Girya._timesLifted`、`FurCoat._actIndex`/`_markedCoordinates`（只在开战时用，锁步从开战后的状态出发）、`FishingRod`/`ToyBox`/`WongosMysteryTicket`/`SilverCrucible`/`PaelsTooth` 的计数（战斗外）、`PenNib._doubleDamageCard`/`_doubleDamagePlayOrdinal`、`Toolbox._pendingCandidates`（只在出牌或选择途中非空，步边界为空）。若别的项目用抓取的状态再由 Rust 自己开下一场战斗，开战类的几项也要补
+- **来源**：遗物触发覆盖，2026-12-01；见 `docs/RELIC-COVERAGE-2026-12-01.md`
+
 ---
 
 ## 已修复
@@ -621,3 +630,12 @@
 - **影响判断**：大概率无影响（其余读取方都要求生命 > 0）
 - **来源**：第五轮未分层私有字段分诊（`nextMoveCanTransitionAway`），2026-12-01
 - **修复**：b2aa615
+
+### 幽灵种子开战时加的虚无没记进「外加」关键词 GhostSeed（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs` `RelicId::GhostSeed` 的 `AfterRoomEntered` 分支
+- **Rust 值**：只把虚无写进本地关键词，`keywords_added_from_outside` 为空
+- **原版值**：`CardCmd.ApplyKeyword` → `CardModel.AddKeyword`，同时记进外加集合（降级重建本地关键词时靠它保留虚无）
+- **影响判断**：大概率无影响（锁步从真游戏抓的状态出发，外加集合由抓取给出；只有 Rust 自己开战、之后战斗中又降级这张牌才会丢虚无）
+- **来源**：遗物触发覆盖的开战差分对拍（`rc-sc3`，`keywordsAddedFromOutside` 真游戏 8 张、Rust 0 张），2026-12-01；见 `docs/RELIC-COVERAGE-2026-12-01.md`
+- **修复**：5764289，改用 `card::apply_keyword`；测试 `relics_a_m::ghost_seed_room_entered_records_ethereal_as_added_keyword`
