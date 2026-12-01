@@ -14,7 +14,7 @@
 //! 不受影响）：
 //! - `hostContext`：实际写进 `static_ctx` 的三个值；
 //! - `terminalSummary`（`outcome = "CombatEnded"` 时，在 `sts2-ffi` 的响应结构里）：终局摘要，「开战」口径是
-//!   导入并写好宿主上下文之后、执行动作之前（`docs/TERMINAL-SUMMARY-2026-12-01.md`）；`importWarnings`：池核对告警；
+//!   导入那一刻（`docs/TERMINAL-SUMMARY-2026-12-01.md`）；`importWarnings`：池核对告警；
 //! - `derived.costs`：各牌堆（hand/draw/discard/exhaust/play）每张牌的实际费用，
 //!   能量用 `ordering::resolve_energy_cost`（本地修正 + 全局钩子），星用 `ordering::resolve_star_cost`，
 //!   写作 `"E<能量>/S<星>"`，X 费牌能量写 `EX`。供锁步对拍比较「实际费用」，与费用的内部表示无关。
@@ -94,9 +94,6 @@ pub fn step_host(req_json: &[u8]) -> (OracleStepResponse, HostContext, Option<Ba
         }
     }
 
-    // 终局摘要的「开战」口径：导入并写好宿主上下文之后、执行任何动作之前。
-    let root = state.clone();
-
     let mut last_outcome = StepOutcome::Completed;
     for action in req.actions {
         let step_res = match action {
@@ -164,7 +161,8 @@ pub fn step_host(req_json: &[u8]) -> (OracleStepResponse, HostContext, Option<Ba
         }
         StepOutcome::CombatEnded { won } => {
             let mut r = OracleStepResponse::ok("CombatEnded", Some(won), exported, rng_streams);
-            r.terminal_summary = Some(sts2_kernel::build_terminal_summary(&root, &state, won));
+            // 「开战」口径是导入那一刻（导入时记下的基线），与 sts2_rs_step_oracle 相同。
+            r.terminal_summary = sts2_kernel::build_terminal_summary_from_import(&state, won);
             r
         }
     };

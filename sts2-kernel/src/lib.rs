@@ -17,7 +17,9 @@ pub use continuation::{
     ChoiceRequest, ChoiceTiming, ContinuationFrame, PendingContinuation, StepOutcome,
 };
 pub use hooks::ModifyDamageHookType;
-pub use terminal_summary::{CombatTerminalSummary, build_terminal_summary};
+pub use terminal_summary::{
+    CombatTerminalSummary, TerminalBaseline, build_terminal_summary, build_terminal_summary_from_import,
+};
 pub use engine::CombatEngine;
 pub use error::{KernelError, KernelErrorKind};
 pub use snapshot::{

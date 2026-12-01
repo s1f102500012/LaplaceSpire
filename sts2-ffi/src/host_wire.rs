@@ -1621,8 +1621,7 @@ pub fn solve_in_combat_host_v1_json(
     let mut root_state = match import_live_state(&req.live_state, &content) {
         Ok(s) => s,
         Err(e) => match e.kind() {
-            // 导入时不认识的 ID 现在单独归为 UnknownId；宿主协议照旧按能力缺失回报（与改动前相同）。
-            KernelErrorKind::Unsupported { kind, id } | KernelErrorKind::UnknownId { kind, id } => {
+            KernelErrorKind::Unsupported { kind, id } => {
                 return capability_miss_resp(
                     map_unsupported_code(kind),
                     None,
@@ -1706,7 +1705,7 @@ pub fn solve_in_combat_host_v1_json(
     ) {
         Ok(s) => s,
         Err(e) => match e.kind() {
-            KernelErrorKind::Unsupported { kind, id } | KernelErrorKind::UnknownId { kind, id } => {
+            KernelErrorKind::Unsupported { kind, id } => {
                 return capability_miss_resp(
                     map_unsupported_code(kind),
                     None,

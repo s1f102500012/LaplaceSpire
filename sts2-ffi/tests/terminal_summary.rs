@@ -467,7 +467,28 @@ fn allow_rng_potions_new_name_and_old_alias() {
     let old: sts2_search::SearchPolicy = serde_json::from_str(&format!("{base}\"allowRandomCards\":true}}")).unwrap();
     let new: sts2_search::SearchPolicy = serde_json::from_str(&format!("{base}\"allowRngPotions\":true}}")).unwrap();
     assert!(old.allow_rng_potions() && new.allow_rng_potions());
+    // 序列化仍写旧名（常驻句柄与策略文件按序列化后的键校验覆盖表）。
     let v = serde_json::to_value(&new).unwrap();
-    assert_eq!(v["allowRngPotions"], true);
-    assert!(v.get("allowRandomCards").is_none());
+    assert_eq!(v["allowRandomCards"], true);
+    assert!(v.get("allowRngPotions").is_none());
+}
+
+mod common;
+
+/// 常驻句柄的 `returnFinalState` 复用单步导出：终局摘要随之给出（不改 resident.rs，只验证接得上）。
+#[test]
+fn resident_final_state_carries_terminal_summary() {
+    let h = common::create(None);
+    let mut req = common::small_request(common::SMALL_NORMAL_ROOTS[0], 24, 5000);
+    req["returnFinalState"] = json!(true);
+    let r = common::solve(h, &req);
+    let fs = &r["finalState"];
+    if fs["outcome"] == "CombatEnded" {
+        let s = &fs["terminalSummary"];
+        assert_eq!(s["schema"], 1);
+        assert_eq!(s["won"], fs["won"]);
+        assert_eq!(s["hp"]["end"], fs["state"]["player"]["currentHp"]);
+        assert_eq!(s["hp"]["start"], req["liveState"]["player"]["currentHp"]);
+    }
+    sts2_combat_rs::resident::sts2_rs_resident_destroy(h);
 }

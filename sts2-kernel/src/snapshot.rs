@@ -1034,16 +1034,14 @@ pub fn export_field_value(fv: &FieldValue) -> FieldValueDto {
     }
 }
 
-/// 导入状态。遇到内核不认识的 ID（牌、遗物、能力、药水、怪物、附魔、苦痛、充能球、角色、支配、跑局修正、
-/// 随机数流名）时整次失败，错误类别是 `KernelErrorKind::UnknownId`（不静默跳过、不替换）。
+/// 导入状态。遇到内核不认识（或认识但没有实现）的 ID（牌、遗物、能力、药水、怪物、附魔、苦痛、充能球、角色、
+/// 支配、跑局修正、随机数流名）时整次失败，不静默跳过、不替换。
+///
+/// **导入阶段返回的 `KernelErrorKind::Unsupported { kind, id }` 一律表示「不认识的 ID」**（导入时没有别的
+/// 不支持情形）；与执行途中的 `Unsupported`（例如嵌套选择）靠调用阶段区分。单步出口把它报成
+/// `errorCode = "UnknownId"` + `unknownId = {kind, id}`（见 `sts2-ffi` 的 `import_error_response`）。
+/// 不新增错误变体，是为了让已经按 `Unsupported` 映射成「不支持」的入口（常驻句柄、宿主入口）行为不变。
 pub fn import_live_state(
-    dto: &LiveStateJson,
-    content: &dyn ContentDispatcher,
-) -> Result<BattleState, KernelError> {
-    import_live_state_inner(dto, content).map_err(KernelError::into_import_error)
-}
-
-fn import_live_state_inner(
     dto: &LiveStateJson,
     content: &dyn ContentDispatcher,
 ) -> Result<BattleState, KernelError> {
@@ -1101,14 +1099,14 @@ fn import_live_state_inner(
     let mut run_rngs = RunRngSet::from_string_seed(&dto.run_rng_seed);
     for (k, words) in &dto.run_rngs {
         let rt = RunRngType::from_pascal_str(k)
-            .ok_or_else(|| KernelError::unknown_id("RunRngStream", k.clone()))?;
+            .ok_or_else(|| KernelError::unsupported("RunRngStream", k.clone()))?;
         *run_rngs.get_mut(rt) = Rng::from_words(*words);
     }
 
     let mut player_rngs = PlayerRngSet::from_seed(dto.player_rng_seed);
     for (k, words) in &dto.player_rngs {
         let pt = PlayerRngType::from_pascal_str(k)
-            .ok_or_else(|| KernelError::unknown_id("PlayerRngStream", k.clone()))?;
+            .ok_or_else(|| KernelError::unsupported("PlayerRngStream", k.clone()))?;
         *player_rngs.get_mut(pt) = Rng::from_words(*words);
     }
 
@@ -1601,6 +1599,13 @@ fn import_live_state_inner(
         has_root_card_hook_mask: false,
         root_initial_card_hook_mask: [0; 8],
         pool_cache: crate::state::RootPoolCache::default(),
+        terminal_baseline: Some(Arc::new(crate::terminal_summary::TerminalBaseline::from_parts(
+            &player,
+            &cards,
+            &card_extensions,
+            &run_rngs,
+            &player_rngs,
+        ))),
     };
     static_ctx_val.set_root_initial_cards(&cards, &player);
     let card_meta_dirty = if static_ctx_val.root_combat_delta_len > 0 {

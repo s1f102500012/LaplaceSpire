@@ -4,15 +4,87 @@
 //!
 //! - 取值时刻：内核返回 `StepOutcome::CombatEnded` 时的状态，对应原版 `CombatManager.EndCombatInternal`
 //!   里 `Hook.AfterCombatEnd` 之前（之前只有 `ReviveBeforeCombatEnd`，单人胜利时无作用）。战后段一律不执行。
-//! - 「开战」口径：`root` 是这次请求导入后、执行任何动作之前的状态（从开战第 1 回合进战时就是开战状态；
-//!   从战斗中途导入时是导入那一刻）。所有 `delta` / `changes` 都相对 `root`。
+//! - 「开战」口径：导入那一刻的状态（`import_live_state` 把它记成 `TerminalBaseline`，挂在
+//!   `RootStaticContext.terminal_baseline` 上；从开战第 1 回合进战时就是开战状态，从战斗中途导入时是导入那一刻）。
+//!   所有 `delta` / `changes` 都相对这份基线。基线随静态上下文（`Arc`）走，不进打包、不进哈希。
 //! - 纯函数：只读两个状态，不改任何东西，可以在单步出口、常驻句柄（`returnFinalState`）里直接调用。
 
 use crate::snapshot::{FieldValueDto, export_field_value};
-use crate::state::{BattleState, CardHandle, CardInst, FieldMap, FieldValue, GrowthCounters};
+use crate::state::{
+    BattleState, CardExtension, CardHandle, CardInst, EnchantmentInst, FieldMap, FieldValue, GrowthCounters, PlayerInst,
+    RelicInst,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use sts2_types::{CardId, PlayerRngType, PowerId, RelicId, RoomType, RunRngType};
+use sts2_types::{
+    CardId, PlayerRngSet, PlayerRngType, PotionId, PowerId, RelicId, RoomType, RunRngSet, RunRngType,
+};
+
+/// 牌组牌在开战时的样子（终局摘要比较用）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BaselineCard {
+    pub handle: CardHandle,
+    pub id: CardId,
+    pub upgrade_level: i32,
+    pub enchantment: Option<EnchantmentInst>,
+    pub private_fields: FieldMap,
+}
+
+/// 终局摘要的「开战」基线：导入那一刻的生命、最大生命、金币、药水栏、牌组、遗物与随机数流计数。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalBaseline {
+    pub hp: i32,
+    pub max_hp: i32,
+    pub gold: i32,
+    pub potion_slots: Vec<Option<PotionId>>,
+    pub deck: Vec<BaselineCard>,
+    pub relics: Vec<RelicInst>,
+    pub run_rng_counters: [i32; 12],
+    pub player_rng_counters: [i32; 4],
+}
+
+impl TerminalBaseline {
+    /// 由导入时的各部分构造（`import_live_state` 在建好状态之前调用）。
+    pub fn from_parts(
+        player: &PlayerInst,
+        cards: &[CardInst],
+        card_extensions: &[CardExtension],
+        run_rngs: &RunRngSet,
+        player_rngs: &PlayerRngSet,
+    ) -> Self {
+        let ext = |c: &CardInst| c.ext_index.and_then(|i| card_extensions.get(i as usize));
+        let deck = player
+            .deck
+            .iter()
+            .filter_map(|&h| cards.iter().find(|c| c.handle == h))
+            .map(|c| BaselineCard {
+                handle: c.handle,
+                id: c.id,
+                upgrade_level: c.upgrade_level,
+                enchantment: ext(c).and_then(|e| e.enchantment.clone()),
+                private_fields: ext(c).map(|e| e.private_fields.clone()).unwrap_or_default(),
+            })
+            .collect();
+        Self {
+            hp: player.current_hp,
+            max_hp: player.max_hp,
+            gold: player.gold,
+            potion_slots: player.potion_slots.to_vec(),
+            deck,
+            relics: player.relics.clone(),
+            run_rng_counters: run_rngs.streams.map(|r| r.counter),
+            player_rng_counters: player_rngs.streams.map(|r| r.counter),
+        }
+    }
+
+    pub fn from_state(state: &BattleState) -> Self {
+        Self::from_parts(&state.player, &state.cards, &state.card_extensions, &state.run_rngs, &state.player_rngs)
+    }
+
+    fn card(&self, h: CardHandle) -> Option<&BaselineCard> {
+        self.deck.iter().find(|c| c.handle == h)
+    }
+}
 
 /// 摘要格式版本；字段只增不改，改了口径才升。
 pub const TERMINAL_SUMMARY_SCHEMA: u32 = 1;
@@ -394,10 +466,21 @@ fn card_brief(state: &BattleState, c: &CardInst) -> DeckCardBrief {
     }
 }
 
-fn deck_summary(root: &BattleState, end: &BattleState, stolen: &[CardHandle]) -> DeckSummary {
+fn baseline_brief(c: &BaselineCard) -> DeckCardBrief {
+    DeckCardBrief {
+        handle: c.handle.0 as i32,
+        card_id: c.id.model_id_str().to_owned(),
+        upgrade_level: c.upgrade_level,
+        enchantment_id: c.enchantment.as_ref().map(|e| e.id.model_id_str().to_owned()),
+        enchantment_amount: c.enchantment.as_ref().map(|e| e.amount),
+        private_fields: field_map_dto(&c.private_fields),
+    }
+}
+
+fn deck_summary(base: &TerminalBaseline, end: &BattleState, stolen: &[CardHandle]) -> DeckSummary {
     let mut changes = Vec::new();
-    for &h in &root.player.deck {
-        let Some(rc) = root.card(h) else { continue };
+    for rc in &base.deck {
+        let h = rc.handle;
         let still = end.player.deck.contains(&h);
         let ec = if still { end.card(h) } else { None };
         let Some(ec) = ec else {
@@ -405,7 +488,7 @@ fn deck_summary(root: &BattleState, end: &BattleState, stolen: &[CardHandle]) ->
             changes.push(DeckCardChange {
                 kind: "removed".to_owned(),
                 handle: h.0 as i32,
-                start: Some(card_brief(root, rc)),
+                start: Some(baseline_brief(rc)),
                 end: None,
                 field_changes: Vec::new(),
                 reason: Some(reason.to_owned()),
@@ -415,7 +498,7 @@ fn deck_summary(root: &BattleState, end: &BattleState, stolen: &[CardHandle]) ->
         let mk = |kind: &'static str, fc: Vec<FieldChange>| DeckCardChange {
             kind: kind.to_owned(),
             handle: h.0 as i32,
-            start: Some(card_brief(root, rc)),
+            start: Some(baseline_brief(rc)),
             end: Some(card_brief(end, ec)),
             field_changes: fc,
             reason: None,
@@ -427,18 +510,18 @@ fn deck_summary(root: &BattleState, end: &BattleState, stolen: &[CardHandle]) ->
         if rc.upgrade_level != ec.upgrade_level {
             changes.push(mk("upgraded", Vec::new()));
         }
-        let re = root.card_ext(rc.ext_index).and_then(|e| e.enchantment.as_ref());
+        let re = rc.enchantment.as_ref();
         let ee = end.card_ext(ec.ext_index).and_then(|e| e.enchantment.as_ref());
         if re.map(|e| (e.id, e.amount, &e.private_fields)) != ee.map(|e| (e.id, e.amount, &e.private_fields)) {
             changes.push(mk("enchantmentChanged", Vec::new()));
         }
-        let fc = field_changes(card_private_fields(root, rc), card_private_fields(end, ec));
+        let fc = field_changes(Some(&rc.private_fields), card_private_fields(end, ec));
         if !fc.is_empty() {
             changes.push(mk("fieldsChanged", fc));
         }
     }
     for &h in &end.player.deck {
-        if root.player.deck.contains(&h) {
+        if base.card(h).is_some() {
             continue;
         }
         if let Some(ec) = end.card(h) {
@@ -459,7 +542,7 @@ fn deck_summary(root: &BattleState, end: &BattleState, stolen: &[CardHandle]) ->
         .filter_map(|&h| end.card(h).map(|c| card_brief(end, c)))
         .collect();
     DeckSummary {
-        start_count: root.player.deck.len(),
+        start_count: base.deck.len(),
         end_count: end.player.deck.len(),
         end: end.player.deck.iter().filter_map(|&h| end.card(h).map(|c| card_brief(end, c))).collect(),
         changes,
@@ -468,11 +551,11 @@ fn deck_summary(root: &BattleState, end: &BattleState, stolen: &[CardHandle]) ->
 }
 
 /// 遗物按（ID，同 ID 名次）对应开战与终局。
-fn relic_summaries(root: &BattleState, end: &BattleState) -> Vec<RelicSummary> {
+fn relic_summaries(base: &TerminalBaseline, end: &BattleState) -> Vec<RelicSummary> {
     let mut out = Vec::with_capacity(end.player.relics.len());
     for (i, r) in end.player.relics.iter().enumerate() {
         let rank = end.player.relics[..i].iter().filter(|x| x.id == r.id).count();
-        let start = root.player.relics.iter().filter(|x| x.id == r.id).nth(rank);
+        let start = base.relics.iter().filter(|x| x.id == r.id).nth(rank);
         let persistent_fields = relic_persistent_fields(r.id)
             .iter()
             .map(|&(property, kernel_key)| {
@@ -501,29 +584,29 @@ fn relic_summaries(root: &BattleState, end: &BattleState) -> Vec<RelicSummary> {
     out
 }
 
-fn rng_summary(root: &BattleState, end: &BattleState) -> RngSummary {
+fn rng_summary(base: &TerminalBaseline, end: &BattleState) -> RngSummary {
     let run = RunRngType::ALL
         .iter()
         .map(|&t| {
-            let (s, e) = (root.run_rngs.get(t).counter, end.run_rngs.get(t).counter);
+            let (s, e) = (base.run_rng_counters[t as usize], end.run_rngs.get(t).counter);
             RngCounter { stream: t.as_pascal_str().to_owned(), start: s, end: e, consumed: e - s }
         })
         .collect();
     let player = PlayerRngType::ALL
         .iter()
         .map(|&t| {
-            let (s, e) = (root.player_rngs.get(t).counter, end.player_rngs.get(t).counter);
+            let (s, e) = (base.player_rng_counters[t as usize], end.player_rngs.get(t).counter);
             RngCounter { stream: t.as_pascal_str().to_owned(), start: s, end: e, consumed: e - s }
         })
         .collect();
     RngSummary { run, player }
 }
 
-fn potion_slots(root: &BattleState, end: &BattleState) -> Vec<PotionSlotSummary> {
-    let n = end.player.potion_slots.len().max(root.player.potion_slots.len());
+fn potion_slots(base: &TerminalBaseline, end: &BattleState) -> Vec<PotionSlotSummary> {
+    let n = end.player.potion_slots.len().max(base.potion_slots.len());
     (0..n)
         .map(|i| {
-            let s = root.player.potion_slots.get(i).copied().flatten();
+            let s = base.potion_slots.get(i).copied().flatten();
             let e = end.player.potion_slots.get(i).copied().flatten();
             let generated = e.is_some() && i < 16 && (end.player.combat_generated_potion_mask >> i) & 1 == 1;
             let status = match (e, generated) {
@@ -652,17 +735,29 @@ fn post_combat_pending(end: &BattleState, won: bool) -> Vec<PostCombatEntry> {
 /// 构造终局摘要。`root` 是导入后、执行动作之前的状态，`end` 是当前状态（通常是 `CombatEnded` 那一刻）。
 /// `won` 取引擎返回的 `StepOutcome::CombatEnded { won }`。
 pub fn build_terminal_summary(root: &BattleState, end: &BattleState, won: bool) -> CombatTerminalSummary {
-    let stolen: Vec<CardHandle> = end.semantic_history.thief_returned_deck_cards.clone();
-    let stolen_any: Vec<CardHandle> = root
-        .player
-        .deck
-        .iter()
-        .copied()
-        .filter(|h| !end.player.deck.contains(h) && end.card(*h).is_some_and(|c| c.pile == sts2_types::PileType::None))
-        .collect();
-    let mut stolen_all = stolen;
-    for h in stolen_any {
-        if !stolen_all.contains(&h) && swipe_holds(end, h) {
+    build_terminal_summary_with_baseline(&TerminalBaseline::from_state(root), end, won)
+}
+
+/// 用导入时记下的基线（`end.static_ctx.terminal_baseline`）构造终局摘要；状态不是导入来的（没有基线）时返回 None。
+/// 单步出口与常驻句柄的终局导出都走这里，不需要另外传根状态。
+pub fn build_terminal_summary_from_import(end: &BattleState, won: bool) -> Option<CombatTerminalSummary> {
+    let base = end.static_ctx.terminal_baseline.as_deref()?;
+    Some(build_terminal_summary_with_baseline(base, end, won))
+}
+
+pub fn build_terminal_summary_with_baseline(
+    base: &TerminalBaseline,
+    end: &BattleState,
+    won: bool,
+) -> CombatTerminalSummary {
+    let mut stolen_all: Vec<CardHandle> = end.semantic_history.thief_returned_deck_cards.clone();
+    for c in &base.deck {
+        let h = c.handle;
+        if !end.player.deck.contains(&h)
+            && end.card(h).is_some_and(|c| c.pile == sts2_types::PileType::None)
+            && !stolen_all.contains(&h)
+            && swipe_holds(end, h)
+        {
             stolen_all.push(h);
         }
     }
@@ -670,20 +765,20 @@ pub fn build_terminal_summary(root: &BattleState, end: &BattleState, won: bool) 
         schema: TERMINAL_SUMMARY_SCHEMA,
         ended: !end.is_in_progress,
         won,
-        hp: ValueDelta::new(root.player.current_hp, end.player.current_hp),
-        max_hp: ValueDelta::new(root.player.max_hp, end.player.max_hp),
+        hp: ValueDelta::new(base.hp, end.player.current_hp),
+        max_hp: ValueDelta::new(base.max_hp, end.player.max_hp),
         gold: GoldSummary {
-            start: root.player.gold,
+            start: base.gold,
             end: end.player.gold,
-            delta: end.player.gold.saturating_sub(root.player.gold),
+            delta: end.player.gold.saturating_sub(base.gold),
             recoverable_on_victory: end.semantic_history.gold_recoverable_on_victory,
             gold_was_stolen: end.gold_was_stolen,
         },
-        potion_slots: potion_slots(root, end),
+        potion_slots: potion_slots(base, end),
         growth: end.semantic_history.growth_rewards,
-        deck: deck_summary(root, end, &stolen_all),
-        relics: relic_summaries(root, end),
-        rng: rng_summary(root, end),
+        deck: deck_summary(base, end, &stolen_all),
+        relics: relic_summaries(base, end),
+        rng: rng_summary(base, end),
         post_combat_pending: post_combat_pending(end, won),
         post_combat_coverage: POST_COMBAT_COVERAGE.to_owned(),
     }

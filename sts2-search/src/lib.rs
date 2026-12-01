@@ -17,6 +17,7 @@ pub mod tt;
 
 use boss_tempo::BossTempoSearchOptions;
 use coordinator::CombatSearchCoordinator;
+pub use coordinator::{SolverResources, active_solver_resources, with_solver_resources};
 use eval::{
     BossHpStrategy, PotionSlotDirective, RelicCounterRule, SolverPotionPolicy, SolverTheftPolicy,
 };
@@ -74,9 +75,11 @@ pub struct SearchPolicy {
     pub time_budget_ms: u64,
     pub allow_potions: bool,
     /// 关掉时跳过 11 种带随机的药水（`uses_rng`：AttackPotion、DistilledChaos、EntropicBrew 等），**不排除任何牌**。
-    /// JSON 名是名副其实的 `allowRngPotions`；旧名 `allowRandomCards` 作为别名照收，行为不变。
-    /// Rust 字段名沿用旧名（改名要动各包的测试构造），读它请用 [`SearchPolicy::allow_rng_potions`]。
-    #[serde(rename = "allowRngPotions", alias = "allowRandomCards")]
+    /// 名副其实的新名是 `allowRngPotions`，输入时与旧名 `allowRandomCards` 等价，行为不变。
+    /// 序列化仍写旧名：常驻句柄（`resident.rs`）与 `sts2` 的策略文件按「序列化后的键」校验覆盖表，结果文件也按
+    /// 键比较，改序列化名会让现有宿主发的 `allowRandomCards` 被拒。Rust 字段名同样沿用旧名，读它请用
+    /// [`SearchPolicy::allow_rng_potions`]。
+    #[serde(rename = "allowRandomCards", alias = "allowRngPotions")]
     pub allow_random_cards: bool,
     #[serde(default = "default_dop")]
     pub max_degree_of_parallelism: usize,

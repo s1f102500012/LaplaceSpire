@@ -7,13 +7,6 @@ pub enum KernelErrorKind {
         kind: &'static str,
         id: String,
     },
-    /// 导入状态时遇到内核不认识（或认识但没有实现）的 ID：牌、遗物、能力、药水、怪物、附魔、苦痛、充能球、
-    /// 角色、支配、跑局修正、随机数流名等。整次请求失败，`kind` 是类别，`id` 是原样的 ID 字符串。
-    /// 与执行途中的 `Unsupported`（例如嵌套选择）区分开，宿主据此判「这场内核不可解」而不是「这条构筑坏」。
-    UnknownId {
-        kind: &'static str,
-        id: String,
-    },
     InvalidAction(String),
     InvalidState(String),
     SnapshotImport {
@@ -82,22 +75,6 @@ impl KernelError {
 
     #[cold]
     #[inline(never)]
-    pub fn unknown_id(kind: &'static str, id: String) -> Self {
-        Self(Box::new(KernelErrorKind::UnknownId { kind, id }))
-    }
-
-    /// 导入阶段的 `Unsupported` 一律改记为 `UnknownId`（其它错误原样返回）。
-    #[cold]
-    #[inline(never)]
-    pub fn into_import_error(self) -> Self {
-        match *self.0 {
-            KernelErrorKind::Unsupported { kind, id } => Self::unknown_id(kind, id),
-            other => Self(Box::new(other)),
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
     pub fn snapshot_import(field_path: String, message: String) -> Self {
         Self(Box::new(KernelErrorKind::SnapshotImport {
             field_path,
@@ -129,8 +106,6 @@ impl fmt::Display for KernelError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.0.as_ref() {
             KernelErrorKind::Unsupported { kind, id } => write!(f, "unsupported {kind}: {id}"),
-            // 文字与 Unsupported 相同（现有工具按 "unsupported <类别>: <ID>" 认），区分靠错误类别。
-            KernelErrorKind::UnknownId { kind, id } => write!(f, "unsupported {kind}: {id}"),
             KernelErrorKind::InvalidAction(msg) => write!(f, "invalid action: {msg}"),
             KernelErrorKind::InvalidState(msg) => write!(f, "invalid state: {msg}"),
             KernelErrorKind::SnapshotImport {

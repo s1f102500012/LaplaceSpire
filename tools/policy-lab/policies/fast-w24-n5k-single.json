@@ -1,0 +1,1 @@
+{"useBeamWidthPortfolio": false, "beamWidth": 24, "maxNodes": 5000, "maxCardBranchesPerNode": 64, "allowRandomCards": true, "maxTurns": 28, "timeBudgetMs": 0, "maxDegreeOfParallelism": 1}

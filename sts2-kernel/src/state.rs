@@ -2665,6 +2665,8 @@ pub struct RootStaticContext {
     pub has_root_card_hook_mask: bool,
     pub root_initial_card_hook_mask: [u64; 8],
     pub pool_cache: RootPoolCache,
+    /// 终局摘要的「开战」基线（导入那一刻记下，见 `terminal_summary`）。只读、随 `Arc` 共享，搜索不读。
+    pub terminal_baseline: Option<Arc<crate::terminal_summary::TerminalBaseline>>,
 }
 
 impl RootStaticContext {
@@ -2864,6 +2866,7 @@ impl Default for RootStaticContext {
             has_root_card_hook_mask: false,
             root_initial_card_hook_mask: [0; 8],
             pool_cache: RootPoolCache::default(),
+            terminal_baseline: None,
         }
     }
 }

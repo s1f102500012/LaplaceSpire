@@ -495,6 +495,7 @@ dependencies = [
 name = "sts2-ffi"
 version = "0.1.0"
 dependencies = [
+ "parking_lot",
  "serde",
  "serde_json",
  "smallvec",
