@@ -1,4 +1,4 @@
-use crate::content_dispatch::HookListener;
+use crate::content_dispatch::{CardPlayContext, HookListener};
 use crate::state::{CardHandle, CreatureHandle};
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
@@ -121,6 +121,15 @@ pub enum ContinuationFrame {
         creature: CreatureHandle,
         power_id: PowerId,
         remaining_iterations: i32,
+    },
+    /// 某个 AfterCardPlayed（或 Late）监听者留下了待选项（如 IronClub 抽牌 → 洗牌 → StratagemPower）：
+    /// 原版钩子里的选择当场等待，同一时机其余监听者在选择处理完之后才跑。这一帧记着这次出牌与
+    /// 本段还没跑的监听者；`late` 为假时跑完本段后再跑整段 AfterCardPlayedLate。
+    /// 它总垫在这次出牌的 CardPlayResume（续行步 RESUME_AFTER_PLAYED_HOOKS）之上。
+    AfterCardPlayedResume {
+        card_play: CardPlayContext,
+        late: bool,
+        remaining_listeners: Vec<HookListener>,
     },
 }
 

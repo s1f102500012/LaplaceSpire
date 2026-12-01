@@ -1976,6 +1976,29 @@ fn write_pending(w: &mut ByteWriter<'_>, pending: &Option<PendingContinuation>) 
                 w.u16(*power_id as u16);
                 w.i32(*remaining_iterations);
             }
+            ContinuationFrame::AfterCardPlayedResume {
+                card_play,
+                late,
+                remaining_listeners,
+            } => {
+                w.u8(13);
+                w.u32(card_play.card.0);
+                w.opt_u32(card_play.target.map(|h| h.0));
+                w.u8(card_play.result_pile as u8);
+                w.bool(card_play.is_auto_play);
+                w.i32(card_play.play_index);
+                w.i32(card_play.play_count);
+                w.i32(card_play.play_ordinal);
+                w.i32(card_play.energy_spent);
+                w.i32(card_play.energy_value);
+                w.i32(card_play.stars_spent);
+                w.i32(card_play.star_value);
+                w.bool(*late);
+                w.var_u32(remaining_listeners.len() as u32);
+                for &l in remaining_listeners {
+                    write_hook_listener(w, l);
+                }
+            }
         }
     }
 }
@@ -2155,6 +2178,32 @@ fn read_pending(r: &mut ByteReader<'_>) -> Result<Option<PendingContinuation>, (
                     creature,
                     power_id,
                     remaining_iterations,
+                }
+            }
+            13 => {
+                let card_play = sts2_kernel::content_dispatch::CardPlayContext {
+                    card: CardHandle(r.u32()?),
+                    target: r.opt_u32()?.map(CreatureHandle),
+                    result_pile: decode_pile_type(r.u8()?)?,
+                    is_auto_play: r.bool()?,
+                    play_index: r.i32()?,
+                    play_count: r.i32()?,
+                    play_ordinal: r.i32()?,
+                    energy_spent: r.i32()?,
+                    energy_value: r.i32()?,
+                    stars_spent: r.i32()?,
+                    star_value: r.i32()?,
+                };
+                let late = r.bool()?;
+                let len = r.var_u32()? as usize;
+                let mut remaining_listeners = Vec::with_capacity(len);
+                for _ in 0..len {
+                    remaining_listeners.push(read_hook_listener(r)?);
+                }
+                ContinuationFrame::AfterCardPlayedResume {
+                    card_play,
+                    late,
+                    remaining_listeners,
                 }
             }
             _ => return Err(()),
@@ -8293,6 +8342,36 @@ mod tests {
             });
             s
         };
+        // 出牌钩子续行帧也走一遍往返
+        let acp = ContinuationFrame::AfterCardPlayedResume {
+            card_play: sts2_kernel::content_dispatch::CardPlayContext {
+                card: CardHandle(3),
+                target: Some(CreatureHandle(2)),
+                result_pile: PileType::Discard,
+                is_auto_play: true,
+                play_index: 1,
+                play_count: 2,
+                play_ordinal: 9,
+                energy_spent: 1,
+                energy_value: 1,
+                stars_spent: 0,
+                star_value: 0,
+            },
+            late: true,
+            remaining_listeners: vec![HookListener::Relic(2)],
+        };
+        let d = with(smallvec::smallvec![frame(6, u8::MAX), acp.clone()], 1);
+        let mut packed_d = Vec::new();
+        pack_state(&d, &mut packed_d);
+        let mut unpacked_d = empty_scratch_state(Arc::clone(&d.static_ctx));
+        unsafe { unpack_state(&packed_d, &d.static_ctx, &mut unpacked_d) }.unwrap();
+        assert_eq!(unpacked_d.pending, d.pending);
+        let mut acp_early = acp.clone();
+        if let ContinuationFrame::AfterCardPlayedResume { late, .. } = &mut acp_early {
+            *late = false;
+        }
+        let d2 = with(smallvec::smallvec![frame(6, u8::MAX), acp_early], 1);
+        assert_ne!(hash_canonical_key(&d), hash_canonical_key(&d2));
         let a = with(smallvec::smallvec![frame(6, u8::MAX), frame(7, 2)], 1);
         let b = with(smallvec::smallvec![frame(6, u8::MAX), frame(6, 2)], 1);
         let c = with(smallvec::smallvec![frame(6, u8::MAX), frame(7, 2)], 2);

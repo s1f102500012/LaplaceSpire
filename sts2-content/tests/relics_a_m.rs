@@ -1714,6 +1714,62 @@ fn iron_club_draw_shuffle_pauses_for_stratagem_choice() {
     assert!(state.pending.is_none());
 }
 
+// 原版 Hook.AfterCardPlayed 逐个 await 监听者：IronClub 抽牌 → 洗牌 → StratagemPower 要选牌时，
+// 排在它后面的 Kunai 还没跑，选完、IronClub 抽完才跑。Rust 原来让同一时机的其余监听者先跑完再问选择。
+#[test]
+fn after_card_played_choice_waits_before_later_listeners() {
+    let content = Sts2Content;
+    let deck = [
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::DefendDefect,
+        CardId::DefendDefect,
+        CardId::Zap,
+        CardId::DefendDefect,
+        CardId::StrikeDefect,
+    ];
+    let (mut state, pc, enemy) =
+        build_test_battle(CharacterId::Defect, &deck, &[RelicId::IronClub, RelicId::Kunai], 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    for h in state.player.draw.clone() {
+        sts2_kernel::commands::card_pile::add_sync(
+            &mut state,
+            h,
+            PileType::Discard,
+            sts2_types::CardPilePosition::Bottom,
+        );
+    }
+    let r = state.player.relics.iter_mut().find(|r| r.id == RelicId::IronClub).unwrap();
+    r.private_fields
+        .insert(std::borrow::Cow::Borrowed("IronClub._cardsPlayed"), FieldValue::Int(3));
+    power::apply(&mut state, &content, PowerId::StratagemPower, pc, Dec::ONE, Some(pc), None).unwrap();
+    state.invalidate_hook_cache();
+    let kunai = |s: &BattleState| {
+        match s.player.relics.iter().find(|r| r.id == RelicId::Kunai).unwrap()
+            .private_fields.get("Kunai._attacksThisTurn")
+        {
+            Some(FieldValue::Int(v)) => *v,
+            _ => 0,
+        }
+    };
+    let strike = find_hand_card(&state, CardId::StrikeDefect);
+    let hand_before = state.player.hand.len();
+    let mut choices = SmallVec::new();
+    let out = CombatEngine::play_card(&mut state, &content, strike, Some(enemy), &mut choices).unwrap();
+    assert!(matches!(out, sts2_kernel::StepOutcome::NeedsChoice(_)), "{out:?}");
+    // 停在选择上时 Kunai 还没数这张攻击
+    assert_eq!(kunai(&state), 0);
+    // 停在选择上的状态经搜索打包往返仍能续上（帧编码见 packer）
+    let out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+    assert!(!matches!(out, sts2_kernel::StepOutcome::NeedsChoice(_)), "{out:?}");
+    assert_eq!(kunai(&state), 1);
+    assert_eq!(state.player.hand.len(), hand_before - 1 + 2);
+    assert!(state.pending.is_none());
+    assert!(state.player.discard.contains(&strike));
+    assert_eq!(state.player.card_or_potion_effect_depth, 0);
+}
+
 // 原版 ArtOfWar：重置能量（第 2 回合起）后把「上回合打过攻击」「本回合打过攻击」都清掉，
 // 所以本方回合结束到下次重置能量之间（敌方回合）打出的攻击不影响之后的判定。Rust 原来不在
 // 重置能量时清标志，敌方回合的攻击会让再下一回合拿不到能量。
