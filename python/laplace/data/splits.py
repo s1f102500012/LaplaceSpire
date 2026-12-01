@@ -1,0 +1,118 @@
+"""切分与同源相关样本的去重 / 降权（规格 3.5）。
+
+- 组键 `sha256("{game_mode}:{character}:{seed}")` 前 4 字节 % 100：0..84 训练、85..94 验证、95..99 测试。
+  同一颗种子（不论哪种局外策略、束搜索哪个分支）一定落在同一侧。
+- 簇 `(game_mode, character, seed, act, encounter)`：精确去重 → 每簇最多 K_MAX 条 → 权重 1/sqrt(m_kept)；
+  另给 `w_cw = 1/m_kept`（每簇总权 1），验证报表的 cluster_weighted 口径用它。
+"""
+from __future__ import annotations
+
+import hashlib
+import math
+from collections import Counter, defaultdict
+
+K_MAX = 4
+SPLIT_NAMES = ("train", "val", "test")
+
+
+def group_of(s: dict) -> tuple:
+    return (s.get("game_mode"), s.get("character"), s.get("seed"))
+
+
+def group_bucket(game_mode, character, seed) -> int:
+    h = hashlib.sha256(f"{game_mode}:{character}:{seed}".encode()).digest()
+    return int.from_bytes(h[:4], "big") % 100
+
+
+def split_of_bucket(b: int) -> str:
+    if b < 85:
+        return "train"
+    if b < 95:
+        return "val"
+    return "test"
+
+
+def cluster_of(s: dict) -> tuple:
+    return (s.get("game_mode"), s.get("character"), s.get("seed"), s.get("act"), s.get("encounter"))
+
+
+def dedup_signature(s: dict) -> tuple:
+    deck = tuple(sorted(
+        repr((c.get("id"), int(c.get("upgrades") or 0), (c.get("enchantment") or {}).get("id"),
+              (c.get("enchantment") or {}).get("amount"), c.get("affliction"), c.get("growth")))
+        for c in s["deck"]
+    ))
+    relics = tuple(sorted(repr((r["id"], r.get("stack", 1), r.get("counter", 0))) for r in s["relics"]))
+    return (s["hp"], s["maxHp"], deck, relics, tuple(s.get("potion_slots") or []))
+
+
+def _pick_cluster(items: list[dict], k: int) -> list[dict]:
+    """去重后仍多于 k 条：优先 1 条败局，其余按 y_hp 分位均匀选。"""
+    items = sorted(items, key=lambda s: s["combat_id"] or "")
+    losses = [s for s in items if s["y_win"] < 0.5]
+    wins = sorted([s for s in items if s["y_win"] >= 0.5], key=lambda s: (s["y_hp"], s["combat_id"] or ""))
+    keep = []
+    if losses:
+        keep.append(losses[0])
+        losses = losses[1:]
+    need = k - len(keep)
+    if len(wins) <= need:
+        keep += wins
+        keep += losses[: k - len(keep)]
+    elif need > 0:
+        if need == 1:
+            picks = [len(wins) // 2]
+        else:
+            picks = sorted({round(i * (len(wins) - 1) / (need - 1)) for i in range(need)})
+        keep += [wins[i] for i in picks]
+    return keep
+
+
+def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_max: int = K_MAX,
+                     stats: Counter | None = None) -> dict[str, list[dict]]:
+    """返回 {train, val, test}，每条样本加 split / group / cluster / w / w_cw / m_kept 字段。"""
+    stats = stats if stats is not None else Counter()
+    holdout_seeds = holdout_seeds or set()
+    clusters = defaultdict(list)
+    for s in samples:
+        if s.get("seed") in holdout_seeds:
+            stats["holdout_removed"] += 1
+            continue
+        clusters[cluster_of(s)].append(s)
+    out = {k: [] for k in SPLIT_NAMES}
+    for ck in sorted(clusters, key=lambda c: tuple(str(x) for x in c)):
+        items = sorted(clusters[ck], key=lambda s: s["combat_id"] or "")
+        seen = {}
+        for s in items:
+            sig = dedup_signature(s)
+            if sig in seen:
+                stats["dedup_exact"] += 1
+                continue
+            seen[sig] = s
+        uniq = list(seen.values())
+        kept = uniq if len(uniq) <= k_max else _pick_cluster(uniq, k_max)
+        stats["cap_dropped"] += len(uniq) - len(kept)
+        m = len(kept)
+        sp = split_of_bucket(group_bucket(ck[0], ck[1], ck[2]))
+        for s in kept:
+            s["split"] = sp
+            s["group"] = "|".join(str(x) for x in ck[:3])
+            s["cluster"] = "|".join(str(x) for x in ck)
+            s["m_kept"] = m
+            s["w"] = 1.0 / math.sqrt(m)
+            s["w_cw"] = 1.0 / m
+            out[sp].append(s)
+    for k in SPLIT_NAMES:
+        stats[f"n_{k}"] = len(out[k])
+        stats[f"groups_{k}"] = len({s["group"] for s in out[k]})
+    return out
+
+
+def assert_no_leak(splits: dict[str, list[dict]]):
+    g = {k: {s["group"] for s in v} for k, v in splits.items()}
+    assert not (g["train"] & g["val"]), f"训练 / 验证有共同的组：{sorted(g['train'] & g['val'])[:5]}"
+    assert not (g["train"] & g["test"]), f"训练 / 测试有共同的组：{sorted(g['train'] & g['test'])[:5]}"
+    assert not (g["val"] & g["test"]), f"验证 / 测试有共同的组：{sorted(g['val'] & g['test'])[:5]}"
+    seeds = {k: {s["seed"] for s in v} for k, v in splits.items()}
+    # 同一颗种子名在不同角色 / 模式下是不同组；这里只报告，不断言
+    return {"seed_overlap_train_val": len(seeds["train"] & seeds["val"])}
