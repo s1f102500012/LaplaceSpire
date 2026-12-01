@@ -23,6 +23,9 @@ pub const USAGE: &str = "\
   掉落抵扣同乘）、rest70（生命价值整表在 70% 最大生命以上持平）、dying30（30% 最大生命以下每点价值 ×3）。
   --no-resolve 只做重排（不重新求解）。
   --extra-pool-pricing NAME  补救试验：另按定价 NAME 各搜一次（可重复），胜利终局并进同一个池再筛选、重排。
+  --force-paid-potion-pass   补救试验：建池的搜索（缺省定价那次与 --extra-pool-pricing 的各次）里付费药第二段
+                             不看药价门、总是跑（sts2_search::coordinator::set_force_paid_potion_pass）；
+                             「重解」照常（不强制）。
 ";
 
 struct Cand {
@@ -124,6 +127,7 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
     let mut cap = 64usize;
     let mut resolve = true;
     let mut extra_pool: Vec<String> = Vec::new();
+    let mut force_b = false;
     let mut output = None;
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -137,6 +141,7 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
             "--cap" => cap = crate::parse_num(a, it.next())?,
             "--no-resolve" => resolve = false,
             "--extra-pool-pricing" => extra_pool.push(it.next().ok_or("--extra-pool-pricing 后面缺少定价名")?.clone()),
+            "--force-paid-potion-pass" => force_b = true,
             "-o" => output = Some(it.next().ok_or("-o 后面缺少文件")?.clone()),
             s if s.starts_with('-') => return Err(format!("pricing-pool 不认识的参数: {s}\n\n{USAGE}")),
             s => input = Some(s.to_owned()),
@@ -153,7 +158,8 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
     let (pol, used_boss) = crate::bench::pick_policy(&root, &policy, boss.as_ref());
     let pol = pol.clone();
 
-    // 1. 缺省定价下搜一次并收集
+    // 1. 缺省定价下搜一次并收集（建池的搜索按需强制 B 段，重解之前关掉）
+    sts2_search::coordinator::set_force_paid_potion_pass(force_b);
     sts2_search::victory_pool::install();
     let solved = crate::refine::solve(&root, &pol, 0, MetricKind::V2);
     let (mut pool, mut hook_calls) = sts2_search::victory_pool::take().unwrap_or_default();
@@ -176,6 +182,7 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
         hook_calls += calls;
         pool.extend(more);
     }
+    sts2_search::coordinator::set_force_paid_potion_pass(false);
     let solved = solved?;
     let pool_raw = pool.len();
 
@@ -330,6 +337,7 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
         "pool": {
             "extraPoolPricings": extra_pool,
             "extraPoolNodes": extra_nodes,
+            "forcePaidPotionPass": force_b,
             "hookCalls": hook_calls,
             "distinctKeys": pool_raw,
             "replayFailed": replay_fail,

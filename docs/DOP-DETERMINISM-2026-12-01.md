@@ -78,3 +78,60 @@
 - 资源池 `PASS_RESOURCE_POOL`：两张缓存的淘汰游标已归零（第 2 节）；各线程的 `IntentHitsCache` 沿用但命中值与重算逐项相同（调试构建里有断言）。
 - 每线程选择树内去重表（`choice_tt_*`）按选择树换代，只在一个任务内有效，确定。
 - 仍然不确定的只有按墙钟截断（时间预算非 0、推演批的截止时间、取消），这是设计如此。
+
+## 7. 跨进程（2026-12-01，分支 `search/xproc-determinism`）
+
+上面第 3 节的「逐字相同」是**同一进程内**的结论。整局宿主对照（`docs/LAPLACE-HOST-INPROCESS-2026-12-01.md` 第 4 节）发现换一个进程会差几个节点。
+
+### 7.1 现象【实测】
+
+- 那一根：整局对照里铁甲战士一局的「骷髅虫巢」精英战（`SKULKING_COLONY_ELITE`，根状态指纹 `81E950A24D664476`），生产配置、`--dop 1`、不限时。修复前的二进制起 5 个进程：节点数 87561 ×3、87562 ×2，转移数 940764 / 940751 / 940822 / 940775 / 940781（5 个各不相同），动作序列与分数 5 次相同。这根现在入库为测试数据 `sts2-cli/tests/data/xproc-skulking-colony-elite.json`。
+- 出现比例：主仓库 `target/exp1-parallel/roots/` 的 120 个精英 / 首领根按名字排序每 4 个取 1 个，共 30 根，各起 3 个进程：**0 / 30 根**有差异（修复前的二进制）。即这个问题很少见——要同时满足「停在选择上的局面进了束截断的平局决胜」才会冒出来（见 7.2）。
+
+### 7.2 根因【读码 + 实测】
+
+不是带随机种子的哈希容器，是**哈希里混进了字符串地址**：
+
+- 规范哈希 `hash_canonical_key`（置换表、缓存、束截断的平局决胜都用它）对停在选择上的局面调 `sts2-search/src/packer.rs` `hash_pending_contents`：把待选项与续行帧用**打包编码**（`write_pending`，与节点存储用的 `pack_state` 同一套）写进缓冲区，再整段混进哈希。
+- 打包编码对借用的 `&'static str` 只写**地址与长度**（`ByteWriter::cow_str`；解包时按地址原样还原，节点存储因此不用拷字符串）。待选项里的 `ChoiceRequest::source_id`（触发选择的卡 / 遗物编号）就是这样写的。
+- 静态字符串的地址随进程的地址空间随机化（ASLR）整体平移：同一进程里两次求解地址相同，所以同进程逐字相同；换一个进程地址不同，同一局面的哈希值就不同。
+- 哈希值进了束截断的平局决胜（`pruning.rs` `cmp_key_tie_break` / 约 1737 行 `state_hashes[ia].cmp(&state_hashes[ib])`、`coordinator.rs` 约 3527 / 3620 行、`eval.rs` 约 4989 行都按 `state_hash` 决胜），以及置换表与各缓存的分桶。分数相同的两个停在选择上的局面谁先留下，于是取决于地址，最后差几个节点。
+
+修掉之后同一根 5 个进程逐字相同（节点 87562、转移 940770，动作相同），坐实了这是那一根的唯一来源。
+
+别的候选逐个核对过（读码），都不影响结果：
+
+| 来源 | 位置 | 结论 |
+|---|---|---|
+| `std::collections::HashMap / HashSet`（缺省 `RandomState`，进程级随机种子） | `escort.rs`、`ref_trace.rs`、`victory_pool.rs`（诊断）、`coordinator.rs` 约 5474 行 `kept_set`、`sts2-kernel/src/snapshot.rs` 约 1117 行 `handle_to_pile`、`sts2-cli/src/canonical.rs` | 只按键查；`victory_pool::take` 遍历后按资源向量排序。遍历次序不流进结果 |
+| `hashbrown` 缺省哈希器（foldhash，进程级随机种子） | `pruning.rs` 约 1435 行 `pos` | 只按键查 |
+| `ahash::RandomState::with_seeds(...)` | `early_turn.rs`、`boss_tempo.rs`、`novelty.rs`、`eval.rs`、`pruning.rs`、`coordinator.rs`、`sts2-kernel/src/state.rs` 符号表 | `with_seeds` 是 `const fn`，只用给定种子与常数（ahash 0.8.12 `random_state.rs`），不读运行时随机数；同一二进制跨进程相同 |
+| 指针相等比较 | `state.rs`、`card_factory.rs`、`packer.rs`、`coordinator.rs`、`sts2-content/src/lib.rs` 等 | 都是「地址相同就跳过内容比较」的快路径，地址不同时退回内容比较；结果与地址无关 |
+| `Arc::ptr_eq` | `packer.rs`、`coordinator.rs`、`sts2-types/src/rng.rs` | 同上（同根判断的快路径） |
+| 线程号、`Instant` | `rollout.rs`、`coordinator.rs` | 只用于时间预算 / 截止时间；不限时下不起作用 |
+| 打包编码里的地址与符号表序号 | `packer.rs` `cow_str` / `sym_str` | 只用于节点存储、同进程解包；修复后不再进任何哈希。测试辅助 `pack_canonical_key` 也改成写内容 |
+
+### 7.3 改法
+
+`write_pending` / `write_choice_request` 加常量参数 `FOR_HASH`：哈希用的编码（`hash_pending_contents`、`pack_canonical_key`）把 `source_id` 写成字符串内容（`ByteWriter::str`），节点存储的打包编码照旧写地址。打包格式、解包、节点存储都没变；只是哈希的输入从「地址 + 长度」变成「长度 + 内容」。不碰内核、内容层。
+
+吞吐影响：只有停在选择上的局面算哈希时多写十几个字节，量不出来（见 7.4）。
+
+### 7.4 验收【实测】
+
+| 项目 | 结果 |
+|---|---|
+| 新增测试 `sts2-cli/tests/cross_process_determinism.rs`：上面那根起 3 个 `sts2 bench` 进程（`std::process::Command` 调 `CARGO_BIN_EXE_sts2`），节点数、转移数、动作序列逐字相同 | 通过（release 约 6 s）。没有用修复前的代码跑这条测试；修复前的二进制用同样的命令起 5 个进程，见 7.1 |
+| 那一根 5 个进程（修复后） | 5 / 5 逐字相同 |
+| 30 根各 3 个进程（修复后） | **30 / 30** 逐字相同；且与修复前逐根的节点数、转移数、动作序列、分数相同 |
+| 同进程结果是否变（社区 64 根，`tools/batch_bench.py run --config 'x=PROD --dop 1' --jobs 2`，修复前后各一次） | **64 / 64 根节点数、转移数、动作序列相同**；v2 合计 1887.15 → 1887.15，节点合计 4 859 161 → 4 859 161 |
+| 吞吐（同一批 64 根各根搜索耗时合计，`--jobs 2`） | 169.7 s → 165.8 s。机器另有两个任务在跑，期间电源状态在电池与外接电源之间变过，**只看量级**：看不出差别 |
+| `cargo test --release -j 3 -p sts2-search -p sts2-cli` | 全过 |
+
+修复会改变停在选择上的局面的哈希值，理论上可能改变平局决胜与分桶，从而改变同进程的结果；这 64 + 30 根上没有观察到任何变化。新的次序是确定的：哈希的输入现在只有局面内容（字符串按字节），与地址、进程、之前解过什么都无关。
+
+### 7.5 仍然存在的进程级差异
+
+- 时间预算非 0 时按墙钟截断（设计如此）。
+- 符号表（`sts2-kernel/src/state.rs` 的运行时字符串驻留）的序号取决于本进程之前驻留过什么，只用于打包编码，不进哈希（读码）。
+- 不同二进制（不同编译）之间：`ahash` 的 `with_seeds` 虽然不读运行时随机数，但哈希函数的实现取决于编译目标是否启用 AES 指令（编译期决定），所以只保证同一二进制跨进程相同；换编译目标没验证。
