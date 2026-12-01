@@ -1,0 +1,675 @@
+{
+ "note": "遗物 / 招式 / 能力定向触发的手写场景。relics.<ID>：对象 = 合并进自动生成的两个变体；数组 = 整体替换成这些变体。extra：额外场景（招式、能力）。字段见 TargetedScenarios.BuildExplicit。",
+ "relics": {
+  "CHEMICAL_X": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "cards": [
+     {
+      "id": "WHIRLWIND",
+      "copies": 3
+     }
+    ],
+    "extraEnergy": 2
+   },
+   {
+    "char": "DEFECT",
+    "encounter": "SLIMES_NORMAL",
+    "cards": [
+     {
+      "id": "MULTI_CAST",
+      "copies": 2
+     },
+     {
+      "id": "TEMPEST",
+      "copies": 2
+     }
+    ],
+    "orbs": [
+     "LIGHTNING_ORB"
+    ]
+   }
+  ],
+  "HELICAL_DART": [
+   {
+    "char": "SILENT",
+    "encounter": "THE_KIN_BOSS",
+    "cards": [
+     {
+      "id": "BLADE_DANCE",
+      "copies": 3
+     },
+     {
+      "id": "CLOAK_AND_DAGGER",
+      "copies": 3
+     },
+     {
+      "id": "SHIV",
+      "copies": 3
+     }
+    ]
+   }
+  ],
+  "SNECKO_SKULL": [
+   {
+    "char": "SILENT",
+    "encounter": "VANTOM_BOSS",
+    "cards": [
+     {
+      "id": "DEADLY_POISON",
+      "copies": 3
+     },
+     {
+      "id": "BOUNCING_FLASK",
+      "copies": 3
+     }
+    ]
+   }
+  ],
+  "THUMBSCREW": [
+   {
+    "char": "SILENT",
+    "encounter": "WATERFALL_GIANT_BOSS",
+    "cards": [
+     {
+      "id": "DAGGER_SPRAY",
+      "copies": 3
+     }
+    ]
+   },
+   {
+    "char": "DEFECT",
+    "encounter": "CULTISTS_NORMAL",
+    "cards": [
+     {
+      "id": "BARRAGE",
+      "copies": 3
+     }
+    ],
+    "orbs": [
+     "LIGHTNING_ORB",
+     "LIGHTNING_ORB"
+    ]
+   }
+  ],
+  "IVORY_TILE": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "KAISER_CRAB_BOSS",
+    "cards": [
+     {
+      "id": "BLUDGEON",
+      "copies": 3
+     }
+    ],
+    "extraEnergy": 4
+   }
+  ],
+  "THE_BOOT": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "SLIMES_NORMAL",
+    "powers": [
+     {
+      "id": "WEAK_POWER",
+      "amount": 30
+     }
+    ]
+   },
+   {
+    "char": "SILENT",
+    "encounter": "CULTISTS_NORMAL",
+    "powers": [
+     {
+      "id": "WEAK_POWER",
+      "amount": 30
+     }
+    ]
+   }
+  ],
+  "MYSTIC_LIGHTER": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "SLIMES_NORMAL",
+    "keepStarter": false,
+    "cards": [
+     {
+      "id": "STRIKE_IRONCLAD",
+      "copies": 6,
+      "enchant": "SHARP",
+      "enchantAmount": 2
+     },
+     {
+      "id": "DEFEND_IRONCLAD",
+      "copies": 4
+     }
+    ]
+   }
+  ],
+  "VITRUVIAN_MINION": [
+   {
+    "char": "REGENT",
+    "encounter": "SLIMES_NORMAL",
+    "cards": [
+     {
+      "id": "MINION_STRIKE",
+      "copies": 2
+     },
+     {
+      "id": "MINION_DIVE_BOMB",
+      "copies": 2
+     },
+     {
+      "id": "MINION_SACRIFICE",
+      "copies": 2
+     }
+    ]
+   }
+  ],
+  "GALACTIC_DUST": [
+   {
+    "char": "REGENT",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "cards": [
+     {
+      "id": "COMET",
+      "copies": 2
+     },
+     {
+      "id": "CLOAK_OF_STARS",
+      "copies": 2
+     },
+     {
+      "id": "ALIGNMENT",
+      "copies": 2
+     }
+    ],
+    "extraStars": 5
+   }
+  ],
+  "GOLD_PLATED_CABLES": [
+   {
+    "char": "DEFECT",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "orbs": [
+     "LIGHTNING_ORB",
+     "FROST_ORB"
+    ]
+   }
+  ],
+  "BOOK_REPAIR_KNIFE": [
+   {
+    "char": "NECROBINDER",
+    "encounter": "SLIMES_NORMAL",
+    "cards": [
+     {
+      "id": "DEATHS_DOOR",
+      "copies": 3
+     },
+     {
+      "id": "BLIGHT_STRIKE",
+      "copies": 3
+     },
+     {
+      "id": "NEGATIVE_PULSE",
+      "copies": 3
+     }
+    ]
+   },
+   {
+    "char": "NECROBINDER",
+    "encounter": "NIBBITS_NORMAL",
+    "cards": [
+     {
+      "id": "SCOURGE",
+      "copies": 3
+     },
+     {
+      "id": "NO_ESCAPE",
+      "copies": 3
+     }
+    ]
+   }
+  ],
+  "UNDYING_SIGIL": [
+   {
+    "char": "NECROBINDER",
+    "encounter": "CULTISTS_NORMAL",
+    "cards": [
+     {
+      "id": "DEATHS_DOOR",
+      "copies": 3
+     },
+     {
+      "id": "BLIGHT_STRIKE",
+      "copies": 3
+     },
+     {
+      "id": "NO_ESCAPE",
+      "copies": 3
+     }
+    ]
+   }
+  ],
+  "CONDUCTORS_BATON": [
+   {
+    "char": "FOOL",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "cards": [
+     {
+      "id": "CHO_BARBS",
+      "copies": 2
+     },
+     {
+      "id": "CHO_READY",
+      "copies": 2
+     },
+     {
+      "id": "KI_HOP",
+      "copies": 2
+     },
+     {
+      "id": "KI_WHIP",
+      "copies": 2
+     }
+    ],
+    "extraEnergy": 3
+   }
+  ],
+  "TWINE": [
+   {
+    "char": "FOOL",
+    "encounter": "THE_KIN_BOSS",
+    "cards": [
+     {
+      "id": "ARROW_STAB",
+      "copies": 2
+     },
+     {
+      "id": "BOW_SMACK",
+      "copies": 2
+     },
+     {
+      "id": "HEAVY_SHOT",
+      "copies": 2
+     }
+    ]
+   }
+  ],
+  "HAND_DRILL": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "KAISER_CRAB_BOSS",
+    "powers": [
+     {
+      "id": "STRENGTH_POWER",
+      "amount": 6
+     }
+    ]
+   },
+   {
+    "char": "SILENT",
+    "encounter": "LAGAVULIN_MATRIARCH_BOSS",
+    "powers": [
+     {
+      "id": "STRENGTH_POWER",
+      "amount": 6
+     }
+    ]
+   }
+  ],
+  "UNCEASING_TOP": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "keepStarter": false,
+    "cards": [
+     {
+      "id": "STRIKE_IRONCLAD",
+      "copies": 2
+     },
+     {
+      "id": "DEFEND_IRONCLAD",
+      "copies": 2
+     },
+     {
+      "id": "ANGER",
+      "copies": 2
+     }
+    ],
+    "extraEnergy": 3
+   }
+  ],
+  "LIZARD_TAIL": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "hp": 8,
+    "maxHp": 80
+   },
+   {
+    "char": "SILENT",
+    "encounter": "THE_KIN_BOSS",
+    "hp": 8,
+    "maxHp": 80
+   }
+  ],
+  "PEN_NIB": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "relicInts": {
+     "PEN_NIB": {
+      "_attacksPlayed": 8
+     }
+    }
+   },
+   {
+    "char": "SILENT",
+    "encounter": "SLIMES_NORMAL",
+    "relicInts": {
+     "PEN_NIB": {
+      "_attacksPlayed": 7
+     }
+    }
+   }
+  ],
+  "METRONOME": [
+   {
+    "char": "DEFECT",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "relicInts": {
+     "METRONOME": {
+      "_orbsChanneled": 5
+     }
+    }
+   }
+  ],
+  "PUMPKIN_CANDLE": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "SLIMES_NORMAL",
+    "relicInts": {
+     "PUMPKIN_CANDLE": {
+      "_kindleCount": 3
+     }
+    }
+   }
+  ],
+  "BRILLIANT_SCARF": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "extraEnergy": 6,
+    "cards": [
+     {
+      "id": "ANGER",
+      "copies": 4
+     }
+    ]
+   },
+   {
+    "char": "SILENT",
+    "encounter": "THE_KIN_BOSS",
+    "extraEnergy": 6,
+    "cards": [
+     {
+      "id": "SHIV",
+      "copies": 4
+     },
+     {
+      "id": "NEUTRALIZE",
+      "copies": 4
+     }
+    ]
+   }
+  ],
+  "BOOKMARK": [
+   {
+    "char": "SILENT",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "relics": [
+     "BOOKMARK",
+     "RUNIC_PYRAMID"
+    ]
+   },
+   {
+    "char": "SILENT",
+    "encounter": "THE_KIN_BOSS",
+    "cards": [
+     {
+      "id": "WELL_LAID_PLANS",
+      "copies": 3
+     }
+    ]
+   }
+  ],
+  "GHOST_SEED": [
+   {
+    "char": "IRONCLAD",
+    "encounter": "CEREMONIAL_BEAST_BOSS",
+    "cards": [
+     {
+      "id": "DUAL_WIELD",
+      "copies": 4
+     }
+    ],
+    "extraEnergy": 2
+   },
+   {
+    "char": "SILENT",
+    "encounter": "THE_KIN_BOSS",
+    "cards": [
+     {
+      "id": "NIGHTMARE",
+      "copies": 4
+     }
+    ],
+    "extraEnergy": 2
+   }
+  ]
+ },
+ "extra": [
+  {
+   "tag": "move_queen_amalgam_dies",
+   "char": "IRONCLAD",
+   "encounter": "QUEEN_BOSS",
+   "hp": 600,
+   "maxHp": 600,
+   "maxTurns": 40,
+   "powers": [
+    {
+     "id": "INTANGIBLE_POWER",
+     "amount": 60,
+     "onPlayer": false,
+     "enemy": 1
+    },
+    {
+     "id": "STRENGTH_POWER",
+     "amount": 30
+    },
+    {
+     "id": "PLATING_POWER",
+     "amount": 40
+    }
+   ],
+   "extraEnergy": 2
+  },
+  {
+   "tag": "move_queen_amalgam_dies_b",
+   "char": "SILENT",
+   "encounter": "QUEEN_BOSS",
+   "hp": 600,
+   "maxHp": 600,
+   "maxTurns": 40,
+   "powers": [
+    {
+     "id": "INTANGIBLE_POWER",
+     "amount": 60,
+     "onPlayer": false,
+     "enemy": 1
+    },
+    {
+     "id": "STRENGTH_POWER",
+     "amount": 30
+    },
+    {
+     "id": "PLATING_POWER",
+     "amount": 40
+    }
+   ],
+   "extraEnergy": 2
+  },
+  {
+   "tag": "move_living_shield_alone",
+   "char": "IRONCLAD",
+   "encounter": "TURRET_OPERATOR_WEAK",
+   "hp": 600,
+   "maxHp": 600,
+   "maxTurns": 30,
+   "powers": [
+    {
+     "id": "INTANGIBLE_POWER",
+     "amount": 60,
+     "onPlayer": false,
+     "enemy": 0
+    },
+    {
+     "id": "STRENGTH_POWER",
+     "amount": 30
+    },
+    {
+     "id": "PLATING_POWER",
+     "amount": 40
+    }
+   ]
+  },
+  {
+   "tag": "move_living_shield_alone_b",
+   "char": "DEFECT",
+   "encounter": "TURRET_OPERATOR_WEAK",
+   "hp": 600,
+   "maxHp": 600,
+   "maxTurns": 30,
+   "powers": [
+    {
+     "id": "INTANGIBLE_POWER",
+     "amount": 60,
+     "onPlayer": false,
+     "enemy": 0
+    },
+    {
+     "id": "STRENGTH_POWER",
+     "amount": 30
+    },
+    {
+     "id": "PLATING_POWER",
+     "amount": 40
+    }
+   ]
+  },
+  {
+   "tag": "move_test_subject_phase3",
+   "char": "IRONCLAD",
+   "encounter": "TEST_SUBJECT_BOSS",
+   "hp": 400,
+   "maxHp": 400,
+   "maxTurns": 45,
+   "powers": [
+    {
+     "id": "STRENGTH_POWER",
+     "amount": 15
+    },
+    {
+     "id": "PLATING_POWER",
+     "amount": 10
+    }
+   ],
+   "extraEnergy": 2
+  },
+  {
+   "tag": "move_test_subject_phase3_b",
+   "char": "SILENT",
+   "encounter": "TEST_SUBJECT_BOSS",
+   "hp": 400,
+   "maxHp": 400,
+   "maxTurns": 45,
+   "powers": [
+    {
+     "id": "STRENGTH_POWER",
+     "amount": 15
+    },
+    {
+     "id": "PLATING_POWER",
+     "amount": 10
+    }
+   ],
+   "extraEnergy": 2
+  },
+  {
+   "tag": "move_tunneler_burrow",
+   "char": "IRONCLAD",
+   "encounter": "TUNNELER_NORMAL",
+   "hp": 200,
+   "maxHp": 200,
+   "maxTurns": 30,
+   "powers": [
+    {
+     "id": "STRENGTH_POWER",
+     "amount": 6
+    }
+   ]
+  },
+  {
+   "tag": "move_bowlbugs",
+   "char": "IRONCLAD",
+   "encounter": "BOWLBUGS_NORMAL",
+   "hp": 200,
+   "maxHp": 200,
+   "maxTurns": 30
+  },
+  {
+   "tag": "power_amnesia",
+   "char": "SILENT",
+   "encounter": "KNOWLEDGE_DEMON_BOSS",
+   "hp": 200,
+   "maxHp": 200,
+   "maxTurns": 15,
+   "powers": [
+    {
+     "id": "AMNESIA_POWER",
+     "amount": 1
+    }
+   ]
+  },
+  {
+   "tag": "power_amnesia_dread",
+   "char": "IRONCLAD",
+   "encounter": "KNOWLEDGE_DEMON_BOSS",
+   "mode": "Dread",
+   "dominion": "KNOWLEDGE_DEMON_DOMINION",
+   "hp": 200,
+   "maxHp": 200,
+   "maxTurns": 15
+  },
+  {
+   "tag": "power_improvement",
+   "char": "IRONCLAD",
+   "encounter": "SLIMES_NORMAL",
+   "hp": 200,
+   "maxHp": 200,
+   "maxTurns": 15,
+   "cards": [
+    {
+     "id": "MAD_SCIENCE",
+     "copies": 3,
+     "enums": {
+      "TinkerTimeType": "Power",
+      "TinkerTimeRider": "Improvement"
+     }
+    }
+   ]
+  }
+ ]
+}

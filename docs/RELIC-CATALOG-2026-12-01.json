@@ -1,0 +1,7004 @@
+{
+ "format": "relic-catalog-v1",
+ "summary": {
+  "total": 315,
+  "combat": 193,
+  "preS0Only": 62,
+  "byPrimary": {
+   "out": 109,
+   "turn_start": 62,
+   "card": 34,
+   "start": 28,
+   "passive": 28,
+   "damage": 17,
+   "pile": 13,
+   "end": 10,
+   "turn_end": 7,
+   "none": 3,
+   "ext": 2,
+   "event": 2
+  },
+  "byTag": {
+   "out": 131,
+   "turn_start": 81,
+   "passive": 49,
+   "start": 46,
+   "end": 46,
+   "card": 34,
+   "damage": 17,
+   "pile": 17,
+   "turn_end": 16,
+   "event": 5
+  },
+  "counter": 37
+ },
+ "relics": [
+  {
+   "id": "AKABEKO",
+   "class": "Akabeko",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ALCHEMICAL_COFFER",
+   "class": "AlchemicalCoffer",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "AMETHYST_AUBERGINE",
+   "class": "AmethystAubergine",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterModifyingRewards",
+    "TryModifyRewards"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ANCHOR",
+   "class": "Anchor",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ARCANE_SCROLL",
+   "class": "ArcaneScroll",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "ARCHAIC_TOOTH",
+   "class": "ArchaicTooth",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterCloned",
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Orobas"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "ART_OF_WAR",
+   "class": "ArtOfWar",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "turn_end",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "AfterEnergyReset",
+    "AfterSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ASTROLABE",
+   "class": "Astrolabe",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BAG_OF_MARBLES",
+   "class": "BagOfMarbles",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BAG_OF_PREPARATION",
+   "class": "BagOfPreparation",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "ModifyHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BATH_ROBES",
+   "class": "BathRobes",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "out"
+   ],
+   "hooks": [
+    "AfterRoomEntered",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/ThermaeNonupeipe"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BATH_TOWEL",
+   "class": "BathTowel",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStartLate"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStartLate"
+   ],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/ThermaeNonupeipe"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BEATING_REMNANT",
+   "class": "BeatingRemnant",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage",
+    "turn_start",
+    "passive"
+   ],
+   "hooks": [
+    "AfterDamageReceived",
+    "AfterModifyingHpLostAfterOsty",
+    "BeforeSideTurnStart",
+    "ModifyHpLostAfterOsty"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BEAUTIFUL_BRACELET",
+   "class": "BeautifulBracelet",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BELLOWS",
+   "class": "Bellows",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BELT_BUCKLE",
+   "class": "BeltBuckle",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "event",
+    "end",
+    "out"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterCombatVictory",
+    "AfterObtained",
+    "AfterPotionDiscarded",
+    "AfterPotionProcured",
+    "AfterPotionUsed",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BIG_HAT",
+   "class": "BigHat",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BIG_MUSHROOM",
+   "class": "BigMushroom",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive",
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained",
+    "AfterRoomEntered",
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "ModifyHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BIIIG_HUG",
+   "class": "BiiigHug",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile",
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained",
+    "AfterShuffle"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BING_BONG",
+   "class": "BingBong",
+   "manual": "AfterCardChangedPiles 只认进入牌组（Deck）的牌；战斗内没有往牌组加牌的效果（读码：牌/能力/怪物/药水里没有 CardPileCmd.Add(…, Deck)），只在奖励/事件/商店生效",
+   "primary": "out",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardChangedPiles"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/DollRoom"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BIZARRE_LAMP",
+   "class": "BizarreLamp",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BLACK_BLOOD",
+   "class": "BlackBlood",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatVictory"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BLACK_STAR",
+   "class": "BlackStar",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyRewards"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BLESSED_ANTLER",
+   "class": "BlessedAntler",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "passive"
+   ],
+   "hooks": [
+    "BeforeHandDraw",
+    "ModifyMaxEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeHandDraw"
+   ],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BLOOD_SOAKED_ROSE",
+   "class": "BloodSoakedRose",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive",
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained",
+    "ModifyMaxEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BLOOD_VIAL",
+   "class": "BloodVial",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStartLate"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStartLate"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BONE_FLUTE",
+   "class": "BoneFlute",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterAttack"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BONE_TEA",
+   "class": "BoneTea",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_combatsLeft"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/TeaMaster"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BOOKMARK",
+   "class": "Bookmark",
+   "manual": null,
+   "primary": "turn_end",
+   "tags": [
+    "turn_end"
+   ],
+   "hooks": [
+    "AfterFlush"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BOOK_OF_FIVE_RINGS",
+   "class": "BookOfFiveRings",
+   "manual": "同上：数进入牌组的牌，战斗内没有往牌组加牌的效果",
+   "primary": "out",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardChangedPiles"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_cardsAdded",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BOOK_REPAIR_KNIFE",
+   "class": "BookRepairKnife",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterDiedToDoom"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BOOMING_CONCH",
+   "class": "BoomingConch",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "passive"
+   ],
+   "hooks": [
+    "AfterSideTurnStart",
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart",
+    "ModifyHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BOUND_PHYLACTERY",
+   "class": "BoundPhylactery",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "start"
+   ],
+   "hooks": [
+    "AfterEnergyResetLate",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Characters/Necrobinder",
+    "Models.Powers/WuppysLoyaltyPower"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BOWLER_HAT",
+   "class": "BowlerHat",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterModifyingGoldGained",
+    "ModifyGoldGained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BREAD",
+   "class": "Bread",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "passive"
+   ],
+   "hooks": [
+    "AfterSideTurnStart",
+    "ModifyMaxEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BRILLIANT_SCARF",
+   "class": "BrilliantScarf",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "BeforeSideTurnStart",
+    "TryModifyEnergyCostInCombatLate",
+    "TryModifyStarCost"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_cardsPlayedThisTurn"
+   ],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BRIMSTONE",
+   "class": "Brimstone",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BRONZE_SCALES",
+   "class": "BronzeScales",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BURNING_BLOOD",
+   "class": "BurningBlood",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatVictory"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Characters/Ironclad"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BURNING_STICKS",
+   "class": "BurningSticks",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile",
+    "start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardExhausted",
+    "AfterCombatEnd",
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "BYRDINE",
+   "class": "Byrdine",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Entities.RestSite/EvolveRestSiteOption",
+    "Models.Monsters/ByrdineMonster"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "BYRDPIP",
+   "class": "Byrdpip",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "start",
+    "out"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterObtained",
+    "BeforeCombatStart",
+    "TryModifyRestSiteOptions"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_swoopsPlayed"
+   ],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Entities.RestSite/EvolveRestSiteOption",
+    "Entities.RestSite/HatchRestSiteOption"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "CALLING_BELL",
+   "class": "CallingBell",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "CANDELABRA",
+   "class": "Candelabra",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CAPTAINS_WHEEL",
+   "class": "CaptainsWheel",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterBlockCleared"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CAULDRON",
+   "class": "Cauldron",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CENTENNIAL_PUZZLE",
+   "class": "CentennialPuzzle",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterDamageReceived"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CHANDELIER",
+   "class": "Chandelier",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CHARONS_ASHES",
+   "class": "CharonsAshes",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardExhausted"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CHEMICAL_X",
+   "class": "ChemicalX",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "passive"
+   ],
+   "hooks": [
+    "BeforeCardPlayed",
+    "ModifyXValue"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CHOICES_PARADOX",
+   "class": "ChoicesParadox",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CHOSEN_CHEESE",
+   "class": "ChosenCheese",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CIRCLET",
+   "class": "Circlet",
+   "manual": null,
+   "primary": "none",
+   "tags": [],
+   "hooks": [],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Factories/RelicFactory",
+    "Models.Characters/RandomCharacter",
+    "Models.Characters/RotatingCharacter"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "CLAWS",
+   "class": "Claws",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CLOAK_CLASP",
+   "class": "CloakClasp",
+   "manual": null,
+   "primary": "turn_end",
+   "tags": [
+    "turn_end"
+   ],
+   "hooks": [
+    "BeforeSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CONDUCTORS_BATON",
+   "class": "ConductorsBaton",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CRACKED_CORE",
+   "class": "CrackedCore",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "BeforeSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Characters/Defect"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "CROSSBOW",
+   "class": "Crossbow",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "CURSED_PEARL",
+   "class": "CursedPearl",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "DARKSTONE_PERIAPT",
+   "class": "DarkstonePeriapt",
+   "manual": "同上：只在诅咒进入牌组时生效，战斗内没有往牌组加牌的效果",
+   "primary": "out",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardChangedPiles"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/TrashHeap"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "DATA_DISK",
+   "class": "DataDisk",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DAUGHTER_OF_THE_WIND",
+   "class": "DaughterOfTheWind",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/DollRoom"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "DELICATE_FROND",
+   "class": "DelicateFrond",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DEMON_TONGUE",
+   "class": "DemonTongue",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage",
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterDamageReceived",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DIAMOND_DIADEM",
+   "class": "DiamondDiadem",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DINGY_RUG",
+   "class": "DingyRug",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyCardRewardCreationOptions"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DISTINGUISHED_CAPE",
+   "class": "DistinguishedCape",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DIVINE_DESTINY",
+   "class": "DivineDestiny",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DIVINE_RIGHT",
+   "class": "DivineRight",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Characters/Regent"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "DOLLYS_MIRROR",
+   "class": "DollysMirror",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DOWSING_ROD",
+   "class": "DowsingRod",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DRAGON_FRUIT",
+   "class": "DragonFruit",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterGoldGained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DREAM_CATCHER",
+   "class": "DreamCatcher",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyExtraRestSiteHealText",
+    "TryModifyRestSiteHealRewards"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/TrashHeap"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "DRIFTWOOD",
+   "class": "Driftwood",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyRewardsLate"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "DUSTY_TOME",
+   "class": "DustyTome",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "ECTOPLASM",
+   "class": "Ectoplasm",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive",
+    "out"
+   ],
+   "hooks": [
+    "AfterModifyingGoldGained",
+    "ModifyGoldGained",
+    "ModifyMaxEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "ELECTRIC_SHRYMP",
+   "class": "ElectricShrymp",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "EMBER_TEA",
+   "class": "EmberTea",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_combatsLeft"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/TeaMaster"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "EMOTION_CHIP",
+   "class": "EmotionChip",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage",
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterDamageReceived",
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "EMPTY_CAGE",
+   "class": "EmptyCage",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "ETERNAL_FEATHER",
+   "class": "EternalFeather",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "EXERCISE_MAT",
+   "class": "ExerciseMat",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_ANCHOR",
+   "class": "FakeAnchor",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_BLOOD_VIAL",
+   "class": "FakeBloodVial",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStartLate"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStartLate"
+   ],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_HAPPY_FLOWER",
+   "class": "FakeHappyFlower",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterPlayerTurnStartEarly",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_grantEnergyThisTurn",
+    "_isActivating",
+    "_turnsSeen"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_LEES_WAFFLE",
+   "class": "FakeLeesWaffle",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_MANGO",
+   "class": "FakeMango",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_MERCHANTS_RUG",
+   "class": "FakeMerchantsRug",
+   "manual": null,
+   "primary": "none",
+   "tags": [],
+   "hooks": [],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_ORICHALCUM",
+   "class": "FakeOrichalcum",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "turn_end"
+   ],
+   "hooks": [
+    "BeforeSideTurnEnd",
+    "BeforeSideTurnEndVeryEarly",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_SNECKO_EYE",
+   "class": "FakeSneckoEye",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Badges/DoubleSnecko",
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_STRIKE_DUMMY",
+   "class": "FakeStrikeDummy",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyDamageAdditive"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FAKE_VENERABLE_TEA_SET",
+   "class": "FakeVenerableTeaSet",
+   "manual": "同 VENERABLE_TEA_SET",
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "out"
+   ],
+   "hooks": [
+    "AfterEnergyReset",
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/FakeMerchant"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FENCING_MANUAL",
+   "class": "FencingManual",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FERTILIZER",
+   "class": "Fertilizer",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardGeneratedForCombat"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FESTIVE_POPPER",
+   "class": "FestivePopper",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FIDDLE",
+   "class": "Fiddle",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "AfterPreventingDraw",
+    "ModifyHandDraw",
+    "ShouldDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FISHING_ROD",
+   "class": "FishingRod",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_combatsSeen"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FORGOTTEN_SOUL",
+   "class": "ForgottenSoul",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardExhausted"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/GraveOfTheForgotten"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FRAGRANT_MUSHROOM",
+   "class": "FragrantMushroom",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FRESNEL_LENS",
+   "class": "FresnelLens",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyMerchantCardCreationResults",
+    "TryModifyCardBeingAddedToDeck",
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/DrowningBeacon"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "FROZEN_EGG",
+   "class": "FrozenEgg",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyMerchantCardCreationResults",
+    "TryModifyCardBeingAddedToDeck",
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FUNERARY_MASK",
+   "class": "FuneraryMask",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "FUR_COAT",
+   "class": "FurCoat",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "out"
+   ],
+   "hooks": [
+    "AfterCreatureAddedToCombat",
+    "AfterObtained",
+    "BeforeCombatStart",
+    "ModifyGeneratedMapLate"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GALACTIC_DUST",
+   "class": "GalacticDust",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterStarsSpent"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_isActivating",
+    "_starsSpent"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GAMBLING_CHIP",
+   "class": "GamblingChip",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GAME_PIECE",
+   "class": "GamePiece",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GHOST_SEED",
+   "class": "GhostSeed",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile",
+    "start"
+   ],
+   "hooks": [
+    "AfterCardEnteredCombat",
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GIRYA",
+   "class": "Girya",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "out"
+   ],
+   "hooks": [
+    "AfterRoomEntered",
+    "TryModifyRestSiteOptions"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_timesLifted"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Entities.RestSite/LiftRestSiteOption"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "GLASS_EYE",
+   "class": "GlassEye",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GLITTER",
+   "class": "Glitter",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GNARLED_HAMMER",
+   "class": "GnarledHammer",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GOLDEN_COMPASS",
+   "class": "GoldenCompass",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained",
+    "ModifyGeneratedMap",
+    "ModifyUnknownMapPointRoomTypes"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GOLDEN_PEARL",
+   "class": "GoldenPearl",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "GOLD_PLATED_CABLES",
+   "class": "GoldPlatedCables",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "AfterModifyingOrbPassiveTriggerCount",
+    "ModifyOrbPassiveTriggerCounts"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "GORGET",
+   "class": "Gorget",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Multiplayer.Game/TreasureRoomRelicSynchronizer"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "GREMLIN_HORN",
+   "class": "GremlinHorn",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterDeath"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "HAND_DRILL",
+   "class": "HandDrill",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterBlockBroken"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/TrashHeap"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "HAPPY_FLOWER",
+   "class": "HappyFlower",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterPlayerTurnStartEarly",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_grantEnergyThisTurn",
+    "_isActivating",
+    "_turnsSeen"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "HEFTY_TABLET",
+   "class": "HeftyTablet",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "HELICAL_DART",
+   "class": "HelicalDart",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Powers/HelicalDartPower"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "HISTORY_COURSE",
+   "class": "HistoryCourse",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterAutoPrePlayPhaseEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "HORN_CLEAT",
+   "class": "HornCleat",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterBlockCleared"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ICE_CREAM",
+   "class": "IceCream",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ShouldPlayerResetEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "INFUSED_CORE",
+   "class": "InfusedCore",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "passive"
+   ],
+   "hooks": [
+    "AfterSideTurnStart",
+    "ModifyOrbValue"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "INTIMIDATING_HELMET",
+   "class": "IntimidatingHelmet",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "BeforeCardPlayed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "IRON_CLUB",
+   "class": "IronClub",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_cardsPlayed",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "IVORY_TILE",
+   "class": "IvoryTile",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "JEWELED_MASK",
+   "class": "JeweledMask",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "JEWELRY_BOX",
+   "class": "JewelryBox",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "JOSS_PAPER",
+   "class": "JossPaper",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile",
+    "turn_end",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardExhausted",
+    "AfterCombatEnd",
+    "AfterSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_cardsExhausted",
+    "_etherealCount",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "JUZU_BRACELET",
+   "class": "JuzuBracelet",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyUnknownMapPointRoomTypes"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "KALEIDOSCOPE",
+   "class": "Kaleidoscope",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "KIFUDA",
+   "class": "Kifuda",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "KUNAI",
+   "class": "Kunai",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_attacksPlayedThisTurn",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "KUSARIGAMA",
+   "class": "Kusarigama",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_end",
+    "start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "AfterSideTurnEnd",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_attacksPlayedThisTurn",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LANTERN",
+   "class": "Lantern",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LARGE_CAPSULE",
+   "class": "LargeCapsule",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "LASTING_CANDY",
+   "class": "LastingCandy",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end",
+    "out"
+   ],
+   "hooks": [
+    "BeforeCombatRewardOffered",
+    "TryModifyCardRewardOptions"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_combatRewardsSeen",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LAVA_LAMP",
+   "class": "LavaLamp",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage",
+    "out"
+   ],
+   "hooks": [
+    "AfterDamageReceived",
+    "AfterRoomEntered",
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LAVA_ROCK",
+   "class": "LavaRock",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyRewards"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_hasTriggered"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LEAD_PAPERWEIGHT",
+   "class": "LeadPaperweight",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LEAFY_POULTICE",
+   "class": "LeafyPoultice",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "LEES_WAFFLE",
+   "class": "LeesWaffle",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LETTER_OPENER",
+   "class": "LetterOpener",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "AfterSideTurnStart",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_isActivating",
+    "_skillsPlayedThisTurn"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LIZARD_TAIL",
+   "class": "LizardTail",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "AfterPreventingDeath",
+    "ShouldDieLate"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LOOMING_FRUIT",
+   "class": "LoomingFruit",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/ThermaeNonupeipe"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "LORDS_PARASOL",
+   "class": "LordsParasol",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LOST_COFFER",
+   "class": "LostCoffer",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "LOST_WISP",
+   "class": "LostWisp",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LUCKY_FYSH",
+   "class": "LuckyFysh",
+   "manual": "同上：只在牌进入牌组时生效",
+   "primary": "out",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardChangedPiles"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "LUNAR_PASTRY",
+   "class": "LunarPastry",
+   "manual": null,
+   "primary": "turn_end",
+   "tags": [
+    "turn_end"
+   ],
+   "hooks": [
+    "AfterSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MANGO",
+   "class": "Mango",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MASSIVE_SCROLL",
+   "class": "MassiveScroll",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MAW_BANK",
+   "class": "MawBank",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterItemPurchased",
+    "AfterRoomEntered"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/TrashHeap"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "MEAL_TICKET",
+   "class": "MealTicket",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MEAT_CLEAVER",
+   "class": "MeatCleaver",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyRestSiteOptions"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MEAT_ON_THE_BONE",
+   "class": "MeatOnTheBone",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage",
+    "start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatVictoryEarly",
+    "AfterCurrentHpChanged",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MEMBERSHIP_CARD",
+   "class": "MembershipCard",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyMerchantPrice"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MERCURY_HOURGLASS",
+   "class": "MercuryHourglass",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "METRONOME",
+   "class": "Metronome",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "event",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterOrbChanneled",
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_isActivating",
+    "_orbsChanneled"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MIGHTY_WINGS",
+   "class": "MightyWings",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterDamageGiven"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/ShrineOfTheWarlord"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "MINIATURE_CANNON",
+   "class": "MiniatureCannon",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyDamageAdditive"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MINIATURE_TENT",
+   "class": "MiniatureTent",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ShouldDisableRemainingRestSiteOptions"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MINI_REGENT",
+   "class": "MiniRegent",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterStarsSpent",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MOLTEN_EGG",
+   "class": "MoltenEgg",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyMerchantCardCreationResults",
+    "TryModifyCardBeingAddedToDeck",
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MR_STRUGGLES",
+   "class": "MrStruggles",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/DollRoom"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "MUMMIFIED_HAND",
+   "class": "MummifiedHand",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MUSIC_BOX",
+   "class": "MusicBox",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "BeforeCardPlayed",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "MYSTIC_LIGHTER",
+   "class": "MysticLighter",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyDamageAdditive"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "NEOWS_BONES",
+   "class": "NeowsBones",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "NEOWS_SACRIFICE",
+   "class": "NeowsSacrifice",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "NEOWS_TALISMAN",
+   "class": "NeowsTalisman",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "NEOWS_TORMENT",
+   "class": "NeowsTorment",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "NEW_LEAF",
+   "class": "NewLeaf",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "NINJA_SCROLL",
+   "class": "NinjaScroll",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "NUNCHAKU",
+   "class": "Nunchaku",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_attacksPlayed",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "NUTRITIOUS_OYSTER",
+   "class": "NutritiousOyster",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "NUTRITIOUS_SOUP",
+   "class": "NutritiousSoup",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "OBSIDIAN_VICE",
+   "class": "ObsidianVice",
+   "manual": null,
+   "primary": "turn_end",
+   "tags": [
+    "turn_end"
+   ],
+   "hooks": [
+    "BeforeSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/MuseumOfTorture"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "OCARINA",
+   "class": "Ocarina",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ODDLY_SMOOTH_STONE",
+   "class": "OddlySmoothStone",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "OLD_COIN",
+   "class": "OldCoin",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ORANGE_DOUGH",
+   "class": "OrangeDough",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ORICHALCUM",
+   "class": "Orichalcum",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "turn_end"
+   ],
+   "hooks": [
+    "BeforeSideTurnEnd",
+    "BeforeSideTurnEndVeryEarly",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ORNAMENTAL_FAN",
+   "class": "OrnamentalFan",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_attacksPlayedThisTurn",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ORRERY",
+   "class": "Orrery",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_BLOOD",
+   "class": "PaelsBlood",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_CLAW",
+   "class": "PaelsClaw",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_EYE",
+   "class": "PaelsEye",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "turn_end",
+    "passive",
+    "end",
+    "out"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterObtained",
+    "AfterSideTurnStart",
+    "AfterTakingExtraTurn",
+    "BeforeCardPlayed",
+    "BeforeSideTurnEndEarly",
+    "ShouldTakeExtraTurnEarly"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_FLESH",
+   "class": "PaelsFlesh",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "start",
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterSideTurnStart",
+    "BeforeCombatStart",
+    "BeforeSideTurnStart",
+    "ModifyMaxEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_GROWTH",
+   "class": "PaelsGrowth",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Entities.RestSite/CloneRestSiteOption"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_HORN",
+   "class": "PaelsHorn",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_LEGION",
+   "class": "PaelsLegion",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "start",
+    "passive",
+    "end",
+    "out"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "AfterModifyingBlockAmount",
+    "AfterObtained",
+    "AfterSideTurnStart",
+    "BeforeCombatStart",
+    "ModifyBlockMultiplicative"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_cooldown",
+    "_triggeredBlockLastTurn"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_TEARS",
+   "class": "PaelsTears",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "turn_end",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterSideTurnStart",
+    "BeforeSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_TOOTH",
+   "class": "PaelsTooth",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end",
+    "out"
+   ],
+   "hooks": [
+    "AfterCloned",
+    "AfterCombatEnd",
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAELS_WING",
+   "class": "PaelsWing",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyCardRewardAlternatives"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_isActivating",
+    "_rewardsSacrificed"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PANDORAS_BOX",
+   "class": "PandorasBox",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PANTOGRAPH",
+   "class": "Pantograph",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "out"
+   ],
+   "hooks": [
+    "AfterRoomEntered",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAPER_KRANE",
+   "class": "PaperKrane",
+   "manual": null,
+   "primary": "ext",
+   "tags": [],
+   "hooks": [],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Powers/WeakPower"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PAPER_PHROG",
+   "class": "PaperPhrog",
+   "manual": null,
+   "primary": "ext",
+   "tags": [],
+   "hooks": [],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Powers/VulnerablePower"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PARRYING_SHIELD",
+   "class": "ParryingShield",
+   "manual": null,
+   "primary": "turn_end",
+   "tags": [
+    "turn_end"
+   ],
+   "hooks": [
+    "AfterSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PEAR",
+   "class": "Pear",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PENDULUM",
+   "class": "Pendulum",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "BeforeHandDraw",
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_isActivating",
+    "_turnsSeen"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PEN_NIB",
+   "class": "PenNib",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "passive"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "BeforeCardPlayed",
+    "ModifyDamageMultiplicative"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_attacksPlayed",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PERMAFROST",
+   "class": "Permafrost",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "start"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PETRIFIED_TOAD",
+   "class": "PetrifiedToad",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "BeforeCombatStartLate"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PHIAL_HOLSTER",
+   "class": "PhialHolster",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PHILOSOPHERS_STONE",
+   "class": "PhilosophersStone",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "passive"
+   ],
+   "hooks": [
+    "AfterCreatureAddedToCombat",
+    "AfterRoomEntered",
+    "ModifyMaxEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PHYLACTERY_UNBOUND",
+   "class": "PhylacteryUnbound",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart",
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PLANISPHERE",
+   "class": "Planisphere",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "POCKETWATCH",
+   "class": "Pocketwatch",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "AfterModifyingHandDraw",
+    "AfterSideTurnStart",
+    "BeforeSideTurnStart",
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_cardsPlayedLastTurn",
+    "_cardsPlayedThisTurn"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "POLLINOUS_CORE",
+   "class": "PollinousCore",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterModifyingHandDraw",
+    "BeforeHandDraw",
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_isActivating",
+    "_turnsSeen"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "POMANDER",
+   "class": "Pomander",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "POTION_BELT",
+   "class": "PotionBelt",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "POWER_CELL",
+   "class": "PowerCell",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PRAYER_WHEEL",
+   "class": "PrayerWheel",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyRewards"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PRECARIOUS_SHEARS",
+   "class": "PrecariousShears",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PRECISE_SCISSORS",
+   "class": "PreciseScissors",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Neow"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PRESERVED_FOG",
+   "class": "PreservedFog",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PRISMATIC_GEM",
+   "class": "PrismaticGem",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive",
+    "out"
+   ],
+   "hooks": [
+    "ModifyCardRewardCreationOptions",
+    "ModifyMaxEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "PUMPKIN_CANDLE",
+   "class": "PumpkinCandle",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive",
+    "end",
+    "out"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterObtained",
+    "ModifyMaxEnergy",
+    "TryModifyRestSiteOptions"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_kindleCount"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Entities.RestSite/KindleRestSiteOption"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "PUNCH_DAGGER",
+   "class": "PunchDagger",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RADIANT_PEARL",
+   "class": "RadiantPearl",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "BeforeHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RAINBOW_RING",
+   "class": "RainbowRing",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RAZOR_TOOTH",
+   "class": "RazorTooth",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RED_MASK",
+   "class": "RedMask",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RED_SKULL",
+   "class": "RedSkull",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage",
+    "start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterCurrentHpChanged",
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "REGALITE",
+   "class": "Regalite",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile",
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardGeneratedForCombat",
+    "AfterCombatEnd",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "REGAL_PILLOW",
+   "class": "RegalPillow",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterRestSiteHeal",
+    "AfterRoomEntered",
+    "ModifyExtraRestSiteHealText",
+    "ModifyRestSiteHealAmount"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "REPTILE_TRINKET",
+   "class": "ReptileTrinket",
+   "manual": null,
+   "primary": "event",
+   "tags": [
+    "event"
+   ],
+   "hooks": [
+    "AfterPotionUsed"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Powers/ReptileTrinketPower"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "RINGING_TRIANGLE",
+   "class": "RingingTriangle",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RING_OF_THE_DRAKE",
+   "class": "RingOfTheDrake",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RING_OF_THE_SNAKE",
+   "class": "RingOfTheSnake",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "ModifyHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Characters/Silent"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "RIPPLE_BASIN",
+   "class": "RippleBasin",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "turn_end",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "BeforeSideTurnEnd",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "ROYAL_POISON",
+   "class": "RoyalPoison",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/RoundTeaParty"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "ROYAL_STAMP",
+   "class": "RoyalStamp",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RUINED_HELMET",
+   "class": "RuinedHelmet",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterModifyingPowerAmountReceived",
+    "TryModifyPowerAmountReceived"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RUNIC_CAPACITOR",
+   "class": "RunicCapacitor",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "RUNIC_PYRAMID",
+   "class": "RunicPyramid",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ShouldFlush"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "SAI",
+   "class": "Sai",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SAND_CASTLE",
+   "class": "SandCastle",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SCREAMING_FLAGON",
+   "class": "ScreamingFlagon",
+   "manual": null,
+   "primary": "turn_end",
+   "tags": [
+    "turn_end"
+   ],
+   "hooks": [
+    "BeforeSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SCROLL_BOXES",
+   "class": "ScrollBoxes",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SEAL_OF_GOLD",
+   "class": "SealOfGold",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SEA_GLASS",
+   "class": "SeaGlass",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Orobas"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "SELF_FORMING_CLAY",
+   "class": "SelfFormingClay",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterDamageReceived"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SERE_TALON",
+   "class": "SereTalon",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SHOVEL",
+   "class": "Shovel",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyRestSiteOptions"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Entities.RestSite/DigRestSiteOption"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "SHURIKEN",
+   "class": "Shuriken",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_attacksPlayedThisTurn",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SIGNET_RING",
+   "class": "SignetRing",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SILKEN_TRESS",
+   "class": "SilkenTress",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterModifyingCardRewardOptions",
+    "AfterObtained",
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SILVER_CRUCIBLE",
+   "class": "SilverCrucible",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterModifyingCardRewardOptions",
+    "AfterRoomEntered",
+    "ShouldGenerateTreasure",
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_timesUsed",
+    "_treasureRoomsEntered"
+   ],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SLING_OF_COURAGE",
+   "class": "SlingOfCourage",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SMALL_CAPSULE",
+   "class": "SmallCapsule",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SNECKO_EYE",
+   "class": "SneckoEye",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "passive",
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained",
+    "BeforeCombatStart",
+    "ModifyHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Badges/DoubleSnecko",
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "SNECKO_SKULL",
+   "class": "SneckoSkull",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "AfterModifyingPowerAmountGiven",
+    "ModifyPowerAmountGivenAdditive"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SONG_BOW",
+   "class": "SongBow",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Characters/Fool"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "SOZU",
+   "class": "Sozu",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive",
+    "out"
+   ],
+   "hooks": [
+    "ModifyMaxEnergy",
+    "ShouldProcurePotion"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "SPARKLING_ROUGE",
+   "class": "SparklingRouge",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage"
+   ],
+   "hooks": [
+    "AfterBlockCleared"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SPIKED_GAUNTLETS",
+   "class": "SpikedGauntlets",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyMaxEnergy",
+    "TryModifyEnergyCostInCombat"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "STONE_CALENDAR",
+   "class": "StoneCalendar",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "turn_end",
+    "start",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterRoomEntered",
+    "AfterSideTurnStart",
+    "BeforeSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "STONE_CRACKER",
+   "class": "StoneCracker",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "STONE_HUMIDIFIER",
+   "class": "StoneHumidifier",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterRestSiteHeal",
+    "ModifyExtraRestSiteHealText"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "STORYBOOK",
+   "class": "Storybook",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "STORYTELLER",
+   "class": "Storyteller",
+   "manual": null,
+   "primary": "turn_end",
+   "tags": [
+    "turn_end",
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered",
+    "BeforeSideTurnEnd"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "STRAWBERRY",
+   "class": "Strawberry",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "STRIKE_DUMMY",
+   "class": "StrikeDummy",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyDamageAdditive"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "STURDY_CLAMP",
+   "class": "SturdyClamp",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "AfterPreventingBlockClear",
+    "ShouldClearBlock"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SWORD_OF_JADE",
+   "class": "SwordOfJade",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "SWORD_OF_STONE",
+   "class": "SwordOfStone",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatVictory"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_elitesDefeated"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/SunkenStatue"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "SYMBIOTIC_VIRUS",
+   "class": "SymbioticVirus",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TANXS_WHISTLE",
+   "class": "TanxsWhistle",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TEA_OF_DISCOURTESY",
+   "class": "TeaOfDiscourtesy",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "BeforeCombatStart"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_combatsLeft"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/TeaMaster"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "THE_ABACUS",
+   "class": "TheAbacus",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterShuffle"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "THE_BOOT",
+   "class": "TheBoot",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "AfterModifyingHpLostAfterOsty",
+    "ModifyHpLostAfterOstyLate"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/TrashHeap"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "THE_COURIER",
+   "class": "TheCourier",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyMerchantPrice",
+    "ShouldRefillMerchantEntry"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "THROWING_AXE",
+   "class": "ThrowingAxe",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start",
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterModifyingCardPlayCount",
+    "AfterRoomEntered",
+    "ModifyCardPlayCount"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "THUMBSCREW",
+   "class": "Thumbscrew",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyAttackHitCount"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/MuseumOfTorture"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "TINGSHA",
+   "class": "Tingsha",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardDiscarded"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TINY_MAILBOX",
+   "class": "TinyMailbox",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyExtraRestSiteHealText",
+    "TryModifyRestSiteHealRewards"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TOASTY_MITTENS",
+   "class": "ToastyMittens",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TOOLBOX",
+   "class": "Toolbox",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeHandDraw"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeHandDraw"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TORMENTOUS_COLLAR",
+   "class": "TormentousCollar",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [
+    "Models.Events/MuseumOfTorture"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "TOUCH_OF_OROBAS",
+   "class": "TouchOfOrobas",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterCloned",
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Orobas"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "TOUGH_BANDAGES",
+   "class": "ToughBandages",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterCardDiscarded"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TOXIC_EGG",
+   "class": "ToxicEgg",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ModifyMerchantCardCreationResults",
+    "TryModifyCardBeingAddedToDeck",
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TOY_BOX",
+   "class": "ToyBox",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end",
+    "out"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_combatsSeen",
+    "_isActivating"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TRI_BOOMERANG",
+   "class": "TriBoomerang",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TUNGSTEN_ROD",
+   "class": "TungstenRod",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "AfterModifyingHpLostAfterOsty",
+    "ModifyHpLostAfterOsty"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TUNING_FORK",
+   "class": "TuningFork",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card"
+   ],
+   "hooks": [
+    "AfterCardPlayed"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_isActivating",
+    "_skillsPlayed"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TWINE",
+   "class": "Twine",
+   "manual": null,
+   "primary": "event",
+   "tags": [
+    "event"
+   ],
+   "hooks": [
+    "AfterArrowDislodged"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "TWISTED_FUNNEL",
+   "class": "TwistedFunnel",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "BeforeSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "BeforeSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "UNCEASING_TOP",
+   "class": "UnceasingTop",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterHandEmptied"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "UNDYING_SIGIL",
+   "class": "UndyingSigil",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyDamageMultiplicative"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "UNSETTLING_LAMP",
+   "class": "UnsettlingLamp",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "start",
+    "passive",
+    "event",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "BeforeCombatStart",
+    "BeforePowerAmountChanged",
+    "ModifyPowerAmountGivenMultiplicative"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "VAJRA",
+   "class": "Vajra",
+   "manual": null,
+   "primary": "start",
+   "tags": [
+    "start"
+   ],
+   "hooks": [
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "VAMBRACE",
+   "class": "Vambrace",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "start",
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "AfterModifyingBlockAmount",
+    "BeforeCombatStart",
+    "ModifyBlockMultiplicative"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "VELVET_CHOKER",
+   "class": "VelvetChoker",
+   "manual": null,
+   "primary": "card",
+   "tags": [
+    "card",
+    "turn_start",
+    "start",
+    "passive",
+    "end"
+   ],
+   "hooks": [
+    "AfterCardPlayed",
+    "AfterCombatEnd",
+    "AfterRoomEntered",
+    "BeforeSideTurnStart",
+    "ModifyMaxEnergy",
+    "ShouldPlay"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Models.Events/Darv"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "VENERABLE_TEA_SET",
+   "class": "VenerableTeaSet",
+   "manual": "休息处之后的下一场战斗第一次能量重置（第 1 回合开始）给能量，之后清标志；只在锁步第 0 步之前生效",
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "out"
+   ],
+   "hooks": [
+    "AfterEnergyReset",
+    "AfterRoomEntered"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "VERY_HOT_COCOA",
+   "class": "VeryHotCocoa",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterSideTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterSideTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "VEXING_PUZZLEBOX",
+   "class": "VexingPuzzlebox",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start"
+   ],
+   "hooks": [
+    "AfterPlayerTurnStart"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterPlayerTurnStart"
+   ],
+   "preS0Only": true,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "VITRUVIAN_MINION",
+   "class": "VitruvianMinion",
+   "manual": null,
+   "primary": "passive",
+   "tags": [
+    "passive"
+   ],
+   "hooks": [
+    "ModifyBlockMultiplicative",
+    "ModifyDamageMultiplicative"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WAR_HAMMER",
+   "class": "WarHammer",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end"
+   ],
+   "hooks": [
+    "AfterCombatVictory"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WAR_PAINT",
+   "class": "WarPaint",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WHETSTONE",
+   "class": "Whetstone",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WHISPERING_EARRING",
+   "class": "WhisperingEarring",
+   "manual": null,
+   "primary": "turn_start",
+   "tags": [
+    "turn_start",
+    "passive"
+   ],
+   "hooks": [
+    "AfterAutoPrePlayPhaseEnteredLate",
+    "ModifyMaxEnergy"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [
+    "AfterAutoPrePlayPhaseEnteredLate"
+   ],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WHITE_BEAST_STATUE",
+   "class": "WhiteBeastStatue",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "ShouldForcePotionReward"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WHITE_STAR",
+   "class": "WhiteStar",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyRewards"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WHITTLING_KNIFE",
+   "class": "WhittlingKnife",
+   "manual": null,
+   "primary": "pile",
+   "tags": [
+    "pile"
+   ],
+   "hooks": [
+    "AfterShuffle"
+   ],
+   "combat": true,
+   "counter": false,
+   "counterFields": [],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WINGED_BOOTS",
+   "class": "WingedBoots",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterRoomEntered",
+    "ShouldAllowFreeTravel"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_timesUsed"
+   ],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WING_CHARM",
+   "class": "WingCharm",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "TryModifyCardRewardOptionsLate"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WONGOS_MYSTERY_TICKET",
+   "class": "WongosMysteryTicket",
+   "manual": null,
+   "primary": "end",
+   "tags": [
+    "end",
+    "out"
+   ],
+   "hooks": [
+    "AfterCombatEnd",
+    "AfterModifyingRewards",
+    "TryModifyRewards"
+   ],
+   "combat": false,
+   "counter": true,
+   "counterFields": [
+    "_combatsFinished",
+    "_gaveRelic"
+   ],
+   "flashes": true,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WONGO_CUSTOMER_APPRECIATION_BADGE",
+   "class": "WongoCustomerAppreciationBadge",
+   "manual": null,
+   "primary": "none",
+   "tags": [],
+   "hooks": [],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  },
+  {
+   "id": "WUPPY",
+   "class": "Wuppy",
+   "manual": null,
+   "primary": "damage",
+   "tags": [
+    "damage",
+    "start",
+    "out"
+   ],
+   "hooks": [
+    "AfterCurrentHpChanged",
+    "AfterObtained",
+    "BeforeCombatStart",
+    "TryModifyRestSiteOptions"
+   ],
+   "combat": true,
+   "counter": true,
+   "counterFields": [
+    "_currentHp",
+    "_currentHpSet",
+    "_maxHp"
+   ],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [
+    "Entities.RestSite/RestoreRestSiteOption",
+    "Models.Events/WuppyInTrouble"
+   ],
+   "unknownHooks": []
+  },
+  {
+   "id": "YUMMY_COOKIE",
+   "class": "YummyCookie",
+   "manual": null,
+   "primary": "out",
+   "tags": [
+    "out"
+   ],
+   "hooks": [
+    "AfterCloned",
+    "AfterObtained"
+   ],
+   "combat": false,
+   "counter": false,
+   "counterFields": [],
+   "flashes": false,
+   "firstTurnOnly": [],
+   "preS0Only": false,
+   "externalRefs": [],
+   "unknownHooks": []
+  }
+ ]
+}

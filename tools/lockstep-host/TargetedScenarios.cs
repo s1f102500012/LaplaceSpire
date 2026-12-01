@@ -73,7 +73,8 @@ internal static class TargetedScenarios
         if (monstersLeft.Count > 0)
             Console.WriteLine($"[targeted] 找不到遭遇的怪物 {monstersLeft.Count}: {string.Join(",", monstersLeft)}");
 
-        int n = new[]
+        bool onlyExplicit = cards.Count + potions.Count + relics.Count + monsters.Count + enchs.Count + affls.Count == 0;
+        int n = onlyExplicit ? 0 : new[]
         {
             cardChunks.Count, targetEncs.Count, (relics.Count + 2) / 3, (potions.Count + 2) / 3,
             (enchs.Count + 1) / 2, affls.Count,
@@ -159,7 +160,97 @@ internal static class TargetedScenarios
                 },
             });
         }
+        int nAgg = list.Count;
+        if (t["scenarios"] is JsonArray explicitList)
+            foreach (JsonNode? node in explicitList)
+                if (node is JsonObject so)
+                    list.Add(BuildExplicit(so, list.Count, seed, maxTurns, cardByEntry));
+        Console.WriteLine($"[targeted] explicit={list.Count - nAgg}");
         Console.WriteLine($"[targeted] scenarios={n} cardChunks={cardChunks.Count} encounters={targetEncs.Count} relics={relics.Count} potions={potions.Count} enchs={enchs.Count} affls={affls.Count}");
         return list;
+    }
+
+    /// <summary>
+    /// 显式场景（遗物 / 招式 / 能力的定向触发，由 tools/lockstep_coverage.py relic-targets 生成或手写）：
+    ///   { "tag", "char", "encounter", "act", "relics":[ID], "relicInts":{ID:{字段:值}}, "relicBools":{ID:{字段:值}},
+    ///     "cards":[{"id","upgrade"}], "keepStarter":bool, "hp", "maxHp", "gold", "potions":[ID], "potionSlots",
+    ///     "powers":[{"id","amount","onPlayer","enemy"}], "orbs":[ID], "extraEnergy", "extraStars", "maxTurns",
+    ///     "mode":"Standard|Dread|Blitz", "dominion", "ascension", "clearStarterRelics":bool,
+    ///     "seedStr"：建局种子串（成对的开战差分场景用同一个串） }
+    /// 未给的字段：角色 IRONCLAD、遭遇随机、保留初始牌组、200/200 生命、4 个药水栏、无额外能量。
+    /// </summary>
+    private static FuzzScenarioSpec BuildExplicit(JsonObject so, int i, int seed, int maxTurns, Dictionary<string, CardModel> cardByEntry)
+    {
+        string S(string k, string d) => so[k]?.GetValue<string>() ?? d;
+        int I(string k, int d) => so[k]?.GetValue<int>() ?? d;
+        bool B(string k, bool d) => so[k]?.GetValue<bool>() ?? d;
+        List<string> L(string k) => (so[k] as JsonArray ?? []).Select(static x => x!.GetValue<string>()).ToList();
+        string ch = S("char", "IRONCLAD");
+        EncounterModel[] encs = ModelDb.AllEncounters.DistinctBy(static e => e.Id).OrderBy(static e => e.Id.Entry, StringComparer.Ordinal).ToArray();
+        string enc = so["encounter"] is JsonNode en ? en.GetValue<string>() : encs[new Random(seed * 7 + i).Next(encs.Length)].Id.Entry;
+        List<CardInjectionSpec> cards = [];
+        foreach (JsonNode? c in so["cards"] as JsonArray ?? [])
+        {
+            string id = c!["id"]!.GetValue<string>();
+            if (!cardByEntry.ContainsKey(id)) { Console.WriteLine($"[targeted] 未知牌 {id}"); continue; }
+            int copies = c["copies"]?.GetValue<int>() ?? 1;
+            for (int k = 0; k < copies; k++)
+                cards.Add(new CardInjectionSpec(id, c["upgrade"]?.GetValue<int>() ?? 0,
+                    c["enchant"]?.GetValue<string>(), c["enchantAmount"]?.GetValue<int>() ?? 1,
+                    c["affliction"]?.GetValue<string>(), c["afflictionAmount"]?.GetValue<int>() ?? 1,
+                    null, (c["enums"] as JsonObject)?.ToDictionary(static kv => kv.Key, static kv => kv.Value!.GetValue<string>())));
+        }
+        List<RelicInjectionSpec> rspecs = [];
+        List<string> relics = L("relics");
+        JsonObject? ints = so["relicInts"] as JsonObject, bools = so["relicBools"] as JsonObject;
+        foreach (string r in relics.ToList())
+        {
+            Dictionary<string, int>? im = (ints?[r] as JsonObject)?.ToDictionary(static kv => kv.Key, static kv => kv.Value!.GetValue<int>());
+            Dictionary<string, bool>? bm = (bools?[r] as JsonObject)?.ToDictionary(static kv => kv.Key, static kv => kv.Value!.GetValue<bool>());
+            if (im != null || bm != null)
+            {
+                rspecs.Add(new RelicInjectionSpec(r, im, bm));
+                relics.Remove(r);
+            }
+        }
+        List<PowerInjectionSpec> powers = [];
+        foreach (JsonNode? p in so["powers"] as JsonArray ?? [])
+            powers.Add(new PowerInjectionSpec(p!["id"]!.GetValue<string>(), p["amount"]?.GetValue<int>() ?? 1,
+                p["onPlayer"]?.GetValue<bool>() ?? true, p["enemy"]?.GetValue<int>() ?? -1));
+        int maxHp = I("maxHp", 200);
+        string tag = $"explicit_{i:D3}_{S("tag", "x")}".ToLowerInvariant();
+        GameMode mode = Enum.TryParse(S("mode", "Standard"), out GameMode gm) ? gm : GameMode.Standard;
+        return new FuzzScenarioSpec
+        {
+            ScenarioIndex = i,
+            Phase = "targeted",
+            Tag = tag,
+            ActionRngSeed = seed * 31 + i * 997 + 23,
+            MaxTurns = I("maxTurns", maxTurns),
+            Setup = new CombatSetupSpec
+            {
+                CharacterId = ch,
+                EncounterId = enc,
+                Seed = so["seedStr"]?.GetValue<string>() ?? $"TGX{seed:X4}_{i:D3}",
+                GameMode = mode,
+                DominionId = so["dominion"]?.GetValue<string>(),
+                Ascension = I("ascension", 0),
+                ActIndex = I("act", 0),
+                PlayerMaxHp = maxHp,
+                PlayerHp = I("hp", maxHp),
+                PlayerGold = so["gold"]?.GetValue<int>(),
+                ClearStarterDeck = !B("keepStarter", true),
+                ClearStarterRelics = B("clearStarterRelics", false),
+                Cards = cards.ToArray(),
+                Relics = relics.ToArray(),
+                RelicSpecs = rspecs.ToArray(),
+                PotionSlotCount = I("potionSlots", 4),
+                Potions = L("potions").ToArray(),
+                InitialPowers = powers.ToArray(),
+                InitialOrbs = L("orbs").ToArray(),
+                ExtraEnergy = I("extraEnergy", 0),
+                ExtraStars = I("extraStars", 0),
+            },
+        };
     }
 }
