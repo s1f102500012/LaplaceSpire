@@ -1,0 +1,83 @@
+{
+ "note": "macOS arm64 参考机的结果；tools/cloud/selfcheck.py --write-reference 生成",
+ "code": {
+  "commit": "089fa230e55b519119ee87b3c601465805f8b99c",
+  "dirty": true,
+  "source": "git"
+ },
+ "runs": {
+  "CLOUDCHK1": {
+   "won": false,
+   "act": 2,
+   "floor": 28,
+   "combats": 12,
+   "steps": 134,
+   "deck": [
+    "STRIKE_IRONCLAD",
+    "STRIKE_IRONCLAD",
+    "STRIKE_IRONCLAD",
+    "DEFEND_IRONCLAD",
+    "DEFEND_IRONCLAD",
+    "DEFEND_IRONCLAD",
+    "DEFEND_IRONCLAD",
+    "BASH",
+    "ASCENDERS_BANE",
+    "FEEL_NO_PAIN",
+    "SECOND_WIND",
+    "CINDER",
+    "JUGGLING",
+    "ASHEN_STRIKE",
+    "RAMPAGE",
+    "HEMOKINESIS",
+    "JUGGERNAUT",
+    "TRUE_GRIT",
+    "TREMBLE",
+    "PILLAGE",
+    "CRUELTY",
+    "BRAND",
+    "STONE_ARMOR",
+    "CRUELTY",
+    "CLUMSY",
+    "FLAME_BARRIER"
+   ],
+   "death": "EXOSKELETONS_WEAK",
+   "death_room_type": "Monster",
+   "mismatch_combats": 0
+  },
+  "CLOUDCHK2": {
+   "won": false,
+   "act": 3,
+   "floor": 48,
+   "combats": 18,
+   "steps": 209,
+   "deck": [
+    "STRIKE_SILENT",
+    "STRIKE_SILENT",
+    "STRIKE_SILENT",
+    "DEFEND_SILENT",
+    "DEFEND_SILENT",
+    "DEFEND_SILENT",
+    "DEFEND_SILENT",
+    "NEUTRALIZE",
+    "SURVIVOR",
+    "ASCENDERS_BANE",
+    "CLOAK_AND_DAGGER",
+    "DASH",
+    "ACCURACY",
+    "THE_HUNT",
+    "ANTICIPATE",
+    "ACCELERANT",
+    "NOXIOUS_FUMES",
+    "FOOTWORK",
+    "ACCURACY",
+    "AFTERIMAGE",
+    "EXPOSE",
+    "SHADOWMELD",
+    "UNTOUCHABLE"
+   ],
+   "death": "QUEEN_BOSS",
+   "death_room_type": "Boss",
+   "mismatch_combats": 0
+  }
+ }
+}

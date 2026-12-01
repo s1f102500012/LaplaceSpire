@@ -1,0 +1,8 @@
+{
+  "name": "pilot-12",
+  "seed_prefix": "PLT1",
+  "shard_size": 6,
+  "items": [
+    {"task": "heuristic", "characters": "ALL", "policies": ["Balanced", "GreedyElite"], "mode": "Standard", "ascension": 10, "runs": 1}
+  ]
+}

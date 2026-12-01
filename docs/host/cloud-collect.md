@@ -1,0 +1,174 @@
+# 搬到租用的 Linux 机器上批量采数据
+
+目标：把整局外壳（`tools/laplace-host/`）与 Rust 战斗内核搬到多核 x86_64 Linux 租用机上，批量采几十万场战斗的数据。本文写可行性结论、要带哪些文件、怎么打包、怎么在远端起、自检怎么看、结果怎么收回与校验、资源估算，以及没验证的部分。
+
+实测日期 2026-12-01，基线提交 089fa23（main），游戏 v0.114.0，本机 macOS（Apple Silicon，12 核 24 GB）。
+
+## 1. 结论
+
+| 问题 | 结论 | 依据 |
+|---|---|---|
+| 外壳能不能在 Linux 的 .NET 9 上跑 | **能**（arm64 Linux 实测；x86_64 Linux 没有实测） | 第 3 节：游戏托管程序集全是纯托管代码，没有用到游戏 PCK、本地化文件、存档；`0Harmony.dll` 里自带 Linux arm64 / x86_64 的原生小助手；Steamworks、Sentry 的原生库从不加载 |
+| Rust 内核能不能在 Linux 上构建 | **能**：`cdylib` 产出 `libsts2_combat_rs.so`，无 build.rs、无链接参数、无自定义分配器 | 第 4 节读码；arm64 Linux 容器实测构建 |
+| arm64 macOS 与 Linux 的求解结果是否逐值相同 | arm64 Linux：**实测逐值相同**（见第 7 节）；x86_64：读码判断风险低，**上机自检会逐根比对** | 第 4 节 |
+| 要带哪些游戏 / 模组文件 | 9 个游戏托管程序集 + RitsuLib 5 个（只有构建时要）+ `CombatSolver.dll`，合计约 25 MB | 第 2 节，lsof 实测 + 引用闭包 |
+
+## 2. 最小文件清单
+
+外壳运行时实际打开的文件用 `lsof` 实测（本机经保护层跑一次 `catalog` + 一局 60 步、6 场战斗的启发式），再用 `System.Reflection.Metadata` 列出这些程序集的引用闭包补上「懒加载、这次没走到」的依赖。
+
+| 文件 | 来源 | 运行时加载 | 构建时引用 | 说明 |
+|---|---|---|---|---|
+| `sts2.dll` | 游戏 `data_sts2_macos_arm64/` | 是 | 是 | 游戏逻辑 |
+| `GodotSharp.dll` | 同上 | 是 | 是 | 只用到托管部分；Godot 原生层由 Harmony 绕过（上游 `GameBootstrap.cs`） |
+| `0Harmony.dll` | 同上 | 是 | 是 | 内嵌 `exhelper_{linux,macos}_{arm64,x86_64}`，运行时解到 `/tmp/mm-exhelper.*` |
+| `Sentry.dll`、`Sentry.Godot.dll` | 同上 | 是（只加载托管代码） | — | 原生 Sentry 不加载；离线宿主不初始化上报 |
+| `Steamworks.NET.dll` | 同上 | 是（只加载托管代码） | — | `libsteam_api` 从不加载（存档层换成内存实现 `MemorySaveStore`） |
+| `SmartFormat.dll` | 同上 | 是 | — | |
+| `SmartFormat.ZString.dll`、`System.IO.Hashing.dll` | 同上 | 这次没加载 | — | 引用闭包里有、不在 .NET 共享框架里，保险起见带上 |
+| `STS2-RitsuLib*.dll`（5 个）+ `RitsuLib.References.props` | 创意工坊 RitsuLib | 没加载 | 是 | `CombatSolver.dll` 引用 `STS2-RitsuLib.Runtime`，带上 |
+| `CombatSolver.dll` | `upstream/CombatSolver` 构建产物 | 是 | 是 | 上游模组 |
+
+**不需要**：游戏 PCK、`localization/`、任何 `.json` 数据文件、游戏自带的 `System.*.dll`（用机器上的 .NET 9 共享框架）、原生库（`libgodot`、`libsteam_api`、`libsentry`）、存档目录。
+
+源码方面：仓库本身（公开）+ `upstream/CombatSolver` 固定提交 `b3398d8e`（外壳编译时链接上游 `tools/search/OfflineSearchHarness/*.cs`；上游是 MIT 公开仓库，不在本仓库里）。构建还要 NuGet 包 `Krafs.Publicizer 2.3.0` 和 Rust 依赖（`make_bundle.sh` 都打进运行包，远端构建不连网）。
+
+## 3. 写死 macOS 的地方
+
+| 文件 | 行 | 是什么 | Linux 上怎么办 | 本次改了没有 |
+|---|---|---|---|---|
+| `python/laplace/host_client/client.py` | 12–13 | `.dylib` 路径 | 新文件 `platform_paths.py` 按平台选 `.so`，`LAPLACE_RUST_LIB` / `LAPLACE_HOST_DLL` 可覆盖 | 改（两行换成一行导入） |
+| `python/laplace/host_client/guard.py` | 9–14 | 存档、游戏、mods 目录是 macOS 路径；`pgrep` | 按平台选（Linux：`~/.local/share/SlayTheSpire2`、`~/.local/share/Steam/…`），Linux 上可用 `LAPLACE_GUARD_SAVE_DIR` / `LAPLACE_GUARD_GAME_DIR` 覆盖；没有 `pgrep` 时扫 `/proc/*/comm` | 改；macOS 上路径逐字不变、不受环境变量影响 |
+| `tools/laplace-host/run.sh` | 1、7、15–21 | `#!/bin/zsh`、zsh 专用 `${0:A:h}`、BSD `stat -f`、macOS 路径 | 换 bash；`stat -c`；Linux 路径 | 改；macOS 上快照输出逐字节相同（实测比对 5308 + 503 行） |
+| `tools/batch_bench.py` | 43、70、202 | `/usr/bin/time -l`（GNU time 不认 `-l`，每根都会失败）、`vm_stat` | 只在 macOS 用 `time -l`；Linux 读 `/proc/meminfo` 的 `MemAvailable` | 改 |
+| `tools/laplace-host/LaplaceHost.csproj` | 37–44 | 游戏 / RitsuLib / CombatSolver 的缺省路径是 macOS Steam | 不改：`remote_setup.sh` 生成被忽略的 `local.props` 覆盖 | 不改 |
+| 外壳 `runtimeconfig.json` | — | 构建时写死程序集目录 | 远端按 `local.props` 构建，路径就是远端的；运行时还可用 `OFFLINE_HARNESS_*` 环境变量覆盖（上游 `AssemblyBootstrap.cs` 本来就支持） | 不改 |
+| `tools/lockstep-host/run.sh`、`tools/laplace-host-spike/run.sh` | — | 同 run.sh | 采数据用不到，未改 | 不改 |
+| `sts2-ffi/tests/resident_memory.rs` | 9、36 | `mach` 调用 | 只是测试，Linux 分支已写好 | 不改 |
+| `tools/batch_bench.py` 的 maxRssMb | — | 按 macOS 字节解析 | Linux 上不记 | — |
+
+外壳 C# 侧没有平台相关的 P/Invoke：唯一的原生调用是 `RustKernelBridge.cs` 按构造时给的绝对路径 `NativeLibrary.Load`，C ABI 长度用 `nuint` 对 Rust 的 `usize`，两边都是 64 位。
+
+## 4. 跨架构结果一致性（读码判断）
+
+内核与搜索的结果要在 arm64 macOS 与 x86_64 Linux 上逐值相同（节点数、路线）。逐项看过的来源：
+
+| 来源 | 判断 | 说明 |
+|---|---|---|
+| 浮点 | 低风险 | 搜索 / 内核里没有 `mul_add`、`powf`、`exp`、`ln`、三角函数；只有四则运算、取整与 `total_cmp`，IEEE 下逐位相同。战斗数值用 `rust_decimal` 定点 |
+| 哈希值 | 低风险 | 规范键 / 置换表用 xxh64（显式小端读）；ahash 一律固定种子，两边都走软件实现。**不要加 `RUSTFLAGS=-C target-cpu=native`**（ahash 会换成 AES 实现，哈希值就变了）——`remote_setup.sh` 检测到就拒绝构建 |
+| 哈希表遍历次序 | 中低风险 | hashbrown 分组宽度 x86_64 是 16（SSE2）、aarch64 是 8（NEON），长探测链 / 墓碑下槽位次序可能不同。依赖遍历次序的 `early_turn.rs` 只在限时非 0 时启用，生产配置不限时被跳过 |
+| `usize` / 字节序 | 低风险 | 两边都是 64 位小端 |
+| 并行 | 低风险 | 不限时下任意 `--dop` 结果逐字相同（`docs/search/dop-determinism.md`）；线程数不取机器核数决定结果。**限时一旦非 0 就会按墙钟截断，跨机器必然对不上**——采数据保持不限时 |
+| 排序打平 | 中风险（与架构无关） | `sort_unstable` 打平次序可能随 rustc / std 版本变。仓库没有 `rust-toolchain`；镜像钉 `rust:1.96.0`，与本机相同；`remote_setup.sh` 版本不同就警告 |
+| 随机数 | 低风险 | 种子来自状态，不读时间与地址 |
+| 外壳 / 游戏代码 | 低风险 | 游戏逻辑在 .NET 上运行，随机数是游戏自己的确定性 RNG。.NET 运行时小版本不同（本机 9.0.8、镜像 9.0.23）理论上不改语义 |
+
+结论：风险低，前提是钉同一个 rustc、不加 CPU 特性开关、不限时。剩下的不确定由上机自检兜住：自检逐根比对 64 根语料的节点数、转移数、动作序列，再比 2 局整局的结果。
+
+## 5. 打包与部署
+
+### 5.1 本机打包
+
+```bash
+tools/cloud/make_bundle.sh            # → target/cloud/bundle-<提交>/（已存在就拒绝）
+```
+
+- `src/`：`git archive HEAD`（只含已提交内容）+ `upstream/CombatSolver` 的 `git archive` + `vendor/`（`cargo vendor --offline`）+ `.nuget-local/`（Krafs.Publicizer）+ `BUNDLE_INFO.json`（提交哈希、工具链版本、私有文件的 sha256，不含本机路径）。
+- `private/`：第 2 节的游戏 / 模组程序集与 `SHA256SUMS`，目录权限 700。
+
+**`private/` 是游戏与模组文件：绝不入库、不进公开镜像、不上传任何公开位置，只拷到自己租的机器上，用完删除。** 仓库的 `.gitignore` 已忽略 `target/` 与 `upstream/`，运行包与上游源码都不会被提交。脚本最后会查运行包里有没有本机用户目录路径，有就报错退出。
+
+### 5.2 远端（裸机）
+
+```bash
+rsync -a target/cloud/bundle-<提交>/ <机器>:laplace-bundle/
+# 远端：
+cp -a laplace-bundle/src ~/laplace
+~/laplace/tools/cloud/remote_setup.sh ~/laplace ~/laplace-bundle/private [--install-toolchains]
+cd ~/laplace && . target/cloud/env.sh
+python3 tools/cloud/selfcheck.py --out target/cloud/selfcheck-$(date +%Y%m%d-%H%M%S) --jobs 3
+```
+
+`remote_setup.sh`：校验私有文件 sha256 → 生成 `tools/laplace-host/local.props`（被忽略）→ `cargo build --release --locked -j 3` → `dotnet build` 外壳 → 写 `target/cloud/env.sh`（`LAPLACE_RUST_LIB`、`OFFLINE_HARNESS_*`）。`--install-toolchains` 会用 rustup（钉 1.96.0）与 `dotnet-install.sh` 装到用户目录，这一项本机没有执行过。
+
+### 5.3 远端（Docker）
+
+```bash
+docker build --network none -t laplace-collect -f laplace-bundle/src/tools/cloud/Dockerfile laplace-bundle/src
+docker run --rm -v ~/laplace-bundle/private:/private:ro -v ~/out:/out laplace-collect                     # 只自检
+docker run --rm -v ~/laplace-bundle/private:/private:ro -v ~/out:/out laplace-collect /out/plan --machine 0 --machines 4 --procs 30
+```
+
+镜像 = `rust:1.96.0-bookworm`（带 gcc、python3、ICU）+ 从 `mcr.microsoft.com/dotnet/sdk:9.0` 拷入的 .NET SDK；构建上下文只有 `src/`，镜像里没有任何游戏文件；Rust 库在镜像构建时编好，外壳在容器启动时编（要挂载的私有程序集）。容器入口 `container_entry.sh` 依次：构建外壳 → 自检 → 自检通过才跑分片。本机一条命令验证：`tools/cloud/docker_selfcheck.sh target/cloud/bundle-<提交>`。镜像不要推送到任何仓库。
+
+## 6. 上机自检
+
+`tools/cloud/selfcheck.py`（自检不过，`run_shard.sh` 拒绝开始；构建指纹变了也要重跑）：
+
+1. **战斗语料**：`batch_bench.py` 生产配置（`PROD --dop 1`，不限时）跑 `corpus/community/scenarios` 64 根，与 `tools/cloud/reference/community-prod.json` 逐根比对胜负、节点数、转移数、v2、掉血、动作序列散列。参考合计：**64 根 64 胜、v2 1887.15、总节点 4 859 161**（macOS arm64 本机在本基线上重跑确认）。
+2. **整局**：经保护层用 Balanced 跑 2 局（IRONCLAD:CLOUDCHK1、SILENT:CLOUDCHK2，进阶 10），要求 0 崩溃 / 出错 / 中止、0 场终局比较对不上，并与 `tools/cloud/reference/selfcheck-runs.json` 的胜负、幕、层、战斗数、局外步数、牌组逐值相同。
+
+报告在 `<out>/selfcheck.json`；通过时写 `target/cloud/SELFCHECK_OK.json`。内核或外壳改动后，参考数字要在 macOS 本机用 `--write-reference` 重新生成并提交。
+
+保护层在 Linux 上：没有游戏存档目录时打印「本机没有游戏存档目录（~/.local/share/SlayTheSpire2），跳过比对」；该目录仍记入清单，运行中若被创建仍报差异；`~/.local/share/CombatSolver`、`~/.local/share/Sentry`、`~/.cache/sentry` 照常比对（防外壳在 Linux 上往用户目录写东西）。
+
+## 7. 批量采数据
+
+### 7.1 计划与分片
+
+```bash
+cd python
+python3 -m laplace.collect.plan ../tools/cloud/plans/link-heuristic-a10.json --out ../target/cloud/plans/link-heuristic-a10
+```
+
+计划写角色 × 模式 × 策略 × 局数、种子前缀、分片大小（例子在 `tools/cloud/plans/`）。种子名 = 前缀 + 6 位全局序号（如 `LHA000123`），整个计划里互不相同；不同计划用不同前缀，`verify` 合并时查重。分片按（任务, 模式, 进阶）分组，组内按固定次序打乱后切块（角色 / 策略混在一起，耗时均匀）。计划目录里 `plan.json` 带 `plan_hash`，结果目录记同一个哈希，改了计划不会误续跑旧结果。
+
+任务类型：`heuristic`（调 `run_batch`）已实现；束搜索合入后在计划的 `tasks.<名字>.command` 写命令模板即可接上（每局一个子进程，模板变量 `{python} {repo} {out} {log_dir} {seed} {character} {policy} {mode} {ascension}`，退出码 0 算成功，命令在 `{out}/results/<种子>.json` 写的结果会并进记录）；例子 `tools/cloud/plans/link-beam-a10.example.json`。
+
+### 7.2 跑分片
+
+```bash
+tools/cloud/run_shard.sh <计划目录> <结果根目录> --machine 0 --machines 4 --procs 30 [--retry-failed]
+```
+
+结果目录：
+
+```
+<结果根>/<计划名>/shards/<分片>/
+  manifest.json        提交哈希、静态目录版本（sha256 / formatVersion / gameVersion）、外壳构建指纹（各程序集 sha256）、
+                       机器信息（平台、核数、内存、主机名散列）、每次调用与每个 attempt 的起止时间、各局状态与日志相对路径
+  attempt-01/          run_batch 的输出：logs/<run_id>.{combat,macro}.jsonl、runs-*.jsonl、catalog.json、shell-*.stderr.log
+  attempt-02/          续跑 / 重试各开新目录，旧的不覆盖
+  poisoned/attempt-NN/ 失败局与半截局的日志（data 管线按路径里的 poisoned 自动跳过）
+  failed.jsonl         当前仍失败 / 缺的局
+```
+
+- 断点续跑：已有结果（ok / aborted）的局跳过；没记录的局（进程被杀、子进程崩溃后没轮到的）下次自动补；一次调用里还有没轮到的局会自动再开 attempt（最多 3 次）。
+- 失败：`crash` / `error` 记为 failed，日志挪进 `poisoned/`，只在 `--retry-failed` 时重跑（每局最多 2 次）。外壳判中止（aborted）照样算数据，单独计数。
+- 保护层任何一次报差异：立即停止全部分片，退出码 99。
+
+### 7.3 收回与校验
+
+```bash
+rsync -a <机器>:out/results/ target/cloud/results/          # 各机器的分片目录互不重叠，直接合并
+cd python
+python3 -m laplace.collect.verify ../target/cloud/results --plan-dir ../target/cloud/plans/link-heuristic-a10 --write-index ../target/cloud/results/index.jsonl
+python3 -m laplace.collect.throughput ../target/cloud/results --target-runs 2500 --cores 64
+```
+
+`verify` 查：种子重复（跨分片 / 跨计划）、同名日志多份（data 管线按文件名去重，必须先查清）、清单记了但不存在 / 存在但没记的日志、局外轨迹缺尾记、战斗日志条数与记录不符、计划里缺局或多出计划外的局；提醒失败局、中止局、终局对不上的场次，以及各分片提交 / 构建 / 静态目录是否一致。
+
+data 管线直接吃结果根目录：`python/laplace/data/combat_dataset.py` 的 `expand_log_paths` 递归找 `*.combat.jsonl` 并跳过路径含 `poisoned` 的文件，同目录的 `.macro.jsonl` 用于补字段。
+
+## 8. 小试点与资源估算
+
+（见第 9 节的实测数字）
+
+## 9. 实测记录
+
+待补。
+
+## 10. 已知风险与没验证的部分
+
+待补。

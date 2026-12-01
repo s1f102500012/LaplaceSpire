@@ -9,8 +9,7 @@ import subprocess
 from . import guard
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../.."))
-DLL = os.path.join(REPO, "target/laplace-host/build/bin/Release/net9.0/OfflineSearchHarness.dll")
-LIB = os.path.join(REPO, "target/release/libsts2_combat_rs.dylib")
+from .platform_paths import DLL, LIB  # 按平台选 .dylib / .so，环境变量 LAPLACE_HOST_DLL / LAPLACE_RUST_LIB 可覆盖
 
 
 class ShellError(Exception):
