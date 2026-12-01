@@ -1028,3 +1028,29 @@ fn stretch_power_matches_outer_card_after_nested_autoplay_choice() {
     assert!(guard > 0, "WahKi should ask a choice so ChoChorus resumes");
     assert_eq!(power_amount(&state, pc, PowerId::StretchPower), 0);
 }
+
+// 原版 PunchOfJoy 攻击后不判战斗是否正在结束：打死最后一个敌人时，手牌有 Sadness 仍照常
+// 用 CombatCardSelection 洗一次（整局共用的随机数流），只是变形因正在结束不做。
+#[test]
+fn punch_of_joy_kill_still_shuffles_sadness_with_card_selection_rng() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_fool_battle(
+        &[5],
+        &[CardId::PunchOfJoy, CardId::Sadness, CardId::Sadness],
+        &[CardId::StrikeFool],
+        &[],
+    );
+    state.player.energy = 10;
+    let punch = state.player.hand[0];
+    let rng_before = state.run_rngs.get(sts2_types::RunRngType::CombatCardSelection).counter;
+    play_hand_card(&mut state, &content, punch, Some(enemies[0]));
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert!(
+        state.run_rngs.get(sts2_types::RunRngType::CombatCardSelection).counter > rng_before,
+        "Sadness 的洗牌应推进 CombatCardSelection"
+    );
+    assert!(
+        !state.player.hand.iter().any(|&h| state.card(h).unwrap().id == CardId::Joy),
+        "正在结束时不变形"
+    );
+}

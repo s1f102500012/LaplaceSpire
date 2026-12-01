@@ -684,25 +684,25 @@ pub fn on_play(
         }
         CardId::Growth => {
             gain_player_block(state, content, ctx, owner, if upg { 11 } else { 8 })?;
-            if !hooks::is_over_or_ending_checked(state, content)? {
-                let mut sadness_cards: Vec<CardHandle> = state
-                    .player
-                    .hand
-                    .iter()
-                    .copied()
-                    .filter(|&h| state.card(h).is_some_and(|c| c.id == CardId::Sadness))
-                    .collect();
-                if !sadness_cards.is_empty() {
-                    let mut sel_rng = *state.run_rngs.get(RunRngType::CombatCardSelection);
-                    sts2_kernel::ordering::stable_shuffle_cards(
-                        state,
-                        content,
-                        &mut sadness_cards,
-                        &mut sel_rng,
-                    )?;
-                    *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
-                    let _ = card_cmd::transform_with_clone(state, content, sadness_cards[0], ctx.card)?;
-                }
+            // 原版这里不判战斗是否正在结束：有 Sadness 就照常用 CombatCardSelection 洗牌，
+            // 变形本身在正在结束时什么也不做（`card_cmd` 的变形自己判）。
+            let mut sadness_cards: Vec<CardHandle> = state
+                .player
+                .hand
+                .iter()
+                .copied()
+                .filter(|&h| state.card(h).is_some_and(|c| c.id == CardId::Sadness))
+                .collect();
+            if !sadness_cards.is_empty() {
+                let mut sel_rng = *state.run_rngs.get(RunRngType::CombatCardSelection);
+                sts2_kernel::ordering::stable_shuffle_cards(
+                    state,
+                    content,
+                    &mut sadness_cards,
+                    &mut sel_rng,
+                )?;
+                *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
+                let _ = card_cmd::transform_with_clone(state, content, sadness_cards[0], ctx.card)?;
             }
             Ok(CardPlayOutcome::default())
         }
@@ -972,27 +972,27 @@ pub fn on_play(
                 AttackTargetSpec::Single(target),
             )
             .execute(state, content)?;
-            if !hooks::is_over_or_ending_checked(state, content)? {
-                let mut sadness_in_hand: Vec<CardHandle> = state
-                    .player
-                    .hand
-                    .iter()
-                    .copied()
-                    .filter(|&h| state.card(h).is_some_and(|c| c.id == CardId::Sadness))
-                    .collect();
-                if !sadness_in_hand.is_empty() {
-                    let mut sel_rng = *state.run_rngs.get(RunRngType::CombatCardSelection);
-                    sts2_kernel::ordering::stable_shuffle_cards(
-                        state,
-                        content,
-                        &mut sadness_in_hand,
-                        &mut sel_rng,
-                    )?;
-                    *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
-                    let take_n = if upg { 2 } else { 1 };
-                    for ch in sadness_in_hand.into_iter().take(take_n) {
-                        let _ = card_cmd::transform(state, content, ch, CardId::Joy)?;
-                    }
+            // 原版这里不判战斗是否正在结束：有 Sadness 就照常用 CombatCardSelection 洗牌，
+            // 变形本身在正在结束时什么也不做（`card_cmd` 的变形自己判）。
+            let mut sadness_in_hand: Vec<CardHandle> = state
+                .player
+                .hand
+                .iter()
+                .copied()
+                .filter(|&h| state.card(h).is_some_and(|c| c.id == CardId::Sadness))
+                .collect();
+            if !sadness_in_hand.is_empty() {
+                let mut sel_rng = *state.run_rngs.get(RunRngType::CombatCardSelection);
+                sts2_kernel::ordering::stable_shuffle_cards(
+                    state,
+                    content,
+                    &mut sadness_in_hand,
+                    &mut sel_rng,
+                )?;
+                *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
+                let take_n = if upg { 2 } else { 1 };
+                for ch in sadness_in_hand.into_iter().take(take_n) {
+                    let _ = card_cmd::transform(state, content, ch, CardId::Joy)?;
                 }
             }
             Ok(CardPlayOutcome::default())

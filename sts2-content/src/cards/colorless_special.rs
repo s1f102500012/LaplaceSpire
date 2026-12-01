@@ -2624,7 +2624,9 @@ pub fn on_play(
             let _ = card_pile::draw(state, content, amt, false)?;
             gold::gain_energy(state, content, Dec::from_i32(amt))?;
             for _ in 0..2 {
-                if hooks::is_over_or_ending_checked(state, content)? {
+                // 原版 AddToCombatAndPreview 只看玩家是否死亡、战斗是否还在进行中；正在结束时
+                // 仍记生成，只是不放进抽牌堆（`enter_combat`，也不掷随机位置）。
+                if !state.is_in_progress || state.player_creature().is_none_or(|c| c.is_dead()) {
                     break;
                 }
                 let _ = card_pile::add_generated_card_to_combat(
