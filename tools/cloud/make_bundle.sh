@@ -5,7 +5,7 @@
 #
 # 产物：
 #   <输出>/src/        仓库源码（git archive HEAD，只含已提交内容）+ upstream/CombatSolver（git archive 固定提交，MIT 公开仓库）
-#                      + vendor/ 与 .cargo/config.toml（cargo vendor --offline，远端构建不连 crates.io）
+#                      + .cargo-offline/（本机 cargo 缓存里 Cargo.lock 用到的包，远端 cargo build --offline 用，不连 crates.io）
 #                      + .nuget-local/（Krafs.Publicizer 的 nupkg，远端 dotnet restore 不连 nuget.org）
 #                      + BUNDLE_INFO.json（提交哈希、工具链版本；不含任何本机路径）
 #   <输出>/private/    游戏与模组的托管程序集（私有！）：game/ ritsulib/ combatsolver/ 与 SHA256SUMS
@@ -18,7 +18,7 @@
 #   RITSU_ROOT         RitsuLib 创意工坊目录（…/workshop/content/2868840/3747602295）
 #   RITSU_TARGET       RitsuLib 兼容版本（缺省 0.114.0）
 #   COMBATSOLVER_DLL   上游模组产物（缺省 upstream/CombatSolver/.godot/mono/temp/bin/Release/CombatSolver.dll）
-#   NO_VENDOR=1        不做 cargo vendor（远端能连 crates.io 时可省 ~几十 MB）
+#   NO_VENDOR=1        不带离线 cargo 依赖（远端能连 crates.io 时可省几 MB）
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
@@ -60,11 +60,39 @@ mkdir -p "$OUT/src/upstream/CombatSolver"
 git -C "$UP" archive --format=tar HEAD | tar -x -C "$OUT/src/upstream/CombatSolver"
 
 if [ "${NO_VENDOR:-0}" != 1 ]; then
-  echo "[bundle] cargo vendor（离线，用本机已有的依赖缓存）"
-  mkdir -p "$OUT/src/.cargo"
-  (cd "$OUT/src" && cargo vendor --offline --locked vendor > .cargo/config.toml.tmp 2> "$OUT/vendor.log") || {
-    echo "cargo vendor 失败（见 $OUT/vendor.log）；可以 NO_VENDOR=1 跳过，让远端连 crates.io" >&2; exit 4; }
-  mv "$OUT/src/.cargo/config.toml.tmp" "$OUT/src/.cargo/config.toml"
+  # 不用 cargo vendor：它要把所有平台的依赖（wasi、windows-*）都下载下来，本机缓存里没有。
+  # 改为把本机 ~/.cargo/registry 里 Cargo.lock 用到的索引条目与 .crate 拷一份，远端 cargo build --offline 用它。
+  echo "[bundle] 离线 cargo 依赖（从本机 registry 缓存筛 Cargo.lock 里的包）"
+  python3 - "${CARGO_HOME:-$HOME/.cargo}/registry" "$OUT/src/.cargo-offline/registry" Cargo.lock <<'PY'
+import os, re, shutil, sys
+reg, dst, lock = sys.argv[1:]
+pk = re.findall(r'\[\[package\]\]\nname = "([^"]+)"\nversion = "([^"]+)"\nsource = "registry', open(lock).read())
+names = {n for n, _ in pk}
+missing = []
+for idx in os.listdir(os.path.join(reg, "index")):
+    src_i = os.path.join(reg, "index", idx)
+    os.makedirs(os.path.join(dst, "index", idx), exist_ok=True)
+    if os.path.exists(os.path.join(src_i, "config.json")):
+        shutil.copy2(os.path.join(src_i, "config.json"), os.path.join(dst, "index", idx))
+    for dp, _, fns in os.walk(os.path.join(src_i, ".cache")):
+        for f in fns:
+            if f in names:
+                rel = os.path.relpath(os.path.join(dp, f), src_i)
+                os.makedirs(os.path.dirname(os.path.join(dst, "index", idx, rel)), exist_ok=True)
+                shutil.copy2(os.path.join(dp, f), os.path.join(dst, "index", idx, rel))
+    cdir = os.path.join(reg, "cache", idx)
+    if not os.path.isdir(cdir):
+        continue
+    os.makedirs(os.path.join(dst, "cache", idx), exist_ok=True)
+    for n, v in pk:
+        f = f"{n}-{v}.crate"
+        if os.path.exists(os.path.join(cdir, f)):
+            shutil.copy2(os.path.join(cdir, f), os.path.join(dst, "cache", idx, f))
+        else:
+            missing.append(f)
+print(f"[bundle]   {len(pk) - len(missing)}/{len(pk)} 个包；本机缓存没有的：{', '.join(missing) or '无'}"
+      "（只在别的平台才用到时不影响离线构建；缺了构建会报错，远端改为连网构建即可）")
+PY
 fi
 if [ -f "$NUPKG" ]; then
   mkdir -p "$OUT/src/.nuget-local"
@@ -102,7 +130,7 @@ json.dump(info, open(os.path.join(out, "src", "BUNDLE_INFO.json"), "w"), indent=
 EOF
 
 # 运行包里不能有本机用户目录路径 / 用户名（私有目录是二进制程序集，单独另查文本文件）
-LEAK=$(grep -rIl --exclude-dir=vendor -e "$HOME" -e "/Users/$(id -un)" "$OUT/src" "$OUT/private" 2>/dev/null || true)
+LEAK=$(grep -rIl --exclude-dir=.cargo-offline -e "$HOME" -e "/Users/$(id -un)" "$OUT/src" "$OUT/private" 2>/dev/null || true)
 if [ -n "$LEAK" ]; then echo "运行包里出现了本机用户目录路径，停止：" >&2; echo "$LEAK" | sed "s|$HOME|~|g" >&2; exit 5; fi
 
 du -sh "$OUT/src" "$OUT/private" | sed "s|$HOME|~|g"

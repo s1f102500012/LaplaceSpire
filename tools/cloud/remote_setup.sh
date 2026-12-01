@@ -62,7 +62,11 @@ EOF
 
 if [ "${SKIP_RUST:-0}" != 1 ]; then
   echo "[setup] cargo build --release -j ${CARGO_JOBS:-3}"
-  cargo build --release --locked -j "${CARGO_JOBS:-3}" -p sts2-ffi -p sts2-cli
+  OFF=()
+  if [ -d .cargo-offline ] && [ "${CARGO_ONLINE:-0}" != 1 ]; then  # 运行包带的离线依赖；CARGO_ONLINE=1 改为连 crates.io
+    mkdir -p "${CARGO_HOME:-$HOME/.cargo}"; cp -a .cargo-offline/registry "${CARGO_HOME:-$HOME/.cargo}/"; OFF=(--offline)
+  fi
+  cargo build --release --locked ${OFF[@]+"${OFF[@]}"} -j "${CARGO_JOBS:-3}" -p sts2-ffi -p sts2-cli
 fi
 case "$(uname)" in Darwin) LIB=libsts2_combat_rs.dylib;; *) LIB=libsts2_combat_rs.so;; esac
 [ -f "target/release/$LIB" ] || die "没有 target/release/$LIB"
