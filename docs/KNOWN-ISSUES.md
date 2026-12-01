@@ -889,3 +889,12 @@ Rust 键名改为原版真实字段名 `PumpkinCandle._kindleCount`（8aa0bc1，
 - **来源**：遗物触发覆盖的开战差分对拍（`rc-sc3`，`keywordsAddedFromOutside` 真游戏 8 张、Rust 0 张），2026-12-01；见 `docs/RELIC-COVERAGE-2026-12-01.md`
 - **修复**：5764289，改用 `card::apply_keyword`；测试 `relics_a_m::ghost_seed_room_entered_records_ethereal_as_added_keyword`
 
+
+### 同一根换一个进程求解，展开节点数差几个（搜索）
+
+- **Rust 位置**：`sts2-search/src/packer.rs` `hash_pending_contents` → `write_pending` → `write_choice_request` 的 `w.cow_str(&req.source_id)`
+- **Rust 值**：停在选择上的局面，规范哈希里混进了待选项来源编号字符串的**地址**（打包编码对 `&'static str` 只写地址与长度）；地址随进程的地址空间随机化变化，哈希进了束截断的平局决胜与置换表分桶，于是同一根、同一二进制、`--dop 1`、不限时，跨进程节点数差几个（实测一根 5 个进程 87561 / 87562，转移数各不相同）；同一进程内逐字相同
+- **原版值**：不是原版行为问题
+- **影响判断**：大概率无影响（实测的那一根路线与分数相同；抽 30 根各 3 个进程 0 根有差异），但会让跨进程的 `--exact` 回归、宿主子进程版与进程内版的对照出现与改动无关的差异
+- **来源**：整局宿主进程内对照，2026-12-01；见 `docs/LAPLACE-HOST-INPROCESS-2026-12-01.md` 第 4 节、`docs/DOP-DETERMINISM-2026-12-01.md` 第 7 节
+- **修复**：`search/xproc-determinism` 分支 af1dfef。哈希用的编码改写字符串内容，节点存储的打包编码不变；测试 `sts2-cli/tests/cross_process_determinism.rs`（同一根起 3 个进程逐字相同）。社区 64 根同进程结果修复前后逐根相同
