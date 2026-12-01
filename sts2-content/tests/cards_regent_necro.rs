@@ -1741,6 +1741,38 @@ fn gigantification_applies_to_osty_card_attacks() {
     );
 }
 
+// 原版 VulnerablePower 只取攻击者本人身上的 Player 的 PaperPhrog；Osty 是怪物生物、Player 为空，
+// 所以 Osty 的攻击打易伤敌人只乘 1.5，玩家本人的攻击才是 1.75。
+#[test]
+fn paper_phrog_ignores_osty_attacks_on_vulnerable_enemy() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Bodyguard, CardId::Rattle, CardId::StrikeNecrobinder],
+        &[CardId::StrikeNecrobinder, CardId::StrikeNecrobinder],
+        &[],
+        &[RelicId::PaperPhrog],
+        1,
+        200,
+    );
+    state.player.energy = 10;
+    let bg_h = state.player.hand[0];
+    let rattle_h = state.player.hand[1];
+    let strike_h = state.player.hand[2];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, bg_h, None, &mut choices).unwrap();
+    assert!(state.is_osty_alive());
+    let pc = state.player.creature_handle;
+    power::apply(&mut state, &content, PowerId::VulnerablePower, enemies[0], Dec::from(5), Some(pc), None)
+        .unwrap();
+    CombatEngine::play_card(&mut state, &content, rattle_h, Some(enemies[0]), &mut choices).unwrap();
+    // Rattle 7 × 1.5 = 10.5 → 10（误加纸蛙时 7 × 1.75 = 12.25 → 12）
+    assert_eq!(state.creature(enemies[0]).unwrap().current_hp, 200 - 10);
+    CombatEngine::play_card(&mut state, &content, strike_h, Some(enemies[0]), &mut choices).unwrap();
+    // 玩家本人的 Strike 6 × 1.75 = 10.5 → 10
+    assert_eq!(state.creature(enemies[0]).unwrap().current_hp, 200 - 10 - 10);
+}
+
 // 原版 CardModel.CanPlay：AnyAlly 牌要求活着的玩家生物 ≥ 2（NoLivingAllies），Osty 不算。
 #[test]
 fn any_ally_card_not_playable_with_only_osty() {
@@ -1801,4 +1833,73 @@ fn fetch_side_encoding_matches_capture_after_import() {
         .and_then(|c| state.card_ext(c.ext_index))
         .and_then(|e| e.private_fields.get("Fetch._finishedSide").cloned());
     assert_eq!(side, Some(FieldValue::Int(1)));
+}
+
+// 原版 CreatureCmd.LoseMaxHp 有来源牌时，连带失血按 Unblockable | Unpowered | Move、
+// 来源牌为这张牌调 Damage（伤害来源是牌的主人）。Brightest Flame 减 2 最大生命连带失血 2。
+#[test]
+fn brightest_flame_max_hp_loss_damage_has_card_source_and_move() {
+    let content = Sts2Content;
+    let (mut state, _enemies) = build_battle(
+        CharacterId::Regent,
+        &[CardId::BrightestFlame],
+        &[CardId::StrikeRegent, CardId::StrikeRegent, CardId::StrikeRegent],
+        &[],
+        &[],
+        1,
+        200,
+    );
+    let pc = state.player.creature_handle;
+    {
+        let c = state.creature_mut(pc).unwrap();
+        c.current_hp = c.max_hp;
+    }
+    let max_before = state.creature(pc).unwrap().max_hp;
+    let flame = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, flame, None, &mut choices).unwrap();
+    let c = state.creature(pc).unwrap();
+    assert_eq!(c.max_hp, max_before - 2);
+    assert_eq!(c.current_hp, max_before - 2);
+    let e = state
+        .damage_history
+        .iter()
+        .find(|e| e.receiver_creature_handle == pc)
+        .expect("连带失血应记进伤害历史");
+    assert_eq!(e.unblocked_damage, 2);
+    assert_eq!(e.dealer_creature_handle, Some(pc));
+    assert_eq!(e.card_source_handle, Some(flame));
+    assert!(e.props.contains(sts2_types::ValueProp::MOVE));
+    assert!(e.props.contains(sts2_types::ValueProp::UNPOWERED));
+    assert!(e.props.contains(sts2_types::ValueProp::UNBLOCKABLE));
+}
+
+// 原版 Jackpot 打完伤害后不看战斗是否正在结束，照样掷 3 次 CombatCardGeneration 生成牌；
+// 正在结束时 AddGeneratedCardToCombat 仍记生成、发生成钩子，只是不放进手牌。
+#[test]
+fn jackpot_kill_still_generates_three_cards_while_ending() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Regent,
+        &[CardId::Jackpot],
+        &[CardId::StrikeRegent, CardId::StrikeRegent],
+        &[],
+        &[],
+        1,
+        10,
+    );
+    state.player.energy = 10;
+    let jackpot = state.player.hand[0];
+    let gen_before = state.player.counters.cards_generated_this_combat;
+    let rng_before = state.run_rngs.get(sts2_types::RunRngType::CombatCardGeneration).counter;
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, jackpot, Some(enemies[0]), &mut choices).unwrap();
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert_eq!(state.player.counters.cards_generated_this_combat, gen_before + 3);
+    assert_eq!(
+        state.run_rngs.get(sts2_types::RunRngType::CombatCardGeneration).counter,
+        rng_before + 3
+    );
+    assert!(state.player.hand.is_empty(), "正在结束时生成的牌不进手牌");
+    assert!(!state.is_in_progress);
 }

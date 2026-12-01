@@ -800,7 +800,7 @@ pub fn on_play(
             let amt = if upg { 3 } else { 2 };
             gold::gain_energy(state, content, Dec::from_i32(amt))?;
             let _ = card_pile::draw(state, content, amt, false)?;
-            lose_max_hp(state, content, owner, Dec::from_i32(2))?;
+            lose_max_hp(state, content, owner, Dec::from_i32(2), Some(ctx.card))?;
             state.semantic_history.record_brightest_flame_max_hp_loss(2);
             Ok(CardPlayOutcome::default())
         }
@@ -1387,41 +1387,42 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 30 } else { 25 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            if !hooks::is_over_or_ending_checked(state, content)? {
-                let pool: SmallVec<[CardId; 64]> = card_factory::character_combat_pool(state)
-                    .into_iter()
-                    .filter(|&cid| {
-                        let meta = generated_card_meta(cid);
-                        !meta.flags.contains(CardStaticFlags::IS_COLORLESS)
-                            && meta.canonical_energy_cost == 0
-                            && !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST)
-                    })
-                    .collect();
-                if !pool.is_empty() {
-                    let mut rolled: SmallVec<[CardId; 3]> = SmallVec::new();
-                    {
-                        let rng = state.run_rngs.get_mut(RunRngType::CombatCardGeneration);
-                        for _ in 0..3 {
-                            if let Some(&picked) = rng.next_item(&pool) {
-                                rolled.push(picked);
-                            }
+            // 原版打完伤害后不看战斗是否正在结束，照样掷 3 次生成；正在结束时
+            // AddGeneratedCardToCombat 仍记生成、发生成钩子，只是不放进手牌（`enter_combat`），
+            // 战斗已不在进行中才什么也不做。
+            let pool: SmallVec<[CardId; 64]> = card_factory::character_combat_pool(state)
+                .into_iter()
+                .filter(|&cid| {
+                    let meta = generated_card_meta(cid);
+                    !meta.flags.contains(CardStaticFlags::IS_COLORLESS)
+                        && meta.canonical_energy_cost == 0
+                        && !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST)
+                })
+                .collect();
+            if !pool.is_empty() {
+                let mut rolled: SmallVec<[CardId; 3]> = SmallVec::new();
+                {
+                    let rng = state.run_rngs.get_mut(RunRngType::CombatCardGeneration);
+                    for _ in 0..3 {
+                        if let Some(&picked) = rng.next_item(&pool) {
+                            rolled.push(picked);
                         }
                     }
-                    let gen_upg = if upg { 1 } else { 0 };
-                    for picked in rolled {
-                        if hooks::is_over_or_ending_checked(state, content)? {
-                            break;
-                        }
-                        let _ = card_pile::add_generated_card_to_combat(
-                            state,
-                            content,
-                            picked,
-                            PileType::Hand,
-                            CardPilePosition::Bottom,
-                            gen_upg,
-                            Some(owner),
-                        )?;
+                }
+                let gen_upg = if upg { 1 } else { 0 };
+                for picked in rolled {
+                    if !state.is_in_progress {
+                        break;
                     }
+                    let _ = card_pile::add_generated_card_to_combat(
+                        state,
+                        content,
+                        picked,
+                        PileType::Hand,
+                        CardPilePosition::Bottom,
+                        gen_upg,
+                        Some(owner),
+                    )?;
                 }
             }
             Ok(CardPlayOutcome::default())
@@ -2623,7 +2624,9 @@ pub fn on_play(
             let _ = card_pile::draw(state, content, amt, false)?;
             gold::gain_energy(state, content, Dec::from_i32(amt))?;
             for _ in 0..2 {
-                if hooks::is_over_or_ending_checked(state, content)? {
+                // 原版 AddToCombatAndPreview 只看玩家是否死亡、战斗是否还在进行中；正在结束时
+                // 仍记生成，只是不放进抽牌堆（`enter_combat`，也不掷随机位置）。
+                if !state.is_in_progress || state.player_creature().is_none_or(|c| c.is_dead()) {
                     break;
                 }
                 let _ = card_pile::add_generated_card_to_combat(
@@ -3579,11 +3582,15 @@ fn collect_hittable_enemies(
     Ok(out)
 }
 
+/// 原版 `CreatureCmd.LoseMaxHp`。有来源牌时连带失血按 `Unblockable | Unpowered | Move`、
+/// 来源牌为这张牌走 `Damage` 的 cardSource 重载（伤害来源是牌的主人）；没有来源牌时
+/// 只有 `Unblockable | Unpowered`、来源为空。
 fn lose_max_hp(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
     target: CreatureHandle,
     amount: Dec,
+    card_source: Option<CardHandle>,
 ) -> Result<(), KernelError> {
     if amount < Dec::ZERO {
         return Err(KernelError::InvalidAction(
@@ -3599,14 +3606,20 @@ fn lose_max_hp(
     let new_max_hp = Dec::from_i32(cur_max).checked_sub(amount)?;
     if new_max_hp < Dec::from_i32(cur_hp) {
         let loss = Dec::from_i32(cur_hp).checked_sub(new_max_hp)?;
+        let props = if card_source.is_some() {
+            ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED | ValueProp::MOVE
+        } else {
+            ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED
+        };
+        let dealer = card_source.map(|_| state.player.creature_handle);
         damage::damage_targets(
             state,
             content,
             &[target],
             loss,
-            ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED,
-            None,
-            None,
+            props,
+            dealer,
+            card_source,
             None,
         )?;
     }

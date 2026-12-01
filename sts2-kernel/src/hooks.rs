@@ -3127,10 +3127,10 @@ pub fn modify_vulnerable_multiplier(
             .powers
             .contains(HookSlot::ModifyVulnerableMultiplier);
     if let Some(d) = dealer {
-        let is_player_or_pet = state
-            .creature(d)
-            .is_some_and(|c| c.is_player || c.is_pet());
-        if check_relics && is_player_or_pet && state.player.is_active_for_hooks {
+        // 原版 VulnerablePower 只问攻击者自己的 `Player` 的 PaperPhrog；宠物（Osty）是怪物生物、
+        // `Player` 为空，纸蛙不生效。宠物只经下面的「主人身上的能力」拿到 CrueltyPower。
+        let dealer_is_player = state.creature(d).is_some_and(|c| c.is_player);
+        if check_relics && dealer_is_player && state.player.is_active_for_hooks {
             if cache_valid {
                 for &(i, r_mask) in &state.hook_cache.listener_relics {
                     if r_mask.contains(HookSlot::ModifyVulnerableMultiplier) {

@@ -2284,7 +2284,10 @@ impl SemanticHistory {
 
     #[inline]
     pub fn record_block_gain_tk(&mut self, tk: TurnKey, props: ValueProp, play_ordinal: Option<i32>) {
-        if props.is_powered_block() {
+        // 原版每次带出牌的格挡获得都记一条 BlockGainedEntry，唯一的读者 UnmovablePower 只数
+        // `IsCardOrMonsterMove`（只看 Move，不看 Unpowered）的；这里只存会被读的那部分，
+        // Entrench 一类 `Unpowered | Move` 的格挡也要记。
+        if props.contains(ValueProp::MOVE) {
             if let Some(ordinal) = play_ordinal {
                 let synced = self.sync_turn_cache_for_push(tk);
                 self.card_block_gains.push((tk, 0, ordinal));
@@ -2297,7 +2300,7 @@ impl SemanticHistory {
     }
 
     pub fn record_block_gain(&mut self, state: &BattleState, props: ValueProp, play_ordinal: Option<i32>) {
-        if props.is_powered_block() {
+        if props.contains(ValueProp::MOVE) {
             if let Some(ordinal) = play_ordinal {
                 self.record_block_gain_tk(Self::current_turn_key(state), props, Some(ordinal));
             }
@@ -5967,7 +5970,7 @@ impl BattleState {
 
     #[inline]
     pub fn record_block_gain(&mut self, props: ValueProp, play_ordinal: Option<i32>) {
-        if props.is_powered_block() {
+        if props.contains(ValueProp::MOVE) {
             if let Some(ordinal) = play_ordinal {
                 let tk = self.current_turn_key();
                 self.semantic_history

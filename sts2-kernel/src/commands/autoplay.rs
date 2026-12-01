@@ -219,6 +219,18 @@ pub fn from_top_of_draw_pile_with_upgrade(
     )
 }
 
+/// 原版 `CardCmd.MoveToResultPileWithoutPlaying`：先放进打出区，再按不打出处理。
+fn move_to_play_then_result_pile(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    card_handle: CardHandle,
+) -> Result<(), KernelError> {
+    if state.card(card_handle).is_some_and(|c| c.pile != PileType::Play) {
+        card_pile::add_sync(state, card_handle, PileType::Play, CardPilePosition::Bottom);
+    }
+    CombatEngine::move_to_result_pile_without_playing(state, content, card_handle)
+}
+
 pub fn move_to_result_pile_without_playing(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
@@ -278,14 +290,22 @@ fn play_cards_core(
         if hooks::is_over_or_ending_checked(state, content)? {
             continue;
         }
-        if move_to_play {
+        // 原版 CardCmd.AutoPlay 只在牌不在任何牌堆（刚生成的牌）时才先放进打出区；
+        // 还在抽牌堆 / 弃牌堆等处的牌留在原处，这次出牌的费用（EnergyValue、StarValue）
+        // 在原牌堆里算，进打出区是 OnPlayWrapper 开头的事（`play_internal_with_prepaid`
+        // 先算费用再 `add_sync`）。看所在牌堆的费用修正（VoidForm）因此不生效。
+        if move_to_play
+            && state
+                .card(card_handle)
+                .is_some_and(|c| c.pile == PileType::None)
+        {
             card_pile::add_sync(state, card_handle, PileType::Play, CardPilePosition::Bottom);
         }
 
         if card_pile::card_has_keyword(state, content, card_handle, CardKeywords::UNPLAYABLE)?
             || !hooks::should_play(state, content, card_handle)?
         {
-            CombatEngine::move_to_result_pile_without_playing(state, content, card_handle)?;
+            move_to_play_then_result_pile(state, content, card_handle)?;
             continue;
         }
 
@@ -341,7 +361,7 @@ fn play_cards_core(
                     .copied()
             };
             let Some(resolved) = chosen else {
-                CombatEngine::move_to_result_pile_without_playing(state, content, card_handle)?;
+                move_to_play_then_result_pile(state, content, card_handle)?;
                 continue;
             };
             Some(resolved)

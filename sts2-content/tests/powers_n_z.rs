@@ -2102,3 +2102,49 @@ fn tools_of_the_trade_sly_tactician_interleaves_after_side_turn_start_before_res
     assert_eq!(state.creature(enemy).unwrap().current_hp, hp_before - 5);
     assert_eq!(letter_skills(&state), Some(3));
 }
+
+// 原版每次带出牌的格挡获得都记一条 BlockGainedEntry；UnmovablePower 数本回合「有 Move 标志」
+// 的出牌（不看 Unpowered），所以 Entrench（Unpowered | Move）也算一次，之后的 Defend 不再翻倍。
+#[test]
+fn unmovable_counts_unpowered_move_block_from_entrench() {
+    let content = Sts2Content;
+    let (mut state, _enemy) =
+        build_battle(CharacterId::Ironclad, &[CardId::Entrench, CardId::DefendIronclad], 100);
+    let pc = state.player.creature_handle;
+    state.player.energy = 10;
+    state.creature_mut(pc).unwrap().block = 5;
+    power::apply(&mut state, &content, PowerId::UnmovablePower, pc, Dec::ONE, Some(pc), None).unwrap();
+    let entrench = state.player.hand[0];
+    let defend = state.player.hand[1];
+    let mut choices = SmallVec::new();
+    // Entrench：再得 5 点格挡，本回合还没有 Move 格挡出牌 → ×2 = 10，共 15
+    CombatEngine::play_card(&mut state, &content, entrench, None, &mut choices).unwrap();
+    assert_eq!(state.creature(pc).unwrap().block, 15);
+    assert_eq!(state.semantic_history.card_block_gains.len(), 1, "Entrench 的格挡应记一条");
+    // Defend：Entrench 已占掉 Unmovable 的 1 次，只得 5，共 20（漏记时 ×2 得 25）
+    CombatEngine::play_card(&mut state, &content, defend, None, &mut choices).unwrap();
+    assert_eq!(state.creature(pc).unwrap().block, 20);
+}
+
+// 原版 CardCmd.AutoPlay 只在牌不在任何牌堆时才先放进打出区；从抽牌堆自动打出（Uproar 等）时，
+// 这次出牌的 EnergyValue 在牌还在抽牌堆里时算，VoidForm（只认手牌 / 打出区）不生效。
+#[test]
+fn autoplay_from_draw_pile_prices_card_in_draw_pile_not_play() {
+    let content = Sts2Content;
+    let (mut state, _enemy) =
+        build_battle(CharacterId::Ironclad, &[CardId::StrikeIronclad, CardId::StrikeIronclad], 100);
+    let pc = state.player.creature_handle;
+    let in_draw = state.player.hand[1];
+    sts2_kernel::commands::card_pile::add_sync(&mut state, in_draw, PileType::Draw, CardPilePosition::Top);
+    power::apply(&mut state, &content, PowerId::VoidFormPower, pc, Dec::from_i32(2), Some(pc), None).unwrap();
+    sts2_kernel::hooks::before_side_turn_start(&mut state, &content, CombatSide::Player, &[pc]).unwrap();
+    // 抽牌堆里的牌不受 VoidForm 影响，手牌里的受
+    assert_eq!(sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, in_draw).unwrap(), 1);
+    assert_eq!(state.player.counters.zero_cost_attacks_started_this_turn, 0);
+    sts2_kernel::commands::autoplay::from_cards(&mut state, &content, &[in_draw], None, false).unwrap();
+    assert_eq!(state.player.counters.attack_cards_started_this_turn, 1);
+    assert_eq!(
+        state.player.counters.zero_cost_attacks_started_this_turn, 0,
+        "从抽牌堆自动打出的 Strike 按抽牌堆里的 1 费计，不是 0 费攻击"
+    );
+}

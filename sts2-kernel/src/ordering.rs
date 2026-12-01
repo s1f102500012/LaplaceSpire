@@ -139,6 +139,17 @@ pub fn resolve_star_cost(
         return Ok(state.player.stars);
     }
     let local_cost = resolve_local_star_cost_card(card, meta.canonical_star_cost);
+    // 原版 GetStarCostWithModifiers 只在牌位于战斗牌堆时才问星费修正钩子，否则返回当前星费。
+    if !matches!(
+        card.pile,
+        sts2_types::PileType::Draw
+            | sts2_types::PileType::Hand
+            | sts2_types::PileType::Discard
+            | sts2_types::PileType::Exhaust
+            | sts2_types::PileType::Play
+    ) {
+        return Ok(local_cost);
+    }
     let (modified, was_modified) =
         hooks::modify_star_cost_in_combat(state, content, card_handle, Dec::from_i32(local_cost))?;
     if was_modified {

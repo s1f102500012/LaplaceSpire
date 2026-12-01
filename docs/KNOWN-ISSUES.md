@@ -102,54 +102,15 @@
 - **原版值**：抽牌里的洗牌选择当场等待，后面的效果在选完之后才执行
 - **影响判断**：大概率无影响：只在「抽牌堆空 + StratagemPower 之类的洗牌选择 + 同一效果抽牌后还有依赖手牌的步骤」时次序不同。第六轮用临时插桩的二进制（未提交）在社区 64 根、恢复 61 根生产配置求解里统计「动作边界上仍留着待选项」：0 次（只说明这些局面里没出现丢选择，不证明不会）。AfterCardPlayed 这一处已修（915c669）
 - **来源**：第六轮第 3 条顺带核对，2026-12-01
+- **第七轮评估**：没改。要让牌效果在抽牌之后当场停下，需要给每个「抽牌后还有步骤」的牌效果与回合结束各步加续行点，属大改；按分工留着
 
-### 星费全局修正不看牌是否在战斗牌堆 ordering.rs resolve_star_cost（机制）
+### 生成牌的通用入口不检查「战斗是否在进行中」 card_pile.rs add_generated_card_to_combat（机制）
 
-- **Rust 位置**：`sts2-kernel/src/ordering.rs` `resolve_star_cost`、引擎可打出判断
-- **Rust 值**：总是调星费修正钩子
-- **原版值**：`CardModel.GetStarCostWithModifiers` 只在牌位于战斗牌堆时调 `Hook.ModifyStarCost`，否则返回当前星费（读码）
-- **影响判断**：大概率无影响：查询星费的牌几乎都在战斗牌堆里（手牌、抽牌堆等），不在的（刚生成、还没入堆的牌）很少被问星费；没有构造实例
-- **来源**：第六轮核对费用函数族，2026-12-01
-
-### Decimillipede 被眩晕后打死的段会在死亡状态下执行跟进招式（怪物，待核实）
-
-- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` ReattachPower AfterDeath（29a9860 起照原版不强制切换）
-- **Rust 值**：段被眩晕后同回合被打死，下回合执行眩晕招式，再转到眩晕前的招式（单元测试里是 WRITHE_MOVE），而不是 DEAD → REATTACH
-- **原版值**：读码同样如此（`SetMoveImmediate` 不换、敌方回合对仍在战斗里的生物照常 `TakeTurn`）；死亡的段执行攻击招式时原版的实际表现没有在真游戏里验证
-- **影响判断**：不确定，只在先眩晕、再打死某一段时出现
-- **来源**：第六轮第 5 条，2026-12-01
-
-### 纸蛙（官方中文名未核对） PaperPhrog 对宠物（Osty）的攻击也加易伤倍率 hooks.rs modify_vulnerable_multiplier（遗物）
-
-- **Rust 位置**：`sts2-kernel/src/hooks.rs` `modify_vulnerable_multiplier`：伤害来源是玩家**或宠物**（`c.is_player || c.is_pet()`）时都把玩家遗物列为监听者；`sts2-content/src/relics/batch_n_z.rs` 与 `relics/mod.rs` 的 `RelicId::PaperPhrog` 臂只看目标不是玩家、是有力攻击
-- **Rust 值**：Osty 的攻击打易伤敌人时倍率 1.5 + 0.25 = 1.75
-- **原版值**：`VulnerablePower.ModifyDamageMultiplicative` 只取 `dealer.Player?.GetRelic<PaperPhrog>()`；Osty 是怪物生物、`Player` 为空，纸蛙不生效，倍率 1.5（同一处的 `CrueltyPower` 显式查了 `PetOwner`，纸蛙没有）（读码）
-- **影响判断**：会改变战斗结果：带纸蛙的亡灵契约师用 Osty 的攻击（Unleash 等）打易伤敌人时，Rust 伤害偏高
-- **来源**：抓取缺口与私有字段核实（`docs/CAPTURE-GAPS-AND-PRIVATE-FIELDS-2026-12-01.md`），记账层 `damageHistory[*].intendedHpLoss` Rust 22、真游戏 19（实测：6 + Osty 生命 7 = 13，×1.75 → 22、×1.5 → 19；目标有 HardToKill 把两边实际失血都压到 9，所以实质层没报）。复现包 `target/lockstep/cg-f128/repro/book/damageHistory___.intendedHpLoss/f128-s010/`（`--fights 150 --seed 7003 --phase all --fight-start 128 --fight-count 1 --anchor fight`）
-
-### 卡牌格挡记录漏掉「无力 + 招式」的格挡 state.rs record_block_gain_tk（机制）
-
-- **Rust 位置**：`sts2-kernel/src/state.rs` `record_block_gain_tk` / `record_block_gain`：只在 `props.is_powered_block()`（有 Move 且没有 Unpowered）时往 `semantic_history.card_block_gains` 记一条
-- **Rust 值**：`Unpowered | Move` 的卡牌格挡（如 Entrench 把格挡翻倍那一下）不记
-- **原版值**：唯一的读者 `UnmovablePower.ModifyBlockMultiplicative` 数本回合 `BlockGainedEntry` 里 `Props.IsCardOrMonsterMove()`（只看 Move）的、按出牌去重；`Unpowered | Move` 的也算（读码）。抓取器同口径导出
-- **影响判断**：会改变战斗结果：带 UnmovablePower 时，本回合先打出 Entrench 一类再打格挡牌，原版第二张不再翻倍，Rust 仍翻倍（Rust 的 Unmovable 臂读 `card_block_gains`，`batch_n_z.rs`）。对拍里只实测到记录少一条，那几场没有 Unmovable，没有构造翻倍的实例
-- **来源**：抓取缺口与私有字段核实，记账层 `semanticHistory.cardBlockGains` Rust 少一条（`cg1-hr-4026-a` 第 89 场第 12 步打出 Entrench 起；`cg1-sweep-4026-a` 另两场）
-
-### 从牌堆里自动打出的牌按「已在打出区」算费用 autoplay.rs play_cards_core（机制）
-
-- **Rust 位置**：`sts2-kernel/src/commands/autoplay.rs` `play_cards_core`（`move_to_play` 时先 `add_sync(.., PileType::Play)`），之后 `engine.rs` `play_internal_with_prepaid` 才 `resolve_energy_cost` 得到本次出牌的 `energy_value`
-- **Rust 值**：从抽牌堆等处自动打出的牌在打出区里算费用；看所在牌堆的费用修正（VoidFormPower 只对手牌 / 打出区的牌免费）因此生效，`energy_value` 为 0
-- **原版值**：`CardCmd.AutoPlay` 只在牌不在任何牌堆时才先放进打出区；从抽牌堆自动打出时 `ResourceInfo.EnergyValue = EnergyCost.GetAmountToSpend()` 在牌还在抽牌堆时算，VoidForm 不生效，是原费用（读码）
-- **影响判断**：会改变战斗结果（小）：`zeroCostAttacksStartedThisTurn`（FeralPower 读）多计，其余读本次 `EnergyValue` 的效果同理；只在「看牌堆的费用修正 + 从非手牌处自动打出」时出现
-- **来源**：第五轮遗留的 F26，本轮实测复现：`cg1-all-7003` 第 53 场第 6 步，VoidForm 2 层、本回合第 2 张牌 Uproar 自动打出抽牌堆的 Strike，Rust 计数 3、真游戏 2；复现包 `target/lockstep/cg1-all-7003/repro/other/player.counters.zeroCostAttacksStartedThisTurn/f53-s006/`
-
-### 牌导致的减最大生命连带的失血缺来源与 Move 标志 colorless_special.rs lose_max_hp（卡牌）
-
-- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` `lose_max_hp`：新最大生命低于当前生命时，按 `UNBLOCKABLE | UNPOWERED`、来源与来源牌都为空调 `damage::damage_targets`
-- **Rust 值**：这一下失血的 `damageHistory` 条目 `dealerCreatureHandle`、`cardSourceHandle` 为空，`props` 不含 Move；结算中按来源 / 招式分发的钩子拿到的也是空来源、非招式
-- **原版值**：`CreatureCmd.LoseMaxHp` 有来源牌时按 `Unblockable | Unpowered | Move`、来源牌为这张牌调 `Damage`（该重载把来源设为牌的主人，即玩家）（读码）
-- **影响判断**：不确定：读 `damageHistory` 来源的两处都要求承伤者是敌人（同已修复的「自伤牌的伤害来源」条），历史这一层无影响；按 Move 标志或来源过滤的失血钩子没有逐个核对
-- **来源**：抓取缺口与私有字段核实，`cg9-hr-4026-a` 第 69 场（Regent 打出 Brightest Flame 减 2 最大生命连带失血 2）起 25 步，记账层 `damageHistory[*].dealerCreatureHandle/cardSourceHandle/props`（实测；`damage-history-cancel-equal` 消去相同条目后只剩这一条）；复现包 `target/lockstep/cg9-hr-4026-a/repro/book/damageHistory___.dealerCreatureHandle/f69-s009/`
+- **Rust 位置**：`sts2-kernel/src/commands/card_pile.rs` `add_generated_card_to_combat`（`add_existing_generated_card_to_combat` 有这一检查）
+- **Rust 值**：战斗已不在进行中时仍建牌、记生成、发生成钩子（正在结束时不放进牌堆）
+- **原版值**：`CardPileCmd.AddGeneratedCardsToCombat` 在 `!IsInProgress` 时什么也不做（读码）
+- **影响判断**：大概率无影响：第六轮之后「进行中」只在动作边界变假，牌效果里调用时一直为真；只有战斗结束之后的钩子里生成牌才会不同。第七轮修 Jackpot 时在调用处补了这一检查，没有改通用入口（返回牌柄的调用方很多）
+- **来源**：第七轮修 Jackpot 时读码，2026-12-01
 
 ### 记忆缓存的命中不是结果中性的：规范化键不含牌柄号，推演按牌柄号决胜（搜索）
 
@@ -178,7 +139,61 @@
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条），最后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。
+
+### 纸蛙（官方中文名未核对） PaperPhrog 对宠物（Osty）的攻击也加易伤倍率 hooks.rs modify_vulnerable_multiplier（遗物）
+
+- **Rust 位置**：`sts2-kernel/src/hooks.rs` `modify_vulnerable_multiplier`：伤害来源是玩家**或宠物**（`c.is_player || c.is_pet()`）时都把玩家遗物列为监听者；`sts2-content/src/relics/batch_n_z.rs` 与 `relics/mod.rs` 的 `RelicId::PaperPhrog` 臂只看目标不是玩家、是有力攻击
+- **Rust 值**：Osty 的攻击打易伤敌人时倍率 1.5 + 0.25 = 1.75
+- **原版值**：`VulnerablePower.ModifyDamageMultiplicative` 只取 `dealer.Player?.GetRelic<PaperPhrog>()`；Osty 是怪物生物、`Player` 为空，纸蛙不生效，倍率 1.5（同一处的 `CrueltyPower` 显式查了 `PetOwner`，纸蛙没有）（读码）
+- **影响判断**：会改变战斗结果：带纸蛙的亡灵契约师用 Osty 的攻击（Unleash 等）打易伤敌人时，Rust 伤害偏高
+- **来源**：抓取缺口与私有字段核实（`docs/CAPTURE-GAPS-AND-PRIVATE-FIELDS-2026-12-01.md`），记账层 `damageHistory[*].intendedHpLoss` Rust 22、真游戏 19（实测：6 + Osty 生命 7 = 13，×1.75 → 22、×1.5 → 19；目标有 HardToKill 把两边实际失血都压到 9，所以实质层没报）。复现包 `target/lockstep/cg-f128/repro/book/damageHistory___.intendedHpLoss/f128-s010/`（`--fights 150 --seed 7003 --phase all --fight-start 128 --fight-count 1 --anchor fight`）
+- **修复**：2842a06，`hooks::modify_vulnerable_multiplier` 只在攻击者是玩家本人时把遗物列为监听者，宠物仍经主人身上的能力拿到 CrueltyPower；测试 `cards_regent_necro::paper_phrog_ignores_osty_attacks_on_vulnerable_enemy`；复现包 `cg-f128 f128-s010` 重放后 22 → 19，与真游戏 0 处差异。同类排查：原版认宠物主人的遗物 / 能力共 13 个，Rust 认宠物的 10 处逐个对上，只有这一处多认（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`）
+
+### 卡牌格挡记录漏掉「无力 + 招式」的格挡 state.rs record_block_gain_tk（机制）
+
+- **Rust 位置**：`sts2-kernel/src/state.rs` `record_block_gain_tk` / `record_block_gain`：只在 `props.is_powered_block()`（有 Move 且没有 Unpowered）时往 `semantic_history.card_block_gains` 记一条
+- **Rust 值**：`Unpowered | Move` 的卡牌格挡（如 Entrench 把格挡翻倍那一下）不记
+- **原版值**：唯一的读者 `UnmovablePower.ModifyBlockMultiplicative` 数本回合 `BlockGainedEntry` 里 `Props.IsCardOrMonsterMove()`（只看 Move）的、按出牌去重；`Unpowered | Move` 的也算（读码）。抓取器同口径导出
+- **影响判断**：会改变战斗结果：带 UnmovablePower 时，本回合先打出 Entrench 一类再打格挡牌，原版第二张不再翻倍，Rust 仍翻倍（Rust 的 Unmovable 臂读 `card_block_gains`，`batch_n_z.rs`）。对拍里只实测到记录少一条，那几场没有 Unmovable，没有构造翻倍的实例
+- **来源**：抓取缺口与私有字段核实，记账层 `semanticHistory.cardBlockGains` Rust 少一条（`cg1-hr-4026-a` 第 89 场第 12 步打出 Entrench 起；`cg1-sweep-4026-a` 另两场）
+- **修复**：83465c5，三个记录入口改为只看 Move 标志；测试 `powers_n_z::unmovable_counts_unpowered_move_block_from_entrench`；复现包 `cg9-hr-4026-a f89-s012` 重放后 `cardBlockGains` 与真游戏一致（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`）
+
+### 从牌堆里自动打出的牌按「已在打出区」算费用 autoplay.rs play_cards_core（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/autoplay.rs` `play_cards_core`（`move_to_play` 时先 `add_sync(.., PileType::Play)`），之后 `engine.rs` `play_internal_with_prepaid` 才 `resolve_energy_cost` 得到本次出牌的 `energy_value`
+- **Rust 值**：从抽牌堆等处自动打出的牌在打出区里算费用；看所在牌堆的费用修正（VoidFormPower 只对手牌 / 打出区的牌免费）因此生效，`energy_value` 为 0
+- **原版值**：`CardCmd.AutoPlay` 只在牌不在任何牌堆时才先放进打出区；从抽牌堆自动打出时 `ResourceInfo.EnergyValue = EnergyCost.GetAmountToSpend()` 在牌还在抽牌堆时算，VoidForm 不生效，是原费用（读码）
+- **影响判断**：会改变战斗结果（小）：`zeroCostAttacksStartedThisTurn`（FeralPower 读）多计，其余读本次 `EnergyValue` 的效果同理；只在「看牌堆的费用修正 + 从非手牌处自动打出」时出现
+- **来源**：第五轮遗留的 F26，本轮实测复现：`cg1-all-7003` 第 53 场第 6 步，VoidForm 2 层、本回合第 2 张牌 Uproar 自动打出抽牌堆的 Strike，Rust 计数 3、真游戏 2；复现包 `target/lockstep/cg1-all-7003/repro/other/player.counters.zeroCostAttacksStartedThisTurn/f53-s006/`
+- **修复**：02b81a7，`play_cards_core` 只把不在任何牌堆的牌先放进打出区，其余留在原牌堆里算费用；不打出直接进结果堆的两个分支照原版先进打出区；测试 `powers_n_z::autoplay_from_draw_pile_prices_card_in_draw_pile_not_play`；复现包 `cg1-all-7003 f53-s006` 重放后计数 3 → 2，与真游戏 0 处差异（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`）
+
+### 牌导致的减最大生命连带的失血缺来源与 Move 标志 colorless_special.rs lose_max_hp（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` `lose_max_hp`：新最大生命低于当前生命时，按 `UNBLOCKABLE | UNPOWERED`、来源与来源牌都为空调 `damage::damage_targets`
+- **Rust 值**：这一下失血的 `damageHistory` 条目 `dealerCreatureHandle`、`cardSourceHandle` 为空，`props` 不含 Move；结算中按来源 / 招式分发的钩子拿到的也是空来源、非招式
+- **原版值**：`CreatureCmd.LoseMaxHp` 有来源牌时按 `Unblockable | Unpowered | Move`、来源牌为这张牌调 `Damage`（该重载把来源设为牌的主人，即玩家）（读码）
+- **影响判断**：不确定：读 `damageHistory` 来源的两处都要求承伤者是敌人（同已修复的「自伤牌的伤害来源」条），历史这一层无影响；按 Move 标志或来源过滤的失血钩子没有逐个核对
+- **来源**：抓取缺口与私有字段核实，`cg9-hr-4026-a` 第 69 场（Regent 打出 Brightest Flame 减 2 最大生命连带失血 2）起 25 步，记账层 `damageHistory[*].dealerCreatureHandle/cardSourceHandle/props`（实测；`damage-history-cancel-equal` 消去相同条目后只剩这一条）；复现包 `target/lockstep/cg9-hr-4026-a/repro/book/damageHistory___.dealerCreatureHandle/f69-s009/`
+- **修复**：9cf96c1，`colorless_special::lose_max_hp` 加来源牌参数，有来源牌时按 `UNBLOCKABLE | UNPOWERED | MOVE`、来源为玩家；Brightest Flame 传自己，PaperCutsPower 那份照原版传空；测试 `cards_regent_necro::brightest_flame_max_hp_loss_damage_has_card_source_and_move`；复现包 `cg9-hr-4026-a f69-s009` 重放后与真游戏 0 处差异。按 Move 或来源过滤、可能被这一下触发的读者核对过：RupturePower 按来源牌把加力量推迟到出牌结束（与原版一致），其余读 Move 的是格挡类或怪物能力（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`）
+
+### 星费全局修正不看牌是否在战斗牌堆 ordering.rs resolve_star_cost（机制）
+
+- **Rust 位置**：`sts2-kernel/src/ordering.rs` `resolve_star_cost`、引擎可打出判断
+- **Rust 值**：总是调星费修正钩子
+- **原版值**：`CardModel.GetStarCostWithModifiers` 只在牌位于战斗牌堆时调 `Hook.ModifyStarCost`，否则返回当前星费（读码）
+- **影响判断**：大概率无影响：查询星费的牌几乎都在战斗牌堆里（手牌、抽牌堆等），不在的（刚生成、还没入堆的牌）很少被问星费；没有构造实例
+- **来源**：第六轮核对费用函数族，2026-12-01
+- **修复**：26da99b，`resolve_star_cost` 在牌不在战斗牌堆时直接返回当前星费。现有两个监听者（VoidFormPower、BrilliantScarf）本来只认手牌 / 打出区，所以现有内容里不可观察，没有修复前失败的用例（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`）
+
+### Decimillipede 被眩晕后打死的段会在死亡状态下执行跟进招式（怪物，待核实）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` ReattachPower AfterDeath（29a9860 起照原版不强制切换）
+- **Rust 值**：段被眩晕后同回合被打死，下回合执行眩晕招式，再转到眩晕前的招式（单元测试里是 WRITHE_MOVE），而不是 DEAD → REATTACH
+- **原版值**：读码同样如此（`SetMoveImmediate` 不换、敌方回合对仍在战斗里的生物照常 `TakeTurn`）；死亡的段执行攻击招式时原版的实际表现没有在真游戏里验证
+- **影响判断**：不确定，只在先眩晕、再打死某一段时出现
+- **来源**：第六轮第 5 条，2026-12-01
+- **结论**：与原版一致，未改代码。原版死亡的段不移出战斗（ReattachPower 阻止移除），敌方回合对仍在战斗里的生物照常 `TakeTurn`，不看是否死亡；攻击命令在攻击者已死时不出伤害，Rust 同样（读码）（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`）
 
 ### 南瓜蜡烛（官方中文名未核对） PumpkinCandle 的剩余场数没被抓取（抓取）
 
@@ -698,6 +713,7 @@ Rust 键名改为原版真实字段名 `PumpkinCandle._kindleCount`（8aa0bc1，
 - **影响判断**：大概率无影响，差在 `cardsGeneratedThisCombat` 计数、生成钩子与少数看「进行中」的遗物（战斗已在结束）。改法是去掉嵌套收尾处的胜负判定、只在动作边界判定，但牵涉出牌、用药、敌方回合等多条续行路径的提前返回，第五轮没有改
 - **来源**：第四轮修转译审计第 3 条（Stoke），2026-11-30；第五轮核实原版时机，2026-12-01
 - **修复**：3eb799c（嵌套收尾不判胜负，交给外层动作边界）（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）
+- **第七轮补充**：终局比较里的 Jackpot 一例（致死后原版仍掷 3 次生成、记 3 次生成）在第六轮代码上仍不一致，原因不在 `is_in_progress`，而是 Jackpot 自己用「正在结束」整段跳过了生成：e898f12 去掉（测试 `cards_regent_necro::jackpot_kill_still_generates_three_cards_while_ending`）。同类排查 32 处牌效果里的结束判断，另有 PunchOfJoy、Growth（少推进一次 CombatCardSelection）、TheSun（少记两次生成）不一致，8e8be16 修（测试 `cards_fool::punch_of_joy_kill_still_shuffles_sadness_with_card_selection_rng`）；其余都与原版命令自身的判断等价。注：原版生成钩子在正在结束时被监听者迭代过滤，两边都空转，可观察的只有随机数与生成计数（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`）
 
 ### Decimillipede 段死亡时切到 DEAD_MOVE 不检查当前招式能否切换（怪物）
 
