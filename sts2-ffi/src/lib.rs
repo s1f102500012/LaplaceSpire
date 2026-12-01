@@ -1,6 +1,7 @@
 pub mod host_wire;
 pub mod import_check;
 pub mod resident;
+pub mod route_trace;
 
 use host_wire::{HostProgressDto, solve_in_combat_host_v1_json};
 use serde::{Deserialize, Serialize};

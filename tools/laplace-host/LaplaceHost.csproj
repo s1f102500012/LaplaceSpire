@@ -1,0 +1,84 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    整局外壳（LaplaceSpire）正式工程的第一块：C# 进程内经 P/Invoke 调 Rust 常驻句柄求解，并把路线放回真游戏回放。
+    复用方式（只读引用，不改那两个目录的任何文件）：链接上游离线宿主 OfflineSearchHarness 的全部源文件、
+    tools/lockstep-host/ 的全部源文件、tools/laplace-host-spike/ 的全部源文件（局外流程照摸底现在的做法），
+    本目录的 *.cs 以 partial 方式扩展 RustLockstepFuzzer。摸底的战斗入口 RustLockstepFuzzer.SpikeFight 由本目录
+    用 Harmony 前缀改道到 LaplaceCombat（见 LaplaceCombat.cs）。入口用 StartupObject 指到本目录的 LaplaceHostProgram。
+    程序集名必须叫 OfflineSearchHarness：CombatSolver.dll 只对这个名字开放 internal 成员。
+    本机路径：先导入本目录被忽略的 local.props（如有），再依次导入摸底目录、tools/lockstep-host/、上游的 local.props，
+    最后按 macOS 默认路径兜底（与 LockstepHost.csproj 相同）。
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>13.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>OfflineSearchHarness</AssemblyName>
+    <RootNamespace>OfflineSearchHarness</RootNamespace>
+    <StartupObject>OfflineSearchHarness.LaplaceHostProgram</StartupObject>
+    <NoWarn>$(NoWarn);CS0436;CS7022</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <UpstreamRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../../upstream/CombatSolver'))</UpstreamRoot>
+    <UpstreamHarnessDir>$(UpstreamRoot)tools/search/OfflineSearchHarness/</UpstreamHarnessDir>
+    <LockstepDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../lockstep-host'))</LockstepDir>
+    <SpikeDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../laplace-host-spike'))</SpikeDir>
+  </PropertyGroup>
+
+  <Import Project="$(MSBuildThisFileDirectory)local.props" Condition="Exists('$(MSBuildThisFileDirectory)local.props')" />
+  <Import Project="$(SpikeDir)local.props" Condition="Exists('$(SpikeDir)local.props')" />
+  <Import Project="$(LockstepDir)local.props" Condition="Exists('$(LockstepDir)local.props')" />
+  <Import Project="$(UpstreamRoot)local.props" Condition="Exists('$(UpstreamRoot)local.props')" />
+
+  <PropertyGroup>
+    <SteamRoot Condition="'$(SteamRoot)' == ''">$(HOME)/Library/Application Support/Steam</SteamRoot>
+    <Sts2Dir Condition="'$(Sts2Dir)' == ''">$(SteamRoot)/steamapps/common/Slay the Spire 2</Sts2Dir>
+    <Sts2DataDir Condition="'$(Sts2DataDir)' == ''">$(Sts2Dir)/SlayTheSpire2.app/Contents/Resources/data_sts2_macos_arm64</Sts2DataDir>
+    <RitsuWorkshopRoot Condition="'$(RitsuWorkshopRoot)' == ''">$(SteamRoot)/steamapps/workshop/content/2868840/3747602295</RitsuWorkshopRoot>
+    <RitsuLibDir Condition="'$(RitsuLibDir)' == ''">$(RitsuWorkshopRoot)/compat/0.114.0</RitsuLibDir>
+    <RitsuLibReferenceTarget Condition="'$(RitsuLibReferenceTarget)' == ''">0.114.0</RitsuLibReferenceTarget>
+    <RitsuLibReferencesProps>$(RitsuWorkshopRoot)/RitsuLib.References.props</RitsuLibReferencesProps>
+    <CombatSolverDll Condition="'$(CombatSolverDll)' == ''">$(UpstreamRoot).godot/mono/temp/bin/Release/CombatSolver.dll</CombatSolverDll>
+  </PropertyGroup>
+
+  <Import Project="$(RitsuLibReferencesProps)" Condition="Exists('$(RitsuLibReferencesProps)')" />
+
+  <ItemGroup>
+    <Compile Include="$(UpstreamHarnessDir)*.cs" Link="upstream/%(Filename)%(Extension)" />
+    <Compile Include="$(LockstepDir)*.cs" Link="lockstep/%(Filename)%(Extension)" />
+    <Compile Include="$(SpikeDir)*.cs" Link="spike/%(Filename)%(Extension)" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Krafs.Publicizer" Version="2.3.0" PrivateAssets="all" />
+    <Publicize Include="sts2" IncludeVirtualMembers="false" IncludeCompilerGeneratedMembers="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="sts2" HintPath="$(Sts2DataDir)/sts2.dll" Private="false" />
+    <Reference Include="GodotSharp" HintPath="$(Sts2DataDir)/GodotSharp.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(Sts2DataDir)/0Harmony.dll" Private="false" />
+    <Reference Include="STS2-RitsuLib" HintPath="$(RitsuLibDir)/STS2-RitsuLib.dll" Private="false"
+               Condition="!Exists('$(RitsuLibReferencesProps)')" />
+    <Reference Include="CombatSolver" HintPath="$(CombatSolverDll)" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="Sts2DataDir" Value="$(Sts2DataDir)" />
+    <RuntimeHostConfigurationOption Include="RitsuLibDir" Value="$(RitsuLibDir)" />
+    <RuntimeHostConfigurationOption Include="RitsuLibCompatDir" Value="$(RitsuWorkshopRoot)/compat/$(RitsuLibReferenceTarget)" />
+    <RuntimeHostConfigurationOption Include="RitsuLibSharedDir" Value="$(RitsuWorkshopRoot)/shared" />
+    <RuntimeHostConfigurationOption Include="CombatSolverDll" Value="$(CombatSolverDll)" />
+  </ItemGroup>
+
+  <Target Name="ValidateHostInputs" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(UpstreamHarnessDir)CombatDiffFuzzer.cs')" Text="找不到上游宿主源码 $(UpstreamHarnessDir)。" />
+    <Error Condition="!Exists('$(LockstepDir)RouteReplay.cs')" Text="找不到 tools/lockstep-host/RouteReplay.cs。" />
+    <Error Condition="!Exists('$(SpikeDir)SpikeCombat.cs')" Text="找不到 tools/laplace-host-spike/SpikeCombat.cs。" />
+    <Error Condition="!Exists('$(Sts2DataDir)/sts2.dll')" Text="找不到 $(Sts2DataDir)/sts2.dll。检查 local.props。" />
+    <Error Condition="!Exists('$(CombatSolverDll)')" Text="找不到 $(CombatSolverDll)。先按 docs/UPSTREAM-HOST-ON-MAC.md 构建上游模组（CopyModOnBuild=false）。" />
+  </Target>
+</Project>
