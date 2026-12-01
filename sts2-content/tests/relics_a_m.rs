@@ -1724,3 +1724,21 @@ fn art_of_war_clears_flags_on_energy_reset() {
         .unwrap();
     assert_eq!(state.player.energy, e1 + 1);
 }
+
+#[test]
+fn ghost_seed_room_entered_records_ethereal_as_added_keyword() {
+    // 原版 GhostSeed.AfterRoomEntered 走 CardCmd.ApplyKeyword → AddKeyword：虚无同时进本地关键词与「外加」集合。
+    // 修复前 Rust 只写本地关键词，导出的 keywordsAddedFromOutside 为空（开战差分对拍 rc-sc3 实测），降级重建关键词时会丢虚无。
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad, CardId::StrikeIronclad, CardId::DefendIronclad, CardId::Bash, CardId::StrikeIronclad];
+    let (mut state, _pc, _enemy) = build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::GhostSeed], 80);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let handles: Vec<CardHandle> = state.player.hand.iter().chain(state.player.draw.iter()).copied().collect();
+    assert_eq!(handles.len(), 5);
+    for h in handles {
+        let c = state.card(h).unwrap();
+        let basic = matches!(c.id, CardId::StrikeIronclad | CardId::DefendIronclad);
+        assert_eq!(c.local_keywords.contains(CardKeywords::ETHEREAL), basic, "{:?}", c.id);
+        assert_eq!(c.keywords_added_from_outside.contains(CardKeywords::ETHEREAL), basic, "{:?}", c.id);
+    }
+}
