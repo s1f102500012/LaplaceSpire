@@ -43,7 +43,7 @@ internal static class TimedVersusRunner
         public int Dop = 4;
         public string[] Configs = ["cs", "rust-single", "rust-refine"];
         public int RefineTurns = 3;
-        public double MainShare = 0.5;
+        public double MainShare = 0.7;
         public int? GraceMs;
         public int Warmup = 2;
         public string PolicyDir = "";
