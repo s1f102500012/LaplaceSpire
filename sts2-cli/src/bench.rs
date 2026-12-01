@@ -31,9 +31,9 @@ pub const USAGE: &str = "\
   --refine-mode M  serial（默认，即上面的串行语义）或 parallel（分轮并行重解：第 1 轮从主路线第 1…N 回合末
                 同时重解、取严格更好里最好的，采纳了从第 t* 回合末出发的就从新路线第 t*+1…N 回合末再来一轮）。
                 并行版结果里 steps 另有 round / turn，refine 另有 rounds / criticalPathNodes / lanes / laneDop
-  --refine-lanes N  并行版同时跑的路数，默认 3，上限 4；与 --jobs 相乘就是同时求解数，批跑时不要超过 6
+  --refine-lanes N  并行版同时跑的路数，默认 4，上限 4；与 --jobs 相乘就是同时求解数，批跑时不要超过 6
   --refine-lane-dop N  并行版每路并行度，默认 1（每路单线程时结果与线程调度无关、逐字可复现）
-  --refine-openings K  并行版多开局候选个数，默认 0
+  --refine-openings K  并行版多开局候选个数，默认 1（第 1 轮另从 K 个不同的第 1 回合末局面出发；0 = 只沿主路线）
   --jobs N      同时求解的根数（每根仍按 --dop 求解，结果与 --jobs 1 相同），默认 1
   -o PATH       写出结果 JSON
 
@@ -232,7 +232,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
             s => inputs.push(s.to_owned()),
         }
     }
-    ropts.validate()?;
+    ropts.finish()?;
     let refine_turns = ropts.turns;
     let (policy, policy_value) = crate::policy::resolve(bench_base_policy(), policy_file.as_deref(), &cli)?;
     let boss = match &boss_policy_file {

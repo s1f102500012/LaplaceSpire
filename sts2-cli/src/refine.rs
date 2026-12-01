@@ -493,9 +493,14 @@ impl RefineMode {
     }
 }
 
-/// 并行重解默认同时跑的路数：3。重解 3 回合时第一轮最多 3 个出发点，开满 3 路正好一轮跑完；
-/// 内存实测见 `docs/PARALLEL-REFINE-2026-12-01.md`（15 万节点下单路峰值不到 0.7 GB）。
-pub const DEFAULT_LANES: usize = 3;
+/// 只沿主路线重解时的路数：3（重解 3 回合时第一轮正好 3 个出发点）。`solve-host` 用这个形态。
+pub const ROUTE_LANES: usize = 3;
+/// 命令行 `--refine-mode parallel` 的默认路数：4（第 1~3 回合末 + 1 路备选开局）。
+/// 内存实测见 `docs/PARALLEL-REFINE-2026-12-01.md`（15 万节点下单路峰值不到 0.8 GB）。
+pub const DEFAULT_LANES: usize = 4;
+/// 命令行 `--refine-mode parallel` 的默认多开局候选个数：1。调试集上比只沿主路线（3 路）遗憾 176.95 → 153.00、
+/// 濒死局 40 → 42 胜，关键路径节点只多 3.6%；比第 4 路给第 4 回合末（168.25、41 胜）好。
+pub const DEFAULT_OPENINGS: usize = 1;
 /// 进程内同时求解的路数上限（不论参数给多大）：机器 6 个快核、24 GB 内存，另留给同机其它任务。
 pub const MAX_LANES: usize = 4;
 /// 每一路重解的并行度默认 1：每路单线程时整体结果与线程调度无关、逐字可复现。
@@ -516,11 +521,20 @@ pub struct RefineOpts {
     pub lane_dop: usize,
     /// 多开局候选个数 K（0 = 不做；只在并行版里有效）：主求解之外再取 K 个不同的第 1 回合末局面各重解一次。
     pub openings: usize,
+    /// 命令行上显式给过 `--refine-lanes` / `--refine-openings`（[`Self::finish`] 用）。
+    explicit_lanes: bool,
+    explicit_openings: bool,
 }
 
 impl RefineOpts {
+    /// 只沿主路线的并行重解：[`ROUTE_LANES`] 路、不做多开局候选。
     pub fn parallel(turns: usize) -> Self {
-        Self { turns, mode: RefineMode::Parallel, lanes: DEFAULT_LANES, lane_dop: DEFAULT_LANE_DOP, openings: 0 }
+        Self { turns, mode: RefineMode::Parallel, lanes: ROUTE_LANES, lane_dop: DEFAULT_LANE_DOP, openings: 0, explicit_lanes: false, explicit_openings: false }
+    }
+
+    /// 命令行并行版的默认形态：[`DEFAULT_LANES`] 路、[`DEFAULT_OPENINGS`] 个备选开局。
+    pub fn parallel_default(turns: usize) -> Self {
+        Self { lanes: DEFAULT_LANES, openings: DEFAULT_OPENINGS, ..Self::parallel(turns) }
     }
 
     fn lanes_clamped(&self) -> usize {
@@ -539,18 +553,32 @@ impl RefineOpts {
                     return Err(format!("--refine-lanes 只能是 1…{MAX_LANES}：{n}"));
                 }
                 self.lanes = n;
+                self.explicit_lanes = true;
             }
             "--refine-lane-dop" => self.lane_dop = crate::parse_num::<usize>(a, it.next())?.max(1),
-            "--refine-openings" => self.openings = crate::parse_num(a, it.next())?,
+            "--refine-openings" => {
+                self.openings = crate::parse_num(a, it.next())?;
+                self.explicit_openings = true;
+            }
             _ => return Ok(false),
         }
         Ok(true)
     }
 
-    /// 只给了 `--refine-turns` 时与原来完全相同（串行）。并行专用的参数在串行下给了报错，免得以为生效了。
-    pub fn validate(&self) -> Result<(), String> {
-        if self.mode == RefineMode::Serial && self.openings > 0 {
-            return Err("--refine-openings 只在 --refine-mode parallel 下有效".to_owned());
+    /// 参数读完后调：只给了 `--refine-turns` 时与原来完全相同（串行）；并行专用的参数在串行下给了报错，免得以为生效了；
+    /// 并行时没显式给的路数 / 开局候选取默认形态（4 路、1 个备选开局）。
+    pub fn finish(&mut self) -> Result<(), String> {
+        if self.mode == RefineMode::Serial {
+            if self.explicit_openings || self.explicit_lanes {
+                return Err("--refine-lanes / --refine-openings 只在 --refine-mode parallel 下有效".to_owned());
+            }
+            return Ok(());
+        }
+        if !self.explicit_lanes {
+            self.lanes = DEFAULT_LANES;
+        }
+        if !self.explicit_openings {
+            self.openings = DEFAULT_OPENINGS;
         }
         Ok(())
     }
@@ -559,7 +587,7 @@ impl RefineOpts {
 impl Default for RefineOpts {
     /// 命令行默认：不重解；给了 `--refine-turns` 时串行（含义不变），并行要显式 `--refine-mode parallel`。
     fn default() -> Self {
-        Self { turns: 0, mode: RefineMode::Serial, lanes: DEFAULT_LANES, lane_dop: DEFAULT_LANE_DOP, openings: 0 }
+        Self { turns: 0, mode: RefineMode::Serial, lanes: DEFAULT_LANES, lane_dop: DEFAULT_LANE_DOP, openings: 0, explicit_lanes: false, explicit_openings: false }
     }
 }
 
@@ -1210,6 +1238,33 @@ mod tests {
             assert_eq!(again.actions, p3.actions);
             assert_eq!(again.refine.map(no_time), p3.refine.clone().map(no_time));
         }
+    }
+
+    #[test]
+    fn cli_defaults() {
+        let parse = |v: &[&str]| -> Result<RefineOpts, String> {
+            let args: Vec<String> = v.iter().map(|x| (*x).to_owned()).collect();
+            let mut o = RefineOpts::default();
+            let mut it = args.iter();
+            while let Some(a) = it.next() {
+                assert!(o.take(a, &mut it)?);
+            }
+            o.finish()?;
+            Ok(o)
+        };
+        // 只给 --refine-turns：串行，含义不变
+        let s = parse(&["--refine-turns", "3"]).unwrap();
+        assert_eq!((s.mode, s.turns, s.openings), (RefineMode::Serial, 3, 0));
+        // 并行默认形态：4 路、1 个备选开局
+        let p = parse(&["--refine-turns", "3", "--refine-mode", "parallel"]).unwrap();
+        assert_eq!((p.lanes, p.openings, p.lane_dop), (DEFAULT_LANES, DEFAULT_OPENINGS, 1));
+        assert_eq!(p, RefineOpts { explicit_lanes: false, explicit_openings: false, ..RefineOpts::parallel_default(3) });
+        // 显式给的不被默认覆盖
+        let q = parse(&["--refine-mode", "parallel", "--refine-openings", "0", "--refine-lanes", "3", "--refine-turns", "3"]).unwrap();
+        assert_eq!((q.lanes, q.openings), (3, 0));
+        // 串行下给并行专用参数报错
+        assert!(parse(&["--refine-turns", "3", "--refine-openings", "1"]).is_err());
+        assert!(parse(&["--refine-lanes", "5"]).is_err());
     }
 
     #[test]
