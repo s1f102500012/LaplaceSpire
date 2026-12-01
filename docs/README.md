@@ -10,7 +10,7 @@
 |---|---|
 | [`KERNEL-READINESS-CHECKLIST-2026-12-01.md`](KERNEL-READINESS-CHECKLIST-2026-12-01.md) | **先看这篇**：Step 0 内核就绪清单、回归状态、进程内入口与交接边界 |
 | [`LAPLACE-INTERFACE-DECISIONS-2026-12-01.md`](LAPLACE-INTERFACE-DECISIONS-2026-12-01.md) | 内外双核关键接口约定（调用拓扑、回放交接、非线性定价、RNG 流移位） |
-| [`LAPLACE-STEP1-PLAN-2026-12-01.md`](LAPLACE-STEP1-PLAN-2026-12-01.md) | Step 1（C# 极薄局外外壳 ⇄ Rust 常驻句柄贯通）验收标准与协议约定 |
+| [`LAPLACE-STEP1-PLAN-2026-12-01.md`](LAPLACE-STEP1-PLAN-2026-12-01.md) | Step 1（C# 极薄局外外壳 ⇄ Rust 常驻句柄贯通）验收标准、协议约定与「先 A10 后恐惧模式（Dread）」方向 |
 | [`LAPLACE-STEP2-DESIGN-2026-12-01.md`](LAPLACE-STEP2-DESIGN-2026-12-01.md) | Step 2（战斗代理 `CombatOracleNet`、局外模型 `laplace-oracle`、Bellman 动态定价）设计方案 |
 | [`LAPLACE-READINESS-AUDIT-2026-12-01.md`](LAPLACE-READINESS-AUDIT-2026-12-01.md) | 升级为 LaplaceSpire 前的五项铺垫现状审计 |
 | [`LAPLACE-HOST-SPIKE-2026-12-01.md`](LAPLACE-HOST-SPIKE-2026-12-01.md) | C# 离线整局外壳摸底（局外流程、官方存档快照/分叉、`peek` 试走） |

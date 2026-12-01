@@ -1,11 +1,13 @@
 # LaplaceSpire（拉普拉斯之塔）
 
+**简体中文** | [English](README_EN.md)
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Game Version](https://img.shields.io/badge/Slay%20the%20Spire%202-v0.114.0-orange.svg)](#当前进度)
-[![Language](https://img.shields.io/badge/Core-Rust%20%7C%20C%23-informational.svg)](#系统架构)
+[![Target Mode](https://img.shields.io/badge/Mode-A10%20%E2%86%92%20Dread-purple.svg)](#当前进度)
+[![Core](https://img.shields.io/badge/Core-Rust%20%7C%20C%23-informational.svg)](#系统架构)
 
-> **面向《杀戮尖塔 2》（Ascension 10）的全知双核极限规划系统。**  
-> An omniscient dual-core planning & solver system for **Slay the Spire 2** (v0.114.0, Ascension 10), pairing a high-fidelity Rust combat solver with a dedicated out-of-combat neural planner to explore the theoretical win-rate ceiling of each seed.
+> **面向《杀戮尖塔 2》的全知双核极限规划系统——先以标准模式进阶 10（A10）打通全链路，随后主攻难度更高的恐惧模式（`Dread`）。**
 
 ---
 
@@ -23,53 +25,51 @@
 
 ## 系统架构
 
-```text
-               ┌───────────────────────────────────────────┐
-               │  laplace-planner（整局全知束搜索，Step 3）  │
-               │   按层保留最优整局分支 · 规划路线与构筑      │
-               └─────────────────────┬─────────────────────┘
-                                     │ 先验剪枝 / 估值 / 动态定价
-               ┌─────────────────────▼─────────────────────┐
-               │   laplace-oracle（局外专职模型，Step 2）    │
-               │ • 全卡组 Set Transformer（全知特征输入）     │
-               │ • CombatOracleNet（静态战斗代理，毫秒快筛）  │
-               │ • Bellman 动态定价（实时下发血/药/金汇率）   │
-               └─────────────────────┬─────────────────────┘
-                                     │ 逐行 JSON（仅 14% 局外步）
-               ┌─────────────────────▼─────────────────────┐
-               │   laplace-host（极薄 C# 局外外壳，Step 1）  │
-               │ • 托管官方 sts2.dll 跑局外与真游戏回放       │
-               │ • 房间边界无损快照 / 恢复 / 试走读未来       │
-               └─────────────────────┬─────────────────────┘
-                                     │ 进程内 P/Invoke（常驻句柄 C ABI）
-               ┌─────────────────────▼─────────────────────┐
-               │  laplace-kernel（Rust 战斗内核与求解器）    │
-               │ • 独立 v0.114.0 全六角色战斗规则与束搜索     │
-               │ • 支持可注入的资源定价与多线程确定性求解      │
-               └───────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    P["laplace-planner（整局全知束搜索 · Step 3）
+    按层保留最优整局分支 · 全局路线与构筑规划"]
+    O["laplace-oracle（局外专职模型 · Step 2）
+    全卡组 Set Transformer · CombatOracleNet 代理 · Bellman 动态定价"]
+    H["laplace-host（极薄 C# 局外外壳 · Step 1）
+    托管官方 sts2.dll 跑局外与真游戏回放 · 房间边界快照 / 恢复 / 试走"]
+    K["laplace-kernel（Rust 战斗内核与求解器 · Step 0）
+    独立 v0.114.0 全六角色战斗规则与束搜索 · 可注入定价 · 多线程确定性"]
+
+    P -->|"先验剪枝 / 估值 / 动态定价"| O
+    O -->|"逐行 JSON（仅 14% 局外步）"| H
+    H -->|"进程内 P/Invoke（常驻句柄 C ABI）"| K
 ```
 
 ---
 
 ## 当前进度
 
-项目正按 **Step 0 → Step 3** 渐进推进，目前处于 **Step 1（双核贯通）开发中**。先以标准模式进阶 10 把整条链路跑通，之后主攻更难的恐惧模式（`Dread`）：
+项目按 **Step 0 → Step 3** 渐进推进，目前处于 **Step 1（双核贯通）开发中**。路线策略为：**先用标准模式进阶 10（A10）完成全链路验证，跑通后将主要精力转入难度更高的恐惧模式（`Dread`）**（A10 保留作对照基线）。
 
-- [x] **Step 0：Rust 战斗内核与求解器就绪**（主线已收敛，详见 [`docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md`](docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md)）
-  - **规则保真**：467 项单元/集成测试全绿；随机生成锁步对拍 **458 场 / 11,588 步 0 发散**；真实恢复根 **61 / 61 路线放回真游戏 `sts2.dll` 结局完全一致（高估 0 根）**，终局摘要七项各 61/61 一致。
-  - **求解实力**：A10 精英/首领 120 场同机 4 线程对比原版 C# 求解器，胜场 **72 vs 68**、平均折算战损 **35.3 vs 36.7**（114 场双方均有有效结果；Rust 默认含逐回合重解，耗时中位数约为原版的 3 倍）；不限时下任意并行度结果逐字确定。
-  - **进程内常驻接口**：`sts2-ffi` 常驻句柄 C ABI（`create / destroy / solve / trim`），连解 400 场常驻内存稳定约 90 MB、零 panic 越界；普通战极速档（束宽 24 / 5k 节点）相对生产档胜负翻转仅 0.71%、平均多掉血 1.07 点。
+- [x] **Step 0：Rust 战斗内核与求解器就绪**（详见 [`KERNEL-READINESS-CHECKLIST`](docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md)）
 - [ ] **Step 1：极薄 C# 局外外壳 ⇄ Rust 常驻句柄贯通（进行中）**
-  - 离线摸底与 6 角色 60 局（1,090 场战斗）整局冒烟已跑通（详情见 [`docs/LAPLACE-STEP1-PLAN-2026-12-01.md`](docs/LAPLACE-STEP1-PLAN-2026-12-01.md) 与 [`docs/LAPLACE-RUN-SMOKE-2026-12-01.md`](docs/LAPLACE-RUN-SMOKE-2026-12-01.md)）。
-  - 正在完成正式长驻外壳、进程内 P/Invoke 闭环、测试模式修正与正式游戏只读对照。
-- [ ] **Step 2：训练战斗代理 `CombatOracleNet`、局外专职模型 `laplace-oracle` 与 Bellman 动态定价**（设计方案已出、待 Step 1 完成后按里程碑检验，见 [`docs/LAPLACE-STEP2-DESIGN-2026-12-01.md`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md)）
-- [ ] **Step 3：整局全知束搜索 `laplace-planner` 与全六角色 A10 冲榜**
+  - 已完成离线摸底与 6 角色 60 局（1,090 场战斗）A10 整局冒烟（详见 [`LAPLACE-STEP1-PLAN`](docs/LAPLACE-STEP1-PLAN-2026-12-01.md) · [`LAPLACE-RUN-SMOKE`](docs/LAPLACE-RUN-SMOKE-2026-12-01.md)）。
+  - 正在完成正式长驻外壳（支持 `Standard / Dread` 模式切换）、进程内 P/Invoke 闭环、测试模式修正与正式游戏只读对照。
+- [ ] **Step 2：训练战斗代理 `CombatOracleNet`、局外专职模型 `laplace-oracle` 与 Bellman 动态定价**（设计方案已出、待 Step 1 完成后按里程碑检验，详见 [`LAPLACE-STEP2-DESIGN`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md)）
+- [ ] **Step 3：整局全知束搜索 `laplace-planner` 与全六角色 A10 / 恐惧模式（`Dread`）极限验证**
+
+### Step 0 实测数据速览
+
+| 检验维度 | 实测结果 | 说明 |
+|---|---|---|
+| **单元与集成测试** | **467 / 467** 通过 | 主线回归全绿 |
+| **真游戏锁步对拍** | **458 场 / 11,588 步，0 发散** | 随机生成语料（已覆盖 `Standard / Dread` 战斗） |
+| **求解路线真游戏回放** | **61 / 61** 结局完全一致，**高估 0 根** | 终局摘要七项各 61/61 一致 |
+| **对比原版 C# 求解器** | 胜场 **72 vs 68**，折算战损 **35.3 vs 36.7** | A10 精英/首领 120 场（114 场有效），4 线程；Rust 含逐回合重解，耗时中位数约为原版 3 倍 |
+| **多线程确定性** | 任意 `--dop` 逐字一致 | 不限时下并行度 1/2/4/N 节点与动作完全相同 |
+| **常驻句柄与极速档** | 400 场常驻内存稳定 **~90 MB** | 普通战极速档（束宽 24 / 5k 节点）相对生产档翻转 **0.71%**、平均多掉血 **1.07 点** |
 
 ---
 
 ## 快速开始（独立战斗内核 CLI）
 
-独立 Rust 战斗内核与求解器**不依赖游戏本体和 C#**，装好 Rust 工具链即可直接编译运行：
+独立 Rust 战斗内核与求解器**不依赖游戏本体和 C#**，安装 Rust 工具链即可编译运行：
 
 ```bash
 # 1. 构建 release 版命令行工具
@@ -88,8 +88,9 @@ target/release/sts2 bench corpus/community/scenarios \
     --refine-turns 3 --jobs 2 -o target/bench-community.json
 ```
 
-> 完整的 CLI 子命令（`new` / `solve` / `solve-host` / `step` / `bench` / `evaluate` / `compare` / `diff-state` / `audit-divergence` / `trace-ref`）、策略与定价 JSON 写法以及场景格式规范，见 [**`docs/CLI-REFERENCE.md`**](docs/CLI-REFERENCE.md)。  
-> 若需运行与真游戏 `sts2.dll` 联动的锁步对拍器或离线外壳，需要自备本地正版《杀戮尖塔 2》v0.114.0 与 .NET SDK（本仓库不包含任何游戏本体文件），配置见 [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md)。
+> [!NOTE]
+> - 完整的 CLI 子命令（`new` / `solve` / `solve-host` / `step` / `bench` / `evaluate` / `compare` / `diff-state` / `audit-divergence` / `trace-ref`）、策略与定价 JSON 写法以及场景格式规范，请参阅 [**`docs/CLI-REFERENCE.md`**](docs/CLI-REFERENCE.md)。
+> - 若需运行与真游戏 `sts2.dll` 联动的锁步对拍器或离线外壳，需自备本地正版《杀戮尖塔 2》v0.114.0 与 .NET SDK（本仓库不包含任何游戏本体文件），配置方法见 [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md)。
 
 ---
 
@@ -112,11 +113,13 @@ target/release/sts2 bench corpus/community/scenarios \
 
 ## 核心文档导航
 
-- **架构与推进计划**：[`docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md`](docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md) → [`docs/LAPLACE-STEP1-PLAN-2026-12-01.md`](docs/LAPLACE-STEP1-PLAN-2026-12-01.md) → [`docs/LAPLACE-STEP2-DESIGN-2026-12-01.md`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md)
-- **CLI 与场景格式完整手册**：[`docs/CLI-REFERENCE.md`](docs/CLI-REFERENCE.md)
-- **常驻 C ABI 与外部资源定价规范**：[`docs/FFI-RESIDENT-HANDLE-2026-12-01.md`](docs/FFI-RESIDENT-HANDLE-2026-12-01.md) · [`docs/RESOURCE-PRICING-2026-12-01.md`](docs/RESOURCE-PRICING-2026-12-01.md)
-- **真游戏回放验证与已知问题**：[`docs/REPLAY-IN-GAME-2026-12-01.md`](docs/REPLAY-IN-GAME-2026-12-01.md) · [`docs/KNOWN-ISSUES.md`](docs/KNOWN-ISSUES.md)
-- **全部文档索引**：[`docs/README.md`](docs/README.md)
+| 类别 | 推荐入口 |
+|---|---|
+| **架构与路线图** | [`KERNEL-READINESS-CHECKLIST`](docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md) → [`LAPLACE-STEP1-PLAN`](docs/LAPLACE-STEP1-PLAN-2026-12-01.md) → [`LAPLACE-STEP2-DESIGN`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md) |
+| **CLI 与场景规范** | [`docs/CLI-REFERENCE.md`](docs/CLI-REFERENCE.md) |
+| **接口与资源定价** | [`FFI-RESIDENT-HANDLE`](docs/FFI-RESIDENT-HANDLE-2026-12-01.md) · [`RESOURCE-PRICING`](docs/RESOURCE-PRICING-2026-12-01.md) |
+| **保真验证与已知问题** | [`REPLAY-IN-GAME`](docs/REPLAY-IN-GAME-2026-12-01.md) · [`KNOWN-ISSUES`](docs/KNOWN-ISSUES.md) |
+| **全部文档索引** | [`docs/README.md`](docs/README.md) |
 
 ---
 
