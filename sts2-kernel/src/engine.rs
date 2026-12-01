@@ -1338,7 +1338,10 @@ impl CombatEngine {
                     card_pile::exhaust(state, content, result_card, false)?;
                 }
                 dest => {
-                    card_pile::add_sync(state, result_card, dest, result_pos);
+                    // 原版 OnPlayWrapper 收尾走 CardPileCmd.Add：战斗正在结束（最后一个主要敌人已死）时不移动，牌留在打出区。
+                    if !hooks::is_ending_checked(state, content)? {
+                        card_pile::add_sync(state, result_card, dest, result_pos);
+                    }
                 }
             }
         }
