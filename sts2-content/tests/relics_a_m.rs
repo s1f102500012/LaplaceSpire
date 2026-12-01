@@ -1918,6 +1918,105 @@ fn gremlin_horn_no_energy_when_last_enemy_dies() {
     assert_eq!(state.player.hand.len(), hand_before - 1, "也不应抽牌");
 }
 
+/// 小恶魔之角 + 计谋、抽牌堆清空：敌人死亡 → 抽 1 → 洗牌 → 计谋要从抽牌堆选 1 张。
+/// 返回（状态, 玩家, 第一个敌人, 第二个敌人）；两个敌人都在，死一个战斗不会结束。
+fn gremlin_horn_stratagem_battle(
+    extra_relics: &[RelicId],
+    enemy_hp: i32,
+) -> (BattleState, CreatureHandle, CreatureHandle, CreatureHandle) {
+    let content = Sts2Content;
+    let deck = [
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::DefendDefect,
+        CardId::DefendDefect,
+        CardId::DefendDefect,
+        CardId::DefendDefect,
+        CardId::Zap,
+        CardId::Zap,
+        CardId::Dualcast,
+        CardId::Dualcast,
+    ];
+    let mut relics = vec![RelicId::GremlinHorn];
+    relics.extend_from_slice(extra_relics);
+    let (mut state, pc, enemy) = build_test_battle(CharacterId::Defect, &deck, &relics, enemy_hp);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let second =
+        creature::spawn_monster_in_combat(&mut state, &content, MonsterId::FuzzyWurmCrawler, CombatSide::Enemy, None)
+            .unwrap();
+    for h in state.player.draw.clone() {
+        sts2_kernel::commands::card_pile::add_sync(&mut state, h, PileType::Discard, sts2_types::CardPilePosition::Bottom);
+    }
+    assert!(state.player.draw.is_empty() && state.player.discard.len() >= 3);
+    power::apply(&mut state, &content, PowerId::StratagemPower, pc, Dec::ONE, Some(pc), None).unwrap();
+    state.invalidate_hook_cache();
+    (state, pc, enemy, second)
+}
+
+/// 种子 PLT1000005 那场的最小化：回合结束闪电球被动打死敌人 → 小恶魔之角抽 1 → 洗牌 → 计谋选牌。
+/// 原版 `DoTurnEnd` 用 HookPlayerChoiceContext 当场等这次选择，选完才 BeforeFlush、弃手牌、换敌方回合。
+/// 修复前内核不看回合结束途中留下的待选项，照样弃牌、让敌人行动，再把选择垫在 EnemyTurnResume 上，
+/// 选完展开外层帧时报 unsupported_outer_unwind_frame。
+#[test]
+fn turn_end_orb_kill_stratagem_choice_resolves_before_flush() {
+    let content = Sts2Content;
+    let (mut state, pc, enemy, second) = gremlin_horn_stratagem_battle(&[], 1);
+    if let Some(c) = state.creature_mut(second) {
+        c.current_hp = 1;
+    }
+    orb::channel(&mut state, &content, OrbId::LightningOrb).unwrap();
+    state.invalidate_hook_cache();
+    let hand_before = state.player.hand.clone();
+    let hp_before = state.creature(pc).unwrap().current_hp;
+    let out = CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    let StepOutcome::NeedsChoice(req) = out else {
+        panic!("expected Stratagem choice at turn end, got {out:?}");
+    };
+    assert_eq!(req.source_id, "POWER.STRATAGEM_POWER");
+    // 还在玩家回合结束途中：手牌没弃、敌人没行动
+    assert_eq!(state.player.turn_number, 1);
+    assert_eq!(state.current_side, CombatSide::Player);
+    assert_eq!(state.player.hand, hand_before);
+    assert_eq!(state.creature(pc).unwrap().current_hp, hp_before);
+    let alive = [enemy, second].iter().filter(|&&h| state.creature(h).unwrap().is_alive()).count();
+    assert_eq!(alive, 1);
+    let picked = req.candidates[0];
+    let out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+    assert!(matches!(out, StepOutcome::Completed), "{out:?}");
+    assert!(state.pending.is_none());
+    assert_eq!(state.player.turn_number, 2);
+    assert_eq!(state.current_side, CombatSide::Player);
+    // 选进手的牌赶上了本回合的弃手牌
+    assert!(state.player.discard.contains(&picked), "picked card should be flushed at turn end");
+    assert!(!state.player.hand.contains(&picked));
+}
+
+/// 敌方招式里留下待选项：荆棘反伤打死正在攻击的敌人 → 小恶魔之角抽 1 → 洗牌 → 计谋。
+/// 内核把这只的招式做完、把选择垫在 EnemyTurnResume 上；选完要接着让其余敌人行动、进下一回合。
+/// 修复前同样报 unsupported_outer_unwind_frame。
+#[test]
+fn enemy_move_thorns_kill_stratagem_choice_continues_enemy_turn() {
+    let content = Sts2Content;
+    let (mut state, pc, enemy, second) = gremlin_horn_stratagem_battle(&[], 1);
+    power::apply(&mut state, &content, PowerId::ThornsPower, pc, Dec::from_i32(3), Some(pc), None).unwrap();
+    state.invalidate_hook_cache();
+    let out = CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    let StepOutcome::NeedsChoice(req) = out else {
+        panic!("expected Stratagem choice during enemy turn, got {out:?}");
+    };
+    assert_eq!(req.source_id, "POWER.STRATAGEM_POWER");
+    assert_eq!(state.current_side, CombatSide::Enemy);
+    assert!(state.creature(enemy).unwrap().is_dead());
+    let out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+    assert!(matches!(out, StepOutcome::Completed), "{out:?}");
+    assert!(state.pending.is_none());
+    assert_eq!(state.player.turn_number, 2);
+    assert_eq!(state.current_side, CombatSide::Player);
+    assert!(state.creature(second).unwrap().is_alive());
+}
+
 fn strength_of(state: &BattleState, h: CreatureHandle) -> i32 {
     state
         .creature(h)

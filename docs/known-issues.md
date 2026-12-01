@@ -954,3 +954,12 @@ Rust 键名改为原版真实字段名 `PumpkinCandle._kindleCount`（8aa0bc1，
 - **影响判断**：会改变回放结果（只在外壳里）：回合开始有手牌选择、同回合 `AfterSideTurnStart` 效果看得见或改变选择结果的场次。第八轮 ENTROPY_POWER + CROSSBOW（生成流位置互换）、第九轮 TYRANNY_POWER + FURNACE_POWER（君王之剑先被消耗再锻造，新建了一把，真游戏提前 3 步结束）
 - **来源**：第八轮甲 4、第九轮甲 3（整局验收 REGENT-ACCEPT-15 第 19 场），2026-12-01；见 `docs/fidelity/fork-fixes-round9.md` 第 3 节
 - **修复**：未修；外壳侧建议改走 `LocalSelector` 的暂停路径，或把这类场次单列为外壳已知差异（见第九轮文档第 3 节）
+
+### 钩子途中留下的待选项要等这一段跑完才停 pause_end_turn_at / pause_before_enemy（内核续行）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` `continue_end_player_turn_from`（按 `END_TURN_STAGE_*` 分段停）、`execute_enemy_turn_from`（每只敌人行动前停）、`end_enemy_turn` / `start_turn`（不停）
+- **Rust 值**：某个钩子在一段的中途留下待选项（如回合结束第 1 个球的被动打死敌人 → 小恶魔之角抽牌 → 洗牌 → 计谋），这一段剩下的部分（其余球的被动、怪物多段攻击的后几下）先跑完，再停下问选择；敌方回合结束钩子与玩家回合开始前段留下的待选项不单独停，推迟到回合开始抽牌之后由 `finish_player_turn_start` 接住，若 BeforeHandDraw 也要停则会覆盖前者
+- **原版值**：钩子用 PlayerChoiceContext 当场等选择，做完才接着跑同一段的其余部分
+- **影响判断**：大概率无影响：只在同一段剩余部分与选择结果互相影响时才有差别（例如选进手的牌被后续效果看见）；后两种时机没有遇到实例
+- **来源**：修 `unsupported_outer_unwind_frame`（整局小试点 PLT1000005 第 16 场）时读码，2026-12-02；见 `docs/fidelity/outer-unwind-frame.md` 第 6 节
+- **修复**：未修；回合结束 6 段与敌方回合逐只敌人的停顿点已修（同一文档第 3 节）
