@@ -77,7 +77,9 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 
 ### 4.1 观测
 
-`observation`：`formatVersion`（=1，唯一的编号）、`runId`、`step`、`screenKind`；`run`（角色、种子、进阶、游戏模式、幕、幕 ID 列表、总层 / 本幕层、**当前领域 `dominion`**（恐惧模式，首领战里为空）、房间）；`player`（生命、最大生命、金币、牌组（ID、升级次数、类型、稀有度、附魔与层数、苦难）、遗物（含层数）、药水栏，以及 `saved` = 官方存档里整份玩家：牌的私有数值、遗物计数字段、玩家级随机数流、概率状态、遗物袋）；`map`（当前幕全部节点、连线、已走过的点、当前位置、首领点）；`rng`（12 条跑局级 + 4 条玩家级流的计数）；`omniscient`（三幕的普通 / 精英遭遇队列与已访问数、事件队列与已访问数、首领 / 第二首领、先古之民；玩家与共享遗物袋）；`screen`（当前界面的内容，见下）；`end`（整局结束后）；`save`（`include_save` 时：整份 `SerializableRun`，读档能完整重建这一局，是无损的部分）。
+`observation`：`formatVersion`（=1，唯一的编号）、`runId`、`step`、`screenKind`；`run`（角色、种子、进阶、游戏模式、幕、幕 ID 列表、总层 / 本幕层、**当前领域 `dominion`**（恐惧模式，首领战里为空）、房间）；`player`（生命、最大生命、金币、牌组（ID、升级次数、类型、稀有度、附魔与层数、苦难）、遗物（含层数）、药水栏，以及 `saved` = 官方存档里整份玩家：牌的私有数值、遗物计数字段、玩家级随机数流、概率状态、遗物袋）；`map`（当前幕全部节点、连线、已走过的点、当前位置、首领点）；`rng`（12 条跑局级 + 4 条玩家级流的计数）；`omniscient`（三幕的普通 / 精英遭遇队列与已访问数、事件队列与已访问数、首领 / 第二首领、先古之民、**该幕领域 `dominion`**；**三幕领域序列 `dominions`**；玩家与共享遗物袋）；`screen`（当前界面的内容，见下）；`end`（整局结束后）；`save`（`include_save` 时：整份 `SerializableRun`，读档能完整重建这一局，是无损的部分）。
+
+**领域序列**（`omniscient.dominions`，2026-12-01 补）：恐惧模式下是 3 项的数组，第 i 项是第 i 幕的领域，取该幕 `(SecondBossEncounter ?? BossEncounter).GetDominion()`（与 `DreadRunModel.ApplyCurrentDominion` 进幕时的取法相同；第 3 幕双首领时取第二只首领的领域），开局就能确定、每步重算；`omniscient.acts[i].dominion` 是同一个值。标准模式为空数组（`acts[i].dominion` 为 null）。与 `run.dominion`（当前生效的领域，首领战里为空）不同。实测：`IRONCLAD:D1` 恐惧模式开局 `["SOUL_FYSH_DOMINION","KNOWLEDGE_DEMON_DOMINION","QUEEN_DOMINION"]`，第一幕 `run.dominion` 与第 1 项相同。
 
 ### 4.2 界面与动作（语义键）
 
