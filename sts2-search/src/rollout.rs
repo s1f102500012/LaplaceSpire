@@ -5363,7 +5363,7 @@ mod tests {
 
     #[test]
     fn choice_probe_cache_lazy_shards_and_four_way_eviction() {
-        let cache = ChoiceProbeCache::new();
+        let mut cache = ChoiceProbeCache::new();
         assert!(cache.shards.iter().all(|s| s.lock().table.is_none()));
 
         let h0 = StateHash(0x0000_0000_0001_0001u128);
@@ -5413,7 +5413,7 @@ mod tests {
         let h_d = same_set_hashes[2];
         let h_e = same_set_hashes[3];
 
-        cache.insert(h_a, cfg_a, Some(r0));
+        cache.insert_single_thread(h_a, cfg_a, Some(r0));
         assert_eq!(
             cache
                 .shards
@@ -5423,10 +5423,10 @@ mod tests {
             1
         );
 
-        cache.insert(h_b, cfg_a, Some(r1));
-        cache.insert(h_c, cfg_a, Some(r0));
-        cache.insert(h_d, cfg_a, Some(r1));
-        cache.insert(h_a, cfg_b, None);
+        cache.insert_single_thread(h_b, cfg_a, Some(r1));
+        cache.insert_single_thread(h_c, cfg_a, Some(r0));
+        cache.insert_single_thread(h_d, cfg_a, Some(r1));
+        cache.insert_single_thread(h_a, cfg_b, None);
 
         let got_a = cache.get(h_a, cfg_a).flatten().unwrap();
         assert_eq!(got_a.scores_at_zero[0].to_bits(), r0.scores_at_zero[0].to_bits());
@@ -5445,7 +5445,7 @@ mod tests {
         assert!(cache.get(h_d, cfg_a).is_some());
         assert!(matches!(cache.get(h_a, cfg_b), Some(None)));
 
-        cache.insert(h_e, cfg_a, Some(r0));
+        cache.insert_single_thread(h_e, cfg_a, Some(r0));
         assert!(cache.get(h_e, cfg_a).is_some());
         assert!(cache.get(h_a, cfg_a).is_none());
         assert!(cache.get(h_b, cfg_a).is_some());
@@ -5453,6 +5453,51 @@ mod tests {
         cache.clear();
         assert!(cache.get(h_e, cfg_a).is_none());
         assert!(cache.get(h_a, cfg_b).is_none());
+    }
+
+    /// 波次内只读：Frozen 访问的写入只对同一任务可见，波次末按任务序号合并，后写的覆盖先写的。
+    #[test]
+    fn choice_probe_stage_is_unit_local_and_merges_in_task_order() {
+        let mut cache = ChoiceProbeCache::new();
+        let h = StateHash(0xABCD_0000_1111_2222_3333_4444_5555_6666u128);
+        let cfg = 7u64;
+        let entry = |hp: i32| CachedProbeEntry {
+            scores_at_zero: [1.0, 2.0, 3.0],
+            hp_lost: hp,
+            board_investment: 0,
+            alchemize_count: 0,
+            empty_potion_slots: 0,
+            is_victory: false,
+            is_defeat: false,
+            linear_adj: true,
+        };
+        // 两个线程各自的暂存区；线程 1 先跑完序号大的任务，线程 0 后跑序号小的任务。
+        let mut st0 = ChoiceProbeStage::new();
+        let mut st1 = ChoiceProbeStage::new();
+        {
+            let mut acc = ProbeCacheAccess::Frozen(&cache);
+            st1.begin_unit(5);
+            assert!(acc.get(&mut st1, h, cfg).is_none());
+            acc.insert(&mut st1, h, cfg, Some(entry(50)));
+            assert_eq!(acc.get(&mut st1, h, cfg).unwrap().unwrap().hp_lost, 50);
+            st1.end_unit();
+            // 同一线程的下一个任务看不到上一个任务的写入
+            st1.begin_unit(6);
+            assert!(acc.get(&mut st1, h, cfg).is_none());
+            st1.end_unit();
+            st0.begin_unit(2);
+            assert!(acc.get(&mut st0, h, cfg).is_none());
+            acc.insert(&mut st0, h, cfg, Some(entry(20)));
+            st0.end_unit();
+        }
+        assert!(cache.get(h, cfg).is_none());
+        let mut staged = Vec::new();
+        st1.drain_into(&mut staged);
+        st0.drain_into(&mut staged);
+        staged.sort_by_key(|e| e.0);
+        cache.merge_staged(&staged);
+        // 按任务序号 2 → 5 写入，序号 5 的结果留下，与哪个线程先跑完无关
+        assert_eq!(cache.get(h, cfg).unwrap().unwrap().hp_lost, 50);
     }
 
     #[test]

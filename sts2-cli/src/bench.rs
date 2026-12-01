@@ -20,7 +20,8 @@ pub const USAGE: &str = "\
                 显式给出时覆盖文件里的值。结果 JSON 记录完整生效策略（policy）与 policyFile
   --beam N      束宽，默认 60
   --nodes N     最多展开节点数，默认 120000
-  --dop N       并行度，默认 1（大于 1 时结果不保证逐字可复现，生产配置实测会变；验收与建参照用 1）
+  --dop N       并行度，默认 1。不限时下结果只取决于输入，与并行度和线程调度无关：任意并行度
+                逐字相同、可复现，验收与建参照可以用任意并行度（docs/DOP-DETERMINISM-2026-12-01.md）
   --time-ms N   时间预算（毫秒），默认 0 = 不限时，只靠 --nodes 截断。
                 非 0 时按墙钟截断，结果会随机器负载变化，不可复现
   --boss-policy F  首领房（根状态的房间类型为 Boss）改用这份策略文件（同样叠加命令行参数）；
@@ -32,7 +33,7 @@ pub const USAGE: &str = "\
                 同时重解、取严格更好里最好的，采纳了从第 t* 回合末出发的就从新路线第 t*+1…N 回合末再来一轮）。
                 并行版结果里 steps 另有 round / turn，refine 另有 rounds / criticalPathNodes / lanes / laneDop
   --refine-lanes N  并行版同时跑的路数，默认 4，上限 4；与 --jobs 相乘就是同时求解数，批跑时不要超过 6
-  --refine-lane-dop N  并行版每路并行度，默认 1（每路单线程时结果与线程调度无关、逐字可复现）
+  --refine-lane-dop N  并行版每路并行度，默认 1（不限时下任意每路并行度结果都相同、逐字可复现）
   --refine-openings K  并行版多开局候选个数，默认 1（第 1 轮另从 K 个不同的第 1 回合末局面出发；0 = 只沿主路线）
   --jobs N      同时求解的根数（每根仍按 --dop 求解，结果与 --jobs 1 相同），默认 1
   -o PATH       写出结果 JSON
@@ -515,4 +516,52 @@ fn is_wide(c: char) -> bool {
 pub fn pad(s: &str, w: usize) -> String {
     let n = display_width(s);
     format!("{s}{}", " ".repeat(w.saturating_sub(n)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sts2_content::Sts2Content;
+    use sts2_search::SearchEngine;
+
+    /// 生产配置（束宽组合 + 自适应分级，`tools/policy-lab/policies/prod*.json`）关掉全部加速开关、节点上限调小。
+    fn prod_noacc_policy(state: &sts2_kernel::BattleState, max_nodes: usize, dop: usize) -> SearchPolicy {
+        let boss = state.static_ctx.room_type == sts2_types::RoomType::Boss;
+        let over = serde_json::json!({
+            "useBeamWidthPortfolio": true, "beamWidth": 96, "maxNodes": max_nodes,
+            "maxCardBranchesPerNode": 64, "allowRandomCards": true,
+            "maxTurns": if boss { 40 } else { 28 }, "timeBudgetMs": 0,
+            "accelerations": {
+                "enablePor": false, "enableHandPotionDedup": false, "enableMultisetChoiceDedup": false,
+                "enableEndTurnPrefixReuse": false, "enableForcedEndTurnCompression": false,
+                "enableClosurePruning": false
+            }
+        });
+        let mut p = crate::policy::apply_overrides(bench_base_policy(), &over).unwrap();
+        p.max_degree_of_parallelism = dop;
+        p
+    }
+
+    /// 并行度 1 / 2 / 4 / 16、重复几遍，节点数、转移数、动作序列、分数逐字相同
+    /// （`docs/DOP-DETERMINISM-2026-12-01.md`）。这一根在这个配置下大量命中「规范化键相同、推演结果不同」的
+    /// 探针缓存项；修复前并行度 4 的转移数与并行度 1 不同（1756646 对 1755950），并行度 16 重复运行也会变。
+    #[test]
+    fn search_result_identical_across_dop_and_repeats() {
+        let root = "corpus/restored/roots/q001-q09-silent-knowledge-demon-boss.json";
+        let path = format!("{}/../{root}", env!("CARGO_MANIFEST_DIR"));
+        let state = crate::load_root(&path).unwrap();
+        let solve = |dop| SearchEngine.solve_state(&state, &prod_noacc_policy(&state, 40_000, dop), &Sts2Content).unwrap();
+        let r1 = solve(1);
+        assert!(r1.stats.won);
+        for (dop, reps) in [(1usize, 1usize), (2, 1), (4, 3), (16, 2)] {
+            for rep in 0..reps {
+                let r = solve(dop);
+                let tag = format!("并行度 {dop} 第 {} 遍", rep + 1);
+                assert_eq!(r.nodes_expanded, r1.nodes_expanded, "{tag}: 节点数");
+                assert_eq!(r.stats.transition_count, r1.stats.transition_count, "{tag}: 转移数");
+                assert_eq!(r.actions, r1.actions, "{tag}: 动作序列");
+                assert_eq!(r.score, r1.score, "{tag}: 分数");
+            }
+        }
+    }
 }
