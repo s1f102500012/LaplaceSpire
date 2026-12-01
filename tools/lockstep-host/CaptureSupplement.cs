@@ -166,7 +166,7 @@ internal static class CaptureSupplement
     }
 
     /// <summary>
-    /// 上游抓取器没有分支、原版是普通私有字段、Rust 会读的遗物状态（遗物覆盖对拍发现，docs/RELIC-COVERAGE-2026-12-01.md）。
+    /// 上游抓取器没有分支、原版是普通私有字段、Rust 会读的遗物状态（遗物覆盖对拍发现，docs/fidelity/relic-coverage.md）。
     /// 字段名逐个对照原版类核实（都是 <c>private int</c>）；键名照抓取器的「类名.字段名」写法。
     /// 只在抓取结果里这一项缺失时补，不覆盖抓取器自己写的值。
     /// </summary>

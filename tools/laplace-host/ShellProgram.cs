@@ -7,7 +7,7 @@ using MegaCrit.Sts2.Core.Runs;
 namespace OfflineSearchHarness;
 
 /// <summary>
-/// 整局外壳的入口（协议见 docs/LAPLACE-HOST-2026-12-01.md）。
+/// 整局外壳的入口（协议见 docs/host/protocol.md）。
 ///   serve --lib PATH --repo DIR [--logs DIR]   长驻：标准输入逐行 JSON 命令，标准输出逐行 JSON 响应；日志全部走标准错误
 ///   catalog --out PATH [--repo DIR]            离线导出静态目录后退出（不开局、不执行战斗）
 /// 必须经 Python 驱动（tools/laplace-host/py/laplace_shell.py，含存档目录比对与游戏进程检查）或 tools/laplace-host/run.sh 运行。

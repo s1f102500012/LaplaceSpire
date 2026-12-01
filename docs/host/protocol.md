@@ -1,0 +1,235 @@
+# 整局外壳（Step 1 正式外壳）（2026-12-01）
+
+分支 `tools/laplace-host-shell`（从 `main` 拉出）。规格是 `plan/step1-plan.md`，另按 `plan/step2-design.md`「对 Step 1 与内核的新增要求」补了静态目录、批量 `peek`、日志字段、预留命令；中途协调者转来的三件事（代码归属、快照可跨进程、Python 包位置）与恐惧模式审计的要求也按下面写的做了。
+
+标注：「实测」是本轮运行的输出；「读码」是读反编译源码确认的；「推断」是没有验证的判断。**本轮后半段机器拔了电源、用电池供电（可能进入低电量模式），下面所有耗时与吞吐只当量级，不据此下结论**；同机另有两个任务在跑。
+
+## 0. 做到哪（按任务次序）
+
+| 条 | 状态 |
+|---|---|
+| 1 长驻进程与协议 | **完成**。全部命令可用；`resolve_combat_skip` 预留（返回 `not_implemented`）。去掉了静默判定的固定等待（第 2 节）。 |
+| 2 观测与合法动作 | **基本完成**。观测无损（官方存档整份 + 摘要 + 界面内容 + 全知信息）；各界面的动作枚举与界面才执行的硬约束见第 4 节；5 个事件已逐个处理（第 4.4 节）。不支持的路线列在第 10 节。 |
+| 3 测试模式四处分支 | 三选一卡包、开局选幕与首领替换、死亡补回 `OnEnded` **已改成正式行为**；滚石**只读码调查**，宿主保持测试模式行为，没有做最小场景实测（第 5 节）。 |
+| 4 日志 | **完成**（第 7 节）。 |
+| 5 Python 驱动与自检 | **完成**。三个自检（快照一致性含跨进程、`peek` 一致性、协议健壮性）都能单独跑、都通过（第 8 节）。位置按协调者要求放在 `python/laplace/`。 |
+| 6 静态目录 | **部分**：卡牌 / 遗物 / 药水 / 遭遇 / 事件的 ID、类型、稀有度、费用、卡池、关键字、可升级次数能导出；**基础数值（DynamicVars）读出来是空的、升级后的变化没有导出**（第 9 节）。 |
+| 7 验收跑 | 按协调者的调整**只跑了小样**：标准模式 6 角色 × 3 种子（18 局）、恐惧模式 6 角色 × 1 种子，并发 2 进程；没有跑 120 局、没有跑同进程 100 局以上的内存曲线（第 11 节）。 |
+
+## 1. 代码与来源
+
+| 位置 | 内容 |
+|---|---|
+| `tools/laplace-host/ShellProgram.cs` | 入口：`serve`（协议循环）、`catalog`（离线导出）；`ShellServer` 处理每个命令、结构化错误 |
+| `ShellDriver.cs` | 一局的驱动：开局、泵、界面识别、全部合法动作、执行、整局结束处理 |
+| `ShellPeek.cs` | `peek` 与进房快照 + 房内动作重放 |
+| `ShellCombat.cs` | `solve_combat`：抓根 → 常驻句柄求解 → `route_trace` → 回放 → 终局比较 → 发散重解；战斗日志 |
+| `ShellObservation.cs` | 观测 |
+| `ShellSnapshot.cs` | 快照 / 恢复 / 指纹 / 跨进程导出导入（`RunSnapshot`） |
+| `ShellHost.cs` | 进程级引导、启动时进度状态、[ERROR] 计数、写盘兜底拦截（`ShellWriteGuard`）、进房快照钩子 |
+| `ShellLogs.cs`、`ShellCatalog.cs` | 日志、静态目录 |
+| `Core/BorrowedAlphaDefect.cs` | 无头补丁：原生调用陷阱、`StringName` / `NodePath` 置空、测试模式正式分支、战斗奖励与宝箱遗物流程、可走地图点（改编自 AlphaDefect，MIT） |
+| `Core/ShellScreens.cs` | 决策点挂起（卡牌奖励 / 三选一卡包 / Crystal Sphere 的假界面，改编自 AlphaDefect `FakeScreens.cs`；选牌上下文记录）、事件界面调用置空（`EventUiStub`） |
+| `RustKernelBridge.cs` | 第一块的内核桥，未改 |
+| `python/laplace/host_client/` | `client.py`（协议客户端）、`guard.py`（游戏进程检查 + 存档目录比对）、`runner.py`（多进程跑多局） |
+| `python/laplace/policies/simple.py` | 简单局外策略（规则写在文件头） |
+| `python/laplace/checks/` | `protocol_robustness.py`、`snapshot_consistency.py`、`peek_consistency.py`、`batch_report.py` |
+
+**代码归属（按协调者转来的架构评审）**：
+
+- 不再链接 `tools/laplace-host-spike/`，也不再用 Harmony 拦截本仓库自己的方法（第一块拦 `SpikeFight` 的做法已删）。从摸底拷来成为正式版本的：`BorrowedAlphaDefect.cs`（→ `Core/`，类名 `Spike*` → `Shell*`）、`RunSnapshot`（→ `ShellSnapshot.cs`）、`SmokeWriteGuard`（→ `ShellWriteGuard`，加了 `SaveProgressFile`）、`RunShell` 的局外驱动（重写成决策点模型 `ShellDriver`）、`SmokeFight` 的发散重解与 `LaplaceCombat` 的进程内闭环（合并成 `ShellCombat.cs`）、`SpikeCombat.WaitPlayable`（→ `ShellDriver.CombatPlayable`）。第一块的 `LaplaceHostProgram.cs`、`LaplaceCombat.cs`、`RunGuards.cs`、`StaticCensus.cs`、`compare_runs.py` 删除。
+- 「通用逻辑集中」**只做了一部分**：`Core/` 里是无头补丁与决策点挂起；快照（`ShellSnapshot.cs`）与战斗闭环（`ShellCombat.cs`）还在顶层，而且反向引用了 `ShellDriver`（恢复要用驱动的泵、战斗闭环读驱动的局信息）。命名空间仍是 `OfflineSearchHarness`：战斗闭环是 `partial class RustLockstepFuzzer`，借用对拍器的私有工具，必须同名同命名空间。留给抽类库的任务。
+- 对 `tools/lockstep-host/` 仍是 `<Compile Include>` 链接全部 `*.cs`（那边不能改）。实际用到的：`RustLockstepFuzzer` 的 `TryCaptureJson`、`MapRouteAction`、`RouteCardSelector`、`RustWindow` / `RustPick` / `RustCardIdentity` / `IndexRustCards`（`RouteReplay.cs`、`PickMapping.cs`）、`CompareTerminalSummary` / `LiveTerminalExtra` / `RunRngCounters` / `PlayerRngCounters`（`LockstepTerminal.cs`）、`PatchCombatEnd` 与 `_endSnapshot` / `_endExtra` / `_endWatchPlayer` / `_genPotions`、`InitReplayModLogger`、`Stats`（`LockstepProgram.cs` 等）。上游 `OfflineSearchHarness/*.cs` 也全链接（`GameBootstrap`、`MainLoopContext`、`RealCombatDriver`）。
+
+## 2. 协议
+
+进程：`dotnet OfflineSearchHarness.dll serve --lib <libsts2_combat_rs.dylib> --repo <仓库根> [--logs <游戏日志目录>]`。标准输入每行一个 JSON 命令，标准输出每行一个 JSON 响应（一问一答，`id` 原样带回）；日志全部走标准错误（`Console.Out` 也被重定向到标准错误）。启动后先输出一行 `{"id":null,"ok":true,"event":"ready","bootMs":…}`。一进程同一时刻一局，可以先后 `reset` 多局；一进程一个常驻句柄。
+
+通用：请求 `{"id":…, "cmd":"…", …}`；成功 `{"id","ok":true,"ms",…}`；失败 `{"id","ok":false,"error":{"code","message"},"ms"}`。
+
+| 命令 | 请求字段 | 响应字段 |
+|---|---|---|
+| `reset` | `character`（6 个：IRONCLAD SILENT DEFECT REGENT NECROBINDER FOOL）、`seed`、`ascension`（缺省 10）、`game_mode`（Standard / Dread）、`run_id`?、`log_dir`?、`include_save`（缺省 true，观测里带整份官方存档）、`pricing_tag`?（只记进尾记） | `run_id`、`observation`、`legal_actions`、`screen`、`obsMs` |
+| `step` | `action`（语义键）或 `index`（上一次合法动作列表的下标）、`extra`?（原样记进轨迹） | 新的 `observation` / `legal_actions` / `screen`、`stepMs`、`aborted`? |
+| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
+| `snapshot` | `slot`?、`export`?（true 时把快照序列化成 `data` 返回） | `slot`、`bytes`、`snapshotMs`、`data`? |
+| `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`? | 新的观测与合法动作、`restoreMs` |
+| `drop` | `slot` | `slot` |
+| `peek` | `queries`：数组，每项 `{"kind":…}`，见第 6 节 | `results`、`restoredIdentical`、`peekMs` |
+| `observe` / `legal_actions` | — | `observation` / `legal_actions`、`screen` |
+| `fingerprint` | — | 整份存档指纹（自检用） |
+| `catalog` | `out` | 输出路径 |
+| `stats` | `gc`? | 常驻集、托管堆、句柄信息、分项计时、[ERROR] / [WARN] 行数、写盘拦截次数 |
+| `resolve_combat_skip` | — | 错误 `not_implemented`（预留） |
+| `quit` | — | 退出 |
+
+错误码：`bad_json`、`bad_request`、`unknown_command`、`no_run`、`illegal_action`、`wrong_screen`、`pending_combat`（待解战斗时用了 `step`）、`game_over`、`run_aborted`、`illegal_snapshot_point`、`no_such_slot`、`peek_unsupported`、`not_implemented`、`stuck`（60 秒内没到决策点）、`internal_error`（同时把这一局标为中止）。
+
+恐惧模式：进阶固定 10，传别的进阶报 `bad_request`（游戏代码本身不拦，约束只在开局界面上）；不加修饰。
+
+## 3. 泵与「没有固定等待」
+
+所有续延在 `MainLoopContext` 上同步泵。`ShellDriver.Pump` 每轮先把队列排空；满足下面任一条件且再排一次也为空就返回：有挂起的决策点（选牌 / 卡牌奖励 / 卡包 / 奖励组 / Crystal Sphere）、整局结束、或「动作任务完成 + 不在换房间 + （战斗中：到了玩家可操作的边界；否则：动作执行器空闲）」。只有条件不满足、队列又空时才 `PumpOnce(1)` 等线程池续延投递回来。摸底的「连续 4 次空泵、每次等 1 ms」地板已去掉（实测：标准模式小样里局外步合计中位约 0.1 s / 局，见第 11 节）。
+
+Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（第 4.4 节）；其它逻辑层的 `Task.Delay` 只在测试模式的暂停循环、`GodotTimerTask` 等处，不在局外决策路径上。
+
+## 4. 观测与合法动作
+
+### 4.1 观测
+
+`observation`：`formatVersion`（=1，唯一的编号）、`runId`、`step`、`screenKind`；`run`（角色、种子、进阶、游戏模式、幕、幕 ID 列表、总层 / 本幕层、**当前领域 `dominion`**（恐惧模式，首领战里为空）、房间）；`player`（生命、最大生命、金币、牌组（ID、升级次数、类型、稀有度、附魔与层数、苦难）、遗物（含层数）、药水栏，以及 `saved` = 官方存档里整份玩家：牌的私有数值、遗物计数字段、玩家级随机数流、概率状态、遗物袋）；`map`（当前幕全部节点、连线、已走过的点、当前位置、首领点）；`rng`（12 条跑局级 + 4 条玩家级流的计数）；`omniscient`（三幕的普通 / 精英遭遇队列与已访问数、事件队列与已访问数、首领 / 第二首领、先古之民；玩家与共享遗物袋）；`screen`（当前界面的内容，见下）；`end`（整局结束后）；`save`（`include_save` 时：整份 `SerializableRun`，读档能完整重建这一局，是无损的部分）。
+
+### 4.2 界面与动作（语义键）
+
+| 界面 `screen` | 内容 | 动作键 |
+|---|---|---|
+| `map` | 可走点 | `map:<列>,<行>`；`Hook.ShouldProceedToNextMapPoint` 为假时没有动作 |
+| `event` | 事件 ID、各选项（文本键、是否锁、是否「继续」类） | `event:<下标>:<文本键>`（锁住的不出现） |
+| `fake_merchant` | 货架 | `fake_merchant:buy:<下标>:<物品>`、`fake_merchant:leave` |
+| `rest_site` | 选项与是否可用 | `rest:<下标>:<选项ID>`（可用的）；**选成功一次之后**才有 `rest:leave`（同 `NRestSiteRoom` 的继续按钮）；剩余选项能继续选（`Hook.ShouldDisableRemainingRestSiteOptions` 为假时） |
+| `shop` | 货架（牌 / 遗物 / 药水 / 删牌，价格、是否在架、买不买得起） | `shop:buy:<下标>:<物品>`（在架、买得起；药水要有空槽；删牌要 `ShouldAllowMerchantCardRemoval`）、`shop:leave` |
+| `treasure` | 遗物 | 先 `treasure:open`（发金币与额外奖励）；再 `treasure:pick:<下标>:<遗物>` 或 `treasure:skip`（没有遗物时是 `treasure:leave`） |
+| `rewards` | 奖励组（栈顶）各项、是否终结组、是否不许跳过 | `reward:take:<下标>:<种类>`（关联奖励组的子项 `reward:take:<下标>.<子下标>:<种类>`）；药水栏满且有药水奖励时 `potion:discard:<栏>:<药水>`；`reward:proceed` |
+| `card_reward` | 牌、备选项 | `card_reward:pick:<下标>:<牌>`、`card_reward:alt:<选项ID>`（Skip、REROLL、遗物加的选项） |
+| `card_select` | 候选牌、最少 / 最多、上下文（来源方法、可取消、能否跳过）、已选 | 最多 1 张：`card_select:pick:<下标>:<牌>`，允许空选时 `card_select:none` / `card_select:cancel`；多张：`card_select:add:<下标>:<牌>` 逐张加，再 `card_select:confirm` |
+| `choose_bundle` | 各卡包的牌 | `bundle:pick:<下标>`，能跳过时 `bundle:skip` |
+| `crystal_sphere` | 剩余占卜次数、当前工具、雾格 | `crystal:tool:big|small`、`crystal:click:<x>,<y>`（只对仍被雾遮住的格子） |
+| `combat` | 遭遇、是否可操作 | 无 `step` 动作；合法动作列表里放一个提示项 `combat:solve`（用 `solve_combat`） |
+| `game_over` / `aborted` | — | 无 |
+
+开战期间的选牌（开战遗物挑牌、知识恶魔领域的开局二选一等，发生在抓战斗状态之前）也作为 `card_select` 暴露给调用方（上下文 `inCombat: true`），不再由占位选牌器替求解器选第一项。
+
+### 4.3 只靠界面执行的约束（审计第 2 部分）补成的硬规则
+
+- 不许跳过的奖励组（`RewardsSet.DisallowSkipping`，如 NeowsBones）：还有没领的项时不出现 `reward:proceed`。
+- 三选一（`FromChooseACardScreen`）选牌器路径恒为最少 0：`canSkip` 为假时最少改成 1，不出现「不选」。
+- 可取消的选牌（`CardSelectorPrefs.Cancelable`）出现 `cancel`；不可取消且最少 > 0 时没有空选。
+- 领奖顺序由调用方决定（逐项领），卡牌奖励的「打开后跳过」（`card_reward:alt:Skip`，奖励按钮保留、可以再打开）与「不打开」（直接 `reward:proceed`）区分开。
+- 非终结奖励组全部领完时自动关闭（`NRewardsScreen.UpdateScreenState`）；终结组领完还要 `reward:proceed`；首领 / 双首领第一只 / 普通房的继续分支照 `NRewardsScreen.OnProceedButtonPressed`。
+- 药水栏满时药水奖励不出现（正式游戏里点了也领不到），改为出现丢药水。
+- 展示奖励组时对每项调 `MarkContentAsSeen`（同 `NRewardsScreen`，只写进度）。
+- 战斗奖励推迟到下一次泵发放（审计 D7：正式游戏在 `CombatEnded` 之后才发）。
+
+### 4.4 冒烟里的 5 个事件
+
+| 事件 | 原因（读码） | 处理 |
+|---|---|---|
+| CRYSTAL_SPHERE | `PlayMinigame` 调 `NCrystalSphereScreen.ShowScreen`，小游戏完全由界面驱动 | 接管 `ShowScreen`，变成 `crystal_sphere` 决策点：选工具、点雾格（`CellClicked`），次数用完后原版发奖励（`DoLocalCrystalSphereRewards` → 奖励组） |
+| AMALGAMATOR | 合成打击 / 防御时 `NGame.Instance.ScreenShakeTrauma`（不判空）+ `Task.Delay(300)` | 事件转写置空（`EventUiStub`）：把这些事件类型（含状态机、闭包）里对界面层方法（`MegaCrit.Sts2.Core.Nodes*` 与 Godot 引用类型）的调用改成「弹出参数、压入返回类型的缺省值」，`Task.Delay` 改成已完成的任务 |
+| TRIAL | `NEventRoom.Instance.Layout`、`SetPortrait`、`AddVfxAnchoredToPortrait`（实例化场景） | 同上；另外 `REJECT → DOUBLE_DOWN`（正式游戏是弹「放弃本局」确认框）不出现在合法动作里（不支持） |
+| WATERFALL_OF_OBVIOUS_SECRETS | `NEventRoom.Instance.SetPortrait` | 同上 |
+| PUNCH_OFF | `Nab` 里 `NGame.Instance.ScreenShakeTrauma`；`PunchEachOther` 里取生物节点做动画 | 同上 |
+
+置空的调用清单在启动日志 `[boot] 事件界面置空：…` 里逐条列出（本轮实测 29 处，都是表现）。另外加了一道兜底：**任何一步执行期间游戏日志出现 `[ERROR]`（多半是任务抛异常被吞、效果被截断），这一局立即标为中止**（`run_aborted`），不让它带着被截断的状态继续。本轮小样 24 局里没有触发。
+
+FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merchant` 界面（买、离开）；扔污秽药水开战不支持。
+
+### 4.5 商店「残留货架」警告
+
+读码查清：`FakeMerchant.BeforeEventStarted` 用 `MerchantSynchronizer.SetMerchantInventory` 把假商人的货架放进同步器，而清空只在 `MerchantRoom.Exit`（`OnMerchantExited`）里做，事件房离开时不清。所以遇到过假商人之后再进真商店，`OnMerchantEntered` 就会打 `Entered a merchant while a merchant was already active!`。正式游戏同样如此（不是外壳问题）；进店时货架按玩家槽位覆盖，不影响内容。冒烟里出现警告的铁甲战士批确有 FAKE_MERCHANT（`SMOKE-IRONCLAD-01` 轨迹里有）。
+
+## 5. 测试模式的四处实质分支
+
+1. **三选一卡包**（`CardSelectCmd.FromChooseABundleScreen`）：执行期间关测试模式走正式分支，`NChooseABundleSelectionScreen` 由假界面接管，变成 `choose_bundle` 决策点。
+2. **开局选幕与首领替换**：`ActModel.GetRandomList` 与 `RunManager.ShouldApplyTutorialModifications` 执行期间关测试模式。全解锁的含义是「全部幕已发现」，所以启动时把全部幕标为已发现（`ProgressState.MarkActAsSeen`）；首领替换按 `UnlockState.all` 全部见过，不改任何东西（读码）。**没有单独核对「正式分支与测试分支在全解锁下选出的幕与首领相同」**（推断相同）。
+3. **玩家死亡补回结束回调**：死亡时照正式游戏补调一次 `RunManager.OnEnded(false)`（`ShouldSave` 为假：只做内存里的事，写盘段全部跳过；写盘入口另有兜底拦截）。实测小样 24 局全部走到死亡，写盘拦截 0 次、存档比对无差异。
+4. **卡牌「滚石」（`RollingBoulderPower.AfterPlayerTurnStart`）——只调查，不改**（读码）：
+   - 测试模式：对 `HittableEnemies` **一次** `CreatureCmd.Damage(多目标)`。多目标伤害分两段：先按列表次序对每个目标做「改伤 → `BeforeDamageReceived` → 扣血」，**全部目标扣完血之后**再逐个做 `AfterBlockBroken` / `AfterCurrentHpChanged` / `AfterDamageGiven` / `AfterDamageReceived`，最后一次性 `Kill` 所有被打死的。
+   - 正式游戏：`NRollingBoulderVfx` 每帧推进巨石，巨石左缘越过某个敌人视觉框左缘时发 `HitCreature`，回调里对**这一个**敌人调一次 `DoDamage`；全部命中后 `Task.WhenAll`。命中次序按屏幕 X 位置（推断与 `HittableEnemies` 的槽位次序相同，未核）。每次单目标调用在自己的那一帧里同步跑完到第一个真实等待（`Cmd.CustomScaledWait`，在 `Kill` 之后），所以效果上是**一个敌人的伤害、受伤钩子、死亡结算全部做完，再打下一个**。
+   - 结果上可能的差别：① 前一个敌人的受伤 / 死亡钩子（反伤、死后召唤、同伴死亡加力量、Osty 等）在后一个敌人改伤之前生效，会改变后一个敌人受到的伤害；② 死亡次序与打死敌人时的连锁（战斗是否在打到后面的敌人之前已经判胜）；③ 若钩子消耗随机数（如 CombatTargets 流），次序不同会让流计数与结果不同；④ 命中次序若与槽位次序不同，以上都会变。只打一个敌人时两者相同。
+   - 宿主改成正式行为（按次序逐个单目标 `DoDamage`）后，Rust 内核（一直对着测试模式校验）在多敌人、有受伤 / 死亡钩子的局面会对不上的风险是实打实的。**本轮没有做最小场景实测**（电池供电，时间优先给自检），宿主保持测试模式行为。复现材料要用「滚石 + 2 个以上有受伤钩子或死亡钩子的敌人」的根，建议另开任务用对拍器的场景构造做 A/B。
+
+## 6. 快照与 `peek`
+
+**合法时点**：地图界面。外壳在当前房间处理完、站到地图边界时，立刻按官方路径离开房间：`LoadIntoLatestMapCoord(new MapRoom())`（走 `EnterMapPointInternal`：`ExitCurrentRooms` 做未领奖励的 `OnSkipped` 与各房间 `Exit` 的副作用，然后站进一个不建新房的 MapRoom）。快照恢复走的是完全相同的调用，所以「存取」与「不存取」之后的局面逐字一致，地图界面始终是「离开房间之后」（约定第 3.3 节的坑）。其它界面取快照报 `illegal_snapshot_point`。与正式游戏的差别：离开房间提前到「处理完当前房间时」，中间只隔地图投票；正式流程离开前先把 `ActFloor` 设成下一格行号，这里离开时还是当前格（推断无影响，没核每个 `Exit` 钩子）；每次多进一个 MapRoom，`NextRoomId` 多加 1（只用于联机位置）。
+
+**做法**：官方存档（`ToSave`）+ 三处补丁（`CanBeModified` 为假的点、四个同步编号、进度状态）+ **地图生成次数**（本轮 `peek` 自检查出：读档后地图生成次数从 1 数起，第二幕以后与不经存取的局面不同；摸底的指纹含它，但恢复时没设回。只用于联机投票的新旧判断，已在恢复时设回）。`snapshot export:true` 把这些序列化成 `data`（`formatVersion`、`save`、编号、`cantModify`、`progress`，约 50 KB），另一个外壳进程 `restore data:…` 就能恢复出同一局（不需要先 reset）。
+
+**进房快照**：每次投票进新格时，在官方自动存档点（`SaveManager.SaveRun(null)`，旧房已退、新房未建、未掷房型）取一份；恢复后 `LoadIntoLatestMapCoord(null)` 重进那一格。外壳同时记本房间里做过的动作，`peek` 在房间里时「恢复进房快照 + 重放房内动作」回到当前状态。本房间里打过战斗时不支持（重放要重新求解）。
+
+**`peek` 查询**（一次请求可以多个，在同一次保存 / 试走 / 恢复里取完；结束时外壳自己核对整份存档与 peek 前逐字相同，不同就中止这一局）：
+
+| kind | 在哪 | 返回 |
+|---|---|---|
+| `nodes`（`coords`? 缺省全部可走点，`combat_rewards` 缺省 true） | 地图 | 每格进房后的房型、遭遇、事件与选项、商店货架、宝箱遗物、休息处选项；战斗房再用「杀光敌人 + 判胜」结束，读战后奖励组 |
+| `path`（`coords`） | 地图 | 沿路线逐格进房（内容强制跳过），每格房型等；问号房房型准确，其余只对第一格准确 |
+| `event_options` | 事件 | 每个可选项试选后的生命 / 金币 / 牌组 / 遗物 / 药水与界面 |
+| `combat_rewards` | 待解战斗 | 杀光敌人后的奖励组 |
+
+强制结束战斗读奖励的已知差别：逃跑的敌人（金币比例）、偷钱 / 偷牌的敌人、看战斗过程的遗物会让它与实打不同。
+
+## 7. 日志
+
+`reset` 给了 `log_dir` 才写；每局两份，复现材料在 `<log_dir>/repro/<战斗编号>-seg<段>-<类>/`（`root.json`、`route.json`、`info.json`、`rust-last.json`）。
+
+**战斗日志** `<run_id>.combat.jsonl`，每场一条：`combat_id`、`run_id`、`macro_step`（局外步序号）、`seed`、`character`、`ascension`、`game_mode`、`act`、`floor`、`act_floor`、`room_type`、`encounter`、`encounter_class`（weak / normal / elite / boss）、`parent_room`（事件战）、`next_room_types`（下一层可达房型）、`start`（完整牌组 / 遗物 / 药水 / 生命 / 最大生命 / 金币）、`preset`、`policy`（实际用的整份策略）、`pricing`、`solver_claim` / `solver_hp_lost` / `solver_nodes` / `solver_termination` / `solver_ms`、`segments`（每段：根指纹、求解状态、节点、路线步数、回放状态、执行步数、重解标记）、`live_outcome` / `live_won` / `kernel_outcome`、`kernel_terminal`、`terminal_summary_ok`、`terminal_diffs`、`mismatch`（类）、**`at_combat_end`（真游戏 `Hook.AfterCombatEnd` 那一刻的生命 / 最大生命 / 金币）**与 **`afterPostCombat`（原版走完战后段、奖励已生成之后的实际数值）**、`start_potion_slots` / `end_potion_slots` / `potions_used`（逐开战槽位是否被用掉）、`divergence`、`resolves`、`lost_continuations`、`abort`、`t`（抓根 / 求解 / 回放 / 真游戏执行 / 内核取步 / 战后泵 / 合计）。
+
+**局外轨迹** `<run_id>.macro.jsonl`：首条 `start`（含 reset 请求原文）；每步一条 `step`：`step`、`screen`、`act`、`floor`、`observation`（动作之前的）、`legal_actions`、`action`、`extra`（调用方原样，如策略名、对数概率）、`peek_used` / `peek`（这一步之前调过的 peek 及结果）、`combat_log_id`、`ms`；恢复快照记一条 `restore`；尾记 `end`：胜负、中止与原因、死亡的幕 / 层 / 遭遇 / 事件、终局生命、战斗数、是否有重解、对不上场次、游戏模式、策略标签（从 `extra.policy` 收集）、定价标签（reset 的 `pricing_tag`）。
+
+**没做**：Step 2 要求的胜利终局池（`victory_pool`）没有接（需要求解请求带 `returnVictoryPool`，没加）。
+
+## 8. 自检（都能单独跑，都在 `python/` 下 `python3 -m laplace.checks.…`）
+
+| 自检 | 结果（实测） |
+|---|---|
+| 协议健壮性 `protocol_robustness` | 26 项全部返回预期的结构化错误码（坏 JSON、非对象、缺字段、不认识的命令、reset 前操作、没有的角色、恐惧模式非 10 级、不支持的模式、非法动作、在事件 / 战斗界面取快照、没有的槽位、预留命令、非战斗界面 solve_combat、坏 peek、坏快照数据…），进程始终存活 |
+| 快照一致性 `snapshot_consistency --boundaries 20` | 6 角色共 **20 个房间边界**：「快照 → 走原路 A（12 步）→ 恢复 → 走分支 B → 恢复 → 照 A 的动作走 A'」每一步之后整份存档指纹 **20/20 逐字相同**；恢复后与快照时逐字相同 20/20；**跨进程**（进程 1 导出 → 进程 2 载入 → 照 A 走）**20/20 逐字相同**。A 里含战斗（同进程同句柄求解可复现）。有几个边界只有一格可走，分支 B 与 A 相同（`branch_diverged: false`） |
+| peek 一致性 `peek_consistency --max-peeks 60` | 60 次 peek：地图 `nodes` 44 次，实走进房的房型 / 遭遇 / 事件 / 货架 / 宝箱遗物 **44/44 相同**；战斗奖励比较 20 场 **20/20 相同**（另 2 场实打时死亡、没有奖励可比）；事件 `event_options` 16 次，实选后的生命 / 金币 / 牌组 / 遗物 / 药水与界面 **16/16 相同**；60 次 peek 之后整份存档 **60/60 与 peek 前逐字相同**（修了地图生成次数之后） |
+
+每次运行前后都做了存档目录、mods 目录、模组用户目录比对：**全部无差异**（第 12 节）。
+
+## 9. 静态目录
+
+`catalog --out <路径>`（或协议命令 `catalog`）：从 `ModelDb` 只读导出。实测条目数：卡牌 718、遗物 316、药水 69、遭遇 85、事件 62（含测试 / 废弃条目，未过滤）。字段：卡牌 ID / 类型 / 稀有度 / 费用 / 卡池 / 关键字 / 可升级次数；遗物 ID / 稀有度 / 卡池；药水 ID / 稀有度；遭遇 ID / 房型 / 是否弱遭遇；事件 ID / 类名。**基础数值（`vars`）全是空的**（反射取 `DynamicVars` 的方式不对，没查）、**升级后的变化没导出**、角色归属只有卡池 ID。字段说明与条目数的小样例：`docs/reference/examples/laplace-catalog-sample.json`（全量产物不入库）。
+
+## 10. 已知边界与不支持的内容
+
+- 合法动作「尽量不少」做不到的：局外使用药水（只支持在奖励界面药水栏满时丢药水）、扔污秽药水给商人 / 假商人、Trial 的「放弃本局」、任何界面上的「放弃本局」。
+- 关联奖励组（`LinkedRewardSet`）领其中一项后调 `OnSkipped` 关掉其余，**没有实测**（小样里没出现）。
+- 开局选幕 / 首领替换的正式分支与测试分支在全解锁下结果相同：推断，未核。
+- 地图边界提前离开房间与正式游戏的时序差别（第 6 节）。
+- `peek` 的强制结束战斗与实打的奖励差别（第 6 节）；房间里打过战斗后不能在房间里 peek。
+- 知识恶魔领域（恐惧模式）的开局二选一现在会作为 `card_select` 暴露给调用方，但内核的 `resume_dominion_hook_choice` 从没被对拍过（恐惧审计第 172 行）；小样里没走到。
+- 求解器自称败局时给的路线可能在战斗结束前就停了：外壳从当前状态接着解（`lost_continuations`），不算发散。
+- `TurnSetup` 根（开战就停在内核选择上）`route_trace` 不认识，回放会停在第 1 步按发散处理（沿用第一块）。
+- 静态目录不完整（第 9 节）；胜利终局池没接（第 7 节）。
+- 代码归属只做了一部分（第 1 节）。
+
+## 11. 验收小样（电池供电、可能低电量模式；并发 2 进程；耗时只当量级）
+
+### 11.1 标准模式，进阶 10，6 角色 × 3 种子（18 局）
+
+普通战 fast-normal、精英 prod、首领 prod-boss，并行度 1，简单策略，经协议。
+
+- 崩溃 / 卡死：**0 / 0**；中止：0；整局 **18/18 走到死亡**（0 通关；死在第一幕 6 局、第二幕 8 局、第三幕 4 局；2 局死在事件 SLIPPERY_BRIDGE、BRAIN_LEECH——简单策略的事件规则不够保守，之后把阈值从 40% 改到 50%，没有重跑）。
+- 战斗 250 场；**逐场终局摘要一致 246/250 = 98.4%**（约定线 99%，未达）；发散 / 重解 **0**；败局接续 1 场。
+- 对不上的 4 场全部属于冒烟已知的类：偷牌返还口径（THIEVING_HOPPER_WEAK，3 场：`终局:deck`，冒烟第 1 类）、BATTLEWORN_DUMMY 事件战提前结束（1 场：真游戏已结束而内核未结束，冒烟第 5 类）。复现材料在 `target/laplace-host/acc-std/logs/repro/`。
+- 单进程平均每局墙钟 **8.4 s**（每局求解合计占 94.3%，**非求解开销 5.7%**：回放约 0.11 s / 局、局外步约 0.14 s / 局、抓根约 0.014 s / 局；本批没有快照）。两进程并发总吞吐约 **810 局 / 小时**。
+- 常驻集：每个进程随局数从约 200~315 MB 涨到 430~470 MB 后持平（各进程 9 局），没有跑 100 局以上的曲线。
+
+### 11.2 恐惧模式，6 角色 × 1 种子
+
+- 6 局都能开局，全部走到死亡（走到：第一幕 3 局、第二幕 1 局、第三幕 2 局；1 局死在事件 WHISPERING_HOLLOW）；崩溃 / 卡死 / 中止 0。观测里能看到当前领域（如第一幕 `SOUL_FYSH_DOMINION`）。
+- 战斗 69 场，终局摘要一致 64/69；对不上 5 场全部是 PEN_NIB 计数没取模（冒烟第 2 类，同一局拿到笔尖之后的每一场）。发散 0。
+
+### 11.3 没跑的
+
+120 局整批、同进程 100 局以上的内存曲线、空闲机器上的耗时、单进程（并行度 1 进程）吞吐。
+
+## 12. 写盘入口与存档比对
+
+沿用摸底与冒烟文档的清单（自动存档、进度存档、跑局历史、删当前存档、联网上传、Steam 统计、回放写出、Godot 文件接口、Sentry 等），外壳 `ShouldSave` 恒为假，并对 `SaveManager.UpdateProgressWithRunData / SaveRunHistory / DeleteCurrentRun / SaveProgressFile`、`RunHistoryUtilities.CreateRunHistoryEntry`、`MetricUtilities.Upload*`、`StatsManager.IncrementArchitectDamage` 兜底拦截（新增 `SaveProgressFile`）。正式外壳新走到的路径（正式的开局选幕与首领替换、三选一卡包正式分支、`OnEnded` 补调、进房快照钩子在 `SaveManager.SaveRun` 前取 `ToSave`）读码确认只读进度或只写内存；`SaveRun` 本身照常执行，写的是内存存档。
+
+本轮所有运行（Python 驱动的试跑、三个自检、两批小样，`run.sh` 导出目录 1 次）运行前 `pgrep -x "Slay the Spire 2"` 都没有游戏进程；每批前后比对存档目录 5308 项、mods 目录 503 项、模组用户目录 75 项，**全部无差异**；写盘兜底拦截 0 次。
+
+## 13. 发现的内核 / ffi 问题
+
+没有新的类。小样里对不上的都属冒烟已知的 5 类中的 3 类（偷牌返还、PEN_NIB 取模、BATTLEWORN_DUMMY）。复现材料：`target/laplace-host/acc-std/logs/repro/`、`target/laplace-host/acc-dread/logs/repro/`（不入库）。
+
+## 14. 没有验证的东西
+
+- 正式游戏（全部是离线宿主；没有任何实机或联机验证）。
+- 滚石的最小场景实测（第 5 节）。
+- 按小样 24 局的轨迹统计（实测）：CRYSTAL_SPHERE 走过 2 次（6 次点格）、TRIAL 7 步、WATERFALL_OF_OBVIOUS_SECRETS 2 步、PUNCH_OFF 1 步，都没有触发 [ERROR] 中止；奖励界面丢药水 41 次、宝箱开 / 拿 43 次。**没有走到**：AMALGAMATOR、三选一卡包、假商人、关联奖励组、卡牌奖励重抽、多张选牌的逐张加入——这些只确认了编译、补丁安装与转写清单。
+- 120 局、100 局以上内存曲线、空闲机器耗时。
+- 恐惧模式的规则差别（按约定不在本任务）。

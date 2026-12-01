@@ -167,7 +167,7 @@ internal static partial class RustLockstepFuzzer
     private static Player? _endWatchPlayer;
     private static Dictionary<string, object?>? _endSnapshot;
 
-    // 终局摘要的比较（docs/TERMINAL-SUMMARY-2026-12-01.md）：同一时刻另记随机数流计数、牌组、遗物跨战计数、
+    // 终局摘要的比较（docs/reference/terminal-summary.md）：同一时刻另记随机数流计数、牌组、遗物跨战计数、
     // 药水栏（含「战斗中生成」标记）与「偷回的金币」额外奖励。生成标记靠 Player.AddPotionInternal 的后缀记下
     // 这场战斗里加进栏的药水实例（只读、按实例比对，不改返回值，也不碰参数）。
     private static Dictionary<string, object?>? _endExtra;

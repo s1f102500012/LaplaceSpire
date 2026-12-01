@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""锁步对拍覆盖批次（target/lockstep/cov-*）的实质发散按类别签名归类（docs/LOCKSTEP-COVERAGE-2026-11-30.md 第 3 节）。
+"""锁步对拍覆盖批次（target/lockstep/cov-*）的实质发散按类别签名归类（docs/fidelity/lockstep-coverage.md 第 3 节）。
 规则是按本轮人工归因写死的启发式：H1（选牌副本映射）只按「有选牌 + 只涉及牌堆」判，
 个别场（GamblersBrew、IronClub）在文档里手工改判为未归因。用法：python3 -I tools/lockstep_classify.py
 """

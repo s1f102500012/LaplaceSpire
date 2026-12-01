@@ -1949,7 +1949,7 @@ fn jackpot_kill_still_generates_three_cards_while_ending() {
 /// `CombatManager.IsEnding`（最后一个主要敌人已死）时一律不移动。所以击杀最后一个敌人的 2 费牌：
 /// 自己留在打出区（不进弃牌堆）；弃牌堆里的 RightHandHand 的 AfterCardPlayedLate 照样触发，但回手失败，留在弃牌堆。
 /// 版本对比 s9101 第 4 场（sweep_004_necrobinder_blitz_slithering_strangler_normal）的终局手牌数分歧即此，
-/// 真游戏裁决见 docs/VERSUS-REJECTS-2026-12-01.md。
+/// 真游戏裁决见 docs/fidelity/versus-rejects.md。
 #[test]
 fn killing_blow_leaves_card_in_play_and_right_hand_hand_in_discard() {
     let content = Sts2Content;

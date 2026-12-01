@@ -750,7 +750,7 @@ fn bullet_time_skips_x_cost_and_unplayable_energy_modifiers() {
 /// 原版 CardCmd.AutoPlay：传进来的目标非空就照用（不管死活），只有目标为空时才用 CombatTargets 随机选。
 /// KnifeTrap 自动打出消耗堆里的小刀，目标中途被打死后，剩下的小刀照样以死掉的目标打出（不造成伤害），
 /// 不会改打别的敌人，也不消耗 CombatTargets。版本对比 BIG-SILENT-BOSS-07 第 12 步真游戏核实，
-/// 见 docs/VERSUS-REJECTS-2026-12-01.md。
+/// 见 docs/fidelity/versus-rejects.md。
 #[test]
 fn knife_trap_keeps_dead_target_for_remaining_shivs() {
     let (mut ks, kh, ken) = build_combat(&[CardId::KnifeTrap, CardId::BladeDance], &[], &[6, 100], 5);

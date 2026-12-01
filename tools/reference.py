@@ -536,7 +536,7 @@ def cmd_build(a):
             "finalHp": "打赢时为 sts2 step 回放到战斗结束瞬间玩家的 currentHp；没打赢记 0",
             "potionsUsed": "max(UsePotion 条数, 开战与终局药水栏净减少数)；含自动触发（瓶装妖精）与战斗中生成又喝掉的药",
             "potionHpCost": POTION_HP_COST,
-            "adjustedFinalHp": "打赢时 finalHp − potionHpCost × potionsUsed；没打赢为 −potionHpCost × startPotions（口径选择，见 docs/REFERENCE-2026-11-30.md）",
+            "adjustedFinalHp": "打赢时 finalHp − potionHpCost × potionsUsed；没打赢为 −potionHpCost × startPotions（口径选择，见 docs/eval/reference-table-v1.md）",
             "finalHpSource": "inProcessReplay = sts2 bench 进程内回放实测；replay = sts2 step 外部回放实测；lowerBoundFromHpLost = 回放走不通，用 max(startHp − hpLost, 1) 作下界估计",
             "ranking": f"胜在前 → {METRIC_FIELDS[METRIC]} 高 → finalHp 高 → nodesExpanded 少 → 束宽小",
             "regret": f"参照的 {METRIC_FIELDS[METRIC]} − 本次的",

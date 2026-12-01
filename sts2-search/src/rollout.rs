@@ -5343,7 +5343,7 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
 ///
 /// 批内只读缓存、批末确定地写入：一个候选能命中的只有之前各批写入的结果，与本批由几个线程、
 /// 按什么次序推演无关（并行度 1 也走这里，所以并行度 1 与 N 相同）。规范化键相同的两个局面
-/// 推演结果可以不同（牌柄号不进键，见 `docs/DOP-DETERMINISM-2026-12-01.md`），所以「谁先写」
+/// 推演结果可以不同（牌柄号不进键，见 `docs/search/dop-determinism.md`），所以「谁先写」
 /// 必须是确定的。
 fn flush_rollout_cache_writes(cache: &TurnRolloutCache, workspaces: &mut [RolloutWorkspace]) {
     let mut writes: Vec<(usize, StateHash, u64, Option<TurnRolloutEntry>)> = Vec::new();

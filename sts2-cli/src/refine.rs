@@ -186,7 +186,7 @@ pub struct TimeBudget {
     pub grace_ms: u64,
 }
 
-/// 主求解占总预算的默认比例：一半。理由见 `docs/TIMED-VERSUS-2026-12-01.md`「主求解比例」：
+/// 主求解占总预算的默认比例：一半。理由见 `docs/eval/timed-versus.md`「主求解比例」：
 /// 不限时的生产配置 + 重解 3 回合在恢复语料上主求解约占全部展开节点的 41%；主求解的结果是重解的出发点和
 /// 兜底，0.5 秒档给太少会让主求解本身被截断；主求解没用完的时间全部顺延给重解。
 pub const DEFAULT_MAIN_SHARE: f64 = 0.7;
@@ -496,7 +496,7 @@ impl RefineMode {
 /// 只沿主路线重解时的路数：3（重解 3 回合时第一轮正好 3 个出发点）。`solve-host` 用这个形态。
 pub const ROUTE_LANES: usize = 3;
 /// 命令行 `--refine-mode parallel` 的默认路数：4（第 1~3 回合末 + 1 路备选开局）。
-/// 内存实测见 `docs/PARALLEL-REFINE-2026-12-01.md`（15 万节点下单路峰值不到 0.8 GB）。
+/// 内存实测见 `docs/search/parallel-refine.md`（15 万节点下单路峰值不到 0.8 GB）。
 pub const DEFAULT_LANES: usize = 4;
 /// 命令行 `--refine-mode parallel` 的默认多开局候选个数：1。调试集上比只沿主路线（3 路）遗憾 176.95 → 153.00、
 /// 濒死局 40 → 42 胜，关键路径节点只多 3.6%；比第 4 路给第 4 回合末（168.25、41 胜）好。

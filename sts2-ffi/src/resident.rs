@@ -1,6 +1,6 @@
 //! 常驻句柄入口：外壳进程建一次句柄，之后在同一个句柄上连续求解成千上万场，复用资源池与线程池。
 //!
-//! 约定（函数签名、字段、终止状态、线程与内存约定）见 `docs/FFI-RESIDENT-HANDLE-2026-12-01.md`。
+//! 约定（函数签名、字段、终止状态、线程与内存约定）见 `docs/reference/ffi-resident-handle.md`。
 //! 这里的请求 / 响应类型只服务新入口；策略直接用 `sts2_search::SearchPolicy`（通用入口与
 //! `tools/policy-lab/policies/*.json` 用的同一个 DTO），不碰 `host_wire.rs` 的宿主策略 DTO。
 
@@ -86,12 +86,12 @@ pub struct ResidentSolveRequest {
     /// 响应带终局完整状态与随机数流（格式就是 `sts2_rs_step_oracle` 的响应）。
     #[serde(default)]
     pub return_final_state: bool,
-    /// 预留：返回 K 条分组后的路线（`docs/LAPLACE-INTERFACE-DECISIONS-2026-12-01.md` 第 4 节）。
+    /// 预留：返回 K 条分组后的路线（`docs/plan/interface-decisions.md` 第 4 节）。
     /// **未实现**：大于 1 时照常只返回最优一条，响应的 `routeAlternatives` 写明未实现。
     #[serde(default)]
     pub route_alternatives: Option<u32>,
     /// 为真时响应带「胜利终局池」：这次搜索里见过的已获胜终局，按资源向量去掉被支配的，按本次请求的定价算目标值、
-    /// 从高到低留前 `victoryPoolLimit` 条（见 `docs/FFI-RESIDENT-HANDLE-2026-12-01.md`）。只读诊断，不改变主结果。
+    /// 从高到低留前 `victoryPoolLimit` 条（见 `docs/reference/ffi-resident-handle.md`）。只读诊断，不改变主结果。
     /// 只在并行度 1 时收集（收集挂在调用线程上）；并行度大于 1 时池为空并写明。
     #[serde(default)]
     pub return_victory_pool: bool,

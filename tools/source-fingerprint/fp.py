@@ -661,7 +661,7 @@ def cmd_snapshot(a):
         "game_version": version,
         "game_version_source": vsrc,
         "assembly_informational_version": read_assembly_version(root),
-        # 反编译器与语言版本设置会影响输出的语法形状（实测见 docs/SOURCE-FINGERPRINT-2026-11-30.md），两份快照应一致
+        # 反编译器与语言版本设置会影响输出的语法形状（实测见 docs/fidelity/source-fingerprint.md），两份快照应一致
         "decompiler": a.decompiler,
         "decompiled_lang_version": read_lang_version(root),
         "parse_errors": parse_errors + eng_parse,

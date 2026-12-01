@@ -1,6 +1,6 @@
 # 规则转译小样（transpile-pilot）
 
-验证「读游戏自己的源码，机器翻译成内核能执行的规则」能不能走通（[`docs/TRANSPILE-PILOT-2026-11-30.md`](../../docs/TRANSPILE-PILOT-2026-11-30.md)），之后扩成审计工具：对全部牌的 OnPlay、牌的 OnTurnEndInHand、药水 OnUse 生成实现，与手写内核逐张对拍（[`docs/TRANSPILE-ALL-CARDS-2026-11-30.md`](../../docs/TRANSPILE-ALL-CARDS-2026-11-30.md)）。
+验证「读游戏自己的源码，机器翻译成内核能执行的规则」能不能走通（[`docs/fidelity/transpile-pilot.md`](../../docs/fidelity/transpile-pilot.md)），之后扩成审计工具：对全部牌的 OnPlay、牌的 OnTurnEndInHand、药水 OnUse 生成实现，与手写内核逐张对拍（[`docs/fidelity/transpile-all-cards.md`](../../docs/fidelity/transpile-all-cards.md)）。
 
 | 路径 | 内容 |
 |---|---|

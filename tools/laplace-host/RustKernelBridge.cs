@@ -72,7 +72,7 @@ internal sealed unsafe class RustKernelBridge : IDisposable
     public string CreateConfig { get; }
     private readonly object _callLock = new();
 
-    // ---------------- P/Invoke（声明照 docs/FFI-RESIDENT-HANDLE-2026-12-01.md 第 10 节；全部是可直接传的类型） ----------------
+    // ---------------- P/Invoke（声明照 docs/reference/ffi-resident-handle.md 第 10 节；全部是可直接传的类型） ----------------
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern uint sts2_rs_abi_version();
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)] private static extern uint sts2_rs_resident_abi_version();

@@ -1747,7 +1747,7 @@ fn read_hook_listener(r: &mut ByteReader<'_>) -> Result<HookListener, ()> {
 
 /// `FOR_HASH`：给规范哈希用的编码。打包编码里借用的 `&'static str` 只写地址与长度（解包时原样还原），
 /// 地址随进程的地址空间随机化变化；哈希若混进地址，同一局面在不同进程里哈希不同，置换表与缓存的
-/// 碰撞 / 替换跟着变，跨进程的展开节点数就差几个（`docs/DOP-DETERMINISM-2026-12-01.md`「跨进程」）。
+/// 碰撞 / 替换跟着变，跨进程的展开节点数就差几个（`docs/search/dop-determinism.md`「跨进程」）。
 /// 所以哈希编码一律写字符串内容。
 fn write_choice_request<const FOR_HASH: bool>(w: &mut ByteWriter<'_>, req: &ChoiceRequest) {
     w.u8(match req.timing {

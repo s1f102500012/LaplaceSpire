@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""节点上限曲线（docs/NODE-CAP-ANALYSIS-2026-11-30.md）：只跑两份语料的调试集，汇总 v2 遗憾。
+"""节点上限曲线（docs/search/node-cap-analysis.md）：只跑两份语料的调试集，汇总 v2 遗憾。
 
 子命令：
   run      逐个配置调 tools/batch_bench.py run（并行度 1、同时求解 2 根、每根墙钟上限、逐根落盘，可续跑）

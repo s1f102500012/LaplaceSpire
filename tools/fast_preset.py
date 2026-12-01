@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""普通战极速档扫描的辅助脚本（docs/FAST-PRESET-2026-12-01.md；只用标准库，在工程根目录用 python3 -I 运行）。
+"""普通战极速档扫描的辅助脚本（docs/reference/fast-preset.md；只用标准库，在工程根目录用 python3 -I 运行）。
 
   lists -o DIR                        写三份语料的普通战根名单（房间类型 Monster）：DIR/normal-{community,restored,gatekeeper}.txt，
                                       逗号分隔，直接给 batch_bench.py run --only-roots；恢复语料只列有宿主请求的根

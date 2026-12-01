@@ -1,60 +1,138 @@
-# 文档索引（LaplaceSpire）
+# 文档索引
 
-本目录记录了 LaplaceSpire 从战斗内核分叉、真游戏锁步验证到整局规划设计的全部工程文档与实验报告。建议按以下主题查阅：
+文档按类别放在六个子目录里，文件名一律小写、用短横线分词、不带日期（成文日期写在各文档的标题里，改动历史看 git）。在别处引用文档时写相对 `docs/` 的路径，例如 `plan/step1-plan.md`。
 
----
+## 从这里开始
 
-## 1. LaplaceSpire 总体架构与推进计划
+| 想知道 | 看 |
+|---|---|
+| 项目现在到哪一步、内核交付了什么 | [`plan/kernel-readiness-checklist.md`](plan/kernel-readiness-checklist.md) |
+| 整局外壳要做成什么样 | [`plan/step1-plan.md`](plan/step1-plan.md)、[`host/protocol.md`](host/protocol.md) |
+| 训练局外模型与动态定价的方案 | [`plan/step2-design.md`](plan/step2-design.md) |
+| 命令行怎么用 | [`reference/cli.md`](reference/cli.md) |
+| 从别的进程调用求解器 | [`reference/ffi-resident-handle.md`](reference/ffi-resident-handle.md)、[`reference/resource-pricing.md`](reference/resource-pricing.md) |
+| 还有哪些已知的问题 | [`known-issues.md`](known-issues.md) |
+
+## `plan/` 计划与约定
+
+各阶段的清单、约定、设计方案与外部评审记录。
 
 | 文档 | 内容 |
 |---|---|
-| [`KERNEL-READINESS-CHECKLIST-2026-12-01.md`](KERNEL-READINESS-CHECKLIST-2026-12-01.md) | **先看这篇**：Step 0 内核就绪清单、回归状态、进程内入口与交接边界 |
-| [`LAPLACE-INTERFACE-DECISIONS-2026-12-01.md`](LAPLACE-INTERFACE-DECISIONS-2026-12-01.md) | 内外双核关键接口约定（调用拓扑、回放交接、非线性定价、RNG 流移位） |
-| [`LAPLACE-STEP1-PLAN-2026-12-01.md`](LAPLACE-STEP1-PLAN-2026-12-01.md) | Step 1（C# 极薄局外外壳 ⇄ Rust 常驻句柄贯通）验收标准、协议约定与「先 A10 后恐惧模式（Dread）」方向 |
-| [`LAPLACE-STEP2-DESIGN-2026-12-01.md`](LAPLACE-STEP2-DESIGN-2026-12-01.md) | Step 2（战斗代理 `CombatOracleNet`、局外模型 `laplace-oracle`、Bellman 动态定价）设计方案 |
-| [`LAPLACE-READINESS-AUDIT-2026-12-01.md`](LAPLACE-READINESS-AUDIT-2026-12-01.md) | 升级为 LaplaceSpire 前的五项铺垫现状审计 |
-| [`LAPLACE-HOST-SPIKE-2026-12-01.md`](LAPLACE-HOST-SPIKE-2026-12-01.md) | C# 离线整局外壳摸底（局外流程、官方存档快照/分叉、`peek` 试走） |
-| [`LAPLACE-RUN-SMOKE-2026-12-01.md`](LAPLACE-RUN-SMOKE-2026-12-01.md) | 全 6 角色 60 局（1,090 场战斗）A10 整局冒烟结果与分析 |
+| [`plan/kernel-readiness-checklist.md`](plan/kernel-readiness-checklist.md) | 内核就绪清单 |
+| [`plan/interface-decisions.md`](plan/interface-decisions.md) | 整局系统（LaplaceSpire）对内核接口的六项约定 |
+| [`plan/step1-plan.md`](plan/step1-plan.md) | Step 1（外壳与内核贯通）的约定 |
+| [`plan/step2-design.md`](plan/step2-design.md) | Step 2 设计方案（局外模型、战斗代理模型、动态定价） |
+| [`plan/kernel-readiness-audit.md`](plan/kernel-readiness-audit.md) | 作为整局系统「战斗内脏」的就绪度审计 |
+| [`plan/external-review-round3.md`](plan/external-review-round3.md) | 第三轮外部评审与据此做的决定 |
+| [`plan/external-review-round4.md`](plan/external-review-round4.md) | 第四轮外部评审与据此做的决定 |
 
----
+## `reference/` 使用与接口
 
-## 2. 使用手册与核心接口规范
-
-| 文档 | 内容 |
-|---|---|
-| [`CLI-REFERENCE.md`](CLI-REFERENCE.md) | `sts2` 命令行全部子命令、批跑、口径 v2 与场景 JSON 完整参考 |
-| [`FFI-RESIDENT-HANDLE-2026-12-01.md`](FFI-RESIDENT-HANDLE-2026-12-01.md) | `sts2-ffi` 进程内常驻句柄 C ABI 规范（`create / destroy / solve / trim`） |
-| [`RESOURCE-PRICING-2026-12-01.md`](RESOURCE-PRICING-2026-12-01.md) | 外部可注入跨战资源定价结构（`SearchPolicy.pricing`，附 `examples/pricing-*.json`） |
-| [`TERMINAL-SUMMARY-2026-12-01.md`](TERMINAL-SUMMARY-2026-12-01.md) | 战斗终局摘要 `CombatTerminalSummary` 结构与校验口径 |
-| [`FAST-PRESET-2026-12-01.md`](FAST-PRESET-2026-12-01.md) | 普通战极速档（束宽 24 / 节点 5 千）扫描与选档依据 |
-| [`UPSTREAM-HOST-ON-MAC.md`](UPSTREAM-HOST-ON-MAC.md) | 在 macOS 上运行上游离线 C# 宿主的说明 |
-
----
-
-## 3. 真游戏保真度、规则审计与修复记录
+命令行、进程内接口、定价结构、终局摘要等长期有效的参考。
 
 | 文档 | 内容 |
 |---|---|
-| [`REPLAY-IN-GAME-2026-12-01.md`](REPLAY-IN-GAME-2026-12-01.md) | Rust 求解路线放回真游戏 `sts2.dll` 回放验证（61 根 181 条路线 100% 结局一致） |
-| [`LOCKSTEP-2026-11-30.md`](LOCKSTEP-2026-11-30.md) / [`LOCKSTEP-FREERUN-2026-11-30.md`](LOCKSTEP-FREERUN-2026-11-30.md) | 真游戏逐帧锁步对拍与整场连走对拍报告 |
-| [`LOCKSTEP-COVERAGE-2026-11-30.md`](LOCKSTEP-COVERAGE-2026-11-30.md) / [`RELIC-COVERAGE-2026-12-01.md`](RELIC-COVERAGE-2026-12-01.md) | 锁步对拍实体与遗物覆盖统计 |
-| [`OFFLINE-RUN-FIDELITY-AUDIT-2026-12-01.md`](OFFLINE-RUN-FIDELITY-AUDIT-2026-12-01.md) | 离线跑整局与正式游戏的差异审计（测试模式分支、界面硬约束、RNG 时序） |
-| [`COMBAT-ENDING-AUDIT-2026-12-01.md`](COMBAT-ENDING-AUDIT-2026-12-01.md) | 战斗结束瞬间 ~330 处移牌/结算钩子对照审计 |
-| [`TRANSPILE-ALL-CARDS-2026-11-30.md`](TRANSPILE-ALL-CARDS-2026-11-30.md) / [`SOURCE-FINGERPRINT-2026-11-30.md`](SOURCE-FINGERPRINT-2026-11-30.md) | 反编译 C# → Rust 自动转译审计与游戏更新源码指纹工具 |
-| [`KNOWN-ISSUES.md`](KNOWN-ISSUES.md) | 已确认的内核与搜索已知问题总表 |
-| `FORK-FIXES-2026-11-30.md` … `FORK-FIXES-ROUND7-2026-12-01.md` | 分叉后 7 轮规则修复逐条记录 |
+| [`reference/cli.md`](reference/cli.md) | CLI 与场景格式参考（`sts2-cli`） |
+| [`reference/ffi-resident-handle.md`](reference/ffi-resident-handle.md) | 常驻句柄入口（`sts2-ffi`）调用说明 |
+| [`reference/resource-pricing.md`](reference/resource-pricing.md) | 跨战资源定价收拢成 `ResourcePricing` |
+| [`reference/terminal-summary.md`](reference/terminal-summary.md) | 终局摘要与进战完整性 |
+| [`reference/fast-preset.md`](reference/fast-preset.md) | 普通战极速档扫描 |
+| [`reference/upstream-host-on-mac.md`](reference/upstream-host-on-mac.md) | 上游离线宿主在本机（Apple Silicon macOS）上的构建与运行 |
+| [`reference/examples/`](reference/examples/) | 策略、定价与静态目录的示例文件 |
 
----
+## `host/` 整局外壳
 
-## 4. 搜索算法、性能剖析与基准评测
+离线加载真游戏、由真游戏代码执行局外流程的外壳：协议、摸底、冒烟与保真度审计。
 
 | 文档 | 内容 |
 |---|---|
-| [`SPEED-CEILING-EXPERIMENTS-2026-12-01.md`](SPEED-CEILING-EXPERIMENTS-2026-12-01.md) | 提速天花板实验（一次搜索覆盖多定价、完美排序下限、多选裁剪结论） |
-| [`DOP-DETERMINISM-2026-12-01.md`](DOP-DETERMINISM-2026-12-01.md) | 多线程并行确定性修复与验证 |
-| [`PARALLEL-REFINE-2026-12-01.md`](PARALLEL-REFINE-2026-12-01.md) | 分轮并行逐回合重解精修 |
-| [`PROFILE-REAL-2026-11-30.md`](PROFILE-REAL-2026-11-30.md) | 真实阵容 CPU 性能剖析（模块耗时占比） |
-| [`REFERENCE-V3-2026-12-01.md`](REFERENCE-V3-2026-12-01.md) | 三份语料（社区 / 恢复 / 守门）V3 参照表与主指标基线 |
-| [`TIMED-VERSUS-2026-12-01.md`](TIMED-VERSUS-2026-12-01.md) / [`VERSUS-REJECTS-2026-12-01.md`](VERSUS-REJECTS-2026-12-01.md) | 与原版 C# 求解器的同时间对比及校验分歧裁决 |
-| [`DIVERGENCE-AUDIT-2026-11-30.md`](DIVERGENCE-AUDIT-2026-11-30.md) / [`LOST-ROOTS-2026-11-30.md`](LOST-ROOTS-2026-11-30.md) | 关键分歧步与丢路诊断审计 |
-| [`METRIC-REFINE-POTION-2026-11-30.md`](METRIC-REFINE-POTION-2026-11-30.md) / [`POTION-OPTION-VALUE-2026-11-30.md`](POTION-OPTION-VALUE-2026-11-30.md) | v2 折算生命口径与药水边际机会成本分析 |
+| [`host/protocol.md`](host/protocol.md) | 整局外壳（Step 1 正式外壳） |
+| [`host/inprocess.md`](host/inprocess.md) | 整局外壳第一块：进程内求解 + 进程内回放 |
+| [`host/spike.md`](host/spike.md) | 整局外壳可行性摸底：离线宿主走局外流程与房间边界存取 |
+| [`host/run-smoke.md`](host/run-smoke.md) | 整局冒烟：外壳跑完整一局、内核对拍与战斗语料 |
+| [`host/offline-run-fidelity-audit.md`](host/offline-run-fidelity-audit.md) | 离线整局与正式游戏的保真度审计（v0.114.0，2026-12-01） |
+| [`host/dread-mode-audit.md`](host/dread-mode-audit.md) | 恐惧模式（Dread）只读审计 |
+
+## `fidelity/` 规则保真
+
+内核与真游戏逐步对拍、路线回放、各轮规则修复与专项审计。
+
+| 文档 | 内容 |
+|---|---|
+| [`fidelity/lockstep.md`](fidelity/lockstep.md) | Rust 内核 vs 真游戏锁步对拍：第一批结果 |
+| [`fidelity/lockstep-coverage.md`](fidelity/lockstep-coverage.md) | 锁步对拍扩大到千场：实体覆盖率与新发现的规则差异 |
+| [`fidelity/replay-in-game.md`](fidelity/replay-in-game.md) | 把 Rust 路线放回真游戏回放 |
+| [`fidelity/bundle-restore-probe.md`](fidelity/bundle-restore-probe.md) | 社区对局包能否在 v0.114.0 上忠实恢复：可行性探查 |
+| [`fidelity/capture-gaps-and-private-fields.md`](fidelity/capture-gaps-and-private-fields.md) | 锁步对拍：抓取缺口补齐与私有字段差异逐类核实 |
+| [`fidelity/combat-ending-audit.md`](fidelity/combat-ending-audit.md) | 「战斗正在结束」之后的命令与钩子：原版规则与 Rust 逐处对照 |
+| [`fidelity/fork-fixes-round1.md`](fidelity/fork-fixes-round1.md) | 分叉后第一轮修复：KNOWN-ISSUES 的 9 条 |
+| [`fidelity/fork-fixes-round2.md`](fidelity/fork-fixes-round2.md) | 分叉后第二轮修复：自动出牌选择、伤害结果、状态导出 |
+| [`fidelity/fork-fixes-round3.md`](fidelity/fork-fixes-round3.md) | 分叉后第三轮修复：C# 老师路线暴露的内核问题与搜索时限 |
+| [`fidelity/fork-fixes-round4.md`](fidelity/fork-fixes-round4.md) | 分叉后第四轮修复：千场对拍确认的内核问题、未归因项定位、转译审计 4 条 |
+| [`fidelity/fork-fixes-round5.md`](fidelity/fork-fixes-round5.md) | 分叉后第五轮修复：未分层私有字段差异分诊与 5 条遗留规则问题 |
+| [`fidelity/fork-fixes-round6.md`](fidelity/fork-fixes-round6.md) | 分叉后第六轮修复：已知问题清单里规则侧剩下的 6 条 |
+| [`fidelity/fork-fixes-round7.md`](fidelity/fork-fixes-round7.md) | 分叉后第七轮修复：对拍器查出的 4 个规则错、Jackpot 终局一例与清单余项 |
+| [`fidelity/fork-fixes-round8.md`](fidelity/fork-fixes-round8.md) | 第八轮规则修复：整局冒烟的 5 类对不上与「战斗正在结束」审计 |
+| [`fidelity/hooks-audit.md`](fidelity/hooks-audit.md) | 战斗钩子覆盖对照审计 |
+| [`fidelity/lockstep-freerun.md`](fidelity/lockstep-freerun.md) | 锁步对拍：连走模式与 A/B/C/G 四类差异的定性 |
+| [`fidelity/lockstep-pick-mapping.md`](fidelity/lockstep-pick-mapping.md) | 锁步对拍器：选牌按身份映射 |
+| [`fidelity/numbers-audit.md`](fidelity/numbers-audit.md) | 写死数值对照审计 |
+| [`fidelity/relic-coverage.md`](fidelity/relic-coverage.md) | 遗物效果触发覆盖：每件战斗内遗物的效果真正被触发并与真游戏比对 |
+| [`fidelity/snapshot-fidelity.md`](fidelity/snapshot-fidelity.md) | 状态导出 → 再导入的保真度 |
+| [`fidelity/source-fingerprint.md`](fidelity/source-fingerprint.md) | 原版源码指纹 |
+| [`fidelity/transpile-all-cards.md`](fidelity/transpile-all-cards.md) | 转译审计扩到全部卡牌 |
+| [`fidelity/transpile-pilot.md`](fidelity/transpile-pilot.md) | 规则转译小样 |
+| [`fidelity/versus-rejects.md`](fidelity/versus-rejects.md) | 求解器对比里 Rust 未被采纳的场：定位、真游戏裁决与偷窃遭遇 |
+| [`fidelity/lockstep-coverage-uncovered.json`](fidelity/lockstep-coverage-uncovered.json) | 对拍从未触发的内容清单（工具生成的数据） |
+| [`fidelity/relic-catalog.json`](fidelity/relic-catalog.json) | 遗物目录（工具生成的数据，供覆盖统计用） |
+
+## `search/` 搜索
+
+搜索算法的改动、实验、性能剖析与确定性。
+
+| 文档 | 内容 |
+|---|---|
+| [`search/adaptive-tiers-fix.md`](search/adaptive-tiers-fix.md) | 自适应分级修复：去掉「只认 96 / 150000」的断崖，多给的预算用上 |
+| [`search/bound-pruning.md`](search/bound-pruning.md) | 现任解剪枝（「不可能更好就剪掉」）：机制、实测与余地 |
+| [`search/divergence-audit.md`](search/divergence-audit.md) | 关键分歧步审计 |
+| [`search/dop-determinism.md`](search/dop-determinism.md) | 并行度大于 1 的求解结果确定化 |
+| [`search/eval-inventory.md`](search/eval-inventory.md) | 搜索层手写特判清单与消融方案 |
+| [`search/eval-single-point.md`](search/eval-single-point.md) | 节点打分的单点对照：与上游现行 C# 的五处结构差异 |
+| [`search/inturn-experiments.md`](search/inturn-experiments.md) | 回合内束截断实验：E0 诊断、E1 排列克隆上限、E2 主分数保底、E3 零药桶 |
+| [`search/inturn-truncation-design.md`](search/inturn-truncation-design.md) | 回合内束截断：读码分析与实验设计 |
+| [`search/lost-roots.md`](search/lost-roots.md) | 「C# 能赢、Rust 全输」三根的丢路审计与修复 |
+| [`search/metric-refine-potion.md`](search/metric-refine-potion.md) | 质量口径对齐、逐回合重解与药水边际价值 |
+| [`search/node-cap-analysis.md`](search/node-cap-analysis.md) | 节点上限越大、结果反而越差：原因与改法 |
+| [`search/parallel-refine.md`](search/parallel-refine.md) | 并行重解：守时间预算的一等功能、游戏内入口默认带上、多开局候选 |
+| [`search/policy-lab.md`](search/policy-lab.md) | 策略实验台：默认关闭的搜索选项实测 |
+| [`search/potion-option-value.md`](search/potion-option-value.md) | 药水的留存价值：一个小模型 |
+| [`search/profile-queen.md`](search/profile-queen.md) | 发布版构建与 CPU 剖析 |
+| [`search/profile-real.md`](search/profile-real.md) | 真实场景 CPU 剖析 |
+| [`search/search-truncation.md`](search/search-truncation.md) | 搜索里与上界无关的截断：各值多少 |
+| [`search/speed-ceiling-experiments.md`](search/speed-ceiling-experiments.md) | 单场求解能不能降一个数量级：三组天花板实验 |
+
+## `eval/` 评测与语料
+
+语料、参照表、噪声底、与原版求解器的对比。
+
+| 文档 | 内容 |
+|---|---|
+| [`eval/reference-table-v3.md`](eval/reference-table-v3.md) | 参照表 V3：三份语料重建、节点上限曲线与主指标基线 |
+| [`eval/gatekeeper-yardstick.md`](eval/gatekeeper-yardstick.md) | 守门语料筛选、划分与扩容量尺的工具准备 |
+| [`eval/noise-floor.md`](eval/noise-floor.md) | 噪声底：同一配置做无关扰动时调试集分数波动多少，以及以后实验的统一判定规则 |
+| [`eval/corpus-community.md`](eval/corpus-community.md) | 社区真实阵容语料：转换与三档批跑 |
+| [`eval/csharp-teacher.md`](eval/csharp-teacher.md) | 以 C# 求解器为老师：Rust 在哪一步、哪类决策上没走出同样好的路线 |
+| [`eval/gatekeeper-teacher.md`](eval/gatekeeper-teacher.md) | 守门语料的 C# 老师路线，与 Rust 在普通战上落后的原因 |
+| [`eval/near-death-set.md`](eval/near-death-set.md) | 濒死局：人为压低开战生命构造「能赢但常规搜索输」的根 |
+| [`eval/reference-table-v1.md`](eval/reference-table-v1.md) | 社区语料「已知最好结果」参照表与束宽扫描 |
+| [`eval/reference-table-v2.md`](eval/reference-table-v2.md) | 参照表重建 v2、并行不可复现与药水定价 |
+| [`eval/restored-corpus.md`](eval/restored-corpus.md) | 社区对局包忠实恢复成原局，及原局上的 C# vs Rust 求解器对比 |
+| [`eval/timed-versus.md`](eval/timed-versus.md) | 同时间对比的测量工具 |
+| [`eval/versus.md`](eval/versus.md) | 原版 C# 求解器 vs Rust 求解器：同局面、同时间预算的路线质量对比 |
+
+## 顶层
+
+| 文档 | 内容 |
+|---|---|
+| [`known-issues.md`](known-issues.md) | 已知问题清单：未修复的、已修复的、接口约定上的 |

@@ -21,7 +21,7 @@ pub const USAGE: &str = "\
   --beam N      束宽，默认 60
   --nodes N     最多展开节点数，默认 120000
   --dop N       并行度，默认 1。不限时下结果只取决于输入，与并行度和线程调度无关：任意并行度
-                逐字相同、可复现，验收与建参照可以用任意并行度（docs/DOP-DETERMINISM-2026-12-01.md）
+                逐字相同、可复现，验收与建参照可以用任意并行度（docs/search/dop-determinism.md）
   --time-ms N   时间预算（毫秒），默认 0 = 不限时，只靠 --nodes 截断。
                 非 0 时按墙钟截断，结果会随机器负载变化，不可复现
   --boss-policy F  首领房（根状态的房间类型为 Boss）改用这份策略文件（同样叠加命令行参数）；
@@ -36,7 +36,7 @@ pub const USAGE: &str = "\
   --refine-lane-dop N  并行版每路并行度，默认 1（不限时下任意每路并行度结果都相同、逐字可复现）
   --refine-openings K  并行版多开局候选个数，默认 1（第 1 轮另从 K 个不同的第 1 回合末局面出发；0 = 只沿主路线）
   --jobs N      同时求解的根数（每根仍按 --dop 求解，结果与 --jobs 1 相同），默认 1
-  --escort-ref F  诊断「参照保送」（实验 A，docs/SPEED-CEILING-EXPERIMENTS-2026-12-01.md）：F 是 bench 结果或
+  --escort-ref F  诊断「参照保送」（实验 A，docs/search/speed-ceiling-experiments.md）：F 是 bench 结果或
                 参照表，按根名取参照路线；搜索中参照路线上的局面在每次束截断时都保证留下（sts2_search::escort）。
                 结果里每根另带 escort 统计。只在并行度 1、不精修时有意义
   --escort-stages S  保送生效的截断：all（默认）/ mid（只回合内）/ boundary（只回合边界：短名单、最终截断、开局待选项）
@@ -581,7 +581,7 @@ mod tests {
     }
 
     /// 并行度 1 / 2 / 4 / 16、重复几遍，节点数、转移数、动作序列、分数逐字相同
-    /// （`docs/DOP-DETERMINISM-2026-12-01.md`）。这一根在这个配置下大量命中「规范化键相同、推演结果不同」的
+    /// （`docs/search/dop-determinism.md`）。这一根在这个配置下大量命中「规范化键相同、推演结果不同」的
     /// 探针缓存项；修复前并行度 4 的转移数与并行度 1 不同（1756646 对 1755950），并行度 16 重复运行也会变。
     #[test]
     fn search_result_identical_across_dop_and_repeats() {

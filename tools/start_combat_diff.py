@@ -14,7 +14,7 @@
 差分抵消掉两边建局的共同差异（RNG 起点、手牌顺序等），只剩遗物本身的开战效果。随机效果（随机给牌等）的牌 ID 可能因
 RNG 起点不同而不同，单独标出。
 
-  python3 -I tools/start_combat_diff.py pairs  --catalog docs/RELIC-CATALOG-2026-12-01.json -o target/coverage/sc-pairs.json
+  python3 -I tools/start_combat_diff.py pairs  --catalog docs/fidelity/relic-catalog.json -o target/coverage/sc-pairs.json
   （跑宿主：--targeted target/coverage/sc-pairs.json --export-roots DIR --max-turns 1）
   python3 -I tools/start_combat_diff.py compare --roots DIR --sts2 target/release/sts2 -o target/coverage/sc-diff.json
 """

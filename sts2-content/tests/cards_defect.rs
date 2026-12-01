@@ -1124,7 +1124,7 @@ fn adaptive_strike_records_generation_when_combat_is_ending() {
         "no clone"
     );
     // 击杀最后一个敌人：战斗正在结束，原版 CardPileCmd.Add 不移动，打出的牌留在打出区（真游戏回放核实，
-    // 见 docs/VERSUS-REJECTS-2026-12-01.md）。
+    // 见 docs/fidelity/versus-rejects.md）。
     assert_eq!(state.player.play.as_slice(), &[h]);
 
     // 战斗已不在进行中：不记生成、不进牌堆

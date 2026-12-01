@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     整局外壳（LaplaceSpire Step 1 正式外壳）：长驻 C# 进程，离线加载真游戏 sts2.dll，局外流程由真游戏代码执行，
-    战斗交给进程内的 Rust 常驻句柄求解并放回真游戏回放；对外是逐行 JSON 协议（见 docs/LAPLACE-HOST-2026-12-01.md）。
+    战斗交给进程内的 Rust 常驻句柄求解并放回真游戏回放；对外是逐行 JSON 协议（见 docs/host/protocol.md）。
     复用方式（只读引用，不改那两处的任何文件）：链接上游离线宿主 OfflineSearchHarness 的全部源文件、tools/lockstep-host/
     的全部源文件（抓状态、路线映射、选牌窗口、终局摘要比较等私有工具，本目录以 partial class RustLockstepFuzzer 扩展）。
     摸底目录 tools/laplace-host-spike/ 不再链接：需要的部分已拷进本目录成为正式版本（见文档「代码来源」一节）。
@@ -75,6 +75,6 @@
     <Error Condition="!Exists('$(UpstreamHarnessDir)CombatDiffFuzzer.cs')" Text="找不到上游宿主源码 $(UpstreamHarnessDir)。" />
     <Error Condition="!Exists('$(LockstepDir)RouteReplay.cs')" Text="找不到 tools/lockstep-host/RouteReplay.cs。" />
     <Error Condition="!Exists('$(Sts2DataDir)/sts2.dll')" Text="找不到 $(Sts2DataDir)/sts2.dll。检查 local.props。" />
-    <Error Condition="!Exists('$(CombatSolverDll)')" Text="找不到 $(CombatSolverDll)。先按 docs/UPSTREAM-HOST-ON-MAC.md 构建上游模组（CopyModOnBuild=false）。" />
+    <Error Condition="!Exists('$(CombatSolverDll)')" Text="找不到 $(CombatSolverDll)。先按 docs/reference/upstream-host-on-mac.md 构建上游模组（CopyModOnBuild=false）。" />
   </Target>
 </Project>

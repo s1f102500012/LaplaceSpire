@@ -215,7 +215,7 @@ struct PassSearchOptions {
 /// 「败局救援」（[`run_defeat_rescue`]）：自适应分级一条胜路都没找到时重搜，各级在找到第一条胜路之前
 /// 把回合内束放宽到这个倍数。
 ///
-/// 依据（`docs/LOST-ROOTS-2026-11-30.md`）：C# 能赢、Rust 全输的根上，参照胜路都是在回合内束截断时丢的
+/// 依据（`docs/search/lost-roots.md`）：C# 能赢、Rust 全输的根上，参照胜路都是在回合内束截断时丢的
 /// （回合内只按束排名分截断，没有推演分；回合边界才有推演），丢的时候按主分数排在束宽的 2–5 倍处。
 /// 把回合内放宽、回合边界保持原宽，相当于把有损的取舍挪到评估更准的回合边界（有推演分）去做。
 const DEFEAT_RESCUE_MID_TURN_WIDTH_MULT: usize = 3;
@@ -682,11 +682,11 @@ static PASS_RESOURCE_POOL: parking_lot::Mutex<Vec<PassResources>> =
 const GLOBAL_POOLED_PASS_RESOURCES: usize = 2;
 
 /// 一组可复用的求解资源：搜索用的大块缓冲（竞技场、置换表、探针 / 推演缓存……，即 `PassResources`）
-/// 的回收池，加按并行度懒建的 rayon 线程池。给 FFI 的常驻句柄用（`docs/FFI-RESIDENT-HANDLE-2026-12-01.md`）。
+/// 的回收池，加按并行度懒建的 rayon 线程池。给 FFI 的常驻句柄用（`docs/reference/ffi-resident-handle.md`）。
 ///
 /// 用 [`with_solver_resources`] 装到当前线程后，这个线程上发起的求解从这里取、还资源，线程池也用这里的；
 /// 没装时照旧用进程级的 `PASS_RESOURCE_POOL` / `SEARCH_THREAD_POOLS`。取到哪套资源不影响结果
-/// （每次取出都 `reset_for_new_solve`，见 `docs/PARALLEL-REFINE-2026-12-01.md` §2.1）。
+/// （每次取出都 `reset_for_new_solve`，见 `docs/search/parallel-refine.md` §2.1）。
 pub struct SolverResources {
     pass_pool: parking_lot::Mutex<Vec<PassResources>>,
     max_pooled_sets: AtomicUsize,
@@ -9301,7 +9301,7 @@ static FORCE_PAID_POTION_PASS: AtomicBool = AtomicBool::new(false);
 /// 诊断：打开后 [`should_run_smart_potion_pass`] 在「智能用药且有付费可选药」时总是返回真，
 /// 即自适应各级的 B 段不再由 `PotionUsePolicy::can_any_paid_potion_improve_on`（按当前药价判断
 /// A 段最好路线还能不能被喝药改进）挡掉；别的门（节点上限、取消、时间）与其它判断不变。
-/// 用于「一次搜索覆盖多种定价」的实验（`docs/SPEED-CEILING-EXPERIMENTS-2026-12-01.md` 实验 P 多瓶药补测），
+/// 用于「一次搜索覆盖多种定价」的实验（`docs/search/speed-ceiling-experiments.md` 实验 P 多瓶药补测），
 /// 进程级全局开关，不进策略、不进常驻接口；关着时只多读一次原子数。
 pub fn set_force_paid_potion_pass(on: bool) {
     FORCE_PAID_POTION_PASS.store(on, Ordering::Relaxed);

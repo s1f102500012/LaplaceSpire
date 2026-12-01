@@ -10,7 +10,7 @@
     <RitsuWorkshopRoot>$(SteamRoot)/steamapps/workshop/content/2868840/3747602295</RitsuWorkshopRoot>
     <RitsuLibDir>$(RitsuWorkshopRoot)/compat/0.114.0</RitsuLibDir>
     <RitsuLibReferenceTarget>0.114.0</RitsuLibReferenceTarget>
-    <!-- 上游模组的构建产物（docs/UPSTREAM-HOST-ON-MAC.md 第 2 节，CopyModOnBuild=false 构建） -->
+    <!-- 上游模组的构建产物（docs/reference/upstream-host-on-mac.md 第 2 节，CopyModOnBuild=false 构建） -->
     <!-- <CombatSolverDll>/path/to/upstream/CombatSolver/.godot/mono/temp/bin/Release/CombatSolver.dll</CombatSolverDll> -->
   </PropertyGroup>
 </Project>

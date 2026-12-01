@@ -37,7 +37,7 @@ internal sealed class SpikePolicy
     /// <summary>想尽早遇到的房间类型（路线规划按这个排）。</summary>
     public List<MapPointType> Wanted = [MapPointType.Unknown, MapPointType.Shop, MapPointType.RestSite, MapPointType.Elite, MapPointType.Treasure];
 
-    /// <summary>冒烟用的固定局外规则（docs/LAPLACE-RUN-SMOKE-2026-12-01.md 第 1 节）：地图按生命比例的房型优先级、商店买第一件买得起的。</summary>
+    /// <summary>冒烟用的固定局外规则（docs/host/run-smoke.md 第 1 节）：地图按生命比例的房型优先级、商店买第一件买得起的。</summary>
     public bool Smoke;
 
     public SpikePolicy Clone() => new()
@@ -48,7 +48,7 @@ internal sealed class SpikePolicy
 
 /// <summary>
 /// 局外外壳摸底：在离线宿主里用真游戏代码把一局往前推。所有续延都在 <see cref="MainLoopContext"/> 上同步泵。
-/// 驱动方式（每类房间调的真游戏入口）见文档 docs/LAPLACE-HOST-SPIKE-2026-12-01.md 第 2 节。
+/// 驱动方式（每类房间调的真游戏入口）见文档 docs/host/spike.md 第 2 节。
 /// </summary>
 internal sealed class RunShell : IDisposable
 {

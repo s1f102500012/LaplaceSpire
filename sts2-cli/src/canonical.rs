@@ -3,7 +3,7 @@
 //! 背景：抓取器（上游 `InCombatLiveStateCapturer`）每次抓取都把牌柄、生物柄从 1 重新编号，
 //! 而 `sts2 step` 推进后的状态沿用推进前的编号、新牌接着往后编。两份「之后」状态的柄号因此不可直接比。
 //!
-//! 规范化规则（字段表见 `docs/LOCKSTEP-2026-11-30.md`）：
+//! 规范化规则（字段表见 `docs/fidelity/lockstep.md`）：
 //! - 牌：按 `player.{hand,draw,discard,exhaust,play,deck}Handles` 的顺序给每张牌一个位置引用
 //!   `<牌堆>[<位置>]:<cardId>+<upgradeLevel>`（一张牌在多个牌堆出现时取第一个）。
 //!   `player.*Handles` 换成同名去掉 `Handles` 的数组（`hand`、`draw`…），元素是牌的完整内容（去掉 `handle`）。
@@ -201,7 +201,7 @@ pub fn canonicalize(top: &Map<String, Value>) -> Map<String, Value> {
                         Value::Object(o)
                     })
                     .collect();
-                // 多重集：见模块注释与 docs/LOCKSTEP-FREERUN-2026-11-30.md B 类。
+                // 多重集：见模块注释与 docs/fidelity/lockstep-freerun.md B 类。
                 // Rust 读取方：cards/ironclad.rs:292（查存在）、:304（计数）、relics/batch_a_m.rs:2064（查存在）、
                 // cards/colorless_special.rs:1231 与 cards/regent.rs:577（按条件计数）、state.rs:6003（按回合裁剪）；
                 // 原版 v0.114.0 的追加顺序是先原目标、后 Osty 等转移目标（CreatureCmd.Damage + DamageResults.AllResults），

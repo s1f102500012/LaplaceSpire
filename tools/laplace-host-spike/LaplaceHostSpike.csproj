@@ -75,6 +75,6 @@
     <Error Condition="!Exists('$(UpstreamHarnessDir)CombatDiffFuzzer.cs')" Text="找不到上游宿主源码 $(UpstreamHarnessDir)。" />
     <Error Condition="!Exists('$(LockstepDir)RouteReplay.cs')" Text="找不到 tools/lockstep-host/RouteReplay.cs。" />
     <Error Condition="!Exists('$(Sts2DataDir)/sts2.dll')" Text="找不到 $(Sts2DataDir)/sts2.dll。检查 local.props。" />
-    <Error Condition="!Exists('$(CombatSolverDll)')" Text="找不到 $(CombatSolverDll)。先按 docs/UPSTREAM-HOST-ON-MAC.md 构建上游模组（CopyModOnBuild=false）。" />
+    <Error Condition="!Exists('$(CombatSolverDll)')" Text="找不到 $(CombatSolverDll)。先按 docs/reference/upstream-host-on-mac.md 构建上游模组（CopyModOnBuild=false）。" />
   </Target>
 </Project>

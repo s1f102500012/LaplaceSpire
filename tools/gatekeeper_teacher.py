@@ -2,7 +2,7 @@
 """守门语料的 C# 老师路线：生成老师文件、与 Rust 批跑逐根对比、列普通战落后的根
 （只用 Python 3 标准库，用 python3 -I 在工程根目录运行）。
 
-前置：对拍器跑过一次只含 C# 的同时间对比（全部 387 根，见 docs/GATEKEEPER-TEACHER-2026-12-01.md「复现」）：
+前置：对拍器跑过一次只含 C# 的同时间对比（全部 387 根，见 docs/eval/gatekeeper-teacher.md「复现」）：
   tools/lockstep-host/run.sh gk-teacher --timed-versus --gatekeeper <全部名单> --configs cs --budgets-ms 30000 \
       --repeats 1 --dop 4 --warmup 2 --sts2 <sts2> --out <RUN>
 RUN 里有 results.jsonl、requests/<名>.json（当时的宿主请求）、routes/cs/<名>-b30000-r1.json（C# 路线的宿主轨迹）。
@@ -214,7 +214,7 @@ def cmd_build(a):
             "host / root：sts2 teacher-convert 从宿主请求 / 入库根导入后逐动作转换回放的结果；hostRoot：在 prepare-host 平铺的根（带旁置策略）上用 sts2 evaluate 回放 hostActions 的结果（merge 走的同一条路）。matchesCsharp = 胜负、终局生命（胜时）、用药都与 C# 自己的裁判结局一致。",
             "hostVerified = host 与 hostRoot 都一致；verified = root 一致。csharpV2 = hostActions 回放的 v2（默认口径，计价策略 prod.json + 请求的 isNonFinalAct3Boss）。",
             "不记求解耗时：生成时机器上另有批跑任务，耗时不可信。",
-            "生成：tools/gatekeeper_teacher.py build（见 docs/GATEKEEPER-TEACHER-2026-12-01.md）。",
+            "生成：tools/gatekeeper_teacher.py build（见 docs/eval/gatekeeper-teacher.md）。",
         ],
         "source": {"budgetS": 30, "dop": 4, "warmup": "2 次 × 3 秒", "csharp": "HotSearchCoordinator（模组默认设置）",
                    "host": "tools/lockstep-host --timed-versus --configs cs", "rustKernel": "本分支 sts2 teacher-convert"},

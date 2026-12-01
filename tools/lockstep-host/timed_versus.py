@@ -10,9 +10,9 @@
                      报 Rust 各配置对 C# 的「同场 Rust 好 / C# 好 / 相同、合计差、胜场」与各配置的耗时中位 / P95、
                      撞时限比例、超出硬停比例、硬停次数、无路线 / 出错次数。
 
-分数是 v2 口径（终局生命 + 终局药水栏价值 − 开战药水栏价值，默认版，见 docs/REFERENCE-V2-2026-11-30.md），
+分数是 v2 口径（终局生命 + 终局药水栏价值 − 开战药水栏价值，默认版，见 docs/eval/reference-table-v2.md），
 单位是生命点（结果里是 centi，这里除以 100）。没有裁判结局的（无路线、回放失败、出错）不进同场比较，单独计数。
-用法见 docs/TIMED-VERSUS-2026-12-01.md。
+用法见 docs/eval/timed-versus.md。
 """
 
 import argparse

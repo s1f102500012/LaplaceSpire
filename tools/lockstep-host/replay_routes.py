@@ -9,7 +9,7 @@
           对局包目录名与恢复等级取 --manifest。
   report  汇总宿主的 results.jsonl：真游戏结局 vs Rust 自称 / Rust 现走，按状态与差值分类，可写 Markdown 逐根表。
 
-口径：折算 = 终局生命 − 9 × 用药瓶数，没打赢记 −9 × 开战持有瓶数（docs/REFERENCE-2026-11-30.md 的 v1）；
+口径：折算 = 终局生命 − 9 × 用药瓶数，没打赢记 −9 × 开战持有瓶数（docs/eval/reference-table-v1.md 的 v1）；
 用药瓶数 = max(UsePotion 条数, 开战与终局药水栏净减少)。
 """
 

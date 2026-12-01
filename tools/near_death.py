@@ -3,7 +3,7 @@
 但更强的搜索能赢」的根（只用 Python 3 标准库，用 python3 -I 在工程根目录运行）。
 
 人为构造：只改玩家当前生命（不动最大生命），生命以外的状态一律不变；不是真实局面。
-文档见 docs/NEAR-DEATH-SET-2026-12-01.md。
+文档见 docs/eval/near-death-set.md。
 
 改生命动的字段（tools/near_death.py set_hp）：
   player.currentHp 与 creatures[] 里 isPlayer 的那条的 currentHp（内核导入两处分别读，
@@ -399,7 +399,7 @@ def write_manifest(a, rows, roots, aggregate, nonmono=None):
     win = [r for r in roots if r["winnable"]]
     out = {
         "schemaVersion": 1,
-        "note": "人为压低玩家开战当前生命构造的根，不是真实局面；生成见 docs/NEAR-DEATH-SET-2026-12-01.md",
+        "note": "人为压低玩家开战当前生命构造的根，不是真实局面；生成见 docs/eval/near-death-set.md",
         "set": a.set,
         "source": {"hostRoots": "target/gk/hostroots（tools/batch_bench.py prepare-host --host-requests corpus/gatekeeper/host-requests）",
                    "split": "corpus/gatekeeper/split.json", "r0": "target/gk/full/prod-r0.json（prod-r0 赢的根才探）"},

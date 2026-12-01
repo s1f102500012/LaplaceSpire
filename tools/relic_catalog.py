@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """遗物分类表：按原版（反编译）源码把每件遗物的覆写钩子归类，给出「效果确实发生了」的判定信号。
 
-  python3 -I tools/relic_catalog.py --decompiled <反编译源码根目录> -o docs/RELIC-CATALOG-2026-12-01.json
+  python3 -I tools/relic_catalog.py --decompiled <反编译源码根目录> -o docs/fidelity/relic-catalog.json
 
 只读源码、只输出事实性元数据（遗物 ID、覆写的钩子名、计数字段名、被别处引用的模块名、分类与判定信号），
-不摘录源码。分类规则见 docs/RELIC-COVERAGE-2026-12-01.md 第 1 节。
+不摘录源码。分类规则见 docs/fidelity/relic-coverage.md 第 1 节。
 """
 import argparse
 import json

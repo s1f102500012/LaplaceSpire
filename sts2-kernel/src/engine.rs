@@ -3167,7 +3167,7 @@ pub mod action_chain {
     use crate::state::{BattleState, CardHandle};
     use std::cell::Cell;
 
-    /// 取值依据见 docs/FORK-FIXES-ROUND3-2026-11-30.md：远大于正常连锁（手牌上限 10、整副牌数十张），
+    /// 取值依据见 docs/fidelity/fork-fixes-round3.md：远大于正常连锁（手牌上限 10、整副牌数十张），
     /// 又能让失控的连锁在毫秒级内被截断。
     pub const MAX_AUTOPLAYS_PER_ACTION: u32 = 1000;
 

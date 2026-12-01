@@ -14,7 +14,7 @@
 //! 不受影响）：
 //! - `hostContext`：实际写进 `static_ctx` 的三个值；
 //! - `terminalSummary`（`outcome = "CombatEnded"` 时，在 `sts2-ffi` 的响应结构里）：终局摘要，「开战」口径是
-//!   导入那一刻（`docs/TERMINAL-SUMMARY-2026-12-01.md`）；`importWarnings`：池核对告警；
+//!   导入那一刻（`docs/reference/terminal-summary.md`）；`importWarnings`：池核对告警；
 //! - `derived.costs`：各牌堆（hand/draw/discard/exhaust/play）每张牌的实际费用，
 //!   能量用 `ordering::resolve_energy_cost`（本地修正 + 全局钩子），星用 `ordering::resolve_star_cost`，
 //!   写作 `"E<能量>/S<星>"`，X 费牌能量写 `EX`。供锁步对拍比较「实际费用」，与费用的内部表示无关。

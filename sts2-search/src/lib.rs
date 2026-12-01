@@ -103,7 +103,7 @@ pub struct SearchPolicy {
     pub growth_budgets: GrowthCounters,
     /// 跨战斗资源定价（终局生命权重、最大生命、药水按槽位 / 按档、金币、复活惩罚……），整体或部分下发；
     /// 省掉的字段取缺省（= 收拢前的常量，行为不变）。见 `pricing::ResourcePricing` 与
-    /// `docs/RESOURCE-PRICING-2026-12-01.md`。成长单价仍是上面的 `growthBudgets`、遗物目标仍是 `relicCounterRules`。
+    /// `docs/reference/resource-pricing.md`。成长单价仍是上面的 `growthBudgets`、遗物目标仍是 `relicCounterRules`。
     #[serde(default)]
     pub pricing: pricing::ResourcePricing,
     #[serde(default)]
@@ -171,7 +171,7 @@ pub struct SearchPolicy {
     /// 当前最好还没达标（零掉血、零付费药、生命项无法再改进）就继续加宽。
     #[serde(default)]
     pub adaptive_extra_tiers_until_target: bool,
-    /// 节点分里生命 / 未挡来伤 / 格挡等权重用哪一组（单点对照实验，见 `docs/EVAL-SINGLE-POINT-2026-12-01.md`）。
+    /// 节点分里生命 / 未挡来伤 / 格挡等权重用哪一组（单点对照实验，见 `docs/search/eval-single-point.md`）。
     /// `legacy`（默认）＝移植时的旧值；`csharp`＝上游现行 C# 的整组值（各评估模式连生命权重一起换）；
     /// `csharpThreatBlock`＝只把未挡来伤与格挡对齐 C#。
     #[serde(default)]
@@ -196,7 +196,7 @@ pub struct SearchPolicy {
     /// 致死判定按 当前生命 + 复活回血。
     #[serde(default)]
     pub revive_effective_hp_percent: i32,
-    /// 回合内束截断的排列克隆上限（0 = 关；默认 1，见 `docs/INTURN-EXPERIMENTS-2026-12-01.md`）：每个克隆
+    /// 回合内束截断的排列克隆上限（0 = 关；默认 1，见 `docs/search/inturn-experiments.md`）：每个克隆
     /// 签名（见 `cloneSignature`）在一次回合内截断里最多先进 N 个（同签名按主分数取前 N），挑完座位有剩
     /// 再按主分数补满。
     #[serde(default = "default_clone_cap")]
@@ -225,7 +225,7 @@ pub struct SearchPolicy {
     /// 只给评测噪声底用的扰动键（0 = 关，默认）：非 0 时，回合内 / 回合边界束截断里主分数等
     /// 打平项都相同、要靠局面哈希定先后的那一步，改用「局面哈希 ⊕ 盐」再混合后的值比较。
     /// 只改变真正打平的候选之间的先后（例如同一顺序无关局面的哪一份排列克隆被留下），
-    /// 不改打分、配额与分级。见 `docs/NOISE-FLOOR-2026-12-01.md`。
+    /// 不改打分、配额与分级。见 `docs/eval/noise-floor.md`。
     #[serde(default)]
     pub tie_break_salt: u64,
     /// 只给评测噪声底用的扰动键（0 = 关，默认）：束截断（回合内、回合边界短名单与最终截断）用来排序的

@@ -5,7 +5,7 @@
 
 --manifest：根是恢复出的原局（--versus --bundles）时，加一段与包里记录的旧求解器/更优路线预测的并排（同口径：预测毛战损 + 9×用药）。
 
-口径（与 docs/REFERENCE-2026-11-30.md 一致）：
+口径（与 docs/eval/reference-table-v1.md 一致）：
 - 折算终局生命 = 终局生命 - 9 × 用药瓶数（打赢时）；没打赢记 -9 × 开战持有瓶数。
 - 裁判结局：C# 取 HotSearchCoordinator 的 SolverResult；Rust 取 Materializer 物化出的 SolverResult（被拒绝的没有）。
 - 「游戏内」视角：Rust 被拒绝或失败时游戏会回退到 C#，这里用同场 C# 的结果代替（近似：游戏里回退的 C# 只剩余下的时间）。

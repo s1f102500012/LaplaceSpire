@@ -47,11 +47,11 @@ flowchart TD
 
 Development proceeds from **Step 0 → Step 3** and is currently in **Step 1**. The pipeline is first brought up and verified on **Ascension 10** (`Standard`), then shifted to **Dread** mode as the primary target (keeping A10 as a reference baseline).
 
-- [x] **Step 0: Rust Combat Kernel & Solver Ready** (see [`KERNEL-READINESS-CHECKLIST`](docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md))
+- [x] **Step 0: Rust Combat Kernel & Solver Ready** (see [`plan/kernel-readiness-checklist`](docs/plan/kernel-readiness-checklist.md))
 - [ ] **Step 1: Thin C# Macro Host ⇄ Rust Resident Handle Integration (In Progress)**
-  - Completed offline host spike and 6-character, 60-run (1,090 fights) A10 full-run smoke test ([`LAPLACE-STEP1-PLAN`](docs/LAPLACE-STEP1-PLAN-2026-12-01.md) · [`LAPLACE-RUN-SMOKE`](docs/LAPLACE-RUN-SMOKE-2026-12-01.md)).
+  - Completed offline host spike and 6-character, 60-run (1,090 fights) A10 full-run smoke test ([`plan/step1-plan`](docs/plan/step1-plan.md) · [`host/run-smoke`](docs/host/run-smoke.md)).
   - Currently finalizing the resident host (with `Standard / Dread` mode support), in-process P/Invoke + replay loop, test-mode fidelity fixes, and a read-only live-game verification check.
-- [ ] **Step 2: `CombatOracleNet` Surrogate, `laplace-oracle` Macro Model & Bellman Pricing** (design complete, pending Step 1 validation; see [`LAPLACE-STEP2-DESIGN`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md))
+- [ ] **Step 2: `CombatOracleNet` Surrogate, `laplace-oracle` Macro Model & Bellman Pricing** (design complete, pending Step 1 validation; see [`plan/step2-design`](docs/plan/step2-design.md))
 - [ ] **Step 3: `laplace-planner` Whole-Run Omniscient Search on A10 & Dread Mode**
 
 ### Step 0 Benchmark Highlights
@@ -89,7 +89,7 @@ target/release/sts2 bench corpus/community/scenarios \
 ```
 
 > [!NOTE]
-> - Detailed documentation in `docs/` is primarily written in Chinese. See [`docs/CLI-REFERENCE.md`](docs/CLI-REFERENCE.md) for all `sts2` subcommands, policy/pricing JSON formats, and scenario schemas, and [`docs/README.md`](docs/README.md) for the full documentation index.
+> - Detailed documentation in `docs/` is primarily written in Chinese. See [`docs/reference/cli.md`](docs/reference/cli.md) for all `sts2` subcommands, policy/pricing JSON formats, and scenario schemas, and [`docs/README.md`](docs/README.md) for the full documentation index.
 > - Running the C# lockstep host or headless runner against `sts2.dll` requires your own local copy of *Slay the Spire 2* v0.114.0 and the .NET SDK (no game files are included in this repository). See [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md).
 
 ---

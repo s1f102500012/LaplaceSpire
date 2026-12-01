@@ -1,4 +1,4 @@
-//! `sts2 pricing-pool`：实验 P（`docs/SPEED-CEILING-EXPERIMENTS-2026-12-01.md`）。
+//! `sts2 pricing-pool`：实验 P（`docs/search/speed-ceiling-experiments.md`）。
 //!
 //! 一根：缺省定价下搜一次，同时用 `sts2_search::victory_pool` 收集见过的全部胜利终局；
 //! 回放每条，取资源向量（终局生命、各栏开战药水是否还在、最大生命、金币），去掉被支配的，

@@ -1,6 +1,6 @@
 # tools/laplace-host —— 整局外壳（LaplaceSpire Step 1）
 
-长驻 C# 进程，离线加载《杀戮尖塔 2》v0.114.0 的 `sts2.dll`（不启动游戏本体），由真游戏代码执行局外流程；战斗交给进程内的 Rust 常驻句柄求解并放回真游戏回放；对外是逐行 JSON 协议。协议、观测、动作、快照、peek、日志的完整说明见 `docs/LAPLACE-HOST-2026-12-01.md`。
+长驻 C# 进程，离线加载《杀戮尖塔 2》v0.114.0 的 `sts2.dll`（不启动游戏本体），由真游戏代码执行局外流程；战斗交给进程内的 Rust 常驻句柄求解并放回真游戏回放；对外是逐行 JSON 协议。协议、观测、动作、快照、peek、日志的完整说明见 `docs/host/protocol.md`。
 
 ## 构建
 
@@ -10,7 +10,7 @@ cargo build --release -j 3 -p sts2-ffi -p sts2-cli          # 产出 target/rele
 dotnet build tools/laplace-host/LaplaceHost.csproj -c Release  # 产出 target/laplace-host/build/bin/Release/net9.0/OfflineSearchHarness.dll
 ```
 
-依赖与对拍器相同：本机的游戏程序集（`sts2.dll`、`GodotSharp.dll`、`0Harmony.dll`）、RitsuLib、按 `docs/UPSTREAM-HOST-ON-MAC.md` 构建好的上游 `CombatSolver.dll`。路径不同就在本目录放一个被忽略的 `local.props`。
+依赖与对拍器相同：本机的游戏程序集（`sts2.dll`、`GodotSharp.dll`、`0Harmony.dll`）、RitsuLib、按 `docs/reference/upstream-host-on-mac.md` 构建好的上游 `CombatSolver.dll`。路径不同就在本目录放一个被忽略的 `local.props`。
 
 ## 运行（一律经保护层）
 

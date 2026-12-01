@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""自适应分级走到第几级、每段用多少节点、因何停止（docs/NODE-CAP-ANALYSIS-2026-11-30.md 第 1 节）。
+"""自适应分级走到第几级、每段用多少节点、因何停止（docs/search/node-cap-analysis.md 第 1 节）。
 
 靠 sts2-search 里默认关闭的诊断输出：环境变量 STS2_ADAPTIVE_TRACE=1 时每段向 stderr 打 `[adaptive] {json}`。
 对两份语料调试集的每根，用生产配置（首领房用 prod-boss.json，恢复语料并进根旁 .policy.json）各跑一次

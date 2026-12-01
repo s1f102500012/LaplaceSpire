@@ -13,7 +13,7 @@
   python3 -I tools/potion_option_value.py validate [--overrides '{"SwiftPotion": 5}'] [--credit 5] -o 结果.jsonl
   python3 -I tools/potion_option_value.py vsummary 基准.jsonl 结果.jsonl ...
 
-模型（详见 docs/POTION-OPTION-VALUE-2026-11-30.md）：
+模型（详见 docs/search/potion-option-value.md）：
   状态 = (第几幕, 本幕剩余普通战 n, 剩余精英战 e, 是否持有目标药 h, 其它药 m 瓶)，n = e = 0 时下一场是首领。
   下一场是精英的概率 e/(n+e)。每场每瓶药的「这一场用掉能省多少血」从该房间类型的经验分布里独立抽取
   （目标药按组乘一个系数；救命样本记 S 点血）；决策是这一场用哪几瓶（多瓶独立可加）。

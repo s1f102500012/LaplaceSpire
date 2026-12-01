@@ -8,7 +8,7 @@
 //!
 //! 结构分两层：[`ResourcePricing`] 是请求里的样子（可序列化、每个字段有缺省）；[`ResolvedPricing`] 是在根上
 //! 按这一场的首领折算规则解出来的数值，冻结进 `RootEvalBaseline::pricing`，求解器各处都从那里取。
-//! 字段表、原来写在哪、上界剪枝在非缺省定价下怎样处理，见 `docs/RESOURCE-PRICING-2026-12-01.md`。
+//! 字段表、原来写在哪、上界剪枝在非缺省定价下怎样处理，见 `docs/reference/resource-pricing.md`。
 
 use crate::eval::BossHpRelief;
 use serde::{Deserialize, Deserializer, Serialize};

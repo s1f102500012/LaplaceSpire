@@ -2061,7 +2061,7 @@ pub struct SemanticHistory {
     pub prior_exhaust_count: i32,
     /// 终局摘要用的纯记账（不影响任何结算）：持有 `HeistPower` 的敌人死亡时累加其数额。原版在
     /// `HeistPower.BeforeDeath` 里给房间加一份「偷回的金币」额外奖励，胜利后的奖励界面才发；内核不发，只记数。
-    /// 搜索侧不进规范化键与局面哈希（见 `docs/TERMINAL-SUMMARY-2026-12-01.md`）。
+    /// 搜索侧不进规范化键与局面哈希（见 `docs/reference/terminal-summary.md`）。
     pub gold_recoverable_on_victory: i32,
     /// 同上，纯记账：持有 `SwipePower` 的敌人死亡时，原版 `SwipePower.BeforeDeath` 把偷走的牌组牌加回牌组；
     /// 内核不加回，只记下那张牌组牌的柄号（按发生次序）。

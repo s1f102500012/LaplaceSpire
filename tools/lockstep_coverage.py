@@ -5,7 +5,7 @@
   python3 -I tools/lockstep_coverage.py report target/coverage/merged.json -o target/coverage/report.json [--md target/coverage/report.md]
   python3 -I tools/lockstep_coverage.py targets target/coverage/merged.json -o target/coverage/targets.json
   python3 -I tools/lockstep_coverage.py diverge -o target/coverage/divergences.json target/lockstep/cov-*/
-  python3 -I tools/lockstep_coverage.py triggers --catalog docs/RELIC-CATALOG-2026-12-01.json -o target/coverage/triggers.json 'target/lockstep/rc-*/'
+  python3 -I tools/lockstep_coverage.py triggers --catalog docs/fidelity/relic-catalog.json -o target/coverage/triggers.json 'target/lockstep/rc-*/'
 
 全集取自 sts2-types/src/generated_ids.rs（内核 ID 枚举）；怪物招式的全集取自反编译源码
 .local/decompiled/MegaCrit.Sts2.Core.Models.Monsters/<怪物类>.cs 里的 `new MoveState("<ID>"`（没有反编译源码时跳过）。

@@ -46,7 +46,7 @@ const USAGE: &str = "\
            重解的时间不算在同一个预算里
            --refine-mode 默认 serial（原有语义）；parallel 为分轮并行重解，--refine-lanes 同时跑的路数（默认 4，上限 4），
            --refine-lane-dop 每路并行度（默认 1，结果可逐字复现），--refine-openings K 多开局候选（并行时默认 1），
-           详见 docs/PARALLEL-REFINE-2026-12-01.md
+           详见 docs/search/parallel-refine.md
            输入顶层有 liveState 视为宿主求解请求（同 solve-host 的导入；请求里 isNonFinalAct3Boss 为真时写进策略）
            --boss-policy F 首领房改用这份策略文件（同 bench）
            --total-ms N 总墙钟预算：主求解与逐回合重解共用（从根导入完成后开始算），主求解最多占 --main-share

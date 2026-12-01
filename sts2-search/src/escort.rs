@@ -7,7 +7,7 @@
 //! 其余候选次序不变的排序器。不改评分、不改其它候选的相对次序。
 //!
 //! 精确认点优先；同一前缀长度 k 只有等价（顺序无关）认出的才退而保送等价局面。
-//! 只为实验用（`docs/SPEED-CEILING-EXPERIMENTS-2026-12-01.md` 实验 A），记录挂在调用 [`install`] 的
+//! 只为实验用（`docs/search/speed-ceiling-experiments.md` 实验 A），记录挂在调用 [`install`] 的
 //! 线程上（并行度 1）。
 
 use crate::hash::StateHash;

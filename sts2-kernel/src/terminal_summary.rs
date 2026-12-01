@@ -1,6 +1,6 @@
 //! 终局摘要（`CombatTerminalSummary`）：战斗判出胜负那一刻的跨战状态，只用来校验「把路线放回真游戏回放」
-//! 的结果是否与内核一致，不用来写回游戏状态（约定见 `docs/LAPLACE-INTERFACE-DECISIONS-2026-12-01.md` 第 2 节，
-//! 字段表与口径见 `docs/TERMINAL-SUMMARY-2026-12-01.md`）。
+//! 的结果是否与内核一致，不用来写回游戏状态（约定见 `docs/plan/interface-decisions.md` 第 2 节，
+//! 字段表与口径见 `docs/reference/terminal-summary.md`）。
 //!
 //! - 取值时刻：内核返回 `StepOutcome::CombatEnded` 时的状态，对应原版 `CombatManager.EndCombatInternal`
 //!   里 `Hook.AfterCombatEnd` 之前（之前只有 `ReviveBeforeCombatEnd`，单人胜利时无作用）。战后段一律不执行。

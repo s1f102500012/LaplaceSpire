@@ -4,7 +4,7 @@
 
 独立 crate：自带空 `[workspace]`，不加入根工作区；不改内核、不改 `sts2` 命令行。
 
-正式命令行已支持同样的功能：`sts2 solve` / `sts2 bench` 的 `--policy <策略.json>`（同样的合并规则与未知键报错，结果另带终局字段与完整生效策略），新实验可以直接用它；本实验台保留作历史复现。实验报告见 [`docs/POLICY-LAB-2026-11-30.md`](../../docs/POLICY-LAB-2026-11-30.md)。
+正式命令行已支持同样的功能：`sts2 solve` / `sts2 bench` 的 `--policy <策略.json>`（同样的合并规则与未知键报错，结果另带终局字段与完整生效策略），新实验可以直接用它；本实验台保留作历史复现。实验报告见 [`docs/search/policy-lab.md`](../../docs/search/policy-lab.md)。
 
 ## 构建
 

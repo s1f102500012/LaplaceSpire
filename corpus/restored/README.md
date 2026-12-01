@@ -2,7 +2,7 @@
 
 这批根是玩家公开上传的真实对局，在本机 **v0.114.0 的真游戏逻辑**上恢复到**原局第 1 回合可操作**的那一刻（含手牌与抽牌堆的逐张顺序、洗牌随机数流），再用模组自己的抓取器导出。和 `corpus/community/`（同阵容、内核按种子重新洗牌的「新局面」）不同，这里的牌序、敌人首招、随机数流状态都来自原局。
 
-恢复方法、逐字段核对与 C#/Rust 对比结果见 [`docs/RESTORED-CORPUS-2026-11-30.md`](../../docs/RESTORED-CORPUS-2026-11-30.md)。
+恢复方法、逐字段核对与 C#/Rust 对比结果见 [`docs/eval/restored-corpus.md`](../../docs/eval/restored-corpus.md)。
 
 ## 文件
 
@@ -10,8 +10,8 @@
 |---|---|
 | `roots/<名字>.json` | 根状态：`LiveStateJson` + 宿主元数据（与 `--lockstep --export-roots` 同一写法）。`sts2 solve` / `sts2 bench` 直接读 |
 | `host-requests/<名字>.json` | `sts2 solve-host` 的完整请求：同一份状态，加上游 `PolicyMapper` 在模组默认设置（最长求解 30 秒、并行度 4）下映射出的生产策略与预算 |
-| `teacher-csharp.json` | 老师路线：每场 C# 求解器（`HotSearchCoordinator`，模组默认设置，30 秒、并行度 4）的整条路线转成的 Rust `PlannedAction` 序列与验证结果。`actions` 在 `roots/` 导入的状态上转换，`hostActions` 在 `host-requests/` 导入的状态上转换（柄号各自对应）；`verified` = HotKernel 轨迹回放与 Rust 回放的胜负、终局生命、用药都与 C# 裁判一致（64 场里 63 场，从宿主请求转换 61 场；2026-11-30 用三轮修复后的内核重新生成，见 `docs/LOCKSTEP-COVERAGE-2026-11-30.md` 第 7 节。唯一不一致的 Q001-Q02 是根状态带 `RELIC.DEPRECATED_RELIC`，Rust 导入即报不支持；Q008-O034、Q010-O042 没有宿主请求文件，所以宿主请求一栏是 61。原有动作序列的 56 场 `actions` / `hostActions` 与旧文件逐项相同，新增 7 场有了动作序列），`root`/`host` 下记不一致的原因与第一处状态分歧。格式可直接给 `sts2 audit-divergence --reference`（取 `actions`）或 `sts2 teacher-convert --audit`（宿主请求时取 `hostActions`）。生成与结论见 `docs/CSHARP-TEACHER-2026-11-30.md` |
-| `reference.json` | 「已知最好结果」参照表（2026-12-01 V3 重建，口径 v2；候选为生产配置 15 万 / 30 万 / 200 万 × 不重解 / 重解 3 回合 + 15 万重解 5 回合，另增量并入 V2 表里仍更好的旧路线 `v2-legacy` 3 根与回合内去重后的新默认候选 `clone1-*`，参照 v2 合计 2079.45、全胜）：候选为 Rust 各搜索配置（走宿主请求，即带幕序号与地图坐标）与 C# 老师路线（`csharp-teacher`，`hostActions` 在当前内核上回放打分，只取 `hostVerified` 的）中最好的；每根记来源、v2 默认版与字面版、胜负、终局生命、用药、节点、动作序列（动作的牌柄对应宿主请求导入的状态）与各候选摘要，顶层有内核提交、命令与调试集 / 保留集划分 `split`。生成见仓库根 `README.md` 与 `docs/REFERENCE-V3-2026-12-01.md` |
+| `teacher-csharp.json` | 老师路线：每场 C# 求解器（`HotSearchCoordinator`，模组默认设置，30 秒、并行度 4）的整条路线转成的 Rust `PlannedAction` 序列与验证结果。`actions` 在 `roots/` 导入的状态上转换，`hostActions` 在 `host-requests/` 导入的状态上转换（柄号各自对应）；`verified` = HotKernel 轨迹回放与 Rust 回放的胜负、终局生命、用药都与 C# 裁判一致（64 场里 63 场，从宿主请求转换 61 场；2026-11-30 用三轮修复后的内核重新生成，见 `docs/fidelity/lockstep-coverage.md` 第 7 节。唯一不一致的 Q001-Q02 是根状态带 `RELIC.DEPRECATED_RELIC`，Rust 导入即报不支持；Q008-O034、Q010-O042 没有宿主请求文件，所以宿主请求一栏是 61。原有动作序列的 56 场 `actions` / `hostActions` 与旧文件逐项相同，新增 7 场有了动作序列），`root`/`host` 下记不一致的原因与第一处状态分歧。格式可直接给 `sts2 audit-divergence --reference`（取 `actions`）或 `sts2 teacher-convert --audit`（宿主请求时取 `hostActions`）。生成与结论见 `docs/eval/csharp-teacher.md` |
+| `reference.json` | 「已知最好结果」参照表（2026-12-01 V3 重建，口径 v2；候选为生产配置 15 万 / 30 万 / 200 万 × 不重解 / 重解 3 回合 + 15 万重解 5 回合，另增量并入 V2 表里仍更好的旧路线 `v2-legacy` 3 根与回合内去重后的新默认候选 `clone1-*`，参照 v2 合计 2079.45、全胜）：候选为 Rust 各搜索配置（走宿主请求，即带幕序号与地图坐标）与 C# 老师路线（`csharp-teacher`，`hostActions` 在当前内核上回放打分，只取 `hostVerified` 的）中最好的；每根记来源、v2 默认版与字面版、胜负、终局生命、用药、节点、动作序列（动作的牌柄对应宿主请求导入的状态）与各候选摘要，顶层有内核提交、命令与调试集 / 保留集划分 `split`。生成见仓库根 `README.md` 与 `docs/eval/reference-table-v3.md` |
 | `manifest.json` | 每场一条：来源、角色、遭遇、进阶、录制时的游戏/求解器版本、恢复一致性等级与纠正记录、Rust 能否导入、包里记录的参考数字 |
 
 名字 = `<批次>-<条目>-<角色>-<遭遇>`，小写。
@@ -54,8 +54,8 @@ sts2 solve-host corpus/restored/host-requests/q003-o009-ironclad-decimillipede-e
 
 ## 参照表怎么跑
 
-参照表的 Rust 候选不是用 `roots/` 跑的：`roots/` 是旧导出格式，没有 `actIndex/mapCol/mapRow`，导入后幕序号为 0，第 3 幕的首领与精英结局会和游戏里不同（`docs/CSHARP-TEACHER-2026-11-30.md` 第 3 节）。改用 `python3 -I tools/batch_bench.py prepare-host -o target/ref2/hostroots` 把 `host-requests/` 转成带这三个键的根文件（`sts2` 的根状态导入会还原它们；`isNonFinalAct3Boss` 为 true 的 6 根另写旁置策略），再用 `batch_bench.py run --host-roots …` 批跑（核对过两根：与 `solve-host` 同策略不限时的展开节点数相同）。`q001-q02` 导入失败（`DEPRECATED_RELIC`），没有宿主请求的 `Q008-O034`、`Q010-O042` 不在参照表里。用 `roots/` 的旧结果与这张表不可直接比。
+参照表的 Rust 候选不是用 `roots/` 跑的：`roots/` 是旧导出格式，没有 `actIndex/mapCol/mapRow`，导入后幕序号为 0，第 3 幕的首领与精英结局会和游戏里不同（`docs/eval/csharp-teacher.md` 第 3 节）。改用 `python3 -I tools/batch_bench.py prepare-host -o target/ref2/hostroots` 把 `host-requests/` 转成带这三个键的根文件（`sts2` 的根状态导入会还原它们；`isNonFinalAct3Boss` 为 true 的 6 根另写旁置策略），再用 `batch_bench.py run --host-roots …` 批跑（核对过两根：与 `solve-host` 同策略不限时的展开节点数相同）。`q001-q02` 导入失败（`DEPRECATED_RELIC`），没有宿主请求的 `Q008-O034`、`Q010-O042` 不在参照表里。用 `roots/` 的旧结果与这张表不可直接比。
 
 ## 重新生成
 
-需要本机游戏 v0.114.0、上游模组构建产物（`docs/UPSTREAM-HOST-ON-MAC.md`）、`target/release/sts2`。命令见 `tools/lockstep-host/README.md` 的「恢复社区对局包」一节；三步：`tools/restore_bundles.py extract` 解包去重 → `run.sh ... --restore-bundle` 恢复导出 → `tools/restore_bundles.py report / import-check / manifest` 核对并写本目录。
+需要本机游戏 v0.114.0、上游模组构建产物（`docs/reference/upstream-host-on-mac.md`）、`target/release/sts2`。命令见 `tools/lockstep-host/README.md` 的「恢复社区对局包」一节；三步：`tools/restore_bundles.py extract` 解包去重 → `run.sh ... --restore-bundle` 恢复导出 → `tools/restore_bundles.py report / import-check / manifest` 核对并写本目录。

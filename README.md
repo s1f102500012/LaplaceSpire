@@ -47,11 +47,11 @@ flowchart TD
 
 项目按 **Step 0 → Step 3** 渐进推进，目前处于 **Step 1（双核贯通）开发中**。路线策略为：**先用标准模式进阶 10（A10）完成全链路验证，跑通后将主要精力转入难度更高的恐惧模式（`Dread`）**（A10 保留作对照基线）。
 
-- [x] **Step 0：Rust 战斗内核与求解器就绪**（详见 [`KERNEL-READINESS-CHECKLIST`](docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md)）
+- [x] **Step 0：Rust 战斗内核与求解器就绪**（详见 [`plan/kernel-readiness-checklist`](docs/plan/kernel-readiness-checklist.md)）
 - [ ] **Step 1：极薄 C# 局外外壳 ⇄ Rust 常驻句柄贯通（进行中）**
-  - 已完成离线摸底与 6 角色 60 局（1,090 场战斗）A10 整局冒烟（详见 [`LAPLACE-STEP1-PLAN`](docs/LAPLACE-STEP1-PLAN-2026-12-01.md) · [`LAPLACE-RUN-SMOKE`](docs/LAPLACE-RUN-SMOKE-2026-12-01.md)）。
+  - 已完成离线摸底与 6 角色 60 局（1,090 场战斗）A10 整局冒烟（详见 [`plan/step1-plan`](docs/plan/step1-plan.md) · [`host/run-smoke`](docs/host/run-smoke.md)）。
   - 正在完成正式长驻外壳（支持 `Standard / Dread` 模式切换）、进程内 P/Invoke 闭环、测试模式修正与正式游戏只读对照。
-- [ ] **Step 2：训练战斗代理 `CombatOracleNet`、局外专职模型 `laplace-oracle` 与 Bellman 动态定价**（设计方案已出、待 Step 1 完成后按里程碑检验，详见 [`LAPLACE-STEP2-DESIGN`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md)）
+- [ ] **Step 2：训练战斗代理 `CombatOracleNet`、局外专职模型 `laplace-oracle` 与 Bellman 动态定价**（设计方案已出、待 Step 1 完成后按里程碑检验，详见 [`plan/step2-design`](docs/plan/step2-design.md)）
 - [ ] **Step 3：整局全知束搜索 `laplace-planner` 与全六角色 A10 / 恐惧模式（`Dread`）极限验证**
 
 ### Step 0 实测数据速览
@@ -89,7 +89,7 @@ target/release/sts2 bench corpus/community/scenarios \
 ```
 
 > [!NOTE]
-> - 完整的 CLI 子命令（`new` / `solve` / `solve-host` / `step` / `bench` / `evaluate` / `compare` / `diff-state` / `audit-divergence` / `trace-ref`）、策略与定价 JSON 写法以及场景格式规范，请参阅 [**`docs/CLI-REFERENCE.md`**](docs/CLI-REFERENCE.md)。
+> - 完整的 CLI 子命令（`new` / `solve` / `solve-host` / `step` / `bench` / `evaluate` / `compare` / `diff-state` / `audit-divergence` / `trace-ref`）、策略与定价 JSON 写法以及场景格式规范，请参阅 [**`docs/reference/cli.md`**](docs/reference/cli.md)。
 > - 若需运行与真游戏 `sts2.dll` 联动的锁步对拍器或离线外壳，需自备本地正版《杀戮尖塔 2》v0.114.0 与 .NET SDK（本仓库不包含任何游戏本体文件），配置方法见 [`tools/lockstep-host/README.md`](tools/lockstep-host/README.md)。
 
 ---
@@ -115,10 +115,10 @@ target/release/sts2 bench corpus/community/scenarios \
 
 | 类别 | 推荐入口 |
 |---|---|
-| **架构与路线图** | [`KERNEL-READINESS-CHECKLIST`](docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md) → [`LAPLACE-STEP1-PLAN`](docs/LAPLACE-STEP1-PLAN-2026-12-01.md) → [`LAPLACE-STEP2-DESIGN`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md) |
-| **CLI 与场景规范** | [`docs/CLI-REFERENCE.md`](docs/CLI-REFERENCE.md) |
-| **接口与资源定价** | [`FFI-RESIDENT-HANDLE`](docs/FFI-RESIDENT-HANDLE-2026-12-01.md) · [`RESOURCE-PRICING`](docs/RESOURCE-PRICING-2026-12-01.md) |
-| **保真验证与已知问题** | [`REPLAY-IN-GAME`](docs/REPLAY-IN-GAME-2026-12-01.md) · [`KNOWN-ISSUES`](docs/KNOWN-ISSUES.md) |
+| **架构与路线图** | [`plan/kernel-readiness-checklist`](docs/plan/kernel-readiness-checklist.md) → [`plan/step1-plan`](docs/plan/step1-plan.md) → [`plan/step2-design`](docs/plan/step2-design.md) |
+| **CLI 与场景规范** | [`docs/reference/cli.md`](docs/reference/cli.md) |
+| **接口与资源定价** | [`reference/ffi-resident-handle`](docs/reference/ffi-resident-handle.md) · [`reference/resource-pricing`](docs/reference/resource-pricing.md) |
+| **保真验证与已知问题** | [`fidelity/replay-in-game`](docs/fidelity/replay-in-game.md) · [`known-issues`](docs/known-issues.md) |
 | **全部文档索引** | [`docs/README.md`](docs/README.md) |
 
 ---

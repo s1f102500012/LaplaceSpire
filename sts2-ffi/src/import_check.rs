@@ -117,7 +117,7 @@ use serde_json::Value;
 use sts2_kernel::snapshot::LiveStateJson;
 
 /// 抓取器正常会写、内核有意不读的键（路径里数组下标写成 `[]`，相对 `liveState`）。这些不算告警、严格模式也不拒绝。
-/// 清单与理由见 `docs/FFI-RESIDENT-HANDLE-2026-12-01.md`「不认识的键」一节。
+/// 清单与理由见 `docs/reference/ffi-resident-handle.md`「不认识的键」一节。
 pub const IGNORED_LIVE_STATE_KEYS: &[&str] = &[];
 
 /// 告警最多报几条（去重之后）。

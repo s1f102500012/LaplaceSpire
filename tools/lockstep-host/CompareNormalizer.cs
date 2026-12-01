@@ -14,7 +14,7 @@ namespace OfflineSearchHarness;
 /// 每条规则可带一个「扰动」：在 Rust 的输入状态上把该字段换成等价的另一种表示（或翻转一个声称不被读取的字段），
 /// 对拍器用 <c>--probe-norm</c> 在真实请求上各重跑一次、比较两次输出（都过归一化）：两次输出必须完全相同，
 /// 否则说明这个字段会影响结算，等价 / 无害的判断不成立（计 probe_fail 并存包）。
-/// 依据与核实记录见 docs/CAPTURE-GAPS-AND-PRIVATE-FIELDS-2026-12-01.md。
+/// 依据与核实记录见 docs/fidelity/capture-gaps-and-private-fields.md。
 /// </summary>
 internal static class CompareNormalizer
 {

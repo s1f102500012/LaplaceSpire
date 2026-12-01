@@ -16,7 +16,7 @@ namespace OfflineSearchHarness;
 /// <summary>
 /// 同时间对比（--timed-versus）：同一个真实根，C# 求解器与 Rust（单次搜索 / 含逐回合重解）在同样的墙钟预算与线程数下
 /// 各求解若干次，路线都交给同一个裁判（Rust 内核进程内回放 + v2 口径，<c>sts2 teacher-convert</c> / <c>sts2 solve</c> 的
-/// finalOutcome）打分。设计见 <c>docs/TIMED-VERSUS-2026-12-01.md</c>。
+/// finalOutcome）打分。设计见 <c>docs/eval/timed-versus.md</c>。
 ///
 /// - 根：恢复出的社区原局（<c>--bundles</c>），或守门语料的随机阵容（<c>--gatekeeper 列表文件</c>，按种子/phase/场次重新生成）。
 ///   开战后第 1 回合可操作时取根，真游戏不执行任何动作。每场按当时的真游戏状态写一份宿主请求（<c>requests/&lt;场&gt;.json</c>），

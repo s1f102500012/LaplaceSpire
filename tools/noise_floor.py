@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """噪声底与实验判定（只用 Python 3 标准库，在工程根目录用 python3 -I 运行）。
-做法、数字与规则见 docs/NOISE-FLOOR-2026-12-01.md；入库的噪声底在 tools/noise_floor.json。
+做法、数字与规则见 docs/eval/noise-floor.md；入库的噪声底在 tools/noise_floor.json。
 
 子命令
   measure  读噪声底批跑（`batch_bench.py run` 的 <配置>.json，r3 批跑，r0 取 refine.main）。--base 与各扰动
@@ -422,7 +422,7 @@ def cmd_judge(a):
         print(f"{label:<10}{t:<4}{acc['n']:>5}{res['delta']:>+10.2f}{sig:>8.1f}{res['k']:>+7.2f}"
               f"{'[%+.1f, %+.1f]' % res['ci']:>20}{res['trimmed']:>+9.1f}  {res['good']:>2}/{res['bad']:<3}")
     if any(floor["corpora"].get(c, {}).get("extrapolated") for c in base):
-        print("* 该语料的 σ 是外推值（没有实测），见 docs/NOISE-FLOOR-2026-12-01.md")
+        print("* 该语料的 σ 是外推值（没有实测），见 docs/eval/noise-floor.md")
     print()
     print(verdict_text(a.set, a.kind, results, nd_rows, floor, rules))
     return 0

@@ -1893,7 +1893,7 @@ fn ghost_seed_room_entered_records_ethereal_as_added_keyword() {
 
 /// 原版 GremlinHorn.AfterDeath 走 `PlayerCmd.GainEnergy`，它在 `CombatManager.IsEnding` 时不加能量（也要过能量增益修正）。
 /// 击杀最后一个敌人时战斗正在结束：能量不变，也不抽牌。
-/// 版本对比 s9102 第 5 场（sweep_005_fool_dread_soul_nexus_elite）真游戏终局能量 0、Rust 1，见 docs/VERSUS-REJECTS-2026-12-01.md。
+/// 版本对比 s9102 第 5 场（sweep_005_fool_dread_soul_nexus_elite）真游戏终局能量 0、Rust 1，见 docs/fidelity/versus-rejects.md。
 #[test]
 fn gremlin_horn_no_energy_when_last_enemy_dies() {
     let content = Sts2Content;

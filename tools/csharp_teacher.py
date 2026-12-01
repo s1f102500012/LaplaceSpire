@@ -16,7 +16,7 @@
   curves    汇总审计：前 N 步照 C# 走就能追上的 N 分布、位置等（类别表用 divergence_audit.py summary）
   rustbetter Rust 更好的场：两条路线（都在 HotKernel 上回放过）第一处不同的位置与粗分类
 
-用法见 docs/CSHARP-TEACHER-2026-11-30.md「复现」。
+用法见 docs/eval/csharp-teacher.md「复现」。
 """
 
 import argparse
@@ -250,7 +250,7 @@ def cmd_convert(a):
         "notes": ["每场：C# 求解器（HotSearchCoordinator，模组默认设置，30 秒、并行度 4）的路线，转成 Rust 内核的 PlannedAction 序列。",
                   "actions 以 corpus/restored/roots/<name>.json 导入的根为准（柄号同 sts2 audit-divergence）；verified = HotKernel 轨迹回放与 Rust 回放的结局（胜负、终局生命、用药）都与 C# 裁判一致。",
                   "root/host：分别从根状态、从宿主求解请求导入后转换回放的结果；firstStateDivergence 为与 HotKernel 逐步摘要第一处不同的步。",
-                  "生成：tools/csharp_teacher.py convert（见 docs/CSHARP-TEACHER-2026-11-30.md）。"],
+                  "生成：tools/csharp_teacher.py convert（见 docs/eval/csharp-teacher.md）。"],
         "source": {"budgetS": 30, "dop": 4, "csharp": "HotSearchCoordinator（模组默认设置）", "rustKernel": "本分支 sts2 teacher-convert"},
         "summary": {"fights": len(recs), "hotReplayOk": sum(r["hotReplayOk"] for r in recs), "verified": ok, "hostVerified": hok},
         "roots": recs,

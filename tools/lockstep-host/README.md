@@ -15,7 +15,7 @@
 
 ## 构建
 
-前提：已按 `docs/UPSTREAM-HOST-ON-MAC.md` 第 2 节构建过上游模组，`CopyModOnBuild=false`，产物是 `upstream/CombatSolver/.godot/mono/temp/bin/Release/CombatSolver.dll`。
+前提：已按 `docs/reference/upstream-host-on-mac.md` 第 2 节构建过上游模组，`CopyModOnBuild=false`，产物是 `upstream/CombatSolver/.godot/mono/temp/bin/Release/CombatSolver.dll`。
 
 ```bash
 cargo build -p sts2-cli --release
@@ -104,7 +104,7 @@ tools/lockstep-host/run.sh m0 --upstream-fuzz --fights 1 --seed 4026 --max-turns
 - 「执行」来自真游戏的 `CombatHistory`（订阅 `Changed`，开战和结局那一步也收得到）：被打出的牌 `card`（`ENTRY+升级`，含自动出牌，自动出牌另记 `card_auto`）、被施加的能力 `power`、被使用的药水 `potion`、怪物执行过的招式 `move`（`怪物/招式`）、被生成的充能球 `orb`、战斗中生成的牌 `generated`；能力/遗物的 `Flashed` 事件记作 `power_flash`/`relic_flash`（原版触发效果时普遍调用 `Flash`，作为「触发过」的近似）；附魔/苦痛所在牌被打出记 `enchant_played`/`affliction_played`。
 - 「在场」来自每个步边界：`relic`、`monster`、`enchant`、`affliction`、`dominion`、`character`、`power_present`、`orb_present`。
 - 边界情形 `edge`：`lethal_action`、`player_defeated`、`multi_enemy_death_one_action`（一个动作后存活敌人少 2 个以上）、`reshuffle_signature`（动作前弃牌堆 ≥2、动作后为 0 且抽牌堆变多，近似重洗）、`hand_full`、`player_low_hp`（≤20%）、`x_cost_played`、`zero_cost_played`、`generated_card_played`、`player_hit_fully_blocked`、`enemy_overkill`。
-- 遗物「效果确实发生」（`RelicTriggerProbe.cs`，Harmony 只读探针）：`relic_mod`（修正确实改了数值）、`relic_effect`（事件钩子前后战斗状态指纹变了）、`relic_counter`/`relic_status`/`relic_field`（计数器与私有字段变化）、`relic_hook`（诊断）；开战期间的键加 `_setup`。每步的触发键另写 `triggers.jsonl`，`tools/lockstep_coverage.py triggers` 与 `steps.jsonl` 连接。`LOCKSTEP_NO_RELIC_PROBE=1` 关掉探针（开/关两次的 `steps.jsonl` 逐字节相同）。口径与结果见 `docs/RELIC-COVERAGE-2026-12-01.md`。
+- 遗物「效果确实发生」（`RelicTriggerProbe.cs`，Harmony 只读探针）：`relic_mod`（修正确实改了数值）、`relic_effect`（事件钩子前后战斗状态指纹变了）、`relic_counter`/`relic_status`/`relic_field`（计数器与私有字段变化）、`relic_hook`（诊断）；开战期间的键加 `_setup`。每步的触发键另写 `triggers.jsonl`，`tools/lockstep_coverage.py triggers` 与 `steps.jsonl` 连接。`LOCKSTEP_NO_RELIC_PROBE=1` 关掉探针（开/关两次的 `steps.jsonl` 逐字节相同）。口径与结果见 `docs/fidelity/relic-coverage.md`。
 - 每个键记 `[exec, compared]` 两个步数：真游戏里发生过的步数，和其中 Rust 旁路做了比较（`steps.jsonl` 状态为 `compared`/`outcomeOnly`）的步数。另有每场的键集合（算增长曲线用）。
 
 合并、对内核 ID 全集算覆盖率、生成定向补漏清单、汇总多批的差异：
@@ -165,7 +165,7 @@ target/release/sts2 step target/lockstep/m3-20/repro/<类>/<步>/step-request.js
   - 等价：把 Rust 的表示换算成抓取器（原版）的口径，只用 Rust 自己状态里的值（如 PaelsEye 资格按 `!used && wasPart` 重算、充能球原始值缺省补原版初值、PenNib 计数取模、ChainsOfBinding 的 BoundAfflicted 事件折成计数）；
   - 口径：真游戏一侧是派生 / 哨兵值，Rust 按同一口径换算（Fetch 不是本回合的记录换成哨兵）；
   - 忽略：只在写明的精确条件下删字段（如 X 费牌的本地费用修正、Rust 只写不读且抓取器不导出的怪物私有字段、Rust 为 null 时的牌 floorAddedToDeck）。
-  规则只改比较副本，不影响连走。每条规则的条件与依据写在源码注释里，全表见 `docs/CAPTURE-GAPS-AND-PRIVATE-FIELDS-2026-12-01.md`；汇总的 `norm_rules` 列出每条改写了多少处 / 多少步。换算后仍不同的照常报出——那就不是等价。
+  规则只改比较副本，不影响连走。每条规则的条件与依据写在源码注释里，全表见 `docs/fidelity/capture-gaps-and-private-fields.md`；汇总的 `norm_rules` 列出每条改写了多少处 / 多少步。换算后仍不同的照常报出——那就不是等价。
 - **扰动探针**（`--probe-norm N`）：对带扰动的规则，在真实请求上把 Rust 输入状态里那一项换成等价表示（或翻转声称不被读取的字段）再跑一次，两次输出都过归一化后必须完全相同。「对齐」方式扰动对齐状态、重放对齐后的全部动作；「R_k」方式扰动 Rust 本步之前的状态、只跑本步。每条规则每种方式每场最多 4 次、整批最多 N 次，只在结束回合的步或该规则本步改写过时探。汇总 `probe_norm`，失败存 `repro/probe/<规则>/`。
 - **补充抓取**（`CaptureSupplement.cs`）：上游抓取器抛「不支持」时，对已核实的两类（逃走后没有状态机的怪物、叠了多层「本回合」星费的牌）临时改写 → 照常抓取 → 立即还原 → 改写成内核表示；补不了照旧记抓取失败。另外每次抓取成功后补上抓取器不写、Rust 会读的几个遗物私有字段（`PumpkinCandle._kindleCount` 等，`relic_field_augmented`）。汇总 `capture_supplemented` / `capture_supplement` / `upstream_unsupported`。
 - **终局比较**：战斗在本步结束且真游戏胜利时，在 `Hook.AfterCombatEnd` 入口（Harmony 前缀）抓一次状态，与 Rust 的 CombatEnded 状态比较。终局抓取在致死动作的收尾途中，牌堆位置、伤害记录尾项、阶段等是中间态，所以只以玩家生命 / 最大生命 / 金币 / 药水为判据（`terminal: result_mismatch`），其余终局差异类只计数（`terminal_class`）。失败、败北时照旧只比结局（`terminal_not_compared`）。
@@ -178,11 +178,11 @@ target/release/sts2 step target/lockstep/m3-20/repro/<类>/<步>/step-request.js
 tools/lockstep-host/run.sh fr-fight-20 --lockstep --fights 20 --seed 4026 --max-turns 30 --sts2 $PWD/target/release/sts2 --ignore-file $PWD/tools/lockstep-host/ignore.txt --anchor fight --out $PWD/target/lockstep/fr-fight-20
 ```
 
-结果见 `docs/LOCKSTEP-FREERUN-2026-11-30.md`。
+结果见 `docs/fidelity/lockstep-freerun.md`。
 
 ## 求解器对比（`--versus`）
 
-同一批真游戏根（与 `--lockstep` 同一套场景，开战后第一个玩家回合取根），在模组默认设置下（只改「最长求解秒数」= T 与并行度）分别跑 C# `HotSearchCoordinator.Solve` 和 Rust 求解入口（子进程 `sts2 solve-host`，请求照 `SolverController` 用 `InCombatRustKernelPolicyMapper` + 抓取器构造），Rust 路线用 `InCombatRustKernelResultMaterializer` 在 C# HotKernel 上回放验证。设计、近似与结果见 `docs/VERSUS-2026-11-30.md`。
+同一批真游戏根（与 `--lockstep` 同一套场景，开战后第一个玩家回合取根），在模组默认设置下（只改「最长求解秒数」= T 与并行度）分别跑 C# `HotSearchCoordinator.Solve` 和 Rust 求解入口（子进程 `sts2 solve-host`，请求照 `SolverController` 用 `InCombatRustKernelPolicyMapper` + 抓取器构造），Rust 路线用 `InCombatRustKernelResultMaterializer` 在 C# HotKernel 上回放验证。设计、近似与结果见 `docs/eval/versus.md`。
 
 ```bash
 tools/lockstep-host/run.sh versus-t5 --versus --sts2 $PWD/target/release/sts2 --budget-s 5 --dop 4 --fights 50 --seed 4026 --out $PWD/target/lockstep/versus-t5
@@ -213,7 +213,7 @@ tools/lockstep-host/run.sh cv-fixed --versus --specs $PWD/target/lockstep/corpor
 
 产物：`results.jsonl` 每场一行（开战生命/药水、各配置的状态、耗时、节点、裁判结局 `judge*`、与包里记录同口径的 `projectedBattleHpLost`、Rust 自称结局 `claim*`、自回放结局 `replay*`、拒绝原因；`--bundles` 时另有 `restoreStage1/2`、`turn1PilesMatch`），`policy-prod-f00.json` 是第 0 场的生产策略，`work/` 是最近一次的请求与响应，`logs/` 是模组日志。
 
-另外每场多写三类文件（老师路线与逐步取证用，见 `docs/CSHARP-TEACHER-2026-11-30.md`）：
+另外每场多写三类文件（老师路线与逐步取证用，见 `docs/eval/csharp-teacher.md`）：
 
 | 文件 | 内容 |
 |---|---|
@@ -229,7 +229,7 @@ tools/lockstep-host/run.sh cv-fixed --versus --specs $PWD/target/lockstep/corpor
 
 ## 同时间对比（`--timed-versus`）
 
-同一个真实根、同样的墙钟预算与并行度，C#、Rust 单次搜索、Rust 含逐回合重解（重解算在同一个预算里）各跑若干次，路线都交给同一个裁判（Rust 内核进程内回放，v2 口径）。设计、现状差距、小样验证与正式测量的命令见 `docs/TIMED-VERSUS-2026-12-01.md`。
+同一个真实根、同样的墙钟预算与并行度，C#、Rust 单次搜索、Rust 含逐回合重解（重解算在同一个预算里）各跑若干次，路线都交给同一个裁判（Rust 内核进程内回放，v2 口径）。设计、现状差距、小样验证与正式测量的命令见 `docs/eval/timed-versus.md`。
 
 ```bash
 TAGS=$(python3 -I tools/lockstep-host/timed_versus.py restored-tags)
@@ -246,7 +246,7 @@ python3 -I tools/lockstep-host/timed_versus.py report target/lockstep/timed-rest
 | `--dop` | 4 | 两边的并行度 |
 | `--configs` | `cs,rust-single,rust-refine` | 另有 `rust-prefine`（`sts2 solve --refine-mode parallel`，并行重解）、`rust-host`（游戏内入口 `solve-host`，现默认主求解 + 并行重解 3 回合、有硬停）、`rust-host-single`（`solve-host --no-refine`，只有单次、无硬停，旧的 `rust-host`） |
 | `--refine-turns` / `--main-share` | 3 / 0.7 | `rust-refine` / `rust-prefine` / `rust-host` 的重解回合数与主求解占预算的比例 |
-| `--refine-lanes` / `--refine-openings` | 4 / 1 | `rust-prefine` 的同时重解路数与多开局候选个数；见 `docs/PARALLEL-REFINE-2026-12-01.md` |
+| `--refine-lanes` / `--refine-openings` | 4 / 1 | `rust-prefine` 的同时重解路数与多开局候选个数；见 `docs/search/parallel-refine.md` |
 | `--host-refine-lanes` | 3 | `rust-host` 传给 `solve-host` 的路数（宿主入口只沿主路线重解） |
 | `--warmup` | 2 | 开测前在第一场上跑几次 C#（每次 3 秒，不记录） |
 | `--policy-dir` | 工程的 `tools/policy-lab/policies` | Rust 用的 `prod.json` / `prod-boss.json` |
@@ -255,7 +255,7 @@ python3 -I tools/lockstep-host/timed_versus.py report target/lockstep/timed-rest
 
 ## 恢复社区对局包（`--restore-bundle`）
 
-把社区公开的对局包恢复成原局第 1 回合可操作的真游戏战斗，逐场核对并导出根。设计与实测见 `docs/RESTORED-CORPUS-2026-11-30.md`，导出的语料见 `corpus/restored/README.md`。
+把社区公开的对局包恢复成原局第 1 回合可操作的真游戏战斗，逐场核对并导出根。设计与实测见 `docs/eval/restored-corpus.md`，导出的语料见 `corpus/restored/README.md`。
 
 ```bash
 # 1) 解包（去重到 65 场，每场一个新目录；目标目录必须不存在）
@@ -287,7 +287,7 @@ python3 -I tools/restore_bundles.py manifest target/restore/all-report.json targ
 
 ## 回放给定路线（`--replay-routes`）
 
-把 Rust 求解器给出的整条路线放回真游戏里走一遍，确认路线在真游戏里成立。真游戏一侧用上一节的恢复流程把原局带到第 1 回合可操作；Rust 一侧从路线求解时的同一份根（`tools/batch_bench.py prepare-host` 平铺的宿主请求）出发，每步以「根 + 已走过的全部动作 + 本步」一次 `sts2 step-host` 连走，**从不按真游戏重新对齐**。每步用 `--lockstep` 的同一套比较（`diff-state --canonical`、实际费用、实质 / 记账 / 未分层三层）比较 R_{k+1} 与 S_{k+1}，最后比结局。设计与结果见 `docs/REPLAY-IN-GAME-2026-12-01.md`。
+把 Rust 求解器给出的整条路线放回真游戏里走一遍，确认路线在真游戏里成立。真游戏一侧用上一节的恢复流程把原局带到第 1 回合可操作；Rust 一侧从路线求解时的同一份根（`tools/batch_bench.py prepare-host` 平铺的宿主请求）出发，每步以「根 + 已走过的全部动作 + 本步」一次 `sts2 step-host` 连走，**从不按真游戏重新对齐**。每步用 `--lockstep` 的同一套比较（`diff-state --canonical`、实际费用、实质 / 记账 / 未分层三层）比较 R_{k+1} 与 S_{k+1}，最后比结局。设计与结果见 `docs/fidelity/replay-in-game.md`。
 
 ```bash
 # 1) 根与路线：生产配置现解（并行度 1、不限时），再加参照表
@@ -315,7 +315,7 @@ python3 -I tools/lockstep-host/replay_routes.py report target/replay/all/results
 - 目标：R_k 里该生物的 `combatId`；玩家目标传无目标（同上游 `BindToLiveAction`）；真游戏里找不到或已死 → `live_map_fail`。药水：槽位 + 药水 ID。
 - 选牌：本步有 n 个选择时，先用前 0…n−1 个选择各请求 Rust 一次，拿到每个 `NeedsChoice` 窗口，把路线选中的候选记成（牌堆、身份键、同键名次 / 生成候选下标）；真游戏每次调选择器时按同一身份在候选里找（`RouteCardSelector`）。Rust 强制窗口（候选 ≤ 最少选数）真游戏没问时跳过；真游戏强制窗口 Rust 没有对应时按原版全选；其余对不上 → `pick_map_fail`。
 - 结局：胜利时原版在回到宿主之前已做完 `Hook.AfterCombatEnd`（燃烧之血回血等）和 `AfterCombatVictory`，Rust 的 `CombatEnded` 状态与求解器口径都不含这些。宿主用 Harmony 前缀在 `Hook.AfterCombatEnd` 入口记下玩家生命、最大生命、金币、药水作为「战斗结束时」的结局，与 Rust 比；战后的值另记 `afterHp` 等。
-- 终局摘要（`docs/TERMINAL-SUMMARY-2026-12-01.md`）：Rust 最后一步响应带 `terminalSummary` 时，同一个 `Hook.AfterCombatEnd` 前缀还记下 12 条跑局级与 4 条玩家级随机数流的计数、牌组（ID、升级、附魔与层数、牌在具体类型上声明的 int / bool 私有字段）、遗物的 `[SavedProperty]` 跨战计数、药水栏与「战斗中生成」标记（`Player.AddPotionInternal` 的只读后缀按实例记下这场战斗加进栏的药水），以及房间里「偷回的金币」额外奖励之和；结果行的 `summaryCmp` 逐项给 `{ok, diffs}`：`rngRun`（终局计数与消耗）、`rngPlayer`（只比消耗：恢复不还原玩家级流的绝对计数）、`deck`（Rust 终局牌组 + `returnedByThiefDeath` 对真游戏牌组）、`deckFields`（内核有、真游戏同名的牌组牌私有字段）、`relicCounters`（内核追踪了的跨战计数；没追踪的列在 `relicCountersUntracked`）、`potions`、`recoverableGold`（只在胜局比）。败局不经过 `Hook.AfterCombatEnd`，取当时的值。
+- 终局摘要（`docs/reference/terminal-summary.md`）：Rust 最后一步响应带 `terminalSummary` 时，同一个 `Hook.AfterCombatEnd` 前缀还记下 12 条跑局级与 4 条玩家级随机数流的计数、牌组（ID、升级、附魔与层数、牌在具体类型上声明的 int / bool 私有字段）、遗物的 `[SavedProperty]` 跨战计数、药水栏与「战斗中生成」标记（`Player.AddPotionInternal` 的只读后缀按实例记下这场战斗加进栏的药水），以及房间里「偷回的金币」额外奖励之和；结果行的 `summaryCmp` 逐项给 `{ok, diffs}`：`rngRun`（终局计数与消耗）、`rngPlayer`（只比消耗：恢复不还原玩家级流的绝对计数）、`deck`（Rust 终局牌组 + `returnedByThiefDeath` 对真游戏牌组）、`deckFields`（内核有、真游戏同名的牌组牌私有字段）、`relicCounters`（内核追踪了的跨战计数；没追踪的列在 `relicCountersUntracked`）、`potions`、`recoverableGold`（只在胜局比）。败局不经过 `Hook.AfterCombatEnd`，取当时的值。
 
 每条路线的状态：`completed`（走完，战斗结束）、`rust_route_broken`（路线在当前内核上就走不通：动作非法、要的选择与路线不符，多见于旧内核建的参照表路线）、`live_map_fail`、`pick_map_fail`、`live_rejected`（真游戏拒绝执行，如 `TryManualPlay` 返回 false）、`route_unfinished`（路线走完战斗没结束）、`error`。
 
@@ -338,7 +338,7 @@ tools/lockstep-host/run.sh replay-x --replay-scenario-routes --routes $PWD/targe
 
 - 出牌：牌柄取 R_k（逐步模式下就是 S_k）的 `player.handHandles[手牌下标]`。抓取器按 `pcs.Hand.Cards` 的顺序列手牌，和真游戏执行时用的下标同源；映射后核对牌 ID、升级，以及附魔、苦痛、有效关键词等身份字段（`PickMapping.cs` 的身份键，不含费用）。同位置身份不同按连走已发散处理（`map_fail`，记一次「映射」发散并用 S_k 重新对齐），不改用别的位置。目标柄按 `combatId` 在 S_k 的 `creatures` 里查。
 - 药水：`potionSlot` 就是槽位下标。自用药水在真游戏里是 `EnqueueManualUse(null)`，由游戏自己落到使用者身上；Rust 则要求显式给出玩家柄。所以只在 Rust 报「requires a player target」时，把目标补成 S_k 里的玩家柄重试一次，计数为 `potion_self_target_filled`。
-- 选牌（2026-12-01 起，见 `docs/LOCKSTEP-PICK-MAPPING-2026-12-01.md`）：真游戏先执行本步，选法仍是 HotKernel 的选牌；外包的 `RecordingCardSelector` 记下每个窗口真游戏实际选中的牌在那一刻的牌堆、位置和身份键。之后 Rust 每返回一次 `NeedsChoice`，就按身份键 + 牌堆 + 同键名次在候选里找下标，并进 `choices` 后把整步重跑。
+- 选牌（2026-12-01 起，见 `docs/fidelity/lockstep-pick-mapping.md`）：真游戏先执行本步，选法仍是 HotKernel 的选牌；外包的 `RecordingCardSelector` 记下每个窗口真游戏实际选中的牌在那一刻的牌堆、位置和身份键。之后 Rust 每返回一次 `NeedsChoice`，就按身份键 + 牌堆 + 同键名次在候选里找下标，并进 `choices` 后把整步重跑。
   - 身份键 = 牌 ID | 升级 | 当前实际费用（能量/星）| 附魔（ID、层数、状态）| 苦痛（ID、层数）| 有效关键词（本地 ∪ 外加 − 外减）| 下次打出消耗 | 重放次数 | 本回合保留 / 奇巧。
   - 键不唯一（同堆完全相同的副本）：取同键名次相同的那张，对不上取第一张。
   - 找不到：跳过，原因「选牌映射失败:…」，计数 `pick_map_fail`，明细 `pick_map_fail_detail`，存包 `repro/pick/`。
@@ -348,8 +348,8 @@ tools/lockstep-host/run.sh replay-x --replay-scenario-routes --routes $PWD/targe
 
 1. 只收「天生不可比」的字段，并且要实测或读码确认过，比如 M1 往返里每步都出现，或者某个字段只有一边会导出。
 2. 每条上方写一句理由，说明依据是哪段代码或哪次实测。
-3. 拿不准的不加，留作差异，在报告里标「未归因」。确认是 Rust 内核错误的绝不加，这类记到 `docs/KNOWN-ISSUES.md`。
-4. 柄号重编、关键词顺序、默认值私有字段这类比较口径问题，在 `sts2 diff-state --canonical` 里统一处理（见 `sts2-cli/src/canonical.rs` 和 `docs/LOCKSTEP-2026-11-30.md` 的字段表），不靠忽略名单。
+3. 拿不准的不加，留作差异，在报告里标「未归因」。确认是 Rust 内核错误的绝不加，这类记到 `docs/known-issues.md`。
+4. 柄号重编、关键词顺序、默认值私有字段这类比较口径问题，在 `sts2 diff-state --canonical` 里统一处理（见 `sts2-cli/src/canonical.rs` 和 `docs/fidelity/lockstep.md` 的字段表），不靠忽略名单。
 5. 每次运行的汇总都会列出各条模式忽略了多少处，便于发现某条忽略的范围过大。
 
 ## 已知限制
