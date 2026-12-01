@@ -244,9 +244,17 @@ internal static partial class RustLockstepFuzzer
                     while (e is TargetInvocationException or AggregateException && e.InnerException != null) e = e.InnerException;
                     if (selector.LastError == null && (!CombatManager.Instance.IsInProgress || !ReferenceEquals(CombatManager.Instance.DebugOnlyGetState(), combat)))
                     {
-                        // 上一步之后真游戏的战斗已经结束（泵到这一步开头才发现）：按「战斗结束」处理，不算回放失败
+                        // 真游戏的战斗在执行这一步时结束了：上一步执行完时还在战斗中（否则下面的 goneAfterStep 已经接住），
+                        // 所以是这一步的动作打完了战斗。事件战（EnterCombatWithoutExitingEvent，BATTLEWORN_DUMMY 等）
+                        // 胜利后立刻恢复父事件、离开战斗，RealCombatDriver 在动作之后找本地玩家时抛
+                        // 「Local player not found in combat」。这一步算已执行，Rust 一侧也要走这一步再比结局
+                        // （第八轮前按「这一步之前就结束了」处理，Rust 少走最后一步，误报「真游戏已结束而内核未结束」）。
                         combatGone = true;
-                        seg["goneBeforeStep"] = k;
+                        executed++;
+                        prefix.Add(act.DeepClone());
+                        rustLast = rustResp;
+                        if (rustResp["state"] is JsonObject rkGone) rustCur = (JsonObject)rkGone.DeepClone();
+                        seg["goneDuringStep"] = k;
                         seg["goneInfo"] = $"{e.GetType().Name}: {Trim(e.Message, 120)}; room={RunShell.S.CurrentRoom?.GetType().Name} " +
                             $"ranOutOfTime={(room.Encounter as MegaCrit.Sts2.Core.Models.Encounters.BattlewornDummyEventEncounter)?.RanOutOfTime} round={combat.RoundNumber}";
                         break;
