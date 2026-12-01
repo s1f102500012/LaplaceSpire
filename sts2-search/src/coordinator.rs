@@ -786,6 +786,7 @@ impl PassResources {
                 reset_scratch_battle_state(ps, static_ctx);
             }
             reset_scratch_battle_state(&mut s.choice_probe_ws.probe_state, static_ctx);
+            s.choice_probe_ws.stage.clear();
         }
         for ps in &mut self.parent_states {
             reset_scratch_battle_state(ps, static_ctx);
@@ -3915,8 +3916,67 @@ fn commit_resolved_choices(
     scratch.choice_resolved.clear();
 }
 
+/// 执行一个动作任务。探针缓存的暂存写入以任务序号 `(parent_rank, action_ord)` 为单位：
+/// 任务开始时开一个暂存段、结束时关上，同一任务里后面的查询能看到前面的写入，别的任务看不到
+/// （见 `ChoiceProbeStage`）。波次末用 [`merge_staged_probe_writes`] 合并。
 #[allow(clippy::too_many_arguments)]
 fn execute_action_from_parent(
+    scratch: &mut WorkerScratch,
+    parent_state: &BattleState,
+    task: &ActionTask,
+    static_ctx: &Arc<RootStaticContext>,
+    content: &dyn ContentDispatcher,
+    root_baseline: &RootEvalBaseline,
+    policy: &SearchPolicy,
+    profile: &SolverSearchProfile,
+    cert: &ClosureCertificate,
+    frozen_incumbent: &FrozenIncumbentBound,
+    tt: &ShardedParetoTT,
+    probe_cache: &mut ProbeCacheAccess<'_>,
+    sensitivity: &CombatOrderSensitivity,
+    allow_paid_optional_potions: bool,
+    eval_mode: EvalMode,
+) {
+    scratch
+        .choice_probe_ws
+        .stage
+        .begin_unit((u64::from(task.parent_rank) << 32) | u64::from(task.action_ord));
+    execute_action_from_parent_inner(
+        scratch,
+        parent_state,
+        task,
+        static_ctx,
+        content,
+        root_baseline,
+        policy,
+        profile,
+        cert,
+        frozen_incumbent,
+        tt,
+        probe_cache,
+        sensitivity,
+        allow_paid_optional_potions,
+        eval_mode,
+    );
+    scratch.choice_probe_ws.stage.end_unit();
+}
+
+/// 波次（或整理任务批）结束：把各工作线程暂存的探针写入按任务序号排好、依次写进共享表。
+/// 各线程内任务序号递增，排序用稳定排序，同一任务内保持产生次序。
+fn merge_staged_probe_writes(probe_cache: &mut ChoiceProbeCache, scratches: &mut [WorkerScratch]) {
+    let mut staged = Vec::new();
+    for s in scratches.iter_mut() {
+        s.choice_probe_ws.stage.drain_into(&mut staged);
+    }
+    if staged.is_empty() {
+        return;
+    }
+    staged.sort_by_key(|e| e.0);
+    probe_cache.merge_staged(&staged);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_action_from_parent_inner(
     scratch: &mut WorkerScratch,
     parent_state: &BattleState,
     task: &ActionTask,
@@ -4194,7 +4254,7 @@ fn expand_wave_tasks(
     cert: &ClosureCertificate,
     frozen_incumbent: &FrozenIncumbentBound,
     tt: &ShardedParetoTT,
-    probe_cache: &mut ChoiceProbeCache,
+    probe_cache: &ChoiceProbeCache,
     sensitivity: &CombatOrderSensitivity,
     allow_paid_optional_potions: bool,
     eval_mode: EvalMode,
@@ -4230,7 +4290,7 @@ fn expand_wave_tasks(
         }
         let scratch = &mut scratches[0];
         let parent_state = &mut parent_states[0];
-        let mut probe_access = ProbeCacheAccess::SingleThread(probe_cache);
+        let mut probe_access = ProbeCacheAccess::Frozen(&*probe_cache);
         for (parent_rank, &pid) in parent_slice.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                 parent_slices[parent_rank].store(0, Ordering::Relaxed);
@@ -4362,7 +4422,7 @@ fn expand_wave_tasks(
                     s.reset_for_wave();
                 }
             }
-            let mut probe_access = ProbeCacheAccess::SingleThread(probe_cache);
+            let mut probe_access = ProbeCacheAccess::Frozen(&*probe_cache);
             for &(p_idx, ref task) in flat_tasks.iter() {
                 if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                     break;
@@ -4413,7 +4473,7 @@ fn expand_wave_tasks(
                         scratch.reset_for_wave();
                     }
                     scratch.wave_dirty = true;
-                    let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
+                    let mut probe_access = ProbeCacheAccess::Frozen(probe_cache_ref);
                     loop {
                         if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                             break;
@@ -4447,7 +4507,7 @@ fn expand_wave_tasks(
                     }
                 });
             }
-            let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
+            let mut probe_access = ProbeCacheAccess::Frozen(probe_cache_ref);
             loop {
                 if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                     break;
@@ -4515,7 +4575,7 @@ fn expand_wave_tasks(
                     scratch.reset_for_wave();
                 }
                 scratch.wave_dirty = true;
-                let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
+                let mut probe_access = ProbeCacheAccess::Frozen(probe_cache_ref);
                 loop {
                     if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                         break;
@@ -4602,7 +4662,7 @@ fn expand_wave_tasks(
             first_scratch.reset_for_wave();
         }
         first_scratch.wave_dirty = true;
-        let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
+        let mut probe_access = ProbeCacheAccess::Frozen(probe_cache_ref);
         loop {
             if cancel.load(Ordering::Relaxed) || time_up.load(Ordering::Relaxed) || abort.is_tripped() {
                 break;
@@ -5491,10 +5551,6 @@ fn run_beam_pass_with_resources_inner(
         rollout_results,
     } = resources;
     debug_assert!(scratches.len() >= worker_count && parent_states.len() >= worker_count);
-    let use_l1_probe = dop > 1 && active_pool.is_some();
-    for s in scratches.iter_mut() {
-        s.choice_probe_ws.l1.use_l1 = use_l1_probe;
-    }
 
     let (
         start_state,
@@ -6817,7 +6873,7 @@ fn run_beam_pass_with_resources_inner(
                 cert,
                 &frozen_incumbent,
                 tt,
-                choice_probe_cache,
+                &*choice_probe_cache,
                 &sensitivity,
                 options.allow_paid_optional_potions,
                 options.eval_mode,
@@ -6829,6 +6885,7 @@ fn run_beam_pass_with_resources_inner(
                 flat_tasks,
                 parent_slices,
             );
+            merge_staged_probe_writes(choice_probe_cache, scratches);
             if let Some(err) = abort.clone_error() {
                 return Err(err);
             }
@@ -7079,7 +7136,7 @@ fn run_beam_pass_with_resources_inner(
                             let next_ref = &next_idx;
                             scope.spawn(move |_| {
                                 scratch.wave_dirty = true;
-                                let mut probe_access = ProbeCacheAccess::Shared(probe_cache_ref);
+                                let mut probe_access = ProbeCacheAccess::Frozen(probe_cache_ref);
                                 loop {
                                     if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
                                         break;
@@ -7146,7 +7203,7 @@ fn run_beam_pass_with_resources_inner(
                     } else {
                         ParentStateSource::Main(step_arena)
                     };
-                    let mut probe_access = ProbeCacheAccess::SingleThread(choice_probe_cache);
+                    let mut probe_access = ProbeCacheAccess::Frozen(&*choice_probe_cache);
                     for (rank, &nid) in sp_slice.iter().enumerate() {
                         if cancel.load(Ordering::Relaxed) || abort.is_tripped() {
                             break;
@@ -7198,6 +7255,7 @@ fn run_beam_pass_with_resources_inner(
                         }
                     }
                 }
+                merge_staged_probe_writes(choice_probe_cache, scratches);
                 if let Some(err) = abort.clone_error() {
                     return Err(err);
                 }

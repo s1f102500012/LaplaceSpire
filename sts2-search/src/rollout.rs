@@ -267,9 +267,6 @@ const CHOICE_PROBE_SHARDS: usize = 256;
 const CHOICE_PROBE_SETS_PER_SHARD: usize = 1024;
 const CHOICE_PROBE_WAYS: usize = 4;
 const CHOICE_PROBE_SLOTS_PER_SHARD: usize = CHOICE_PROBE_SETS_PER_SHARD * CHOICE_PROBE_WAYS;
-const CHOICE_PROBE_L1_SETS: usize = 512;
-const CHOICE_PROBE_L1_WAYS: usize = 2;
-const CHOICE_PROBE_L1_SLOTS: usize = CHOICE_PROBE_L1_SETS * CHOICE_PROBE_L1_WAYS;
 
 #[inline(always)]
 fn choice_probe_slot_tag(exact_state_hash: StateHash, cfg_hash: u64, epoch: u32) -> u64 {
@@ -456,20 +453,26 @@ impl ChoiceProbeCache {
         }
     }
 
+    /// 换代清空（O(1) 换 epoch）。替换游标每次都归零：资源池（`PASS_RESOURCE_POOL`）复用这张表，
+    /// 游标若沿用上一次求解留下的值，组满时淘汰哪一路就取决于这个进程之前解过什么、按什么次序解，
+    /// 同一根单独解与在批跑里解的结果可能不同。
     pub(crate) fn clear(&self) {
         let mut next = self.epoch.load(Ordering::Relaxed).wrapping_add(1);
-        if next == 0 {
+        let wrapped = next == 0;
+        if wrapped {
             next = 1;
-            for shard in self.shards.iter() {
-                let mut s = shard.lock();
-                if let Some(tbl) = s.table.as_mut() {
+        }
+        for shard in self.shards.iter() {
+            let mut s = shard.lock();
+            if let Some(tbl) = s.table.as_mut() {
+                if wrapped {
                     tbl.tags.fill([0u64; CHOICE_PROBE_WAYS]);
                     for slot in tbl.slots.iter_mut() {
                         slot.flags = 0;
                         slot.epoch = 0;
                     }
-                    tbl.victim_cursor.fill(0);
                 }
+                tbl.victim_cursor.fill(0);
             }
         }
         self.epoch.store(next, Ordering::Relaxed);
@@ -570,22 +573,6 @@ impl ChoiceProbeCache {
     }
 
     #[inline]
-    pub(crate) fn insert(
-        &self,
-        exact_state_hash: StateHash,
-        cfg_hash: u64,
-        res: Option<CachedProbeEntry>,
-    ) {
-        let epoch = self.epoch.load(Ordering::Relaxed);
-        let (shard_idx, set_idx) = Self::slot_indices(exact_state_hash, cfg_hash);
-        let want_tag = choice_probe_slot_tag(exact_state_hash, cfg_hash, epoch);
-        let slot = Self::build_slot(exact_state_hash, cfg_hash, epoch, res);
-        let shard = &mut *self.shards[shard_idx].lock();
-        let tbl = shard.table.get_or_insert_with(ChoiceProbeShardTable::alloc);
-        Self::table_insert(tbl, set_idx, want_tag, exact_state_hash, cfg_hash, epoch, slot);
-    }
-
-    #[inline]
     pub(crate) fn get_single_thread(
         &mut self,
         exact_state_hash: StateHash,
@@ -660,147 +647,101 @@ impl ChoiceProbeCache {
         }
     }
 
-    #[inline(always)]
-    fn l1_set_index(exact_state_hash: StateHash, cfg_hash: u64) -> usize {
-        let lo = exact_state_hash.0 as usize;
-        (lo ^ (lo >> 16) ^ (cfg_hash as usize)) & (CHOICE_PROBE_L1_SETS - 1)
-    }
-
-    #[inline(always)]
-    fn write_l1(
-        l1: &mut ChoiceProbeL1,
-        epoch: u32,
-        exact_state_hash: StateHash,
-        cfg_hash: u64,
-        res: Option<CachedProbeEntry>,
-    ) {
-        let tbl = l1.table.get_or_insert_with(ChoiceProbeL1Table::alloc);
-        if l1.epoch != epoch {
-            if epoch < l1.epoch {
-                tbl.tags.fill([0u64; CHOICE_PROBE_L1_WAYS]);
-                for slot in tbl.slots.iter_mut() {
-                    slot.flags = 0;
-                    slot.epoch = 0;
-                }
-                tbl.cursor.fill(0);
-            }
-            l1.epoch = epoch;
+    /// 波次末把各任务暂存的写入按任务序号依次写入（调用方已排好序）。
+    pub(crate) fn merge_staged(&mut self, staged: &[(u64, StateHash, u64, Option<CachedProbeEntry>)]) {
+        for &(_, h, cfg, res) in staged {
+            self.insert_single_thread(h, cfg, res);
         }
-        let set_idx = Self::l1_set_index(exact_state_hash, cfg_hash);
-        let want_tag = choice_probe_slot_tag(exact_state_hash, cfg_hash, epoch);
-        let base = set_idx * CHOICE_PROBE_L1_WAYS;
-        let slot = Self::build_slot(exact_state_hash, cfg_hash, epoch, res);
-        debug_assert_ne!(slot.flags, 0);
-        let tag_row = &mut tbl.tags[set_idx];
-        let l1_slots = &mut tbl.slots;
-        let mut empty_way: Option<usize> = None;
-        for w in 0..CHOICE_PROBE_L1_WAYS {
-            let t = tag_row[w];
-            if t == want_tag {
-                let cur = &l1_slots[base + w];
-                if cur.epoch == epoch
-                    && cur.flags != 0
-                    && cur.cfg_hash == cfg_hash
-                    && cur.state_hash == exact_state_hash
-                {
-                    l1_slots[base + w] = slot;
-                    return;
-                }
-            } else if empty_way.is_none() && (t >> 32) as u32 != epoch {
-                empty_way = Some(w);
-            }
-        }
-        let way = if let Some(w) = empty_way {
-            w
-        } else {
-            let w = usize::from(tbl.cursor[set_idx]) & (CHOICE_PROBE_L1_WAYS - 1);
-            tbl.cursor[set_idx] = tbl.cursor[set_idx].wrapping_add(1);
-            w
-        };
-        tag_row[way] = want_tag;
-        l1_slots[base + way] = slot;
-    }
-
-    #[inline]
-    pub(crate) fn get_with_l1(
-        &self,
-        l1: &mut ChoiceProbeL1,
-        exact_state_hash: StateHash,
-        cfg_hash: u64,
-    ) -> Option<Option<CachedProbeEntry>> {
-        if !l1.use_l1 {
-            return self.get(exact_state_hash, cfg_hash);
-        }
-        let epoch = self.epoch.load(Ordering::Relaxed);
-        if l1.epoch == epoch {
-            if let Some(tbl) = l1.table.as_ref() {
-                let set_idx = Self::l1_set_index(exact_state_hash, cfg_hash);
-                let want_tag = choice_probe_slot_tag(exact_state_hash, cfg_hash, epoch);
-                let tag_row = tbl.tags[set_idx];
-                let base = set_idx * CHOICE_PROBE_L1_WAYS;
-                for w in 0..CHOICE_PROBE_L1_WAYS {
-                    if tag_row[w] == want_tag {
-                        let s = &tbl.slots[base + w];
-                        if s.state_hash == exact_state_hash
-                            && s.epoch == epoch
-                            && s.flags != 0
-                            && s.cfg_hash == cfg_hash
-                        {
-                            if (s.flags & CHOICE_PROBE_FLAG_NONE) != 0 {
-                                return Some(None);
-                            }
-                            return Some(Some(s.into_entry()));
-                        }
-                    }
-                }
-            }
-        }
-        let res = self.get(exact_state_hash, cfg_hash)?;
-        Self::write_l1(l1, epoch, exact_state_hash, cfg_hash, res);
-        Some(res)
-    }
-
-    #[inline]
-    pub(crate) fn insert_with_l1(
-        &self,
-        l1: &mut ChoiceProbeL1,
-        exact_state_hash: StateHash,
-        cfg_hash: u64,
-        res: Option<CachedProbeEntry>,
-    ) {
-        if !l1.use_l1 {
-            self.insert(exact_state_hash, cfg_hash, res);
-            return;
-        }
-        let epoch = self.epoch.load(Ordering::Relaxed);
-        Self::write_l1(l1, epoch, exact_state_hash, cfg_hash, res);
-        self.insert(exact_state_hash, cfg_hash, res);
     }
 }
 
+/// 选择探针缓存的「任务暂存区」（每个工作线程一份，挂在 `ChoiceProbeWorkspace` 上）。
+///
+/// 并行波次里共享表在波次内**只读**（冻结快照）：一个任务（一个父节点的一个动作，序号
+/// `(parent_rank, action_ord)`）里新算出的探针结果先记在这里，只对同一任务后面的查询可见；
+/// 波次末由协调器把所有线程的暂存按任务序号排序、依次写入共享表。这样任何一次查询能看到的内容
+/// 只取决于「之前的波次」和「本任务自己」，与线程个数、工作窃取的次序无关；并行度 1 也走同一套，
+/// 所以并行度 1 与 N 逐字相同。
+#[derive(Default)]
+pub(crate) struct ChoiceProbeStage {
+    unit_key: u64,
+    unit_start: usize,
+    wave_out: Vec<(u64, StateHash, u64, Option<CachedProbeEntry>)>,
+}
+
+impl ChoiceProbeStage {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// 开始一个任务：之后的暂存写入记在 `key` 名下，查询只看本任务自己的写入。
+    #[inline]
+    pub(crate) fn begin_unit(&mut self, key: u64) {
+        self.unit_key = key;
+        self.unit_start = self.wave_out.len();
+    }
+
+    /// 结束当前任务：它的写入留在波次输出里，之后的任务看不到。
+    #[inline]
+    pub(crate) fn end_unit(&mut self) {
+        self.unit_start = self.wave_out.len();
+    }
+
+    #[inline]
+    fn get(&self, exact_state_hash: StateHash, cfg_hash: u64) -> Option<Option<CachedProbeEntry>> {
+        self.wave_out[self.unit_start..]
+            .iter()
+            .rev()
+            .find(|e| e.1 == exact_state_hash && e.2 == cfg_hash)
+            .map(|e| e.3)
+    }
+
+    #[inline]
+    fn push(&mut self, exact_state_hash: StateHash, cfg_hash: u64, res: Option<CachedProbeEntry>) {
+        self.wave_out.push((self.unit_key, exact_state_hash, cfg_hash, res));
+    }
+
+    /// 取走本波次的全部暂存写入（按工作线程内的产生次序；各线程内任务序号递增）。
+    pub(crate) fn drain_into(&mut self, out: &mut Vec<(u64, StateHash, u64, Option<CachedProbeEntry>)>) {
+        out.append(&mut self.wave_out);
+        self.unit_start = 0;
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.wave_out.clear();
+        self.unit_start = 0;
+    }
+}
+
+/// 探针缓存的访问方式。
+/// - `SingleThread`：直接读写（只用在波次之外的单线程调用：开局整理任务、局部临时缓存）。
+/// - `Frozen`：波次内用。共享表只读，写入进本线程的任务暂存区（[`ChoiceProbeStage`]），
+///   查询先看本任务的暂存、再看共享表；波次末由协调器确定地合并。
 pub(crate) enum ProbeCacheAccess<'a> {
     SingleThread(&'a mut ChoiceProbeCache),
-    Shared(&'a ChoiceProbeCache),
+    Frozen(&'a ChoiceProbeCache),
 }
 
 impl<'a> ProbeCacheAccess<'a> {
     #[inline(always)]
-    pub(crate) fn get_with_l1(
+    pub(crate) fn get(
         &mut self,
-        l1: &mut ChoiceProbeL1,
+        stage: &mut ChoiceProbeStage,
         exact_state_hash: StateHash,
         cfg_hash: u64,
     ) -> Option<Option<CachedProbeEntry>> {
         match self {
             Self::SingleThread(cache) => cache.get_single_thread(exact_state_hash, cfg_hash),
-            Self::Shared(cache) => cache.get_with_l1(l1, exact_state_hash, cfg_hash),
+            Self::Frozen(cache) => stage
+                .get(exact_state_hash, cfg_hash)
+                .or_else(|| cache.get(exact_state_hash, cfg_hash)),
         }
     }
 
     #[inline(always)]
-    pub(crate) fn insert_with_l1(
+    pub(crate) fn insert(
         &mut self,
-        l1: &mut ChoiceProbeL1,
+        stage: &mut ChoiceProbeStage,
         exact_state_hash: StateHash,
         cfg_hash: u64,
         res: Option<CachedProbeEntry>,
@@ -809,9 +750,7 @@ impl<'a> ProbeCacheAccess<'a> {
             Self::SingleThread(cache) => {
                 cache.insert_single_thread(exact_state_hash, cfg_hash, res);
             }
-            Self::Shared(cache) => {
-                cache.insert_with_l1(l1, exact_state_hash, cfg_hash, res);
-            }
+            Self::Frozen(_) => stage.push(exact_state_hash, cfg_hash, res),
         }
     }
 }
@@ -1023,20 +962,25 @@ impl TurnRolloutCache {
         }
     }
 
+    /// 换代清空。替换位每次都归零（理由同 [`ChoiceProbeCache::clear`]：资源池复用时不能沿用上一次
+    /// 求解留下的淘汰状态；这张表只有 4096 格，批跑里组满淘汰是常态）。
     pub(crate) fn clear(&self) {
         let mut next = self.epoch.load(Ordering::Relaxed).wrapping_add(1);
-        if next == 0 {
+        let wrapped = next == 0;
+        if wrapped {
             next = 1;
-            for shard in self.shards.iter() {
-                let mut s = shard.lock();
+        }
+        for shard in self.shards.iter() {
+            let mut s = shard.lock();
+            if wrapped {
                 if let Some(slots) = s.slots.as_mut() {
                     for slot in slots.iter_mut() {
                         slot.slot_state = 0;
                         slot.epoch = 0;
                     }
                 }
-                s.victim_bits = 0;
             }
+            s.victim_bits = 0;
         }
         self.epoch.store(next, Ordering::Relaxed);
     }
@@ -1159,49 +1103,6 @@ pub(crate) struct PlayableRolloutCard {
     is_retained: bool,
 }
 
-struct ChoiceProbeL1Table {
-    tags: Box<[[u64; CHOICE_PROBE_L1_WAYS]; CHOICE_PROBE_L1_SETS]>,
-    slots: Box<[ChoiceProbeSlot; CHOICE_PROBE_L1_SLOTS]>,
-    cursor: Box<[u8; CHOICE_PROBE_L1_SETS]>,
-}
-
-impl ChoiceProbeL1Table {
-    #[cold]
-    #[inline(never)]
-    fn alloc() -> Self {
-        Self {
-            tags: vec![[0u64; CHOICE_PROBE_L1_WAYS]; CHOICE_PROBE_L1_SETS]
-                .into_boxed_slice()
-                .try_into()
-                .unwrap_or_else(|_| unreachable!()),
-            slots: vec![ChoiceProbeSlot::EMPTY; CHOICE_PROBE_L1_SLOTS]
-                .into_boxed_slice()
-                .try_into()
-                .unwrap_or_else(|_| unreachable!()),
-            cursor: vec![0u8; CHOICE_PROBE_L1_SETS]
-                .into_boxed_slice()
-                .try_into()
-                .unwrap_or_else(|_| unreachable!()),
-        }
-    }
-}
-
-pub(crate) struct ChoiceProbeL1 {
-    pub(crate) use_l1: bool,
-    table: Option<ChoiceProbeL1Table>,
-    epoch: u32,
-}
-
-impl ChoiceProbeL1 {
-    pub(crate) fn new() -> Self {
-        Self {
-            use_l1: false,
-            table: None,
-            epoch: 0,
-        }
-    }
-}
-
 pub(crate) struct ChoiceProbeWorkspace {
     pub(crate) probe_state: BattleState,
     pub(crate) compact_steps: Vec<CompactRolloutStep>,
@@ -1214,7 +1115,7 @@ pub(crate) struct ChoiceProbeWorkspace {
     pub(crate) hand_buf: Vec<CardHandle>,
     pub(crate) seen_keys: Vec<RolloutDedupKey>,
     pub(crate) choice_scored_buf: Vec<(usize, i32, u32)>,
-    pub(crate) l1: ChoiceProbeL1,
+    pub(crate) stage: ChoiceProbeStage,
 }
 
 impl ChoiceProbeWorkspace {
@@ -1231,7 +1132,7 @@ impl ChoiceProbeWorkspace {
             hand_buf: Vec::with_capacity(16),
             seen_keys: Vec::with_capacity(16),
             choice_scored_buf: Vec::with_capacity(32),
-            l1: ChoiceProbeL1::new(),
+            stage: ChoiceProbeStage::new(),
         }
     }
 }
@@ -1252,6 +1153,8 @@ pub(crate) struct RolloutWorkspace {
     pub(crate) seen_keys: Vec<RolloutDedupKey>,
     pub(crate) choice_scored_buf: Vec<(usize, i32, u32)>,
     pub(crate) results_buf: Vec<(usize, Option<RolloutResult>)>,
+    /// 本批推演要写入 `TurnRolloutCache` 的结果（候选序号, 键, 配置, 值），批末按候选序号写入。
+    rollout_cache_out: Vec<(usize, StateHash, u64, Option<TurnRolloutEntry>)>,
 }
 
 impl RolloutWorkspace {
@@ -1278,6 +1181,7 @@ impl RolloutWorkspace {
             seen_keys: Vec::with_capacity(16),
             choice_scored_buf: Vec::with_capacity(32),
             results_buf: Vec::with_capacity(32),
+            rollout_cache_out: Vec::new(),
         }
     }
 }
@@ -4265,7 +4169,7 @@ fn collect_and_select_pilot_move_slow(
 
 struct Turn1ProbeCacheHook<'a, 'b> {
     probe_cache: &'a mut ProbeCacheAccess<'b>,
-    l1: &'a mut ChoiceProbeL1,
+    stage: &'a mut ChoiceProbeStage,
     cfg_hash_1t: u64,
     hit: Option<(usize, CachedProbeEntry)>,
     miss_key: Option<(StateHash, usize)>,
@@ -4317,7 +4221,7 @@ where
             if let Some(hook) = turn1_hook.as_deref_mut() {
                 let h1 = hash_canonical_key(state);
                 if let Some(Some(entry1)) =
-                    hook.probe_cache.get_with_l1(hook.l1, h1, hook.cfg_hash_1t)
+                    hook.probe_cache.get(hook.stage, h1, hook.cfg_hash_1t)
                 {
                     hook.hit = Some((total_steps, entry1));
                     return Some((total_steps, auto_potions_used));
@@ -4493,7 +4397,7 @@ where
 fn finish_choice_probe_eval(
     eval_state: &BattleState,
     intent_cache: &mut IntentHitsCache,
-    l1: &mut ChoiceProbeL1,
+    stage: &mut ChoiceProbeStage,
     exact_state_hash: StateHash,
     cfg_hash: u64,
     cfg_hash_1t: u64,
@@ -4590,7 +4494,7 @@ fn finish_choice_probe_eval(
                     *s -= adj;
                 }
             }
-            probe_cache.insert_with_l1(l1, exact_state_hash, cfg_hash, Some(entry0));
+            probe_cache.insert(stage, exact_state_hash, cfg_hash, Some(entry0));
             return Some(entry0.materialize_result(
                 root_baseline,
                 eval_mode,
@@ -4631,7 +4535,7 @@ fn finish_choice_probe_eval(
         is_defeat,
         linear_adj,
     };
-    probe_cache.insert_with_l1(l1, exact_state_hash, cfg_hash, Some(entry));
+    probe_cache.insert(stage, exact_state_hash, cfg_hash, Some(entry));
     if run_opt.is_some() {
         if let Some((h1, turn0_steps)) = turn1_miss_key {
             let turn1_steps = total_steps.saturating_sub(turn0_steps).min(u16::MAX as usize) as u16;
@@ -4647,7 +4551,7 @@ fn finish_choice_probe_eval(
                 scores_at_zero: scores1,
                 ..entry
             };
-            probe_cache.insert_with_l1(l1, h1, cfg_hash_1t, Some(entry1));
+            probe_cache.insert(stage, h1, cfg_hash_1t, Some(entry1));
         }
     }
     Some(entry.materialize_result(
@@ -4680,7 +4584,7 @@ where
 {
     let cache_turns = max_turns_ahead.min(4) as u8;
     let cfg_hash = choice_probe_cfg_hash(profile, cache_turns);
-    if let Some(cached) = probe_cache.get_with_l1(&mut ws.l1, exact_state_hash, cfg_hash) {
+    if let Some(cached) = probe_cache.get(&mut ws.stage, exact_state_hash, cfg_hash) {
         return cached.map(|e| {
             e.materialize_result(
                 root_baseline,
@@ -4695,7 +4599,7 @@ where
     let turn_slots = (cache_turns as usize) + 1;
     let mut turn1_hook = (cache_turns == 1).then(|| Turn1ProbeCacheHook {
         probe_cache,
-        l1: &mut ws.l1,
+        stage: &mut ws.stage,
         cfg_hash_1t,
         hit: None,
         miss_key: None,
@@ -4726,7 +4630,7 @@ where
     finish_choice_probe_eval(
         state,
         &mut ws.intent_cache,
-        &mut ws.l1,
+        &mut ws.stage,
         exact_state_hash,
         cfg_hash,
         cfg_hash_1t,
@@ -4833,7 +4737,7 @@ pub(crate) fn evaluate_choice_probe_packed(
 ) -> Option<ChoiceProbeResult> {
     let cache_turns = max_turns_ahead.min(4) as u8;
     let cfg_hash = choice_probe_cfg_hash(profile, cache_turns);
-    if let Some(cached) = probe_cache.get_with_l1(&mut ws.l1, exact_state_hash, cfg_hash) {
+    if let Some(cached) = probe_cache.get(&mut ws.stage, exact_state_hash, cfg_hash) {
         return cached.map(|e| {
             e.materialize_result(
                 root_baseline,
@@ -4846,14 +4750,14 @@ pub(crate) fn evaluate_choice_probe_packed(
     }
     // SAFETY: `packed_state` was produced by `pack_state` in this process.
     if unsafe { unpack_state(packed_state, static_ctx, &mut ws.probe_state) }.is_err() {
-        probe_cache.insert_with_l1(&mut ws.l1, exact_state_hash, cfg_hash, None);
+        probe_cache.insert(&mut ws.stage, exact_state_hash, cfg_hash, None);
         return None;
     }
     let cfg_hash_1t = choice_probe_cfg_hash(profile, 0);
     let turn_slots = (cache_turns as usize) + 1;
     let mut turn1_hook = (cache_turns == 1).then(|| Turn1ProbeCacheHook {
         probe_cache,
-        l1: &mut ws.l1,
+        stage: &mut ws.stage,
         cfg_hash_1t,
         hit: None,
         miss_key: None,
@@ -4885,7 +4789,7 @@ pub(crate) fn evaluate_choice_probe_packed(
     finish_choice_probe_eval(
         &ws.probe_state,
         &mut ws.intent_cache,
-        &mut ws.l1,
+        &mut ws.stage,
         exact_state_hash,
         cfg_hash,
         cfg_hash_1t,
@@ -5022,6 +4926,7 @@ fn run_pilot_from_base(
 #[allow(clippy::too_many_arguments)]
 fn evaluate_single_candidate(
     ws: &mut RolloutWorkspace,
+    cand_idx: usize,
     pid: NodeId,
     state_arena: &MainStateArena,
     arena: &NodeArena,
@@ -5114,8 +5019,8 @@ fn evaluate_single_candidate(
         || ws.base_state.pending.is_some()
         || !ws.base_state.has_living_player_creature()
     {
-        if let Some(cache) = rollout_cache {
-            cache.insert(pnode_hash, cfg_hash, None);
+        if rollout_cache.is_some() {
+            ws.rollout_cache_out.push((cand_idx, pnode_hash, cfg_hash, None));
         }
         return None;
     }
@@ -5149,7 +5054,7 @@ fn evaluate_single_candidate(
         can_promote,
     );
 
-    if let Some(cache) = rollout_cache {
+    if rollout_cache.is_some() {
         let entry_opt = if res_a.is_none() && res_b.is_none() {
             None
         } else {
@@ -5162,7 +5067,7 @@ fn evaluate_single_candidate(
                     .map_or(TurnRolloutPilotEntry::EMPTY, |r| r.pilot_entry),
             })
         };
-        cache.insert(pnode_hash, cfg_hash, entry_opt);
+        ws.rollout_cache_out.push((cand_idx, pnode_hash, cfg_hash, entry_opt));
     }
 
     let (winner_is_b, chosen) = match (res_a, res_b) {
@@ -5335,14 +5240,16 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
         .clamp(1, crate::eval::weights::MAXIMUM_SEARCH_MAX_DEGREE_OF_PARALLELISM);
     if dop <= 1 || pool.is_none() || m < 4 || workspaces.len() < 2 {
         let ws = &mut workspaces[0];
+        ws.rollout_cache_out.clear();
         out.reserve(m);
-        for &pid in shortlist {
+        for (idx, &pid) in shortlist.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) || deadline.is_some_and(|d| Instant::now() >= d) {
                 out.push(None);
                 continue;
             }
             out.push(evaluate_single_candidate(
                 ws,
+                idx,
                 pid,
                 state_arena,
                 arena,
@@ -5355,6 +5262,9 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
                 horizon_turns,
                 rollout_cache,
             ));
+        }
+        if let Some(cache) = rollout_cache {
+            flush_rollout_cache_writes(cache, &mut workspaces[..1]);
         }
         return;
     }
@@ -5384,6 +5294,7 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
             }
             let r = evaluate_single_candidate(
                 ws,
+                idx,
                 shortlist[idx],
                 state_arena,
                 arena,
@@ -5405,8 +5316,10 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
         .split_first_mut()
         .expect("workers >= 2");
     first_ws.results_buf.clear();
+    first_ws.rollout_cache_out.clear();
     for ws in rest_ws.iter_mut() {
         ws.results_buf.clear();
+        ws.rollout_cache_out.clear();
     }
 
     pool.scope(|scope| {
@@ -5421,6 +5334,26 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
             out[idx] = res;
         }
     }
+    if let Some(cache) = rollout_cache {
+        flush_rollout_cache_writes(cache, &mut workspaces[..workers]);
+    }
+}
+
+/// 把一批推演暂存的缓存写入按候选序号依次写进 `TurnRolloutCache`。
+///
+/// 批内只读缓存、批末确定地写入：一个候选能命中的只有之前各批写入的结果，与本批由几个线程、
+/// 按什么次序推演无关（并行度 1 也走这里，所以并行度 1 与 N 相同）。规范化键相同的两个局面
+/// 推演结果可以不同（牌柄号不进键，见 `docs/DOP-DETERMINISM-2026-12-01.md`），所以「谁先写」
+/// 必须是确定的。
+fn flush_rollout_cache_writes(cache: &TurnRolloutCache, workspaces: &mut [RolloutWorkspace]) {
+    let mut writes: Vec<(usize, StateHash, u64, Option<TurnRolloutEntry>)> = Vec::new();
+    for ws in workspaces.iter_mut() {
+        writes.append(&mut ws.rollout_cache_out);
+    }
+    writes.sort_by_key(|w| w.0);
+    for (_, h, cfg, entry) in writes {
+        cache.insert(h, cfg, entry);
+    }
 }
 
 #[cfg(test)]
@@ -5430,7 +5363,7 @@ mod tests {
 
     #[test]
     fn choice_probe_cache_lazy_shards_and_four_way_eviction() {
-        let cache = ChoiceProbeCache::new();
+        let mut cache = ChoiceProbeCache::new();
         assert!(cache.shards.iter().all(|s| s.lock().table.is_none()));
 
         let h0 = StateHash(0x0000_0000_0001_0001u128);
@@ -5480,7 +5413,7 @@ mod tests {
         let h_d = same_set_hashes[2];
         let h_e = same_set_hashes[3];
 
-        cache.insert(h_a, cfg_a, Some(r0));
+        cache.insert_single_thread(h_a, cfg_a, Some(r0));
         assert_eq!(
             cache
                 .shards
@@ -5490,10 +5423,10 @@ mod tests {
             1
         );
 
-        cache.insert(h_b, cfg_a, Some(r1));
-        cache.insert(h_c, cfg_a, Some(r0));
-        cache.insert(h_d, cfg_a, Some(r1));
-        cache.insert(h_a, cfg_b, None);
+        cache.insert_single_thread(h_b, cfg_a, Some(r1));
+        cache.insert_single_thread(h_c, cfg_a, Some(r0));
+        cache.insert_single_thread(h_d, cfg_a, Some(r1));
+        cache.insert_single_thread(h_a, cfg_b, None);
 
         let got_a = cache.get(h_a, cfg_a).flatten().unwrap();
         assert_eq!(got_a.scores_at_zero[0].to_bits(), r0.scores_at_zero[0].to_bits());
@@ -5512,7 +5445,7 @@ mod tests {
         assert!(cache.get(h_d, cfg_a).is_some());
         assert!(matches!(cache.get(h_a, cfg_b), Some(None)));
 
-        cache.insert(h_e, cfg_a, Some(r0));
+        cache.insert_single_thread(h_e, cfg_a, Some(r0));
         assert!(cache.get(h_e, cfg_a).is_some());
         assert!(cache.get(h_a, cfg_a).is_none());
         assert!(cache.get(h_b, cfg_a).is_some());
@@ -5520,6 +5453,51 @@ mod tests {
         cache.clear();
         assert!(cache.get(h_e, cfg_a).is_none());
         assert!(cache.get(h_a, cfg_b).is_none());
+    }
+
+    /// 波次内只读：Frozen 访问的写入只对同一任务可见，波次末按任务序号合并，后写的覆盖先写的。
+    #[test]
+    fn choice_probe_stage_is_unit_local_and_merges_in_task_order() {
+        let mut cache = ChoiceProbeCache::new();
+        let h = StateHash(0xABCD_0000_1111_2222_3333_4444_5555_6666u128);
+        let cfg = 7u64;
+        let entry = |hp: i32| CachedProbeEntry {
+            scores_at_zero: [1.0, 2.0, 3.0],
+            hp_lost: hp,
+            board_investment: 0,
+            alchemize_count: 0,
+            empty_potion_slots: 0,
+            is_victory: false,
+            is_defeat: false,
+            linear_adj: true,
+        };
+        // 两个线程各自的暂存区；线程 1 先跑完序号大的任务，线程 0 后跑序号小的任务。
+        let mut st0 = ChoiceProbeStage::new();
+        let mut st1 = ChoiceProbeStage::new();
+        {
+            let mut acc = ProbeCacheAccess::Frozen(&cache);
+            st1.begin_unit(5);
+            assert!(acc.get(&mut st1, h, cfg).is_none());
+            acc.insert(&mut st1, h, cfg, Some(entry(50)));
+            assert_eq!(acc.get(&mut st1, h, cfg).unwrap().unwrap().hp_lost, 50);
+            st1.end_unit();
+            // 同一线程的下一个任务看不到上一个任务的写入
+            st1.begin_unit(6);
+            assert!(acc.get(&mut st1, h, cfg).is_none());
+            st1.end_unit();
+            st0.begin_unit(2);
+            assert!(acc.get(&mut st0, h, cfg).is_none());
+            acc.insert(&mut st0, h, cfg, Some(entry(20)));
+            st0.end_unit();
+        }
+        assert!(cache.get(h, cfg).is_none());
+        let mut staged = Vec::new();
+        st1.drain_into(&mut staged);
+        st0.drain_into(&mut staged);
+        staged.sort_by_key(|e| e.0);
+        cache.merge_staged(&staged);
+        // 按任务序号 2 → 5 写入，序号 5 的结果留下，与哪个线程先跑完无关
+        assert_eq!(cache.get(h, cfg).unwrap().unwrap().hp_lost, 50);
     }
 
     #[test]

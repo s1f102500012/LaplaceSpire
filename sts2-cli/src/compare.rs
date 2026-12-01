@@ -25,8 +25,9 @@ pub const USAGE: &str = "\
     缺陷：战斗中回过血的根掉血可能大于开战生命，「负→胜」会被算成退化。
   参数一致性看完整生效策略（结果里的 policy；旧格式按默认策略 + 束宽/节点上限推定）：
   束宽、节点上限和其它策略键不同都算；并行度、时间预算不计入（时间预算非 0 时另行警告）。
-  并行度大于 1 时结果不保证可复现（docs/KNOWN-ISSUES.md「生产配置并行度 4 下批跑结果不完全可复现」）：
-  --exact 下任一边并行度大于 1 会提示，开了 useBeamWidthPortfolio（生产配置、自适应分级）的醒目提示。
+  现在的二进制不限时下任意并行度结果逐字相同（docs/DOP-DETERMINISM-2026-12-01.md）；修复前的二进制
+  并行度大于 1 时不保证可复现，结果文件里看不出来自哪个二进制，所以 --exact 下任一边并行度大于 1 仍会
+  提示，开了 useBeamWidthPortfolio（生产配置、自适应分级）的醒目提示。
 ";
 
 pub struct Pairing<'a> {
@@ -143,10 +144,9 @@ pub fn ignored_param_diffs(b: &SearchParams, c: &SearchParams) -> Vec<String> {
     d
 }
 
-/// 并行度大于 1 的结果不保证可复现（并行波次里共享缓存的写入次序随线程时序变化，见
-/// docs/KNOWN-ISSUES.md）。返回给 `--exact` 的提示；并行度 1 返回 None。
-/// 实测受影响：生产配置（自适应分级，束宽 96 / 节点 15 万）与只开自适应分级的同参数配置；
-/// 其它配置在实测样本里没出现，但机制相同，不保证。
+/// 修复前（docs/DOP-DETERMINISM-2026-12-01.md）的二进制并行度大于 1 时结果不保证可复现（并行波次里共享
+/// 缓存的写入次序随线程时序变化）；结果文件里看不出二进制是修复前还是修复后，所以仍然提示。
+/// 返回给 `--exact` 的提示；并行度 1 返回 None。修复前实测受影响：生产配置与只开自适应分级的同参数配置。
 pub fn parallel_repro_note(side: &str, search: &SearchParams, policy: &serde_json::Value) -> Option<String> {
     if search.dop <= 1 {
         return None;
@@ -154,14 +154,15 @@ pub fn parallel_repro_note(side: &str, search: &SearchParams, policy: &serde_jso
     let portfolio = policy.get("useBeamWidthPortfolio").and_then(|v| v.as_bool()).unwrap_or(false);
     Some(if portfolio {
         format!(
-            "!!! {side} 来自并行度 {} 且开了 useBeamWidthPortfolio（生产配置 / 自适应分级）：这类配置实测在并行度大于 1 时 \
-             同一二进制重复运行节点数会变、与并行度 1 也不同；--exact 验收请两边都用 --dop 1 重跑",
+            "!!! {side} 来自并行度 {} 且开了 useBeamWidthPortfolio（生产配置 / 自适应分级）：若结果来自并行确定性修复 \
+             （docs/DOP-DETERMINISM-2026-12-01.md）之前的二进制，这类配置并行度大于 1 时重复运行节点数会变、与并行度 1 \
+             也不同；修复后的二进制任意并行度逐字相同。不确定时两边用同一个新二进制重跑",
             search.dop
         )
     } else {
         format!(
-            "提示: {side} 来自并行度 {}：并行度大于 1 的结果不保证逐字可复现（这类配置实测样本里没出现差异，但原因相同）；\
-             --exact 验收建议用 --dop 1",
+            "提示: {side} 来自并行度 {}：并行确定性修复（docs/DOP-DETERMINISM-2026-12-01.md）之前的二进制并行度大于 1 时 \
+             不保证逐字可复现；修复后的二进制任意并行度逐字相同",
             search.dop
         )
     })
