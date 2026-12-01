@@ -36,6 +36,8 @@ dotnet build tools/lockstep-host/LockstepHost.csproj -c Release
 
 建议用包装脚本 `run.sh` 运行。它在 `target/lockstep/<标签>/` 下跑宿主，运行前后各给以下目录记一次文件清单（mtime、大小、路径）并逐项比对：存档目录 `~/Library/Application Support/SlayTheSpire2/`、游戏的三个 `mods/` 目录、CombatSolver 和 Sentry 的用户目录。比对有差异时，退出码为 99。
 
+运行前先确认游戏本体没在跑：`pgrep -x "Slay the Spire 2" || pgrep -x SlayTheSpire2`，任一有输出就不要运行。游戏进程的真实名字带空格（`Slay the Spire 2`），只查 `pgrep -x SlayTheSpire2` 永远匹配不到。游戏运行时存档目录里的 `combat-solver-routes/`、`logs/CombatSolver/<游戏 pid>-*/` 和 CombatSolver 用户目录的 `run-statistics-v1/` 会被游戏里的模组改写，`run.sh` 会报差异。
+
 ```bash
 tools/lockstep-host/run.sh m3-20 --lockstep --fights 20 --seed 4026 --max-turns 30 --sts2 $PWD/target/release/sts2 --ignore-file $PWD/tools/lockstep-host/ignore.txt --out $PWD/target/lockstep/m3-20
 ```
@@ -200,6 +202,7 @@ python3 tools/lockstep-host/versus_report.py target/lockstep/versus-t5/results.j
 | `--only-fight I` | 无 | 只跑第 I 场（取证用，另存该场的生产策略） |
 | `--bundles DIR` | 无 | 改用恢复出的原局：DIR 下每个子目录是一个已解开的社区对局包（见下一节），每场先恢复再对比；此时 `--fights/--seed/--phase` 不起作用 |
 | `--only TAG,...` | 无 | 配合 `--bundles`，只跑这些子目录 |
+| `--force-theft` | 关 | 偷窃遭遇（`theftPolicy` 非空，即 `PreserveResources`）也构造 Rust 请求。上游 `InCombatRustKernelEligibility.AssessSearchPolicy` 对任何非空 TheftPolicy 都判不支持，`TryBuildPolicy` 因而返回空；打开后用去掉 TheftPolicy 的策略快照调同一个 `TryBuildPolicy`，再把 `theftPolicy` 改回真实设置、`potionPolicy` 按上游同一规则改成 `Smart`（`VersusRunner.BuildTheftRequest`）。结果行多 `forcedTheft`、`rustPolicyUnsupportedUpstream`。只影响我们的工具链，上游模组仍把偷窃遭遇交给 C# |
 | `--specs LIST` | 无 | 改用上游「生成场景规格」文件建局（与上游 `--bench-corpora` 同一套建局代码：`GeneratedScenarioSetup.Prepare` → 进房 → `InjectInitialStateAsync`，第一个玩家回合取根）。LIST 是逗号分隔的规格文件、目录（取其中 `*.json`）或 `.txt` 清单（每行一个路径，相对路径按清单所在目录解析）；`tag` = 规格文件名（不含扩展名），结果行另记 `specPath`、`fixedBudget`、`budgetOverrideMs`（核对建局没打开固定预算）。此时 `--fights/--seed/--phase` 不起作用，最多 200 场；不能与 `--bundles` 同时给 |
 
 上游固定评测根（`coverage/corpora/novelty/dev-*.json`、`holdout-*.json`、`coverage/corpora/strategy/roots/GA-*-spec.json`）上的对比：
@@ -316,6 +319,19 @@ python3 -I tools/lockstep-host/replay_routes.py report target/replay/all/results
 每条路线的状态：`completed`（走完，战斗结束）、`rust_route_broken`（路线在当前内核上就走不通：动作非法、要的选择与路线不符，多见于旧内核建的参照表路线）、`live_map_fail`、`pick_map_fail`、`live_rejected`（真游戏拒绝执行，如 `TryManualPlay` 返回 false）、`route_unfinished`（路线走完战斗没结束）、`error`。
 
 产物：`results.jsonl` 每条路线一行（恢复忠实度 `rootDiffSubst/rootDiffOther`、状态与停下的步、第一处实质分歧的步 / 回合 / 动作 / 差异类、有实质差异的步数、真游戏结局 `live`、Rust 现走结局 `rust`、自称 `claim`、`notes`）；`steps.jsonl` 每步一行；`routes/<根>--<来源>/` 下有开局根与 S_0 的差异 `root-diff.json` 和第一处实质分歧的包 `first-div-sNNN/`（`step-request.json` 可直接 `sts2 step-host`，另有 `s_k.json`、`r_k1.json`、`s_k1.json`、`diff.json`）。
+
+## 在随机场景 / 规格场景上回放路线（`--replay-scenario-routes`）
+
+与 `--replay-routes` 相同（映射、逐步比较、结局口径都一样），只是真游戏一侧不恢复社区对局包，而是重建 `--versus` 用过的场景：随机场景按 `--fights/--seed/--phase/--max-turns` + 场号重建，规格场景用 `--versus --specs` 的同一个建局函数。另在 `Hook.AfterCombatEnd` 入口记真游戏的手牌、各牌堆张数、打出区、星、能量、金币（`livePilesAtEnd`），与 Rust 最后一步的同形摘要（`rustPilesAtEnd`）并排，用来裁决终局牌堆 / 星 / 能量的分歧。单条路线的流程是 `RouteReplay.cs` 的 `ReplayOne` 的副本（`ScenarioRouteReplay.cs`，只换了开局一段）。
+
+```bash
+# 1) 从 --versus 的产物生成路线文件（随机场景给 --seed，规格场景给 --spec-dir）
+python3 -I tools/lockstep-host/scenario_routes.py build --versus-dir target/lockstep/versus-x --seed 9101 --tags TAG1,TAG2 --work target/lockstep/routes-x -o target/lockstep/routes-x.json
+# 2) 回放
+tools/lockstep-host/run.sh replay-x --replay-scenario-routes --routes $PWD/target/lockstep/routes-x.json --sts2 $PWD/target/release/sts2 --ignore-file $PWD/tools/lockstep-host/ignore.txt --out $PWD/target/lockstep/replay-x
+```
+
+参数：`--routes`（必填）、`--sts2`（必填）、`--ignore-file`、`--only NAME,...`、`--sources LABEL,...`、`--max-steps N`、`--out DIR`。产物同 `--replay-routes`（`results.jsonl`、`steps.jsonl`、`routes/<场>--<来源>/`），结果行另有 `scenarioTag`、`livePilesAtEnd`、`livePilesAfter`、`rustPilesAtEnd`。
 
 ## 动作与选牌怎么映射
 
