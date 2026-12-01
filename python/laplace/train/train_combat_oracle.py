@@ -9,6 +9,10 @@
 `--smoke` 用规格第 5 节的最小配置（d_model 64、2 层、batch 64、5 epoch、2 个成员 + 5 epoch 基线），
 另做单批过拟合、切分泄漏、保存重载、空桶容错等冒烟检查，结果写 `smoke_checks.json`。
 不带 `--smoke` 是正式配置（3 成员、最多 30 epoch、早停）。运行产物（检查点、样本缓存、报表）都在 --out 下，不入库。
+
+正则化：`--dropout`（缺省 0.05）与 `--weight-decay`（缺省 1e-2）是 v1 的原值，不传时与已有检查点 / 结果逐位可复现。
+设计方建议训练量 3 万场以下取 dropout 0.10~0.15、weight_decay 3e-2（`docs/plan/route-followup-2.md`）。
+成员与对照基线用同一组正则化。
 """
 from __future__ import annotations
 
@@ -35,6 +39,7 @@ from ..models.combat_oracle import SMOKE_OVERRIDES, OracleConfig, build_model, l
 from .losses import LOSS_KEYS, fit_temperature, irreducible_floor, total_loss
 
 MEMBER_SEEDS = [101, 202, 303]
+DEFAULT_WEIGHT_DECAY = 1e-2
 UNK_MASK_P = 0.01
 NEXT_ROOM_DROP_P = 0.30
 
@@ -100,13 +105,14 @@ def eval_loss(model, enc, dev, weight_key="w_cw", bs=512) -> dict:
     return {"total": tot / W, **{k: parts[k] / W for k in LOSS_KEYS}}
 
 
-def train_one(kind, cfg, train_enc, val_enc, dev, seed, epochs, batch_size, patience=5, max_minutes=None, tag=""):
+def train_one(kind, cfg, train_enc, val_enc, dev, seed, epochs, batch_size, patience=5, max_minutes=None, tag="",
+              weight_decay=DEFAULT_WEIGHT_DECAY):
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     gen = torch.Generator().manual_seed(seed)
     model = build_model(kind, cfg).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
-    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-2)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=weight_decay)
     steps_per_epoch = math.ceil(len(train_enc) / batch_size)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_lambda_factory(steps_per_epoch * epochs))
     best = (float("inf"), None, -1)
@@ -252,6 +258,10 @@ def main(argv=None):
     ap.add_argument("--no-baseline", action="store_true")
     ap.add_argument("--max-minutes", type=float, default=None, help="每个模型的训练时限")
     ap.add_argument("--subsample", type=float, default=0.9, help="每个成员对训练集的无放回子采样比例")
+    ap.add_argument("--dropout", type=float, default=None,
+                    help=f"Transformer 块与基线的 dropout（缺省 {OracleConfig.dropout}；3 万场以下建议 0.10~0.15）")
+    ap.add_argument("--weight-decay", type=float, default=DEFAULT_WEIGHT_DECAY,
+                    help=f"AdamW 权重衰减（缺省 {DEFAULT_WEIGHT_DECAY}；3 万场以下建议 3e-2）")
     args = ap.parse_args(argv)
 
     os.makedirs(args.out, exist_ok=True)
@@ -280,18 +290,19 @@ def main(argv=None):
     log("词表外：", oov)
 
     n_train = len(enc["train"])
+    reg = {} if args.dropout is None else {"dropout": args.dropout}
     if args.smoke:
-        cfg = OracleConfig.from_vocab(vocab, **SMOKE_OVERRIDES)
+        cfg = OracleConfig.from_vocab(vocab, **SMOKE_OVERRIDES, **reg)
         members = args.members or 2
         epochs = args.epochs or 5
         bs = args.batch_size or 64
     else:
-        cfg = OracleConfig.from_vocab(vocab)
+        cfg = OracleConfig.from_vocab(vocab, **reg)
         members = args.members or 3
         epochs = args.epochs or 30
         bs = args.batch_size or (256 if n_train >= 10000 else 64)
     meta = {
-        "config": cfg.__dict__, "members": members, "epochs": epochs, "batch_size": bs, "device": str(dev),
+        "config": cfg.__dict__, "members": members, "epochs": epochs, "batch_size": bs, "weight_decay": args.weight_decay, "device": str(dev),
         "torch": torch.__version__, "python": platform.python_version(), "smoke": args.smoke,
         "data_stats": dict(stats), "leak_check": leak, "oov_encode": oov,
         "label_stats": {k: {"n": len(v), "losses": int(sum(1 for s in v if s["y_win"] < 0.5)),
@@ -314,7 +325,8 @@ def main(argv=None):
         r = np.random.default_rng(seed)
         k = max(1, int(round(args.subsample * n_train)))
         sub = [enc["train"][j] for j in sorted(r.choice(n_train, k, replace=False))]
-        model, info = train_one("oracle", cfg, sub, enc["val"], dev, seed, epochs, bs, args.patience, args.max_minutes, tag=f"成员{i}")
+        model, info = train_one("oracle", cfg, sub, enc["val"], dev, seed, epochs, bs, args.patience, args.max_minutes, tag=f"成员{i}",
+                                weight_decay=args.weight_decay)
         t, nll = fit_member_temperature(model, enc["val"], splits["val"], dev)
         info.update({"seed": seed, "n_train": len(sub), "t_win": t, "val_nll_after_T": nll})
         path = os.path.join(args.out, f"member_{i}.pt")
@@ -326,7 +338,8 @@ def main(argv=None):
     base_model, base_info = None, None
     if not args.no_baseline:
         bcfg = copy.deepcopy(cfg)
-        base_model, base_info = train_one("baseline", bcfg, enc["train"], enc["val"], dev, MEMBER_SEEDS[0], epochs, bs, args.patience, args.max_minutes, tag="基线")
+        base_model, base_info = train_one("baseline", bcfg, enc["train"], enc["val"], dev, MEMBER_SEEDS[0], epochs, bs, args.patience, args.max_minutes, tag="基线",
+                                         weight_decay=args.weight_decay)
         bt, bnll = fit_member_temperature(base_model, enc["val"], splits["val"], dev)
         base_info.update({"t_win": bt, "val_nll_after_T": bnll})
         save_member(os.path.join(args.out, "baseline.pt"), base_model, bt, {"seed": MEMBER_SEEDS[0]})
@@ -335,20 +348,24 @@ def main(argv=None):
     log("重载核对：", checks["reload"])
 
     notes = [f"同机有其它负载；耗时只当量级。设备 {dev}，torch {torch.__version__}。",
-             "冒烟配置（规格第 5 节），数据量太少，只判断链路是否正确，不据此下性能结论。" if args.smoke else "正式配置。"]
+             "冒烟配置（规格第 5 节），数据量太少，只判断链路是否正确，不据此下性能结论。" if args.smoke else "正式配置。",
+             f"正则化：dropout {cfg.dropout}，weight_decay {args.weight_decay}。"]
     reports = {}
     for sp in ("val", "test"):
         if not enc[sp]:
             continue
         pred = predict_arrays(trained, enc[sp], dev)
         base = predict_arrays([(base_model, base_info["t_win"])], enc[sp], dev) if base_model is not None else None
-        rep = build_report(splits[sp], pred, base, title=f"{os.path.basename(os.path.normpath(args.out))} / {sp}", notes=notes)
+        rep = build_report(splits[sp], pred, base, title=f"{os.path.basename(os.path.normpath(args.out))} / {sp}", notes=notes,
+                           n_train=len(splits["train"]), split=sp)
         write_report(rep, args.out, f"eval_report_{sp}")
         reports[sp] = rep
         if sp == "val":
             if args.smoke:
                 checks["empty_bucket"] = empty_bucket_check(splits["val"], pred, base)
             ow = rep["overall"]["cluster_weighted"]
+            if rep.get("data_volume"):
+                log("数据量判据：", rep["data_volume"]["line"])
             log(f"验证集（cluster_weighted）：auroc {ow.get('auroc_win')} ece {ow.get('ece_win')} hp_mae {ow.get('hp_mae')} 基线 {ow.get('baseline_hp_mae')} gain {ow.get('mae_gain%')}")
 
     # 推理接口试跑：用测试样本里的真实观测造查询
