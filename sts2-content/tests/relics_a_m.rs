@@ -1606,6 +1606,45 @@ fn energy_cost_hook_skips_unplayable_cards() {
     );
 }
 
+// 原版 CardEnergyCost.GetWithModifiers：本地修正的中间值可为负（3 费 − 4 = −1），全局修正钩子对原费用 < 0
+// 原样返回，最后才截到 0。复现：q015-o069 借来的时间 BorrowedTimePower(+1) + 死过 4 个生物的忧郁（4 条 −1）。
+// Rust 原来先把本地截到 0 再加全局修正，得 1。
+#[test]
+fn energy_cost_global_modifier_applies_before_zero_clamp() {
+    let content = Sts2Content;
+    let deck = [CardId::Bludgeon, CardId::StrikeIronclad, CardId::DefendIronclad];
+    let (mut state, pc, _enemy) = build_test_battle(CharacterId::Ironclad, &deck, &[], 100);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let bludgeon = find_hand_card(&state, CardId::Bludgeon);
+    let strike = find_hand_card(&state, CardId::StrikeIronclad);
+    for h in [bludgeon, strike] {
+        let n = if h == bludgeon { 4 } else { 1 };
+        for _ in 0..n {
+            state.card_ext_mut(h).unwrap().push_local_energy_modifier(sts2_kernel::LocalEnergyModifier {
+                kind: sts2_types::LocalEnergyModifierKind::AddThisCombat,
+                amount: -1,
+                is_reduce_only: false,
+            });
+        }
+    }
+    power::apply(&mut state, &content, PowerId::BorrowedTimePower, pc, Dec::from_i32(2), Some(pc), None)
+        .unwrap();
+    state.invalidate_hook_cache();
+    // 3 − 4 = −1 < 0：全局 +2 不生效，实际 0（修复前 max(0,−1)+2 = 2）
+    assert_eq!(sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, bludgeon).unwrap(), 0);
+    // 1 − 1 = 0 不小于 0：全局 +2 照常生效
+    assert_eq!(sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, strike).unwrap(), 2);
+    // 只看本地修正的值仍截到 0
+    assert_eq!(sts2_kernel::ordering::resolve_local_energy_cost(&state, bludgeon, false), 0);
+    // 可打出判断用同一实际费用：0 能量也能打
+    state.player.energy = 0;
+    assert_eq!(
+        CombatEngine::can_play_card_with_costs(&mut state, &content, bludgeon).unwrap().map(|c| c.0),
+        Some(0)
+    );
+    assert!(CombatEngine::can_play_card_with_costs(&mut state, &content, strike).unwrap().is_none());
+}
+
 // 原版 LoopPower.AfterPlayerTurnStart：OrbCmd.Passive(ctx, Orbs[0], null) 不问触发次数钩子，
 // 金镀线缆 GoldPlatedCables 不让 Loop 的额外被动多触发一次。
 #[test]

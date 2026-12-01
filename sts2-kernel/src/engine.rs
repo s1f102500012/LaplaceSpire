@@ -587,9 +587,13 @@ impl CombatEngine {
 
         let meta = state.fast_card_meta(content, card_id)?;
         let is_x_energy = meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST);
-        let local_energy = ordering::resolve_local_energy_cost_card(state, &card, is_x_energy);
-        let energy_cost = if is_x_energy {
+        let (local_energy, local_early) =
+            ordering::resolve_local_energy_cost_card_unclamped(state, &card, is_x_energy);
+        let energy_cost = if is_x_energy || local_early {
             local_energy
+        } else if local_energy < 0 {
+            // 原版：本地修正压到 0 以下时全局修正钩子不生效（原费用 < 0 原样返回），最后截到 0
+            0
         } else if active_combat
             && (!cache_ok
                 || comb.contains(HookSlot::TryModifyEnergyCostInCombat)
