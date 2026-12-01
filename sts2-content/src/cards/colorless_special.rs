@@ -1387,41 +1387,42 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 30 } else { 25 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            if !hooks::is_over_or_ending_checked(state, content)? {
-                let pool: SmallVec<[CardId; 64]> = card_factory::character_combat_pool(state)
-                    .into_iter()
-                    .filter(|&cid| {
-                        let meta = generated_card_meta(cid);
-                        !meta.flags.contains(CardStaticFlags::IS_COLORLESS)
-                            && meta.canonical_energy_cost == 0
-                            && !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST)
-                    })
-                    .collect();
-                if !pool.is_empty() {
-                    let mut rolled: SmallVec<[CardId; 3]> = SmallVec::new();
-                    {
-                        let rng = state.run_rngs.get_mut(RunRngType::CombatCardGeneration);
-                        for _ in 0..3 {
-                            if let Some(&picked) = rng.next_item(&pool) {
-                                rolled.push(picked);
-                            }
+            // 原版打完伤害后不看战斗是否正在结束，照样掷 3 次生成；正在结束时
+            // AddGeneratedCardToCombat 仍记生成、发生成钩子，只是不放进手牌（`enter_combat`），
+            // 战斗已不在进行中才什么也不做。
+            let pool: SmallVec<[CardId; 64]> = card_factory::character_combat_pool(state)
+                .into_iter()
+                .filter(|&cid| {
+                    let meta = generated_card_meta(cid);
+                    !meta.flags.contains(CardStaticFlags::IS_COLORLESS)
+                        && meta.canonical_energy_cost == 0
+                        && !meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST)
+                })
+                .collect();
+            if !pool.is_empty() {
+                let mut rolled: SmallVec<[CardId; 3]> = SmallVec::new();
+                {
+                    let rng = state.run_rngs.get_mut(RunRngType::CombatCardGeneration);
+                    for _ in 0..3 {
+                        if let Some(&picked) = rng.next_item(&pool) {
+                            rolled.push(picked);
                         }
                     }
-                    let gen_upg = if upg { 1 } else { 0 };
-                    for picked in rolled {
-                        if hooks::is_over_or_ending_checked(state, content)? {
-                            break;
-                        }
-                        let _ = card_pile::add_generated_card_to_combat(
-                            state,
-                            content,
-                            picked,
-                            PileType::Hand,
-                            CardPilePosition::Bottom,
-                            gen_upg,
-                            Some(owner),
-                        )?;
+                }
+                let gen_upg = if upg { 1 } else { 0 };
+                for picked in rolled {
+                    if !state.is_in_progress {
+                        break;
                     }
+                    let _ = card_pile::add_generated_card_to_combat(
+                        state,
+                        content,
+                        picked,
+                        PileType::Hand,
+                        CardPilePosition::Bottom,
+                        gen_upg,
+                        Some(owner),
+                    )?;
                 }
             }
             Ok(CardPlayOutcome::default())

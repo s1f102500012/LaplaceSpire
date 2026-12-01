@@ -1873,3 +1873,33 @@ fn brightest_flame_max_hp_loss_damage_has_card_source_and_move() {
     assert!(e.props.contains(sts2_types::ValueProp::UNPOWERED));
     assert!(e.props.contains(sts2_types::ValueProp::UNBLOCKABLE));
 }
+
+// 原版 Jackpot 打完伤害后不看战斗是否正在结束，照样掷 3 次 CombatCardGeneration 生成牌；
+// 正在结束时 AddGeneratedCardToCombat 仍记生成、发生成钩子，只是不放进手牌。
+#[test]
+fn jackpot_kill_still_generates_three_cards_while_ending() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Regent,
+        &[CardId::Jackpot],
+        &[CardId::StrikeRegent, CardId::StrikeRegent],
+        &[],
+        &[],
+        1,
+        10,
+    );
+    state.player.energy = 10;
+    let jackpot = state.player.hand[0];
+    let gen_before = state.player.counters.cards_generated_this_combat;
+    let rng_before = state.run_rngs.get(sts2_types::RunRngType::CombatCardGeneration).counter;
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, jackpot, Some(enemies[0]), &mut choices).unwrap();
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert_eq!(state.player.counters.cards_generated_this_combat, gen_before + 3);
+    assert_eq!(
+        state.run_rngs.get(sts2_types::RunRngType::CombatCardGeneration).counter,
+        rng_before + 3
+    );
+    assert!(state.player.hand.is_empty(), "正在结束时生成的牌不进手牌");
+    assert!(!state.is_in_progress);
+}
