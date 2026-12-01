@@ -2148,3 +2148,32 @@ fn autoplay_from_draw_pile_prices_card_in_draw_pile_not_play() {
         "从抽牌堆自动打出的 Strike 按抽牌堆里的 1 费计，不是 0 费攻击"
     );
 }
+
+// 第九轮：原版 SimpletonPower 的循环不判战斗是否正在结束，第一张自动打出把敌人打死后，第二轮照样
+// 从手牌挑牌、消耗 CombatCardSelection（`CardCmd.AutoPlay` 因正在结束直接返回）。内核原来整个跳出，
+// 少消耗一次（整局验收 FOOL-ACCEPT-09 第 8 场 TUNNELER_WEAK，rngRun.CombatCardSelection 差 1）。
+#[test]
+fn simpleton_keeps_consuming_selection_rng_after_combat_ends() {
+    let content = Sts2Content;
+    let (mut state, enemy) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::StrikeIronclad, CardId::StrikeIronclad, CardId::StrikeIronclad],
+        5,
+    );
+    let pc = state.player.creature_handle;
+    power::apply(
+        &mut state,
+        &content,
+        PowerId::SimpletonPower,
+        pc,
+        Dec::from_i32(2),
+        Some(pc),
+        None,
+    )
+    .unwrap();
+    let before = state.run_rngs.get(sts2_types::RunRngType::CombatCardSelection).counter;
+    let out = CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    assert!(matches!(out, sts2_kernel::StepOutcome::CombatEnded { won: true }));
+    assert!(!state.creature(enemy).unwrap().is_alive());
+    assert_eq!(state.run_rngs.get(sts2_types::RunRngType::CombatCardSelection).counter - before, 2);
+}
