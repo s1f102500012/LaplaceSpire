@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Saves.Runs;
 
 namespace OfflineSearchHarness;
 
@@ -50,7 +51,44 @@ internal static class ShellObservation
         ["id"] = c.Id.Entry, ["upgrades"] = c.CurrentUpgradeLevel, ["type"] = c.Type.ToString(), ["rarity"] = c.Rarity.ToString(),
         ["enchantment"] = c.Enchantment == null ? null : new JsonObject { ["id"] = c.Enchantment.Id.Entry, ["amount"] = c.Enchantment.Amount },
         ["affliction"] = c.Affliction?.Id.Entry,
+        ["growth"] = CardGrowth(c),
     };
+
+    /// <summary>牌的永久成长值：官方存档里这张牌名为 Increased* 的整数存档字段之和（v0.114.0 有：GeneticAlgorithm.IncreasedBlock、
+    /// TheScythe.IncreasedDamage、ShowOff.IncreasedAim，按牌实例跨战累积）；没有这类字段为 null。</summary>
+    public static int? CardGrowth(CardModel c)
+    {
+        List<SavedProperties.SavedProperty<int>>? ints = SafeProps(() => SavedProperties.From(c))?.ints;
+        if (ints == null) return null;
+        int? g = null;
+        foreach (var p in ints)
+            if (p.name.StartsWith("Increased", StringComparison.Ordinal)) g = (g ?? 0) + p.value;
+        return g;
+    }
+
+    /// <summary>遗物条目：ID、层数、跨战计数。counters = 官方存档里这件遗物的全部整数存档字段（名字 → 值，如 PenNib.AttacksPlayed），
+    /// 没有为 null；counter = 只有一个整数存档字段时它的值，否则 null。观测 player.relics 与战斗日志 start.relics 共用这一种写法。</summary>
+    public static JsonObject RelicJson(RelicModel r)
+    {
+        List<SavedProperties.SavedProperty<int>>? ints = SafeProps(() => SavedProperties.From(r))?.ints;
+        JsonObject? counters = null;
+        if (ints is { Count: > 0 })
+        {
+            counters = new JsonObject();
+            foreach (var p in ints) counters[p.name] = p.value;
+        }
+        return new JsonObject
+        {
+            ["id"] = r.Id.Entry, ["stack"] = r.StackCount,
+            ["counter"] = ints is { Count: 1 } ? ints[0].value : null,
+            ["counters"] = counters,
+        };
+    }
+
+    static SavedProperties? SafeProps(Func<SavedProperties?> f)
+    {
+        try { return f(); } catch { return null; }
+    }
 
     static JsonObject PlayerJson(Player me)
     {
@@ -59,7 +97,7 @@ internal static class ShellObservation
         {
             ["hp"] = me.Creature.CurrentHp, ["maxHp"] = me.Creature.MaxHp, ["gold"] = me.Gold,
             ["deck"] = new JsonArray(me.Deck.Cards.Select(c => (JsonNode)CardJson(c)).ToArray()),
-            ["relics"] = new JsonArray(me.Relics.Select(r => (JsonNode)new JsonObject { ["id"] = r.Id.Entry, ["stack"] = r.StackCount }).ToArray()),
+            ["relics"] = new JsonArray(me.Relics.Select(r => (JsonNode)RelicJson(r)).ToArray()),
             ["potionSlots"] = new JsonArray(me.PotionSlots.Select(p => (JsonNode?)(p == null ? null : p.Id.Entry)).ToArray()),
             // 无损：官方存档里的整份玩家（牌的私有数值、遗物的计数字段、玩家级随机数流、概率状态、遗物袋……）
             ["saved"] = saved,

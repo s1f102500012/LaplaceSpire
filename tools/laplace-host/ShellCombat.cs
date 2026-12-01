@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
@@ -28,6 +29,10 @@ internal sealed class SolveOptions
     public bool VictoryPool;
     /// <summary>胜利终局池最多几条（victoryPoolLimit，句柄缺省 32、夹在 1..=256）；null 用句柄缺省。</summary>
     public int? VictoryPoolLimit;
+    /// <summary>之前同一场战斗（同一个根）解出的路线（上一次 return_route 返回的 route 对象）：根指纹与策略指纹都对上的段跳过搜索、直接回放。</summary>
+    public JsonObject? CachedRoute;
+    /// <summary>战斗日志里带回可回放的路线（route：策略指纹 + 每段的根指纹与动作序列）。</summary>
+    public bool ReturnRoute;
 }
 
 internal sealed partial class ShellDriver
@@ -84,7 +89,7 @@ internal static partial class RustLockstepFuzzer
     {
         ["hp"] = p.Creature.CurrentHp, ["maxHp"] = p.Creature.MaxHp, ["gold"] = p.Gold,
         ["deck"] = new JsonArray(p.Deck.Cards.Select(c => (JsonNode)ShellObservation.CardJson(c)).ToArray()),
-        ["relics"] = new JsonArray(p.Relics.Select(r => (JsonNode)r.Id.Entry).ToArray()),
+        ["relics"] = new JsonArray(p.Relics.Select(r => (JsonNode)ShellObservation.RelicJson(r)).ToArray()),
         ["potionSlots"] = new JsonArray(p.PotionSlots.Select(x => (JsonNode?)x?.Id.Entry).ToArray()),
     };
 
@@ -105,6 +110,10 @@ internal static partial class RustLockstepFuzzer
             ["parent_room"] = rs.CurrentRoomCount > 1 ? rs.BaseRoom?.GetType().Name : null,
             ["next_room_types"] = ShellDriver.NextRoomTypes(),
             ["start"] = DeckSummary(player),
+            // 领域（恐惧模式）：dominion = 当前生效的领域（同 observation.run.dominion，首领战里为空）；
+            // act_dominion = 本幕的领域（同 observation.omniscient.acts[i].dominion，首领战里也有）。标准模式都为 null。
+            ["dominion"] = rs.Dominion?.Id.Entry,
+            ["act_dominion"] = ActDominion(rs),
         };
         JsonObject t = new();
         log["t"] = t;
@@ -145,7 +154,20 @@ internal static partial class RustLockstepFuzzer
         if (opt.Policy != null && opt.Preset != "custom") foreach (var kv in opt.Policy) policy[kv.Key] = kv.Value?.DeepClone();
         if (opt.Pricing != null) policy["pricing"] = opt.Pricing.DeepClone();
         string policyText = policy.ToJsonString();
+        string policySha = ShellUtil.Sha(policyText);
         log["preset"] = preset;
+        log["policy_sha"] = policySha;
+        JsonArray? routeSegs = opt.ReturnRoute ? [] : null;
+        if (routeSegs != null) log["route"] = new JsonObject { ["policySha"] = policySha, ["segments"] = routeSegs };
+        // cached_route 的防误用：策略指纹不同就整份不用；每段再按根指纹逐段匹配（对不上的段照常求解）
+        JsonArray? cachedSegs = null;
+        if (opt.CachedRoute != null)
+        {
+            string? cps = opt.CachedRoute["policySha"]?.GetValue<string>();
+            if (cps != policySha) log["cached_route"] = $"rejected:policy {cps} != {policySha}";
+            else cachedSegs = opt.CachedRoute["segments"] as JsonArray;
+        }
+        int cachedUsed = 0;
         log["policy"] = policy.DeepClone();
         log["pricing"] = opt.Pricing?.DeepClone();
         log["start_potion_slots"] = new JsonArray(player.PotionSlots.Select(x => (JsonNode?)x?.Id.Entry).ToArray());
@@ -174,10 +196,25 @@ internal static partial class RustLockstepFuzzer
             captureTotal += sw.Elapsed.TotalMilliseconds;
             seg["rootSha"] = ShellUtil.Sha(rootText);
 
+            // ---- 缓存的路线（根指纹对上才用）----
+            JsonObject? cseg = null;
+            if (cachedSegs != null)
+            {
+                foreach (JsonNode? cs in cachedSegs)
+                    if (cs is JsonObject co && co["rootSha"]?.GetValue<string>() == seg["rootSha"]!.GetValue<string>() && co["actions"] is JsonArray) { cseg = co; break; }
+                if (cseg == null && segNo == 0) log["cached_route"] = $"rejected:root {seg["rootSha"]} 不在缓存路线里";
+            }
+            if (cseg != null)
+            {
+                cachedUsed++;
+                if (segNo == 0) log["cached_route"] = "used";
+                seg["cachedRoute"] = true;
+            }
+
             // ---- 求解 ----
             sw.Restart();
-            byte[] req = BuildShellRequest($"{combatId}/s{segNo}", rootText, policyText, opt.Dop, opt.VictoryPool, opt.VictoryPoolLimit);
-            KernelSolveResult r = d.Host.Bridge!.Solve(req);
+            KernelSolveResult r = cseg != null ? CachedResult(cseg)
+                : d.Host.Bridge!.Solve(BuildShellRequest($"{combatId}/s{segNo}", rootText, policyText, opt.Dop, opt.VictoryPool, opt.VictoryPoolLimit));
             double solveMs = sw.Elapsed.TotalMilliseconds;
             solveTotal += solveMs;
             seg["solveMs"] = Math.Round(solveMs, 3);
@@ -229,6 +266,11 @@ internal static partial class RustLockstepFuzzer
                 log["solver_ms"] = Math.Round(solveMs, 3);
             }
             string actionsText = actions.ToJsonString();
+            routeSegs?.Add(new JsonObject
+            {
+                ["rootSha"] = seg["rootSha"]!.GetValue<string>(), ["claim"] = seg["claim"]!.DeepClone(), ["claimHpLost"] = seg["claimHpLost"]?.DeepClone(),
+                ["actions"] = actions.DeepClone(),
+            });
 
             // ---- 逐步信息 ----
             sw.Restart();
@@ -419,11 +461,37 @@ internal static partial class RustLockstepFuzzer
             }
             if (!CombatManager.Instance.IsInProgress) { log["live_outcome"] = "EndedAfterDivergence"; log["resolves"] = resolves; break; }
         }
+        if (cachedUsed > 0) log["cached_route_segments"] = cachedUsed;
         t["capture"] = Math.Round(captureTotal, 3);
         t["solve"] = Math.Round(solveTotal, 3);
         t["replay"] = Math.Round(replayTotal, 3);
         t["replayLive"] = Math.Round(liveTotal, 3);
         t["replayKernel"] = Math.Round(kernelTotal, 3);
+    }
+
+    /// <summary>本幕的领域（恐惧模式）：与观测 omniscient.acts[i].dominion 同一取法；标准模式为 null。</summary>
+    static string? ActDominion(RunState rs)
+    {
+        if (rs.GameMode != GameMode.Dread) return null;
+        try
+        {
+            ActModel a = rs.Act;
+            return (a.SecondBossEncounter ?? a.BossEncounter)?.GetDominion()?.Id.Entry;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>缓存段当成一次求解结果：状态取自缓存的自称（胜 / 负），动作序列原样；求解器自称的数值只有掉血。</summary>
+    static KernelSolveResult CachedResult(JsonObject cseg)
+    {
+        bool won = cseg["claim"]?.GetValue<string>() == "won";
+        JsonObject resp = new()
+        {
+            ["won"] = won, ["hpLost"] = cseg["claimHpLost"]?.DeepClone(),
+            ["solution"] = new JsonObject { ["nodesExpanded"] = 0L, ["termination"] = "cached_route" },
+        };
+        resp["solution"]!["actions"] = cseg["actions"]!.DeepClone();
+        return new KernelSolveResult(won ? KernelSolveStatus.Won : KernelSolveStatus.Lost, null, null, resp, 0, 0, 0, 0);
     }
 
     static JsonArray PotionsUsed(JsonArray start, JsonArray end)

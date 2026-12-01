@@ -1,0 +1,385 @@
+"""房内多步展开（规格第 2.3 节）：在一个外壳进程里，从父节点的快照出发走一个房间，在白名单分叉界面上展开成至多
+max_room_children 个叶子（停在地图界面或整局结束）。
+
+一个任务 = (父节点, 地图动作)。分支由「第几个分叉界面选第几个候选」的元组表示：
+- 每条分支都从房间起点（槽位 r0 或 reset）完整重走；分叉界面按元组取候选，元组走完之后在还有名额时取第 1 个候选、
+  其余候选压进队列（先进先出），没名额时按缺省策略走单一动作。
+- 状态相同 → 候选相同，所以重走得到同一条路；战斗靠同战缓存（cached_route）不重解。
+- 非分叉界面用启发式 Balanced（policies/heuristic.py，只读复用，每条分支一个新实例）。
+"""
+import collections
+
+from ..host_client.client import ShellError
+from ..policies.heuristic import HeuristicPolicy, PARAMS, event_banned, event_option_score
+from .scoring import card_val, combat_cache_key, rank_map_options
+
+MAX_ROOM_STEPS = 400
+
+
+import os as _os
+_DEBUG_KEYS = bool(_os.environ.get("LAPLACE_BEAM_DEBUG_KEYS"))
+_seen_keys = {}
+
+
+def _debug_key(task, leaf_no, k, key, obs):
+    import json
+    tag = (task["depth"], task["idx"], k)
+    if tag in _seen_keys and _seen_keys[tag][0] != key:
+        d = task.get("repro_dir")
+        _os.makedirs(d, exist_ok=True)
+        with open(_os.path.join(d, f"keydiff-d{task['depth']}-t{task['idx']}-l{leaf_no}.json"), "w") as f:
+            json.dump({"a": _seen_keys[tag][1], "b": obs}, f)
+    _seen_keys.setdefault(tag, (key, obs))
+
+
+class _LeafDone(Exception):
+    pass
+
+
+def _dump_repro(task, cls, resp):
+    d = task.get("repro_dir")
+    if not d:
+        return
+    import json, os
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, f"beam-{cls}-d{task['depth']}-t{task['idx']}.json"), "w") as f:
+        json.dump({"class": cls, "map_key": task.get("map_key"), "data": task.get("data"), "reset": task.get("reset"),
+                   "after": resp.get("observation")}, f, ensure_ascii=False)
+
+
+class RoomCfg:
+    def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
+                 game_mode="Standard"):
+        self.max_room_children = max_room_children
+        self.card_reward_fork = card_reward_fork
+        self.event_cap = event_cap
+        self.preset = preset
+        self.map_limit = map_limit
+        self.game_mode = game_mode
+
+    def to_dict(self):
+        return dict(self.__dict__)
+
+
+# ---------------------------------------------------------------- 分叉候选（白名单）
+
+def _by(legal):
+    by = collections.defaultdict(list)
+    for a in legal:
+        by[a["kind"]].append(a)
+    return by
+
+
+def _hp_frac(obs):
+    p = obs.get("player") or {}
+    return (p.get("hp") or 0) / max(1, p.get("maxHp") or 1)
+
+
+def upgradable(obs, cat):
+    for c in (obs.get("player") or {}).get("deck") or []:
+        if c.get("type") in ("Curse", "Status"):
+            continue
+        m = cat.cards.get(c.get("id")) or {}
+        try:
+            mx = int(m.get("maxUpgrades") or 0)
+        except ValueError:
+            mx = 0
+        if (c.get("upgrades") or 0) < mx:
+            return True
+    return False
+
+
+def shop_remove_action(resp, buy_kind):
+    """宏策略 ②：买得起删牌且牌组有诅咒 / 基础牌就删，否则直接离开。"""
+    obs = resp["observation"]
+    by = _by(resp["legal_actions"])
+    leave = "shop:leave" if buy_kind == "shop_buy" else "fake_merchant:leave"
+    deck = (obs.get("player") or {}).get("deck") or []
+    junk = any(c.get("type") in ("Curse", "Status") or c.get("rarity") == "Basic" for c in deck)
+    shelf = {e.get("entry"): e for e in (obs.get("screen") or {}).get("shop") or []}
+    for a in by.get(buy_kind, []):
+        kind = a.get("entryKind") or (shelf.get(a.get("entry")) or {}).get("kind")
+        if kind == "card_removal" and junk:
+            return a["key"]
+    return leave
+
+
+class Branch:
+    """一条分支的运行状态（每条分支从房间起点重走时新建）。"""
+
+    def __init__(self, hcat, seed):
+        self.pol = HeuristicPolicy("Balanced", hcat, seed=seed)
+        self.pol_buy = HeuristicPolicy("Balanced", self.pol.cat, seed=seed,
+                                       params=dict(PARAMS["Balanced"], shop_removal="off"))
+        self.shop_strategy = None
+        self.shop_seen = False
+        self.event_seen = False
+        self.fork_log = []
+
+
+def fork_candidates(resp, br, cfg, cat, peek):
+    """白名单分叉界面的候选 [(标签, 动作键或宏策略名, 启发式打分或 None)]（确定性排序）；不是分叉界面或只有一个候选时返回 []。
+    有副作用：记下「本房第一个商店 / 事件界面已经看过」（之后的页不再分叉）。"""
+    screen = resp["screen"]
+    obs = resp["observation"]
+    legal = resp["legal_actions"]
+    by = _by(legal)
+    scr = obs.get("screen") or {}
+    if screen == "card_reward":
+        if not cfg.card_reward_fork or br.pol.forced_card:
+            return []
+        cards = scr.get("cards") or []
+        picks = [a for a in by.get("card_reward_pick", []) if a["index"] < len(cards)]
+        picks = sorted(picks, key=lambda a: (-card_val(cards[a["index"]], cat), a["index"]))[:2]
+        out = [("pick", a["key"], round(card_val(cards[a["index"]], cat), 4)) for a in picks]
+        out += [("skip", a["key"], None) for a in by.get("card_reward_alt", []) if a.get("option") == "Skip"][:1]
+        return out if len(out) >= 2 else []
+    if screen == "rest_site":
+        if by.get("rest_leave"):
+            return []
+        opts = collections.OrderedDict((a["optionId"], a) for a in by.get("rest", []))
+        hp = _hp_frac(obs)
+        out = []
+        if hp < 0.85 and "HEAL" in opts:
+            out.append(("HEAL", opts["HEAL"]["key"], None))
+        if "SMITH" in opts and upgradable(obs, cat):
+            out.append(("SMITH", opts["SMITH"]["key"], None))
+        if hp >= 0.85:
+            special = [o for o in opts if o not in ("HEAL", "SMITH")]
+            if special:
+                out.append((special[0], opts[special[0]]["key"], None))
+        return out[:2] if len(out) >= 2 else []
+    if screen in ("shop", "fake_merchant"):
+        if br.shop_seen:
+            return []
+        br.shop_seen = True
+        buy_kind = "shop_buy" if screen == "shop" else "fake_merchant_buy"
+        a1 = br.pol_buy.act(resp, peek=peek)
+        a2 = shop_remove_action(resp, buy_kind)
+        if a1 == a2:
+            return []
+        return [("buy", "@shop:buy", None), ("remove", "@shop:remove", None)]
+    if screen == "event":
+        if br.event_seen:
+            return []
+        br.event_seen = True
+        ev = by.get("event") or []
+        if len(ev) < 2:
+            return []
+        try:
+            r = peek([{"kind": "event_options"}])
+            res = {o["action"]: o for o in r["results"][0]["options"]}
+        except ShellError:
+            return []
+        hp = _hp_frac(obs)
+        rows = [(a, res.get(a["key"])) for a in ev]
+        safe = [(a, o) for a, o in rows if o and not event_banned(o)]
+        safe = sorted(safe, key=lambda t: (-event_option_score(t[1], br.pol.cat, hp), t[0].get("option", 0)))
+        out = [("event", a["key"], round(event_option_score(o, br.pol.cat, hp), 4)) for a, o in safe[:cfg.event_cap]]
+        return out if len(out) >= 2 else []
+    if screen == "choose_bundle":
+        bundles = scr.get("bundles") or []
+        picks = [a for a in by.get("bundle_pick", []) if a["index"] < len(bundles)]
+        picks = sorted(picks, key=lambda a: (-sum(card_val(c, cat) for c in bundles[a["index"]]), a["index"]))
+        out = [("bundle", a["key"], round(sum(card_val(c, cat) for c in bundles[a["index"]]), 4)) for a in picks[:2]]
+        if len(out) < 2:
+            out += [("skip", a["key"], None) for a in by.get("bundle_skip", [])][:1]
+        return out if len(out) >= 2 else []
+    if screen == "card_select" and scr.get("inCombat"):
+        picks = by.get("card_select_pick") or []
+        out = [("pick", a["key"], None) for a in picks[:2]]
+        return out if len(out) >= 2 else []
+    return []
+
+
+def default_action(resp, br, peek):
+    """非分叉界面（或分叉名额用完）的单一动作。"""
+    screen = resp["screen"]
+    if br.shop_strategy and screen in ("shop", "fake_merchant"):
+        return strategy_action(resp, br, peek)
+    return br.pol.act(resp, peek=peek)
+
+
+def strategy_action(resp, br, peek):
+    screen = resp["screen"]
+    buy_kind = "shop_buy" if screen == "shop" else "fake_merchant_buy"
+    if br.shop_strategy == "buy":
+        return br.pol_buy.act(resp, peek=peek)
+    return shop_remove_action(resp, buy_kind)
+
+
+# ---------------------------------------------------------------- 一个任务
+
+def merge_entry(ent, route, root0, cid):
+    """把一条新解出的路线并进缓存条目（不改原条目）：segments 按根指纹去重追加，cids 记每个开战根对应的战斗编号。"""
+    if ent is None:
+        return {"route": {"policySha": route.get("policySha"), "segments": list(route.get("segments") or [])}, "cids": {root0: cid}}
+    have = {sg.get("rootSha") for sg in ent["route"]["segments"]}
+    segs = list(ent["route"]["segments"]) + [sg for sg in route.get("segments") or [] if sg.get("rootSha") not in have]
+    cids = dict(ent["cids"])
+    cids.setdefault(root0, cid)
+    return {"route": {"policySha": ent["route"].get("policySha"), "segments": segs}, "cids": cids}
+
+
+def expand_task(sh, task, cache_ro, cat, hcat, cfg):
+    """task：{idx, depth, kind: root|room, reset? | data?, map_key?, run_id, seed}。cache_ro：层初的同战缓存（只读）。
+    返回 {idx, leaves:[…], new_cache:{键: {route, cid}}, solves, hits, rejected}。"""
+    idx, depth = task["idx"], task["depth"]
+    local = {}                 # 本任务新解出的路线（任务内后续分支可用；层末按任务编号写回）
+    solves = hits = rejected = 0
+    leaves = []
+    started = [False]
+
+    def start():
+        if task["kind"] == "root":
+            r = dict(task["reset"])
+            return sh.call("reset", include_save=False, run_id=task["run_id"], **r)
+        if not started[0]:
+            sh.call("restore", data=task["data"], run_id=task["run_id"], include_save=False)
+            sh.call("snapshot", slot="r0")
+            started[0] = True
+        return sh.call("restore", slot="r0")
+
+    def peek(q):
+        return sh.call("peek", queries=q)
+
+    queue = collections.deque([()])
+    cap = cfg.max_room_children
+    run_no = 0
+    while queue:
+        choices = queue.popleft()
+        leaf_no = run_no
+        run_no += 1
+        br = Branch(hcat, task["seed"])
+        actions, combats = [], []
+        fork_no = 0
+        taken = list(choices)      # 本分支在每个分叉序号上实际取的候选下标（压兄弟分支时用）
+        leaf = {"leaf": leaf_no, "choices": list(choices), "actions": actions, "combats": combats}
+        try:
+            resp = start()
+            if task.get("map_key"):
+                resp = sh.call("step", action=task["map_key"], extra={"policy": "macro-beam-v0"})
+                actions.append(task["map_key"])
+                if resp["screen"] == "map":
+                    # 走进地图格后直接回到地图（房间没有真正开始）：外壳异常，存下父快照作复现材料、按中止处理
+                    _dump_repro(task, "map_move_no_room", resp)
+                    leaf.update(status="aborted", reason="map_move_no_room", obs=resp["observation"])
+                    raise _LeafDone()
+            steps = 0
+            while True:
+                screen = resp["screen"]
+                if resp.get("aborted") or screen == "aborted":
+                    leaf.update(status="aborted", reason=resp.get("aborted") or "aborted", obs=resp["observation"])
+                    break
+                if screen == "game_over":
+                    end = resp["observation"].get("end") or {}
+                    leaf.update(status="won" if end.get("victory") else "dead", obs=resp["observation"])
+                    break
+                if screen == "map":
+                    snap = sh.call("snapshot", slot="leaf", export=True)
+                    sh.call("drop", slot="leaf")
+                    nodes = peek([{"kind": "nodes", "combat_rewards": False}])["results"][0]["nodes"]
+                    leaf.update(status="map", obs=resp["observation"], data=snap["data"],
+                                map_options=rank_map_options(resp["observation"], nodes, 3))
+                    break
+                steps += 1
+                if steps > MAX_ROOM_STEPS:
+                    leaf.update(status="aborted", reason="room_step_limit", obs=resp["observation"])
+                    break
+                if screen == "combat":
+                    obs = resp["observation"]
+                    key = combat_cache_key(obs, cfg.preset)
+                    if _DEBUG_KEYS:
+                        _debug_key(task, leaf_no, len(combats), key, obs)
+                    ent = local.get(key) or cache_ro.get(key)
+                    kw = {"preset": cfg.preset, "return_route": True, "extra": {"policy": "macro-beam-v0"}}
+                    if task.get("repro_dir"):
+                        kw["repro_dir"] = task["repro_dir"]
+                    if ent:
+                        kw["cached_route"] = ent["route"]
+                    r = sh.call("solve_combat", **kw)
+                    log = r["combat_log"]
+                    used = log.get("cached_route") == "used"
+                    if ent and not used:
+                        rejected += 1
+                    root0 = ((log.get("segments") or [{}])[0]).get("rootSha")
+                    if used:
+                        hits += 1
+                        cid = ent["cids"].get(root0) or sorted(ent["cids"].values())[0]
+                    else:
+                        solves += 1
+                        cid = f"{depth}-{idx}-{leaf_no}/c{len(combats)}"
+                        if log.get("route"):
+                            # 同一个观测键下可以有多个根（观测里看不到的开战状态不同，例如开战选牌）：段合并，外壳按根指纹挑
+                            local[key] = merge_entry(local.get(key) or cache_ro.get(key), log["route"], root0, cid)
+                    route = log.pop("route", None)
+                    combats.append({"cid": cid, "key": key, "true_solve": not used, "route": route or (ent or {}).get("route"),
+                                    "log": None if used else log,
+                                    "outcome": log.get("live_outcome"), "terminal_summary_ok": log.get("terminal_summary_ok"),
+                                    "encounter": log.get("encounter"), "room_type": log.get("room_type")})
+                    actions.append("combat:solve")
+                    resp = r
+                    continue
+                if not resp.get("legal_actions"):
+                    leaf.update(status="aborted", reason=f"no_legal_actions:{screen}", obs=resp["observation"])
+                    break
+                cands = fork_candidates(resp, br, cfg, cat, peek)
+                pick = None
+                branched = False
+                mode = "default"
+                if len(cands) >= 2:
+                    if fork_no < len(choices):
+                        j = choices[fork_no]
+                        pick = cands[min(j, len(cands) - 1)]
+                        fork_no += 1
+                        mode = "replayed"          # 这条分支是在这个分叉点上被压出来的（或其前缀）
+                    elif len(leaves) + len(queue) + 1 < cap:
+                        pick = cands[0]
+                        mode = "first"
+                        for j in range(1, len(cands)):
+                            if len(leaves) + len(queue) + 1 >= cap:
+                                break
+                            queue.append(tuple(taken) + (j,))
+                            branched = True
+                        taken.append(0)
+                        fork_no += 1
+                if pick is not None:
+                    val = pick[1]
+                    if val.startswith("@shop:"):
+                        br.shop_strategy = val.split(":", 1)[1]
+                        key = strategy_action(resp, br, peek)
+                    else:
+                        key = val
+                        if screen == "card_reward" and pick[0] == "skip":
+                            br.pol.card_skipped.add(br.pol._pending_card_reward)
+                else:
+                    key = default_action(resp, br, peek)
+                if len(cands) >= 2:
+                    # 房内决策明细：白名单分叉界面（含名额用完、没有展开的）
+                    br.fork_log.append({
+                        "screen": screen, "step": len(actions), "legal_keys": [a["key"] for a in resp["legal_actions"]],
+                        "candidates": [c[1] for c in cands], "heuristic_scores": {c[1]: c[2] for c in cands},
+                        "chosen_key": key, "chosen_candidate": pick[1] if pick is not None else None,
+                        # replayed = 按压队列时记下的下标走；first = 取第 1 个候选（branched 为真时其余候选压了兄弟分支）；
+                        # default = 名额用完，按缺省策略（Balanced）走
+                        "mode": mode, "branched": branched,
+                    })
+                resp = sh.call("step", action=key, extra={"policy": "macro-beam-v0"})
+                actions.append(key)
+        except _LeafDone:
+            pass
+        except ShellError as e:
+            leaf.update(status="aborted", reason=f"{e.code}: {e.message}"[:300])
+            try:
+                leaf["obs"] = sh.call("observe")["observation"]
+            except Exception:
+                leaf["obs"] = None
+        leaf["room_decisions"] = br.fork_log
+        leaf["policy_stats"] = dict(br.pol.stats)
+        leaves.append(leaf)
+    if started[0]:
+        try:
+            sh.call("drop", slot="r0")
+        except ShellError:
+            pass
+    return {"idx": idx, "leaves": leaves, "new_cache": local, "solves": solves, "hits": hits, "rejected": rejected}

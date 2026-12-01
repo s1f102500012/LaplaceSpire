@@ -260,7 +260,8 @@ internal static class ShellScreens
 internal static class EventUiStub
 {
     public static readonly List<string> Stubbed = [];
-    static readonly string[] Targets = ["Amalgamator", "Trial", "WaterfallOfObviousSecrets", "PunchOff"];
+    // DenseVegetation（REST → 战斗前 NDebugAudioManager）、JungleMazeAdventure（JOIN_FORCES）2026-12-01 补，见 docs/host/event-sweep.md 第 3.1 / 3.2 节
+    static readonly string[] Targets = ["Amalgamator", "Trial", "WaterfallOfObviousSecrets", "PunchOff", "DenseVegetation", "JungleMazeAdventure"];
 
     public static void Install(Harmony h)
     {
@@ -296,6 +297,8 @@ internal static class EventUiStub
         {
             string ns = x.Namespace ?? "";
             if (ns.StartsWith("MegaCrit.Sts2.Core.Nodes", StringComparison.Ordinal) || ns.StartsWith("MegaCrit.sts2.Core.Nodes", StringComparison.Ordinal)) return true;
+            // 音频（NDebugAudioManager 等）：离线宿主没有音频节点，Play / Stop 只有表现
+            if (ns.StartsWith("MegaCrit.Sts2.Core.Audio", StringComparison.Ordinal)) return true;
             if ((ns == "Godot" || ns.StartsWith("Godot.", StringComparison.Ordinal)) && !x.IsValueType && x != typeof(Godot.GD)) return true;
         }
         return false;

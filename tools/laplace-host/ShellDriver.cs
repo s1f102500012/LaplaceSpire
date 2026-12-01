@@ -133,6 +133,8 @@ internal sealed partial class ShellDriver : IDisposable
         _ui = null;
         try
         {
+            // 与恢复快照同理：先把挂起的决策点以「不选」收尾，不让等着它们的旧任务（含战斗回合循环）跨 reset 挂着
+            AbandonPendingDecisions();
             if (RunManager.Instance.IsInProgress) RunManager.Instance.CleanUp(graceful: false);
             else if (CombatManager.Instance.IsInProgress) CombatManager.Instance.Reset(graceful: false);
             Loop.DrainPending();

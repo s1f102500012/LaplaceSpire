@@ -32,6 +32,11 @@ class Shell:
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._err,
                                      cwd=os.path.dirname(os.path.abspath(stderr_path)))
         self._id = 0
+        # 调试用：环境变量 LAPLACE_SHELL_TRACE 给了目录时，把发出的每条请求原样记到 <目录>/<进程号>.trace.jsonl（复现外壳问题用）
+        tdir = os.environ.get("LAPLACE_SHELL_TRACE")
+        self._trace = open(os.path.join(tdir, f"{self.proc.pid}.trace.jsonl"), "w") if tdir else None
+        self.last_req_bytes = 0     # 最近一次请求 / 响应的字节数（量往返数据量用）
+        self.last_resp_bytes = 0
         ready = self._read()
         if ready.get("event") != "ready":
             raise RuntimeError(f"外壳没有就绪：{ready}")
@@ -39,6 +44,7 @@ class Shell:
 
     def _read(self):
         line = self.proc.stdout.readline()
+        self.last_resp_bytes = len(line)
         if not line:
             raise RuntimeError(f"外壳进程退出了（rc={self.proc.poll()}）")
         return json.loads(line)
@@ -52,7 +58,12 @@ class Shell:
     def call(self, cmd, check=True, **kw):
         self._id += 1
         req = {"id": self._id, "cmd": cmd, **kw}
-        self.proc.stdin.write((json.dumps(req, ensure_ascii=False) + "\n").encode())
+        data = (json.dumps(req, ensure_ascii=False) + "\n").encode()
+        self.last_req_bytes = len(data)
+        if self._trace:
+            self._trace.write(data.decode())
+            self._trace.flush()
+        self.proc.stdin.write(data)
         self.proc.stdin.flush()
         resp = self._read()
         if resp.get("id") != self._id:

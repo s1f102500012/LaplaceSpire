@@ -51,9 +51,9 @@
 |---|---|---|
 | `reset` | `character`（6 个：IRONCLAD SILENT DEFECT REGENT NECROBINDER FOOL）、`seed`、`ascension`（缺省 10）、`game_mode`（Standard / Dread）、`run_id`?、`log_dir`?、`include_save`（缺省 true，观测里带整份官方存档）、`pricing_tag`?（只记进尾记） | `run_id`、`observation`、`legal_actions`、`screen`、`obsMs` |
 | `step` | `action`（语义键）或 `index`（上一次合法动作列表的下标）、`extra`?（原样记进轨迹） | 新的 `observation` / `legal_actions` / `screen`、`stepMs`、`aborted`? |
-| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`victory_pool`?（缺省 false，第 7 节）、`victory_pool_limit`?（缺省用句柄的 32）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
+| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`victory_pool`?（缺省 false，第 7 节）、`victory_pool_limit`?（缺省用句柄的 32）、`return_route`?（缺省 false，第 7.1 节）、`cached_route`?（第 7.1 节）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
 | `snapshot` | `slot`?、`export`?（true 时把快照序列化成 `data` 返回） | `slot`、`bytes`、`snapshotMs`、`data`? |
-| `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`? | 新的观测与合法动作、`restoreMs` |
+| `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`?、`include_save`?（同 reset；不给就沿用，没 reset 过的进程缺省 true） | 新的观测与合法动作、`restoreMs` |
 | `drop` | `slot` | `slot` |
 | `peek` | `queries`：数组，每项 `{"kind":…}`，见第 6 节 | `results`、`restoredIdentical`、`peekMs` |
 | `observe` / `legal_actions` | — | `observation` / `legal_actions`、`screen` |
@@ -78,7 +78,7 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 
 ### 4.1 观测
 
-`observation`：`formatVersion`（=1，唯一的编号）、`runId`、`step`、`screenKind`；`run`（角色、种子、进阶、游戏模式、幕、幕 ID 列表、总层 / 本幕层、**当前领域 `dominion`**（恐惧模式，首领战里为空）、房间）；`player`（生命、最大生命、金币、牌组（ID、升级次数、类型、稀有度、附魔与层数、苦难）、遗物（含层数）、药水栏，以及 `saved` = 官方存档里整份玩家：牌的私有数值、遗物计数字段、玩家级随机数流、概率状态、遗物袋）；`map`（当前幕全部节点、连线、已走过的点、当前位置、首领点）；`rng`（12 条跑局级 + 4 条玩家级流的计数）；`omniscient`（三幕的普通 / 精英遭遇队列与已访问数、事件队列与已访问数、首领 / 第二首领、先古之民、**该幕领域 `dominion`**；**三幕领域序列 `dominions`**；玩家与共享遗物袋）；`screen`（当前界面的内容，见下）；`end`（整局结束后）；`save`（`include_save` 时：整份 `SerializableRun`，读档能完整重建这一局，是无损的部分）。
+`observation`：`formatVersion`（=1，唯一的编号）、`runId`、`step`、`screenKind`；`run`（角色、种子、进阶、游戏模式、幕、幕 ID 列表、总层 / 本幕层、**当前领域 `dominion`**（恐惧模式，首领战里为空）、房间）；`player`（生命、最大生命、金币、牌组（ID、升级次数、类型、稀有度、附魔与层数、苦难、永久成长值 `growth`）、遗物（`{id, stack, counter, counters}`：层数与跨战计数，第 7 节）、药水栏，以及 `saved` = 官方存档里整份玩家：牌的私有数值、遗物计数字段、玩家级随机数流、概率状态、遗物袋）；`map`（当前幕全部节点、连线、已走过的点、当前位置、首领点）；`rng`（12 条跑局级 + 4 条玩家级流的计数）；`omniscient`（三幕的普通 / 精英遭遇队列与已访问数、事件队列与已访问数、首领 / 第二首领、先古之民、**该幕领域 `dominion`**；**三幕领域序列 `dominions`**；玩家与共享遗物袋）；`screen`（当前界面的内容，见下）；`end`（整局结束后）；`save`（`include_save` 时：整份 `SerializableRun`，读档能完整重建这一局，是无损的部分）。
 
 **领域序列**（`omniscient.dominions`，2026-12-01 补）：恐惧模式下是 3 项的数组，第 i 项是第 i 幕的领域，取该幕 `(SecondBossEncounter ?? BossEncounter).GetDominion()`（与 `DreadRunModel.ApplyCurrentDominion` 进幕时的取法相同；第 3 幕双首领时取第二只首领的领域），开局就能确定、每步重算；`omniscient.acts[i].dominion` 是同一个值。标准模式为空数组（`acts[i].dominion` 为 null）。与 `run.dominion`（当前生效的领域，首领战里为空）不同。实测：`IRONCLAD:D1` 恐惧模式开局 `["SOUL_FYSH_DOMINION","KNOWLEDGE_DEMON_DOMINION","QUEEN_DOMINION"]`，第一幕 `run.dominion` 与第 1 项相同。
 
@@ -123,7 +123,7 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 | WATERFALL_OF_OBVIOUS_SECRETS | `NEventRoom.Instance.SetPortrait` | 同上 |
 | PUNCH_OFF | `Nab` 里 `NGame.Instance.ScreenShakeTrauma`；`PunchEachOther` 里取生物节点做动画 | 同上 |
 
-置空的调用清单在启动日志 `[boot] 事件界面置空：…` 里逐条列出（本轮实测 29 处，都是表现）。另外加了一道兜底：**任何一步执行期间游戏日志出现 `[ERROR]`（多半是任务抛异常被吞、效果被截断），这一局立即标为中止**（`run_aborted`），不让它带着被截断的状态继续。本轮小样 24 局里没有触发。
+置空的调用清单在启动日志 `[boot] 事件界面置空：…` 里逐条列出（本轮实测 29 处，都是表现）。2026-12-01（分支 `python/macro-beam`）按 `docs/host/event-sweep.md` 第 3.1 / 3.2 节补了 DENSE_VEGETATION、JUNGLE_MAZE_ADVENTURE 两个事件类型，并把 `MegaCrit.Sts2.Core.Audio` 命名空间（`NDebugAudioManager` 等）算作界面层。另外加了一道兜底：**任何一步执行期间游戏日志出现 `[ERROR]`（多半是任务抛异常被吞、效果被截断），这一局立即标为中止**（`run_aborted`），不让它带着被截断的状态继续。本轮小样 24 局里没有触发。
 
 FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merchant` 界面（买、离开）；扔污秽药水开战不支持。（2026-12-01 修：之前这个界面因为事件开场就被标成 `IsFinished` 而从不出现，见第 8.1 节。）
 
@@ -148,6 +148,8 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 **做法**：官方存档（`ToSave`）+ 三处补丁（`CanBeModified` 为假的点、四个同步编号、进度状态）+ **地图生成次数**（本轮 `peek` 自检查出：读档后地图生成次数从 1 数起，第二幕以后与不经存取的局面不同；摸底的指纹含它，但恢复时没设回。只用于联机投票的新旧判断，已在恢复时设回）。`snapshot export:true` 把这些序列化成 `data`（`formatVersion`、`save`、编号、`cantModify`、`progress`，约 50 KB），另一个外壳进程 `restore data:…` 就能恢复出同一局（不需要先 reset）。
 
+**恢复时收尾挂起的决策点**（2026-12-01 修，分支 `python/macro-beam`）：恢复快照前，把还挂着的选牌 / 卡牌奖励 / 卡包 / 奖励组以「不选」收尾（让等着它们的旧任务在旧局面上走完），而不是只把引用置空。原来的做法下，`peek nodes` 进战斗房时开战回合开始的遗物（`TOASTY_MITTENS` 回合开始从手牌选一张消耗）挂起的选牌会让旧任务一直挂着，之后同一进程里恢复别的快照、走进战斗房时房间不开战、直接被当成走完（界面回到地图）。束搜索试跑在第二幕全部战斗房上撞到（`docs/plan/macro-beam-v0-results.md` 第 3 节）。回归自检 `python3 -m laplace.checks.stale_decision`；`stats` 的 `abandonedDecisions` 记收尾次数。`reset`（`CleanUpRun`）开头同样先收尾，不让挂起的旧任务（含战斗回合循环）跨局泄漏。与 `docs/host/event-sweep.md` 第 3.3 节（`peek` 进「开战弹选牌」的战斗后不再打战斗、跨 reset 泄漏，CHOICES_PARADOX）是同一机理：用该文档的 `event_sweep.py --scenarios-only` 指向本分支构建复验，「peek nodes + CHOICES_PARADOX」为 ok（之后照常开战并打完）。
+
 **进房快照**：每次投票进新格时，在官方自动存档点（`SaveManager.SaveRun(null)`，旧房已退、新房未建、未掷房型）取一份；恢复后 `LoadIntoLatestMapCoord(null)` 重进那一格。外壳同时记本房间里做过的动作，`peek` 在房间里时「恢复进房快照 + 重放房内动作」回到当前状态。本房间里打过战斗时不支持（重放要重新求解）。
 
 **`peek` 查询**（一次请求可以多个，在同一次保存 / 试走 / 恢复里取完；结束时外壳自己核对整份存档与 peek 前逐字相同，不同就中止这一局）：
@@ -165,7 +167,21 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 `reset` 给了 `log_dir` 才写；每局两份，复现材料在 `<log_dir>/repro/<战斗编号>-seg<段>-<类>/`（`root.json`、`route.json`、`info.json`、`rust-last.json`）。
 
-**战斗日志** `<run_id>.combat.jsonl`，每场一条：`combat_id`、`run_id`、`macro_step`（局外步序号）、`seed`、`character`、`ascension`、`game_mode`、`act`、`floor`、`act_floor`、`room_type`、`encounter`、`encounter_class`（weak / normal / elite / boss）、`parent_room`（事件战）、`next_room_types`（下一层可达房型）、`start`（完整牌组 / 遗物 / 药水 / 生命 / 最大生命 / 金币）、`preset`、`policy`（实际用的整份策略）、`pricing`、`solver_claim` / `solver_hp_lost` / `solver_nodes` / `solver_termination` / `solver_ms`、`segments`（每段：根指纹、求解状态、节点、路线步数、回放状态、执行步数、重解标记）、`live_outcome` / `live_won` / `kernel_outcome`、`kernel_terminal`、`terminal_summary_ok`、`terminal_diffs`、`mismatch`（类）、**`at_combat_end`（真游戏 `Hook.AfterCombatEnd` 那一刻的生命 / 最大生命 / 金币）**与 **`afterPostCombat`（原版走完战后段、奖励已生成之后的实际数值）**、`start_potion_slots` / `end_potion_slots` / `potions_used`（逐开战槽位是否被用掉）、`divergence`、`resolves`、`lost_continuations`、`abort`、`t`（抓根 / 求解 / 回放 / 真游戏执行 / 内核取步 / 战后泵 / 合计）。
+**战斗日志** `<run_id>.combat.jsonl`，每场一条：`combat_id`、`run_id`、`macro_step`（局外步序号）、`seed`、`character`、`ascension`、`game_mode`、`act`、`floor`、`act_floor`、`room_type`、`encounter`、`encounter_class`（weak / normal / elite / boss）、`parent_room`（事件战）、`next_room_types`（下一层可达房型）、`start`（完整牌组 / 遗物 / 药水 / 生命 / 最大生命 / 金币；牌与遗物条目与观测同一写法，见下）、**`dominion` / `act_dominion`**（2026-12-01 补，见下）、`preset`、`policy`（实际用的整份策略）、`pricing`、`solver_claim` / `solver_hp_lost` / `solver_nodes` / `solver_termination` / `solver_ms`、`segments`（每段：根指纹、求解状态、节点、路线步数、回放状态、执行步数、重解标记）、`live_outcome` / `live_won` / `kernel_outcome`、`kernel_terminal`、`terminal_summary_ok`、`terminal_diffs`、`mismatch`（类）、**`at_combat_end`（真游戏 `Hook.AfterCombatEnd` 那一刻的生命 / 最大生命 / 金币）**与 **`afterPostCombat`（原版走完战后段、奖励已生成之后的实际数值）**、`start_potion_slots` / `end_potion_slots` / `potions_used`（逐开战槽位是否被用掉）、`divergence`、`resolves`、`lost_continuations`、`abort`、`t`（抓根 / 求解 / 回放 / 真游戏执行 / 内核取步 / 战后泵 / 合计）。
+
+**2026-12-01 补的日志字段**（分支 `python/macro-beam`）：
+
+- 顶层 `dominion`：开战时当前生效的领域（同 `observation.run.dominion`，首领战里为空、标准模式为 null）；`act_dominion`：本幕的领域（同 `observation.omniscient.acts[i].dominion`，首领战里也有）。
+- `start.relics`：原来是 ID 字符串数组，改成与观测 `player.relics` 同一种对象 `{id, stack, counter, counters}`。`counters` 是官方存档里这件遗物的全部整数存档字段（名字 → 值，如 `PEN_NIB` 的 `AttacksPlayed`），没有为 null；`counter` 是只有一个整数存档字段时它的值，否则 null。布尔、ID、牌这类存档字段不进（仍在 `player.saved` 里）。读旧日志时字符串条目按 `{id, stack:1, counter:null}` 处理。
+- `start.deck[i].growth`（观测里的牌条目同样有）：牌的永久成长值，取官方存档里这张牌名为 `Increased*` 的整数存档字段之和（v0.114.0 只有 `GENETIC_ALGORITHM` 的 `IncreasedBlock`、`THE_SCYTHE` 的 `IncreasedDamage`、`SHOW_OFF` 的 `IncreasedAim`）；没有为 null。计数类存档字段（`DOWSING.RoomsEntered`、`GUILTY.CombatsSeen` 等）不算成长，不进这个字段。
+- `policy_sha`：这一场实际用的整份策略的指纹（`cached_route` 的校验用）；`route` / `cached_route` / `cached_route_segments`：见第 7.1 节。
+
+### 7.1 `return_route` 与 `cached_route`（2026-12-01 补）
+
+- `return_route: true`：战斗日志带回可回放的路线 `route = {policySha, segments:[{rootSha, claim, claimHpLost, actions}]}`。每段一条（开战一段；发散重解、败局接续各加一段），`rootSha` 与 `segments[i].rootSha` 相同（抓到的根 JSON 的 SHA-256 前 16 位），`actions` 是求解器给的原样动作序列。一场普通战约 1 KB。
+- `cached_route: <上一次的 route>`：每段抓根后，在缓存路线里找 `rootSha` 相同的段，找到就**跳过搜索**，直接走 `route_trace` → 真游戏回放 → 终局比较（与正常求解完全同一条路径；该段记 `cachedRoute: true`、`nodes: 0`、`termination: "cached_route"`）；找不到的段照常求解。防误用：缓存路线的 `policySha` 与这一场的策略指纹不同就整份不用；开战段的根不在缓存里就不用。顶层 `cached_route` 记 `"used"` / `"rejected:policy …"` / `"rejected:root …"`，`cached_route_segments` 记用了几段。
+- 保证（实测，`docs/plan/macro-beam-v0-results.md` 第 1 节）：同根命中时结局、`at_combat_end`、`afterPostCombat`、终局摘要、自称、药水使用与正常求解逐项相同；传别的战斗的路线被拒绝、结果与不传相同。依据：求解在并行度 1、不限时下对同一个根是确定的，所以缓存只省时间、不改结果。
+- 局限：根指纹只覆盖抓到的战斗状态（加幕号与地图坐标）。若真游戏里有根不包含、却影响回放的状态，回放会按发散处理（照常重解剩余部分），不会把错误的路线硬放进去。
 
 **局外轨迹** `<run_id>.macro.jsonl`：首条 `start`（含 reset 请求原文）；每步一条 `step`：`step`、`screen`、`act`、`floor`、`observation`（动作之前的）、`legal_actions`、`action`、`extra`（调用方原样，如策略名、对数概率）、`peek_used` / `peek`（这一步之前调过的 peek 及结果）、`combat_log_id`、`ms`；恢复快照记一条 `restore`；尾记 `end`：胜负、中止与原因、死亡的幕 / 层 / 遭遇 / 事件、终局生命、战斗数、是否有重解、对不上场次、游戏模式、策略标签（从 `extra.policy` 收集）、定价标签（reset 的 `pricing_tag`）。
 
@@ -186,6 +202,8 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 每次运行前后都做了存档目录、mods 目录、模组用户目录比对：**全部无差异**（第 12 节）。
 
 `tools/laplace-host-fixes` 分支改完后各重跑一次（2026-12-01 晚）：协议健壮性 26/26；快照一致性 20 个边界进程内与跨进程都 20/20 逐字相同；`peek` 一致性（缺省 40 次）地图 30/30、战斗奖励 15/15（1 场实打死亡跳过）、事件 10/10、peek 后存档 40/40 逐字相同；存档比对均无差异。
+
+`python/macro-beam` 分支加了 `return_route` / `cached_route`、战斗日志的领域字段与遗物 / 牌条目之后各重跑一次（2026-12-01 夜，同机另有两个任务）：协议健壮性 26/26；快照一致性 20 个边界进程内与跨进程都 20/20 逐字相同；`peek` 一致性 40 次：地图 30/30、战斗奖励 15/15（1 场实打死亡跳过）、事件 10/10、peek 后存档 40/40 逐字相同；存档比对均无差异。
 
 ### 8.1 调试命令与「小样没走到的路径」自检（2026-12-01 补）
 

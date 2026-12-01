@@ -32,6 +32,30 @@ internal sealed partial class ShellDriver
         GameOverHandled = false;
     }
 
+    /// <summary>
+    /// 恢复快照之前：把还挂着的决策点（选牌 / 卡牌奖励 / 卡包 / 奖励组）以「不选」收尾，让等着它们的旧任务走完。
+    /// 原来只把这些引用置空（ResetRoomState），等它们的旧任务永远挂着：例如 peek 进战斗房时，开战回合开始的遗物
+    /// （TOASTY_MITTENS 的 AfterPlayerTurnStart → CardSelectCmd.FromHand）挂起选牌，恢复之后同一进程里再进战斗房就不开战
+    /// （房间直接被当成走完，回到地图）。收尾只作用于马上要被丢弃的旧局面。
+    /// </summary>
+    public void AbandonPendingDecisions()
+    {
+        for (int round = 0; round < 10; round++)
+        {
+            bool any = false;
+            if (ShellDecisions.CardSelect is { } cs) { ShellDecisions.CardSelect = null; any |= cs.Tcs.TrySetResult([]); }
+            if (ShellDecisions.CardReward is { } cr) { ShellDecisions.CardReward = null; any |= cr.Tcs.TrySetResult(null); }
+            if (ShellDecisions.Bundle is { } b) { ShellDecisions.Bundle = null; any |= b.Tcs.TrySetResult([]); }
+            foreach (PendingRewards p in _rewards.ToList()) { _rewards.Remove(p); any |= p.Gate.TrySetResult(); }
+            if (!any) return;
+            AbandonedDecisions++;
+            try { Loop.DrainPending(); } catch (Exception ex) { Console.Error.WriteLine($"[restore] 收尾挂起的决策点时出错：{ex.GetType().Name}: {ex.Message}"); }
+        }
+    }
+
+    /// <summary>恢复快照时收尾过挂起决策点的次数（stats 里能看到）。</summary>
+    public static int AbandonedDecisions;
+
     public JsonObject Peek(JsonArray queries)
     {
         if (!InProgress) throw new ShellError("no_run", "还没有 reset");

@@ -240,6 +240,13 @@ internal sealed class ShellServer
                     ReproDir = _logs?.ReproDir ?? (req["repro_dir"]?.GetValue<string>() is { } rd ? Path.GetFullPath(rd) : null),
                     VictoryPool = req["victory_pool"]?.GetValue<bool>() ?? false,
                     VictoryPoolLimit = req["victory_pool_limit"]?.GetValue<int>(),
+                    CachedRoute = req["cached_route"] switch
+                    {
+                        null => null,
+                        JsonObject cr => cr,
+                        _ => throw new ShellError("bad_request", "cached_route 要是对象（上一次 return_route 返回的 combat_log.route）"),
+                    },
+                    ReturnRoute = req["return_route"]?.GetValue<bool>() ?? false,
                 };
                 JsonObject? obs = _lastObs;
                 JsonArray? legal = _lastLegal;
@@ -269,6 +276,8 @@ internal sealed class ShellServer
             case "restore":
             {
                 if (req["data"] == null) RequireRun();
+                // include_save：与 reset 同义（观测里带不带整份官方存档）；不给就沿用。没 reset 过的进程缺省是 true。
+                if (req["include_save"] is JsonNode inc) _includeSave = inc.GetValue<bool>();
                 RunSnapshot? snap;
                 string slot;
                 if (req["data"] is JsonObject data)
@@ -344,7 +353,7 @@ internal sealed class ShellServer
                     ["rssMB"] = Math.Round(p.WorkingSet64 / 1048576.0, 1),
                     ["managedMB"] = Math.Round(GC.GetTotalMemory(gc) / 1048576.0, 1),
                     ["runsInProcess"] = _runs, ["handle"] = _host.Bridge?.Info(), ["timings"] = timings,
-                    ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits,
+                    ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits, ["abandonedDecisions"] = ShellDriver.AbandonedDecisions,
                 };
             }
             case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_gold" or "debug_offer_rewards":
