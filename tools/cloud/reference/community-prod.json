@@ -1,8 +1,8 @@
 {
  "note": "macOS arm64 参考机的结果；tools/cloud/selfcheck.py --write-reference 生成",
  "code": {
-  "commit": "089fa230e55b519119ee87b3c601465805f8b99c",
-  "dirty": true,
+  "commit": "d6c800c520391627d38516c3d7046c9b8a4e6f38",
+  "dirty": false,
   "source": "git"
  },
  "machine": {
