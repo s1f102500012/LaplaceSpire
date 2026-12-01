@@ -663,6 +663,9 @@ impl BeamWidthPortfolio {
                 .num_threads(eligible_count.min(max_degree_of_parallelism.max(1)))
                 .build()
                 .ok();
+            // 常驻句柄的资源（若有）带进组合成员的工作线程，成员求解从同一个池里取资源。
+            let scoped_resources = crate::coordinator::active_solver_resources();
+            let scoped_resources = &scoped_resources;
             let exec_all = || {
                 rayon::scope(|s| {
                     for (slot_idx, &(_, spec, raw_budget)) in pending.iter().enumerate() {
@@ -688,7 +691,10 @@ impl BeamWidthPortfolio {
                                 base_profile.beam_weight_perturbation
                             };
                             mp.max_expanded_nodes = budget;
-                            let run = solve_ref(&mp);
+                            let run = match scoped_resources.as_ref() {
+                                Some(r) => crate::coordinator::with_solver_resources(r, || solve_ref(&mp)),
+                                None => solve_ref(&mp),
+                            };
                             *slot_ref.lock() = Some(run);
                         });
                     }
