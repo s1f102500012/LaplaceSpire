@@ -9295,6 +9295,18 @@ fn is_better_run_output_with_policy(
     cand.score > cur.score
 }
 
+/// 诊断开关（默认关）：付费药第二段（B 段）不看药价门、总是跑。见 [`set_force_paid_potion_pass`]。
+static FORCE_PAID_POTION_PASS: AtomicBool = AtomicBool::new(false);
+
+/// 诊断：打开后 [`should_run_smart_potion_pass`] 在「智能用药且有付费可选药」时总是返回真，
+/// 即自适应各级的 B 段不再由 `PotionUsePolicy::can_any_paid_potion_improve_on`（按当前药价判断
+/// A 段最好路线还能不能被喝药改进）挡掉；别的门（节点上限、取消、时间）与其它判断不变。
+/// 用于「一次搜索覆盖多种定价」的实验（`docs/SPEED-CEILING-EXPERIMENTS-2026-12-01.md` 实验 P 多瓶药补测），
+/// 进程级全局开关，不进策略、不进常驻接口；关着时只多读一次原子数。
+pub fn set_force_paid_potion_pass(on: bool) {
+    FORCE_PAID_POTION_PASS.store(on, Ordering::Relaxed);
+}
+
 fn should_run_smart_potion_pass(
     zero_baseline: Option<&BeamRunOutput>,
     root_baseline: &RootEvalBaseline,
@@ -9304,6 +9316,9 @@ fn should_run_smart_potion_pass(
         || root_baseline.paid_optional_potion_count == 0
     {
         return false;
+    }
+    if FORCE_PAID_POTION_PASS.load(Ordering::Relaxed) {
+        return true;
     }
     let Some(base) = zero_baseline else {
         return true;
