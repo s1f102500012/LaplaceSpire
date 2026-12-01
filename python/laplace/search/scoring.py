@@ -263,6 +263,26 @@ def select_by_niches(nodes, b_cur, quotas):
     return chosen, pruned
 
 
+def rank_diagnostics(deduped, survivors):
+    """淘汰诊断（写进每条去重后分支）：rank_in_layer（去重后按 S_total 的名次，从 1 起）、niche_ranks（四项各自的名次）；
+    被截断的分支另记 beam_cutoff_score：各小生境入选者里该项的最低分（分数线；total_fill 记在 total 一项的补齐线里）。"""
+    ranks = {}
+    for niche in NICHE_ORDER:
+        for i, n in enumerate(sorted(deduped, key=lambda n: (-n.scores[niche], n.order))):
+            ranks.setdefault(id(n), {})[niche] = i + 1
+    cut = {}
+    for n in survivors:
+        niche = "total" if n.niche == "total_fill" else n.niche
+        key = n.niche
+        v = n.scores[niche]
+        cut[key] = round(min(cut.get(key, v), v), 4)
+    for n in deduped:
+        n.rank_in_layer = ranks[id(n)]["total"]
+        n.niche_ranks = ranks[id(n)]
+        n.beam_cutoff_score = dict(cut) if n.prune_reason == "beam_cut" else None
+    return cut
+
+
 # ---------------------------------------------------------------- 地图分叉候选
 
 PREFERRED_SECOND = ("Elite", "Shop", "RestSite")
@@ -317,4 +337,13 @@ def state_summary(obs):
         "deck": [c.get("id") + (f"+{c['upgrades']}" if c.get("upgrades") else "") for c in p.get("deck") or []],
         "relics": [r.get("id") for r in p.get("relics") or []],
         "potions": list(p.get("potionSlots") or []),
+        # 全知上下文：当前生效的领域、本幕领域与本幕首领（第三幕双首领两只都列）
+        "dominion": run.get("dominion"), "act_dominion": _act(obs).get("dominion"),
+        "upcoming_boss": [b for b in (_act(obs).get("boss"), _act(obs).get("secondBoss")) if b],
     }
+
+
+def _act(obs):
+    acts = (obs.get("omniscient") or {}).get("acts") or []
+    a = (obs.get("run") or {}).get("act") or 1
+    return acts[a - 1] if 0 < a <= len(acts) else {}

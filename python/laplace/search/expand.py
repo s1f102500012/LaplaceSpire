@@ -118,7 +118,7 @@ class Branch:
 
 
 def fork_candidates(resp, br, cfg, cat, peek):
-    """白名单分叉界面的候选 [(标签, 动作键或宏策略名)]（确定性排序）；不是分叉界面或只有一个候选时返回 []。
+    """白名单分叉界面的候选 [(标签, 动作键或宏策略名, 启发式打分或 None)]（确定性排序）；不是分叉界面或只有一个候选时返回 []。
     有副作用：记下「本房第一个商店 / 事件界面已经看过」（之后的页不再分叉）。"""
     screen = resp["screen"]
     obs = resp["observation"]
@@ -131,8 +131,8 @@ def fork_candidates(resp, br, cfg, cat, peek):
         cards = scr.get("cards") or []
         picks = [a for a in by.get("card_reward_pick", []) if a["index"] < len(cards)]
         picks = sorted(picks, key=lambda a: (-card_val(cards[a["index"]], cat), a["index"]))[:2]
-        out = [("pick", a["key"]) for a in picks]
-        out += [("skip", a["key"]) for a in by.get("card_reward_alt", []) if a.get("option") == "Skip"][:1]
+        out = [("pick", a["key"], round(card_val(cards[a["index"]], cat), 4)) for a in picks]
+        out += [("skip", a["key"], None) for a in by.get("card_reward_alt", []) if a.get("option") == "Skip"][:1]
         return out if len(out) >= 2 else []
     if screen == "rest_site":
         if by.get("rest_leave"):
@@ -141,13 +141,13 @@ def fork_candidates(resp, br, cfg, cat, peek):
         hp = _hp_frac(obs)
         out = []
         if hp < 0.85 and "HEAL" in opts:
-            out.append(("HEAL", opts["HEAL"]["key"]))
+            out.append(("HEAL", opts["HEAL"]["key"], None))
         if "SMITH" in opts and upgradable(obs, cat):
-            out.append(("SMITH", opts["SMITH"]["key"]))
+            out.append(("SMITH", opts["SMITH"]["key"], None))
         if hp >= 0.85:
             special = [o for o in opts if o not in ("HEAL", "SMITH")]
             if special:
-                out.append((special[0], opts[special[0]]["key"]))
+                out.append((special[0], opts[special[0]]["key"], None))
         return out[:2] if len(out) >= 2 else []
     if screen in ("shop", "fake_merchant"):
         if br.shop_seen:
@@ -158,7 +158,7 @@ def fork_candidates(resp, br, cfg, cat, peek):
         a2 = shop_remove_action(resp, buy_kind)
         if a1 == a2:
             return []
-        return [("buy", "@shop:buy"), ("remove", "@shop:remove")]
+        return [("buy", "@shop:buy", None), ("remove", "@shop:remove", None)]
     if screen == "event":
         if br.event_seen:
             return []
@@ -175,19 +175,19 @@ def fork_candidates(resp, br, cfg, cat, peek):
         rows = [(a, res.get(a["key"])) for a in ev]
         safe = [(a, o) for a, o in rows if o and not event_banned(o)]
         safe = sorted(safe, key=lambda t: (-event_option_score(t[1], br.pol.cat, hp), t[0].get("option", 0)))
-        out = [("event", a["key"]) for a, _ in safe[:cfg.event_cap]]
+        out = [("event", a["key"], round(event_option_score(o, br.pol.cat, hp), 4)) for a, o in safe[:cfg.event_cap]]
         return out if len(out) >= 2 else []
     if screen == "choose_bundle":
         bundles = scr.get("bundles") or []
         picks = [a for a in by.get("bundle_pick", []) if a["index"] < len(bundles)]
         picks = sorted(picks, key=lambda a: (-sum(card_val(c, cat) for c in bundles[a["index"]]), a["index"]))
-        out = [("bundle", a["key"]) for a in picks[:2]]
+        out = [("bundle", a["key"], round(sum(card_val(c, cat) for c in bundles[a["index"]]), 4)) for a in picks[:2]]
         if len(out) < 2:
-            out += [("skip", a["key"]) for a in by.get("bundle_skip", [])][:1]
+            out += [("skip", a["key"], None) for a in by.get("bundle_skip", [])][:1]
         return out if len(out) >= 2 else []
     if screen == "card_select" and scr.get("inCombat"):
         picks = by.get("card_select_pick") or []
-        out = [("pick", a["key"]) for a in picks[:2]]
+        out = [("pick", a["key"], None) for a in picks[:2]]
         return out if len(out) >= 2 else []
     return []
 
@@ -325,21 +325,25 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                     break
                 cands = fork_candidates(resp, br, cfg, cat, peek)
                 pick = None
+                branched = False
+                mode = "default"
                 if len(cands) >= 2:
                     if fork_no < len(choices):
                         j = choices[fork_no]
                         pick = cands[min(j, len(cands) - 1)]
                         fork_no += 1
+                        mode = "replayed"          # 这条分支是在这个分叉点上被压出来的（或其前缀）
                     elif len(leaves) + len(queue) + 1 < cap:
                         pick = cands[0]
+                        mode = "first"
                         for j in range(1, len(cands)):
                             if len(leaves) + len(queue) + 1 >= cap:
                                 break
                             queue.append(tuple(taken) + (j,))
+                            branched = True
                         taken.append(0)
                         fork_no += 1
                 if pick is not None:
-                    br.fork_log.append({"screen": screen, "cands": [c[0] + ":" + c[1] for c in cands], "pick": pick[1]})
                     val = pick[1]
                     if val.startswith("@shop:"):
                         br.shop_strategy = val.split(":", 1)[1]
@@ -350,6 +354,16 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                             br.pol.card_skipped.add(br.pol._pending_card_reward)
                 else:
                     key = default_action(resp, br, peek)
+                if len(cands) >= 2:
+                    # 房内决策明细：白名单分叉界面（含名额用完、没有展开的）
+                    br.fork_log.append({
+                        "screen": screen, "step": len(actions), "legal_keys": [a["key"] for a in resp["legal_actions"]],
+                        "candidates": [c[1] for c in cands], "heuristic_scores": {c[1]: c[2] for c in cands},
+                        "chosen_key": key, "chosen_candidate": pick[1] if pick is not None else None,
+                        # replayed = 按压队列时记下的下标走；first = 取第 1 个候选（branched 为真时其余候选压了兄弟分支）；
+                        # default = 名额用完，按缺省策略（Balanced）走
+                        "mode": mode, "branched": branched,
+                    })
                 resp = sh.call("step", action=key, extra={"policy": "macro-beam-v0"})
                 actions.append(key)
         except _LeafDone:
@@ -360,7 +374,7 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                 leaf["obs"] = sh.call("observe")["observation"]
             except Exception:
                 leaf["obs"] = None
-        leaf["forks"] = br.fork_log
+        leaf["room_decisions"] = br.fork_log
         leaf["policy_stats"] = dict(br.pol.stats)
         leaves.append(leaf)
     if started[0]:

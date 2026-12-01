@@ -20,8 +20,8 @@ from ..host_client.client import Shell, ShellError
 from ..policies.heuristic import Catalog
 from .cache import CombatCache
 from .expand import RoomCfg, expand_task
-from .scoring import (Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rounded, select_by_niches,
-                      state_summary)
+from .scoring import (Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
+                      select_by_niches, state_summary)
 
 MAX_DEPTH = 70
 MAX_COMBATS = {4: 140, 6: 220}
@@ -117,7 +117,7 @@ class ShellPool:
 class Node:
     __slots__ = ("branch_id", "parent", "parent_id", "depth", "order", "status", "reason", "obs", "data", "map_options",
                  "map_action", "map_room_type", "actions", "combats", "forks", "scores", "dedup", "niche", "prune_reason",
-                 "dup_of", "state_before", "state_after")
+                 "dup_of", "state_before", "state_after", "rank_in_layer", "niche_ranks", "beam_cutoff_score")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -133,10 +133,13 @@ class Node:
             "niche": self.niche, "prune_reason": self.prune_reason,
             "scores": rounded(self.scores) if self.scores else None,
             "state_before": self.state_before, "state_after": self.state_after,
-            "forks": self.forks,
+            "room_decisions": self.forks,
+            "rank_in_layer": self.rank_in_layer, "niche_ranks": self.niche_ranks,
         }
         if self.dup_of:
-            r["dup_of"] = self.dup_of
+            r["dedup_winner_id"] = self.dup_of
+        if self.prune_reason == "beam_cut":
+            r["beam_cutoff_score"] = self.beam_cutoff_score
         if self.status in ("dead", "won", "aborted"):
             r["death_info"] = {"status": self.status, "reason": self.reason, "act": end.get("act"), "floor": end.get("floor"),
                                "room": end.get("room"), "room_type": end.get("deathRoomType"),
@@ -203,7 +206,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                 n = Node(branch_id=bid, parent=t.get("parent"), parent_id=t["parent"].branch_id if t.get("parent") else None,
                          depth=depth, order=order_counter[0], status=lf.get("status"), reason=lf.get("reason"), obs=lf.get("obs"),
                          data=lf.get("data"), map_options=lf.get("map_options"), map_action=t.get("map_key"),
-                         map_room_type=t.get("map_room_type"), actions=lf["actions"], combats=lf["combats"], forks=lf.get("forks"),
+                         map_room_type=t.get("map_room_type"), actions=lf["actions"], combats=lf["combats"], forks=lf.get("room_decisions"),
                          state_before=t.get("state_before"))
                 order_counter[0] += 1
                 if n.obs:
@@ -245,6 +248,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         deduped, dpruned = deduplicate(alive)
         q = quotas_for(B, b_cur, game_mode, stage)
         survivors, cut = select_by_niches(deduped, b_cur, q)
+        rank_diagnostics(deduped, survivors)
         for w in wins:
             w.niche = "won"
         pruned = sorted(dpruned + cut + ends, key=lambda n: n.order)
@@ -258,7 +262,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         _write_jsonl(layers_path, [rec])
         if wins:
             winner = max(wins, key=lambda n: ((n.scores or {}).get("total", -1e9), -n.order))
-        # 释放不再需要的大字段（幸存者留着快照与观测给下一层；轨迹只需要动作键与路线）
+        # 释放不再需要的大字段（幸存者留着快照：既给下一层用，也给最终分支沿途的 best_snapshots 用）
         for n in pruned + wins:
             n.data = None
         return survivors
@@ -310,7 +314,6 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         hits += lhits
         kids = make_children(depth, tasks, res)
         for n in beam:
-            n.data = None
             n.obs = None
         beam = finish_layer(depth, kids, b_cur, {"tasks": len(tasks), "map_cap": map_cap, "card_reward_fork": crf,
                                                  "max_room_children": mrc, "solves": lsolves, "cache_hits": lhits,
@@ -345,7 +348,26 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     }
     with open(os.path.join(out, "summary.json"), "w") as f:
         json.dump(summary, f, ensure_ascii=False, indent=1)
+    write_best_snapshots(final, out)
     return summary
+
+
+def write_best_snapshots(final, out):
+    """最终分支（通关或最深）沿途每层地图处的导出快照，gzip 压缩、每行一层：之后能 restore(data) 从任意一层起跑。"""
+    import gzip
+    if final is None:
+        return 0
+    n = 0
+    with gzip.open(os.path.join(out, "best_snapshots.jsonl.gz"), "wt", encoding="utf-8") as f:
+        for node in chain_of(final):
+            if node.data is None:
+                continue
+            st = node.state_after or {}
+            f.write(json.dumps({"depth": node.depth, "branch_id": node.branch_id, "act": st.get("act"), "floor": st.get("floor"),
+                                "dominion": st.get("dominion"), "upcoming_boss": st.get("upcoming_boss"), "data": node.data},
+                               ensure_ascii=False, separators=(",", ":")) + "\n")
+            n += 1
+    return n
 
 
 def chain_of(node):

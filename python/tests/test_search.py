@@ -192,6 +192,28 @@ class NicheTest(unittest.TestCase):
         self.assertEqual(S.quotas_for(4, 1, "Standard", 3), {"total": 1})
 
 
+class DiagnosticsTest(unittest.TestCase):
+    def test_ranks_and_cutoff(self):
+        ns = NicheTest().nodes()
+        for n in ns:
+            n.rank_in_layer = n.niche_ranks = n.beam_cutoff_score = None
+        surv, cut = S.select_by_niches(ns, 4, S.quotas_for(4, 4, "Standard", 0))
+        line = S.rank_diagnostics(ns, surv)
+        self.assertEqual([n.rank_in_layer for n in ns], [1, 2, 3, 4, 5, 6, 7])
+        self.assertEqual(ns[4].niche_ranks, {"total": 5, "surv": 2, "scale": 4, "tempo": 3})
+        # 分数线：S_total 入选者最低 9、S_surv 入选者 9、S_scale 入选者 8
+        self.assertEqual(line, {"total": 9, "surv": 9, "scale": 8})
+        self.assertEqual(ns[4].beam_cutoff_score, line)
+        self.assertIsNone(ns[0].beam_cutoff_score)
+        self.assertTrue(all(n.prune_reason == "beam_cut" for n in cut))
+
+    def test_state_context(self):
+        o = obs_of([], act=2, mode="Dread", dominion="QUEEN_DOMINION")
+        o["omniscient"] = {"acts": [{"boss": "B1"}, {"boss": "B2", "secondBoss": None, "dominion": "QUEEN_DOMINION"}, {}]}
+        st = S.state_summary(o)
+        self.assertEqual((st["act"], st["dominion"], st["act_dominion"], st["upcoming_boss"]), (2, "QUEEN_DOMINION", "QUEEN_DOMINION", ["B2"]))
+
+
 class BudgetTest(unittest.TestCase):
     def test_stages(self):
         self.assertEqual(degrade_stage(97, 140), 0)
