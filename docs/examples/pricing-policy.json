@@ -1,0 +1,16 @@
+{
+  "useBeamWidthPortfolio": true,
+  "beamWidth": 96,
+  "maxNodes": 150000,
+  "maxCardBranchesPerNode": 64,
+  "allowRandomCards": true,
+  "maxTurns": 28,
+  "timeBudgetMs": 0,
+  "pricing": {
+    "hpCentiPerPointOverride": 80,
+    "potionSlotCost": [25, null, 0],
+    "maxHpGainCenti": 300,
+    "goldCentiPerPoint": 12,
+    "deathSavePremiumPercent": 500
+  }
+}
