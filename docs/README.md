@@ -25,6 +25,7 @@
 | [`plan/step2-design.md`](plan/step2-design.md) | Step 2 设计方案（局外模型、战斗代理模型、动态定价） |
 | [`plan/route-search-first.md`](plan/route-search-first.md) | 路线调整：先做不带神经网络的整局束搜索、再训练模型；各阶段的止损线 |
 | [`plan/macro-beam-v0-spec.md`](plan/macro-beam-v0-spec.md) | 整局束搜索 v0 的规格：束节点与层推进、各界面的分支白名单、粗估值与小生境配额、预算、输出格式、验收 |
+| [`plan/macro-beam-v0-results.md`](plan/macro-beam-v0-results.md) | 整局束搜索 v0 的实现与第一批结果：4 个不确定项的核对、与规格的对应及偏离、外壳新增（cached_route 等）与修的外壳问题、与四种贪心启发式的对照、确定性核对 |
 | [`plan/step2-followup.md`](plan/step2-followup.md) | Step 2 方案的补充：恐惧模式下的调整、启发式规则、前瞻打分与规划器预算 |
 | [`plan/kernel-readiness-audit.md`](plan/kernel-readiness-audit.md) | 作为整局系统「战斗内脏」的就绪度审计 |
 | [`plan/external-review-round3.md`](plan/external-review-round3.md) | 第三轮外部评审与据此做的决定 |
