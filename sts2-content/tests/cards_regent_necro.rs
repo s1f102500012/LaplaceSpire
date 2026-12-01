@@ -1834,3 +1834,42 @@ fn fetch_side_encoding_matches_capture_after_import() {
         .and_then(|e| e.private_fields.get("Fetch._finishedSide").cloned());
     assert_eq!(side, Some(FieldValue::Int(1)));
 }
+
+// 原版 CreatureCmd.LoseMaxHp 有来源牌时，连带失血按 Unblockable | Unpowered | Move、
+// 来源牌为这张牌调 Damage（伤害来源是牌的主人）。Brightest Flame 减 2 最大生命连带失血 2。
+#[test]
+fn brightest_flame_max_hp_loss_damage_has_card_source_and_move() {
+    let content = Sts2Content;
+    let (mut state, _enemies) = build_battle(
+        CharacterId::Regent,
+        &[CardId::BrightestFlame],
+        &[CardId::StrikeRegent, CardId::StrikeRegent, CardId::StrikeRegent],
+        &[],
+        &[],
+        1,
+        200,
+    );
+    let pc = state.player.creature_handle;
+    {
+        let c = state.creature_mut(pc).unwrap();
+        c.current_hp = c.max_hp;
+    }
+    let max_before = state.creature(pc).unwrap().max_hp;
+    let flame = state.player.hand[0];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, flame, None, &mut choices).unwrap();
+    let c = state.creature(pc).unwrap();
+    assert_eq!(c.max_hp, max_before - 2);
+    assert_eq!(c.current_hp, max_before - 2);
+    let e = state
+        .damage_history
+        .iter()
+        .find(|e| e.receiver_creature_handle == pc)
+        .expect("连带失血应记进伤害历史");
+    assert_eq!(e.unblocked_damage, 2);
+    assert_eq!(e.dealer_creature_handle, Some(pc));
+    assert_eq!(e.card_source_handle, Some(flame));
+    assert!(e.props.contains(sts2_types::ValueProp::MOVE));
+    assert!(e.props.contains(sts2_types::ValueProp::UNPOWERED));
+    assert!(e.props.contains(sts2_types::ValueProp::UNBLOCKABLE));
+}
