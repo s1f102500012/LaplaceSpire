@@ -6704,11 +6704,18 @@ pub fn hash_order_free_key(state: &BattleState) -> crate::hash::StateHash {
 }
 
 /// 一叠牌按多重集哈希：每张牌单独算规范键（`hash_canonical_card`，与牌柄、次序无关），排序后依次混入。
+///
+/// `fast_words` 给出时（只在牌柄连续排布、`delta_len > 0` 时给，与 `hash_canonical_pile` 用表的条件相同），落在表内、
+/// 没被改动过的牌直接取表里的字：快速字就是 `hash_canonical_card` 快速分支压进的那个字
+/// （`compute_card_fast_hash_word` 与它逐位同式），单独一张牌的子哈希 = 新哈希器混入这一个字再收尾，
+/// 不用读整张牌；表外、改动过或标了慢的牌照旧走 `hash_canonical_card`。结果与不给表逐位相同
+/// （单元测试 `order_free_multiset_fast_words_match_reference` 核对）。
 fn hash_pile_multiset(
     h: &mut WordHasher128,
     cards_slice: &[CardInst],
     card_extensions: &[CardExtension],
     pile: &[CardHandle],
+    fast_words: Option<(usize, &[u64], &[u64; 8])>,
 ) {
     h.mix_u32(pile.len() as u32);
     if pile.is_empty() {
@@ -6716,6 +6723,23 @@ fn hash_pile_multiset(
     }
     let mut words: SmallVec<[u128; 64]> = SmallVec::with_capacity(pile.len());
     for &ch in pile {
+        if let Some((delta_len, root_fast_hash, dirty_words)) = fast_words {
+            let idx = ch.0.wrapping_sub(1) as usize;
+            if idx < delta_len && (dirty_words[idx >> 6] & (1u64 << (idx & 63))) == 0 {
+                let w = root_fast_hash[idx];
+                #[cfg(debug_assertions)]
+                {
+                    debug_assert_eq!(cards_slice[idx].handle, ch);
+                    debug_assert_eq!(w, sts2_kernel::state::compute_card_fast_hash_word(&cards_slice[idx]));
+                }
+                if (w & sts2_kernel::state::ROOT_CARD_FAST_HASH_SLOW) == 0 {
+                    let mut sub = WordHasher128::new();
+                    sub.mix_u64(w);
+                    words.push(sub.finish().0);
+                    continue;
+                }
+            }
+        }
         let mut sub = WordHasher128::new();
         let mut buf = [0u64; 4];
         let mut len = 0usize;
@@ -6724,7 +6748,8 @@ fn hash_pile_multiset(
         words.push(sub.finish().0);
     }
     words.sort_unstable();
-    for w in words {
+    // 按引用遍历：按值消费 `SmallVec<[u128; 64]>` 会先把 1 KB 的内联数组整块搬进迭代器。
+    for &w in words.iter() {
         h.mix_u64x2(w as u64, (w >> 64) as u64);
     }
 }
@@ -6757,6 +6782,14 @@ fn hash_one_power(h: &mut WordHasher128, state: &BattleState, pw: &sts2_kernel::
 
 #[inline(always)]
 fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate::hash::StateHash {
+    hash_canonical_key_impl_x::<ORDER_FREE, true>(state)
+}
+
+/// `MULTISET_FAST = false` 是多重集牌堆不查根快速字表的参照实现（只给测试核对用）。
+#[inline(always)]
+fn hash_canonical_key_impl_x<const ORDER_FREE: bool, const MULTISET_FAST: bool>(
+    state: &BattleState,
+) -> crate::hash::StateHash {
     let mut h = WordHasher128::new();
     let sctx: &RootStaticContext = &state.static_ctx;
     let rs = &state.run_rngs.streams;
@@ -6838,6 +6871,11 @@ fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate
     };
     let root_fast_hash = sctx.root_card_fast_hash.as_slice();
     let dirty_words = &state.card_meta_dirty.0;
+    let multiset_fast_words = if ORDER_FREE && MULTISET_FAST && cards_contiguous && delta_len > 0 {
+        Some((delta_len, root_fast_hash, dirty_words))
+    } else {
+        None
+    };
     let any_card_meta_dirty = (dirty_words[0]
         | dirty_words[1]
         | dirty_words[2]
@@ -6870,7 +6908,7 @@ fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate
         &p.draw,
     );
     if ORDER_FREE {
-        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.discard);
+        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.discard, multiset_fast_words);
     } else {
         hash_canonical_pile(
             &mut h,
@@ -6885,7 +6923,7 @@ fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate
         );
     }
     if ORDER_FREE {
-        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.exhaust);
+        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.exhaust, multiset_fast_words);
     } else {
         hash_canonical_pile(
             &mut h,
@@ -6900,7 +6938,7 @@ fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate
         );
     }
     if ORDER_FREE {
-        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.play);
+        hash_pile_multiset(&mut h, cards_slice, card_extensions, &p.play, multiset_fast_words);
     } else {
         hash_canonical_pile(
             &mut h,
@@ -7032,7 +7070,7 @@ fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate
                 words.push(sub.finish().0);
             }
             words.sort_unstable();
-            for w in words {
+            for &w in words.iter() {
                 h.mix_u64x2(w as u64, (w >> 64) as u64);
             }
         } else {
@@ -7220,7 +7258,7 @@ fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate
                 words.push(sub.finish().0);
             }
             words.sort_unstable();
-            for w in words {
+            for &w in words.iter() {
                 h.mix_u64x2(w as u64, (w >> 64) as u64);
             }
         } else {
@@ -7894,6 +7932,109 @@ mod tests {
         assert_eq!(reuse.cards.len(), 4);
         assert_eq!(reuse.cards[3].pile, PileType::None);
         assert_eq!(reuse.card_meta_dirty.0[0], 0);
+    }
+
+    /// 顺序无关哈希的多重集牌堆查根快速字表后，与不查表的参照实现逐位相同：
+    /// 根内干净牌、根内但被改动（脏位）的牌、根内带慢标记的牌、根外新生成的牌混在弃牌堆 / 消耗堆 / 打出区里。
+    #[test]
+    fn order_free_multiset_fast_words_match_reference() {
+        let mk = |h: u32, id: CardId, upg: i32, pile: PileType| CardInst {
+            handle: CardHandle(h),
+            id,
+            upgrade_level: upg,
+            canonical_base_energy_cost: 1,
+            base_energy_cost: 1,
+            captured_energy_x_value: 0,
+            base_replay_count: 0,
+            floor_added_to_deck: OptI16::some(1),
+            deck_card_handle: OptCardHandle::NONE,
+            clone_of_handle: OptCardHandle::NONE,
+            temp_star_cost_override_this_turn: OptI16::NONE,
+            temp_cost_override_this_turn: OptI16::NONE,
+            temp_cost_override_this_turn_or_until_played: OptI16::NONE,
+            temp_cost_override_this_combat: OptI16::NONE,
+            local_keywords: CardKeywords::empty(),
+            keywords_added_from_outside: CardKeywords::empty(),
+            keywords_removed_from_outside: CardKeywords::empty(),
+            temp_flags: CardTempFlags::empty(),
+            affliction: None,
+            ext_index: None,
+            pile,
+            removed_from_state: false,
+            transform_into_after_play: None,
+        };
+        let ids = [
+            CardId::StrikeIronclad,
+            CardId::DefendIronclad,
+            CardId::Bash,
+            CardId::StrikeIronclad,
+            CardId::Wound,
+            CardId::DefendIronclad,
+            CardId::Bash,
+            CardId::StrikeIronclad,
+            CardId::DefendIronclad,
+            CardId::Wound,
+        ];
+        let mut root_cards: Vec<CardInst> = ids
+            .iter()
+            .enumerate()
+            .map(|(i, &id)| mk(i as u32 + 1, id, (i % 3 == 0) as i32, PileType::Draw))
+            .collect();
+        // 第 7 张根内就带慢标记（本回合费用覆盖）
+        root_cards[6].temp_cost_override_this_turn = OptI16::some(0);
+        let mut ctx_val = (*dummy_ctx()).clone();
+        let mut base = empty_scratch_state(Arc::new(ctx_val.clone()));
+        base.cards = root_cards.clone();
+        base.player.draw = root_cards.iter().map(|c| c.handle).collect();
+        ctx_val.set_root_initial_cards(&root_cards, &base.player);
+        assert_eq!(ctx_val.root_combat_delta_len, root_cards.len());
+        let ctx = Arc::new(ctx_val);
+
+        let mut st = empty_scratch_state(ctx.clone());
+        st.cards = root_cards;
+        // 根外新生成的牌（序号超出 delta_len）
+        st.cards.push(mk(11, CardId::Bash, 1, PileType::Discard));
+        st.cards.push(mk(12, CardId::Wound, 0, PileType::Exhaust));
+        // 根内被改动的牌：升级并置脏位
+        st.cards[2].upgrade_level = 1;
+        st.card_meta_dirty.0[0] |= 1u64 << 2;
+        st.player.hand = vec![CardHandle(1), CardHandle(2)];
+        st.player.draw = vec![CardHandle(4), CardHandle(10)];
+        st.player.discard = vec![CardHandle(9), CardHandle(3), CardHandle(11), CardHandle(7), CardHandle(5), CardHandle(8)];
+        st.player.exhaust = vec![CardHandle(12), CardHandle(6)];
+        st.player.play = vec![];
+        for c in st.cards.iter_mut() {
+            c.pile = PileType::None;
+        }
+        st.deck_dirty.0 = false;
+        st.recompute_handle_layout();
+        assert!(st.handle_layout.cards);
+
+        let check = |s: &BattleState| {
+            assert_eq!(
+                hash_order_free_key(s),
+                hash_canonical_key_impl_x::<true, false>(s),
+            );
+            assert_eq!(
+                hash_canonical_key(s),
+                hash_canonical_key_impl_x::<false, false>(s),
+            );
+        };
+        check(&st);
+        // 换弃牌堆次序：两种实现都不变，且相等
+        let mut st2 = st.clone();
+        st2.player.discard.reverse();
+        st2.player.play = vec![CardHandle(9)];
+        st2.player.discard.retain(|&h| h != CardHandle(9));
+        check(&st2);
+        let mut st3 = st.clone();
+        st3.player.discard.reverse();
+        assert_eq!(hash_order_free_key(&st), hash_order_free_key(&st3));
+        check(&st3);
+        // 全部脏：表一张都不用
+        let mut st4 = st.clone();
+        st4.card_meta_dirty.0 = [u64::MAX; 8];
+        check(&st4);
     }
 
     #[test]

@@ -408,6 +408,17 @@ fn ordered_combat_candidates_slice<'a>(
             return pool;
         }
     }
+    // 内容与某个已缓存的候选表相同（典型是 `character_combat_pool(state)` 拷出来的副本，地址不同）：
+    // 缓存表本身已去重、已过滤，`ordered_combat_candidates` 对它是恒等的，直接用原表，省一次逐张查元数据。
+    {
+        let cache = root_pool_cache(ctx);
+        if pool == cache.character_combat_pool.as_slice()
+            || pool == cache.colorless_combat_pool.as_slice()
+            || pool == cache.other_character_combat_pool.as_slice()
+        {
+            return pool;
+        }
+    }
     *scratch_out = ordered_combat_candidates(state, pool);
     scratch_out.as_slice()
 }
