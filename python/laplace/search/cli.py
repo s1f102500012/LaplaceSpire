@@ -1,0 +1,209 @@
+"""整局束搜索的命令行（规格第 1、5 节）。在 python/ 目录下运行：
+
+python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:BEAM-IRONCLAD-01,SILENT:BEAM-SILENT-01 \\
+    [--beam 4] [--workers 3] [--mode Standard] [--ascension 10] [--max-combats N]
+python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
+python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
+
+一批运行全部在 guard.Guard 里（拉起前查游戏进程、前后比对存档 / mods / 模组用户目录并打印）；W 个外壳进程在这层保护之内。
+"""
+import argparse
+import glob
+import json
+import os
+import sys
+import time
+
+from ..host_client import guard
+from ..host_client.client import Shell
+from .beam import BeamConfig, ShellPool, run_seed
+
+
+def load_catalog(out):
+    path = os.path.join(out, "catalog.json")
+    if not os.path.exists(path):
+        with Shell(os.path.join(out, "catalog.stderr.log")) as sh:
+            sh.call("catalog", out=path + ".tmp")
+        os.replace(path + ".tmp", path)
+    with open(path) as f:
+        return json.load(f)
+
+
+def cmd_run(a):
+    out = os.path.abspath(a.out)
+    os.makedirs(out, exist_ok=True)
+    runs = [tuple(x.split(":", 1)) for x in a.runs.split(",") if x]
+    cfg = BeamConfig(beam_width=a.beam, max_combats=a.max_combats, workers=a.workers, spec_exact=not a.no_spec_exact)
+    t0 = time.time()
+    rows = []
+    with guard.Guard(f"macro-beam {out}") as g:
+        cat = load_catalog(out)
+        pool = ShellPool(a.workers, out)
+        try:
+            for ch, seed in runs:
+                try:
+                    s = run_seed(pool, cat, ch, seed, a.mode, a.ascension, cfg, out)
+                except Exception as e:
+                    import traceback
+                    s = {"character": ch, "seed": seed, "crash": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-3000:]}
+                rows.append(s)
+                brief = {k: s.get(k) for k in ("character", "seed", "won", "best_act", "best_floor", "total_combats_solved",
+                                               "cache_hits", "degrade_stage", "crash")}
+                brief["wall_s"] = round((s.get("timing") or {}).get("wall_ms", 0) / 1000, 1)
+                print(json.dumps(brief, ensure_ascii=False), flush=True)
+                with open(os.path.join(out, "runs.jsonl"), "a") as f:
+                    f.write(json.dumps(s, ensure_ascii=False) + "\n")
+        finally:
+            pool.close()
+    batch = {"runs": len(rows), "wall_s": round(time.time() - t0, 1), "guard_ok": g.ok, "guard": g.report,
+             "beam": a.beam, "workers": a.workers, "mode": a.mode, "ascension": a.ascension}
+    with open(os.path.join(out, "batch-summary.json"), "w") as f:
+        json.dump(batch, f, ensure_ascii=False, indent=1)
+    print(json.dumps({k: v for k, v in batch.items() if k != "guard"}, ensure_ascii=False))
+    return 0 if g.ok else 99
+
+
+def _norm_summary(p):
+    s = json.load(open(p))
+    s.pop("timing", None)
+    return s
+
+
+def _traj_actions(p):
+    if not os.path.exists(p):
+        return None
+    acts = []
+    for line in open(p):
+        r = json.loads(line)
+        if r.get("kind") == "step" or "action" in r:
+            acts.append(r.get("action"))
+    return acts
+
+
+def cmd_compare(a):
+    """逐颗种子比较两次运行：layers.jsonl 逐字、summary.json（去掉 timing）、最终轨迹的动作键序列。"""
+    ok = True
+    seeds = sorted(os.path.relpath(os.path.dirname(p), a.a) for p in glob.glob(os.path.join(a.a, "*", "*", "*", "summary.json")))
+    for s in seeds:
+        pa, pb = os.path.join(a.a, s), os.path.join(a.b, s)
+        res = {"seed": s}
+        la = open(os.path.join(pa, "layers.jsonl")).read() if os.path.exists(os.path.join(pa, "layers.jsonl")) else None
+        lb = open(os.path.join(pb, "layers.jsonl")).read() if os.path.exists(os.path.join(pb, "layers.jsonl")) else None
+        res["layers_identical"] = la is not None and la == lb
+        if not res["layers_identical"] and la and lb:
+            for i, (x, y) in enumerate(zip(la.splitlines(), lb.splitlines())):
+                if x != y:
+                    res["first_diff_layer"] = i
+                    break
+        try:
+            res["summary_identical"] = _norm_summary(os.path.join(pa, "summary.json")) == _norm_summary(os.path.join(pb, "summary.json"))
+        except FileNotFoundError:
+            res["summary_identical"] = False
+        ta = _traj_actions(os.path.join(pa, "best_trajectory.macro.jsonl"))
+        tb = _traj_actions(os.path.join(pb, "best_trajectory.macro.jsonl"))
+        res["trajectory_identical"] = ta is not None and ta == tb
+        res["trajectory_steps"] = len(ta or [])
+        ok &= res["layers_identical"] and res["summary_identical"] and res["trajectory_identical"]
+        print(json.dumps(res, ensure_ascii=False))
+    print(json.dumps({"seeds": len(seeds), "all_identical": ok}, ensure_ascii=False))
+    return 0 if ok else 1
+
+
+def _beam_rows(d):
+    rows = []
+    for l in open(os.path.join(d, "runs.jsonl")):
+        r = json.loads(l)
+        if r.get("crash"):
+            rows.append({"character": r["character"], "seed": r["seed"], "crash": r["crash"]})
+            continue
+        dth = r.get("death") or {}
+        rows.append({"character": r["character"], "seed": r["seed"], "won": r["won"], "act": r.get("best_act"),
+                     "floor": r.get("best_floor"), "death": None if r["won"] else (dth.get("encounter") or dth.get("event") or r.get("final_status")),
+                     "death_kind": None if r["won"] else (dth.get("room_type") or r.get("final_status")),
+                     "solves": r.get("total_combats_solved"), "hits": r.get("cache_hits"), "rejected": r.get("cache_rejected"),
+                     "stage": r.get("degrade_stage"), "wall_s": (r.get("timing") or {}).get("wall_ms", 0) / 1000,
+                     "combats_true": r.get("combats_true"), "ts_ok": r.get("terminal_summary_ok"),
+                     "replay_ok": (r.get("trajectory_replay") or {}).get("ok"), "task_errors": len(r.get("task_errors") or [])})
+    return rows
+
+
+def _heur_rows(d):
+    b = json.load(open(os.path.join(d, "batch-summary.json")))
+    rows = []
+    for r in b["runs"]:
+        rows.append({"character": r["character"], "seed": r["seed"], "policy": r.get("policy"), "won": r.get("won"), "act": r.get("act"),
+                     "floor": r.get("floor"), "death": None if r.get("won") else r.get("death"),
+                     "death_kind": None if r.get("won") else r.get("death_room_type"), "wall_s": r.get("wall_s"),
+                     "solves": r.get("combats"), "mismatch": r.get("mismatch_combats"), "error": r.get("error") or r.get("crash")})
+    return rows
+
+
+def summarize(rows, label, seeds=None):
+    if seeds is not None:
+        rows = [r for r in rows if (r["character"], r["seed"]) in seeds]
+    rows = [r for r in rows if not r.get("crash")]
+    n = len(rows)
+    if not n:
+        return {"label": label, "n": 0}
+    import collections
+    out = {"label": label, "n": n, "won": sum(bool(r["won"]) for r in rows),
+           "win_rate": round(sum(bool(r["won"]) for r in rows) / n, 3),
+           "act3_rate": round(sum((r.get("act") or 0) >= 3 for r in rows) / n, 3),
+           "mean_floor": round(sum(r.get("floor") or 0 for r in rows) / n, 1),
+           "deaths_by_act": dict(sorted(collections.Counter(r.get("act") for r in rows if not r["won"]).items())),
+           "death_kind": dict(collections.Counter(r.get("death_kind") for r in rows if not r["won"]).most_common()),
+           "mean_wall_s": round(sum(r.get("wall_s") or 0 for r in rows) / n, 1),
+           "mean_solves": round(sum(r.get("solves") or 0 for r in rows) / n, 1)}
+    if "hits" in rows[0]:
+        tot = sum((r.get("solves") or 0) + (r.get("hits") or 0) for r in rows)
+        out.update(cache_hit_rate=round(sum(r.get("hits") or 0 for r in rows) / tot, 3) if tot else None,
+                   degraded={s: sum(1 for r in rows if r.get("stage") == s) for s in (1, 2, 3)},
+                   terminal_summary_rate=round(sum(r.get("ts_ok") or 0 for r in rows) / max(1, sum(r.get("combats_true") or 0 for r in rows)), 4),
+                   replay_ok=sum(bool(r.get("replay_ok")) for r in rows), task_errors=sum(r.get("task_errors") or 0 for r in rows),
+                   max_wall_s=round(max(r.get("wall_s") or 0 for r in rows), 1))
+    return out
+
+
+def cmd_report(a):
+    """--beam DIR（可多个）与 --heur DIR（启发式 runner 的输出，四种策略在同一批里）；--seeds-from DIR 只统计与它同一批种子。"""
+    seeds = None
+    if a.common:
+        sets = [{(r["character"], r["seed"]) for r in _beam_rows(d)} for d in a.beam]
+        seeds = set.intersection(*sets) if sets else None
+    res = []
+    for d in a.beam:
+        res.append(summarize(_beam_rows(d), os.path.basename(os.path.normpath(d)), seeds))
+    for d in a.heur or []:
+        rows = _heur_rows(d)
+        for p in sorted({r["policy"] for r in rows}):
+            res.append(summarize([r for r in rows if r["policy"] == p], p, seeds))
+    for r in res:
+        print(json.dumps(r, ensure_ascii=False))
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sp = ap.add_subparsers(dest="cmd", required=True)
+    r = sp.add_parser("run")
+    r.add_argument("--out", required=True)
+    r.add_argument("--runs", required=True, help="角色:种子,...")
+    r.add_argument("--beam", type=int, default=4)
+    r.add_argument("--workers", type=int, default=3)
+    r.add_argument("--mode", default="Standard")
+    r.add_argument("--ascension", type=int, default=10)
+    r.add_argument("--max-combats", type=int, default=None)
+    r.add_argument("--no-spec-exact", action="store_true", help="启用实现者对规格的修正（见 docs/plan/macro-beam-v0-results.md）")
+    c = sp.add_parser("compare")
+    c.add_argument("a")
+    c.add_argument("b")
+    rp = sp.add_parser("report")
+    rp.add_argument("--beam", nargs="*", default=[])
+    rp.add_argument("--heur", nargs="*", default=[])
+    rp.add_argument("--common", action="store_true", help="只统计各束搜索批次共有的种子")
+    a = ap.parse_args()
+    return {"run": cmd_run, "compare": cmd_compare, "report": cmd_report}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
