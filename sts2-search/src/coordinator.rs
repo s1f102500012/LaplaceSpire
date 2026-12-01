@@ -1868,6 +1868,7 @@ fn prepare_staged_candidate(
                         root_baseline.renewable_potion_shaped_rock,
                         root_baseline.initial_player_max_hp,
                         &policy.potion_hp_threshold_overrides,
+                        &policy.pricing.potion_tier_cost,
                     )
                 } else {
                     optional_paid_cost_delta
@@ -4753,6 +4754,7 @@ fn replay_fixed_prefix(
                             root_baseline.renewable_potion_shaped_rock,
                             root_baseline.initial_player_max_hp,
                             &policy.potion_hp_threshold_overrides,
+                            &policy.pricing.potion_tier_cost,
                         )
                     };
                     let amb = u16::from(*potion_id == PotionId::Ambergris);
@@ -5075,6 +5077,7 @@ fn record_victory_and_tighten(
         root_baseline.boss_hp_relief,
         root_baseline.ignore_long_term_rewards,
         i32::from(fast_eval.feed_count) * root_baseline.feed_max_hp_per_kill,
+        &root_baseline.pricing,
     );
     let net_potion_cost_centi = PotionUsePolicy::compute_net_potion_opportunity_cost_centi(
         optional_paid_potion_cost,
@@ -11061,6 +11064,8 @@ impl CombatSearchCoordinator {
                 closure_healing_certified: cert.healing_certified,
                 closure_growth_zero_certified: cert.growth_certified_zero,
                 termination: selected.termination.to_owned(),
+                solver_objective_centi: i64::from(selected.net_persistent_hp_delta_centi)
+                    - i64::from(selected.net_potion_opportunity_cost_centi),
             },
         })
     }

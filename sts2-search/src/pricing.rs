@@ -1,0 +1,292 @@
+//! 跨战斗资源定价：把终局生命、最大生命、药水、金币、复活等「战斗之外还要用的资源」折成分数的全部参数。
+//!
+//! 上层系统每场战斗前算出这一场的资源边际价值，整体或部分下发（策略键 `pricing`）；没给的字段取缺省，
+//! 缺省值逐项等于收拢前写死在求解器里的常量与规则（单元测试钉住），所以不带 `pricing` 时行为逐位不变。
+//!
+//! 单位：centi = 百分之一点生命（求解器的整场结算 `V = 长期生命差 − 药水机会成本` 以 centi 计）；
+//! 药水价值沿用整点生命（与按种类的阈值覆盖 `potionHpThresholdOverrides`、成长单价 `growthBudgets` 同一粒度）。
+//!
+//! 结构分两层：[`ResourcePricing`] 是请求里的样子（可序列化、每个字段有缺省）；[`ResolvedPricing`] 是在根上
+//! 按这一场的首领折算规则解出来的数值，冻结进 `RootEvalBaseline::pricing`，求解器各处都从那里取。
+//! 字段表、原来写在哪、上界剪枝在非缺省定价下怎样处理，见 `docs/RESOURCE-PRICING-2026-12-01.md`。
+
+use crate::eval::BossHpRelief;
+use serde::{Deserialize, Serialize};
+
+/// 每点终局生命的权重（centi / 点），按这一场的首领折算规则取一档。
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct HpWeightTable {
+    /// 普通 / 精英 / 事件，以及打成 `MinimizeHpLoss` 的首领。原 `persistent_hp_scale` 的 100。
+    pub normal: i32,
+    /// 第 1、2 幕首领（打完幕末回血）。原 35。
+    pub act_clear: i32,
+    /// 最终首领（打完整局结束）。原 20。
+    pub run_ending: i32,
+}
+
+impl Default for HpWeightTable {
+    fn default() -> Self {
+        Self { normal: 100, act_clear: 35, run_ending: 20 }
+    }
+}
+
+impl HpWeightTable {
+    #[inline]
+    pub const fn get(&self, relief: BossHpRelief) -> i32 {
+        match relief {
+            BossHpRelief::None => self.normal,
+            BossHpRelief::ActClearHeal => self.act_clear,
+            BossHpRelief::RunEnding => self.run_ending,
+        }
+    }
+}
+
+/// 药水按种类的三档缺省价值（整点生命）。槽位价与 `potionHpThresholdOverrides` 都没给时用。
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct PotionTierCost {
+    /// 普通药水；血药按 max(普通, 最大生命 × 20% + 1)。原 `POTION_MINIMUM_HP_SAVED` = 9。
+    pub normal: i32,
+    /// 液态记忆、澄澈等。原 `POTION_ELEVATED_VALUE_HP_SAVED` = 14。
+    pub elevated: i32,
+    /// 迅捷、赌徒酿等；龙涎香按 max(高价, ⌈最大生命 × 40%⌉)。原 `POTION_HIGH_VALUE_HP_SAVED` = 18。
+    pub high: i32,
+}
+
+impl Default for PotionTierCost {
+    fn default() -> Self {
+        Self { normal: 9, elevated: 14, high: 18 }
+    }
+}
+
+/// 一场战斗的资源定价（策略键 `pricing`）。所有字段可省，省掉取缺省（= 收拢前的常量）。
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default, deny_unknown_fields)]
+pub struct ResourcePricing {
+    /// 每点终局生命的权重表（centi / 点），按首领折算规则取一档。
+    pub hp_centi_per_point: HpWeightTable,
+    /// 直接给定这一场每点终局生命的权重（centi / 点）。给了就顶掉 `hpCentiPerPoint` 里本场那一档
+    /// （本场那一档 = 按房间类型与 `actTransitionBossHpStrategy` / `finalBossHpStrategy` 解出的档）。
+    /// 节点分里 `bossMidCombatFullHp` 打开时中途按 `normal` 档计，不受这里影响。
+    pub hp_centi_per_point_override: Option<i32>,
+    /// 每 +1 最大生命的价值（centi）。原 `MAX_HP_GAIN_WEIGHT_CENTI` = 200。喂食（Feed）的增益另由成长单价计，不在这里。
+    pub max_hp_gain_centi: i32,
+    /// 每 −1 最大生命的代价（centi）。原 `MAX_HP_LOSS_WEIGHT_CENTI` = 100。
+    pub max_hp_loss_centi: i32,
+    /// 最终首领战也计最大生命的增减（缺省 false = 原规则：最终首领不计）。
+    pub max_hp_counts_on_run_ending: bool,
+    /// 每 1 金币的价值（centi）。缺省 0 = 不计金币（原行为）。按整场金币净变化折成整点生命后并入长期生命差，
+    /// 见 [`ResolvedPricing::gold_credit_hp`]。
+    pub gold_centi_per_point: i32,
+    /// 按槽位给的开战药水价值（整点生命），下标 = 药水栏位。某栏给了数就用它，`null` 或越界回退到
+    /// 按种类（`potionHpThresholdOverrides`，再回退 `potionTierCost` 与龙涎香 / 血药 / 药水形石头的规则）。
+    /// 只作用于开战时有药的栏；夹在 0..=32767。
+    pub potion_slot_cost: Vec<Option<i32>>,
+    /// 药水按种类的三档缺省价值。
+    pub potion_tier_cost: PotionTierCost,
+    /// 最终首领战每瓶付费药的代价（centi）。原 `RUN_ENDING_POTION_TIE_BREAK_CENTI` = 50。
+    pub run_ending_potion_centi: i32,
+    /// 补给抵扣后的药水机会成本下限（centi）。原 `REPLACED_POTION_FLOOR_CENTI` = 50。
+    pub replaced_potion_floor_centi: i32,
+    /// 每次炼制（Alchemize）补回的价值（centi）。原 9 点 = 900。
+    pub alchemize_refill_centi: i32,
+    /// 开战药水栏满、预计有药水掉落时，第一瓶药的抵扣额（整点生命）。原 9。
+    /// `potionRewardReplacementHpCredit`（顶层，宿主直接给出的预测结果）给了时以它为准。
+    pub potion_reward_credit: i32,
+    /// 预测掉落（`predictPotionReward`）时普通 / 首领战的掉落概率。原 0.40。
+    pub potion_reward_chance: f32,
+    /// 精英战在上面基础上加的掉落概率。原 0.125。
+    pub potion_reward_elite_bonus: f32,
+    /// 复活惩罚：被复活来源救回的生命按 (1 + 百分比 / 100) 倍扣掉。原 `DEATH_SAVE_PREMIUM_PERCENT` = 900。
+    pub death_save_premium_percent: i32,
+}
+
+impl Default for ResourcePricing {
+    fn default() -> Self {
+        Self {
+            hp_centi_per_point: HpWeightTable::default(),
+            hp_centi_per_point_override: None,
+            max_hp_gain_centi: 200,
+            max_hp_loss_centi: 100,
+            max_hp_counts_on_run_ending: false,
+            gold_centi_per_point: 0,
+            potion_slot_cost: Vec::new(),
+            potion_tier_cost: PotionTierCost::default(),
+            run_ending_potion_centi: 50,
+            replaced_potion_floor_centi: 50,
+            alchemize_refill_centi: 900,
+            potion_reward_credit: 9,
+            potion_reward_chance: 0.40,
+            potion_reward_elite_bonus: 0.125,
+            death_save_premium_percent: 900,
+        }
+    }
+}
+
+impl ResourcePricing {
+    /// 某个开战药水栏的槽位价（给了才有）。
+    #[inline]
+    pub fn slot_cost(&self, slot: usize) -> Option<i32> {
+        self.potion_slot_cost.get(slot).copied().flatten().map(|c| c.clamp(0, i16::MAX as i32))
+    }
+
+    /// 在根上按本场的首领折算规则解出数值。`relief` 是解完 `MinimizeHpLoss` 之后的规则。
+    pub fn resolve(&self, relief: BossHpRelief) -> ResolvedPricing {
+        let mut hp = self.hp_centi_per_point;
+        if let Some(v) = self.hp_centi_per_point_override {
+            match relief {
+                BossHpRelief::None => hp.normal = v,
+                BossHpRelief::ActClearHeal => hp.act_clear = v,
+                BossHpRelief::RunEnding => hp.run_ending = v,
+            }
+        }
+        ResolvedPricing {
+            hp,
+            max_hp_gain_centi: self.max_hp_gain_centi,
+            max_hp_loss_centi: self.max_hp_loss_centi,
+            max_hp_counts_on_run_ending: self.max_hp_counts_on_run_ending,
+            gold_centi_per_point: self.gold_centi_per_point,
+            run_ending_potion_centi: self.run_ending_potion_centi,
+            replaced_potion_floor_centi: self.replaced_potion_floor_centi,
+            alchemize_refill_centi: self.alchemize_refill_centi,
+            death_save_premium_percent: self.death_save_premium_percent,
+        }
+    }
+}
+
+/// 在根上解好的定价（`RootEvalBaseline::pricing`）。求解器的结算、节点分、上界、推演药价都从这里取。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ResolvedPricing {
+    /// 三档生命权重；`hpCentiPerPointOverride` 已经写进本场那一档。
+    pub hp: HpWeightTable,
+    pub max_hp_gain_centi: i32,
+    pub max_hp_loss_centi: i32,
+    pub max_hp_counts_on_run_ending: bool,
+    pub gold_centi_per_point: i32,
+    pub run_ending_potion_centi: i32,
+    pub replaced_potion_floor_centi: i32,
+    pub alchemize_refill_centi: i32,
+    pub death_save_premium_percent: i32,
+}
+
+impl Default for ResolvedPricing {
+    fn default() -> Self {
+        ResourcePricing::default().resolve(BossHpRelief::None)
+    }
+}
+
+impl ResolvedPricing {
+    /// 每点终局生命的权重（centi）。
+    #[inline]
+    pub const fn hp_scale(&self, relief: BossHpRelief) -> i32 {
+        self.hp.get(relief)
+    }
+
+    /// 这一档规则下是否计最大生命的增减。
+    #[inline]
+    pub const fn counts_max_hp(&self, relief: BossHpRelief) -> bool {
+        !matches!(relief, BossHpRelief::RunEnding) || self.max_hp_counts_on_run_ending
+    }
+
+    /// 复活惩罚（整点生命）。
+    #[inline]
+    pub const fn death_save_premium(&self, death_save_hp_restored: i32) -> i32 {
+        let r = if death_save_hp_restored > 0 { death_save_hp_restored } else { 0 };
+        r * self.death_save_premium_percent / 100
+    }
+
+    /// 金币净变化 `gold_delta` 的价值，折成整点生命（四舍五入，远离零），并入长期生命差的「成长 / 目标加分」一项。
+    /// 取整点是因为这一项和成长单价、遗物目标加分共用节点里的 16 位整点字段（转置支配比较也用它）。
+    #[inline]
+    pub fn gold_credit_hp(&self, gold_delta: i32) -> i32 {
+        if self.gold_centi_per_point == 0 || gold_delta == 0 {
+            return 0;
+        }
+        let centi = i64::from(gold_delta) * i64::from(self.gold_centi_per_point);
+        let hp = if centi >= 0 { (centi + 50) / 100 } else { -((-centi + 50) / 100) };
+        hp.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    }
+
+    /// 现任解上界剪枝（`FrozenIncumbentBound`）在这套定价下是否仍然无损。
+    ///
+    /// 上界 =「从现在起不再掉血、不再回血、不再喝付费药」的 V，无损要求终局 V 对这几件事单调：
+    /// 生命权重 ≥ 0（生命只降）、最大生命减少的代价 ≥ 0（最大生命只降）、药水的各项代价 ≥ 0
+    /// （多喝一瓶机会成本不减），以及金币不计价（战斗中金币可增可减，上界里没有它的界）。
+    /// 最大生命增益的单价不影响：剪枝门槛（回血 / 成长证明）之内最大生命不会增加。
+    /// 不满足时剪枝整个关掉（不留会错剪的界）。
+    #[inline]
+    pub fn incumbent_bound_sound(&self) -> bool {
+        self.hp.normal >= 0
+            && self.hp.act_clear >= 0
+            && self.hp.run_ending >= 0
+            && self.max_hp_loss_centi >= 0
+            && self.run_ending_potion_centi >= 0
+            && self.replaced_potion_floor_centi >= 0
+            && self.gold_centi_per_point == 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 缺省值钉死为收拢前的常量（逐位不变的前提）。
+    #[test]
+    fn defaults_equal_former_constants() {
+        let p = ResourcePricing::default();
+        assert_eq!((p.hp_centi_per_point.normal, p.hp_centi_per_point.act_clear, p.hp_centi_per_point.run_ending), (100, 35, 20));
+        assert_eq!(p.hp_centi_per_point_override, None);
+        assert_eq!((p.max_hp_gain_centi, p.max_hp_loss_centi), (200, 100));
+        assert!(!p.max_hp_counts_on_run_ending);
+        assert_eq!(p.gold_centi_per_point, 0);
+        assert!(p.potion_slot_cost.is_empty());
+        assert_eq!((p.potion_tier_cost.normal, p.potion_tier_cost.elevated, p.potion_tier_cost.high), (9, 14, 18));
+        // 原来 elevated 由 (9 × 3 + 1) / 2 推出、high 由 9 × 2 推出
+        assert_eq!(p.potion_tier_cost.elevated, (9 * 3 + 1) / 2);
+        assert_eq!(p.potion_tier_cost.high, 9 * 2);
+        assert_eq!((p.run_ending_potion_centi, p.replaced_potion_floor_centi, p.alchemize_refill_centi), (50, 50, 900));
+        assert_eq!(p.potion_reward_credit, 9);
+        assert_eq!(p.potion_reward_chance.to_bits(), 0.40f32.to_bits());
+        assert_eq!(p.potion_reward_elite_bonus.to_bits(), 0.125f32.to_bits());
+        assert_eq!(p.death_save_premium_percent, 900);
+        let r = ResolvedPricing::default();
+        assert_eq!(r.hp_scale(BossHpRelief::None), 100);
+        assert_eq!(r.hp_scale(BossHpRelief::ActClearHeal), 35);
+        assert_eq!(r.hp_scale(BossHpRelief::RunEnding), 20);
+        assert!(r.counts_max_hp(BossHpRelief::None) && !r.counts_max_hp(BossHpRelief::RunEnding));
+        assert_eq!(r.death_save_premium(7), 63);
+        assert_eq!(r.gold_credit_hp(123), 0);
+        assert!(r.incumbent_bound_sound());
+    }
+
+    #[test]
+    fn empty_object_deserializes_to_defaults_and_partial_overrides() {
+        let p: ResourcePricing = serde_json::from_str("{}").unwrap();
+        assert_eq!(p, ResourcePricing::default());
+        let p: ResourcePricing =
+            serde_json::from_str(r#"{"hpCentiPerPoint":{"actClear":50},"goldCentiPerPoint":15,"potionSlotCost":[null,25]}"#).unwrap();
+        assert_eq!(p.hp_centi_per_point, HpWeightTable { normal: 100, act_clear: 50, run_ending: 20 });
+        assert_eq!(p.slot_cost(0), None);
+        assert_eq!(p.slot_cost(1), Some(25));
+        assert_eq!(p.slot_cost(9), None);
+        assert!(serde_json::from_str::<ResourcePricing>(r#"{"goldPrice":1}"#).is_err());
+    }
+
+    #[test]
+    fn override_replaces_only_this_combat_tier_and_gold_rounds() {
+        let p = ResourcePricing { hp_centi_per_point_override: Some(60), gold_centi_per_point: 15, ..Default::default() };
+        let r = p.resolve(BossHpRelief::ActClearHeal);
+        assert_eq!((r.hp.normal, r.hp.act_clear, r.hp.run_ending), (100, 60, 20));
+        assert_eq!(r.gold_credit_hp(20), 3);
+        assert_eq!(r.gold_credit_hp(15), 2);
+        assert_eq!(r.gold_credit_hp(10), 2); // 1.5 → 2（远离零）
+        assert_eq!(r.gold_credit_hp(-10), -2);
+        assert!(!r.incumbent_bound_sound());
+        let neg = ResourcePricing { max_hp_loss_centi: -1, ..Default::default() }.resolve(BossHpRelief::None);
+        assert!(!neg.incumbent_bound_sound());
+        let big = ResourcePricing { max_hp_gain_centi: 5000, hp_centi_per_point_override: Some(400), ..Default::default() }
+            .resolve(BossHpRelief::None);
+        assert!(big.incumbent_bound_sound());
+    }
+}

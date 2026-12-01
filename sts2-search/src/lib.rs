@@ -9,6 +9,7 @@ pub mod opening_export;
 pub mod packer;
 pub mod por;
 pub mod portfolio;
+pub mod pricing;
 pub mod pruning;
 pub mod ref_trace;
 pub mod rollout;
@@ -91,6 +92,11 @@ pub struct SearchPolicy {
     pub relic_counter_rules: Vec<RelicCounterRule>,
     #[serde(default)]
     pub growth_budgets: GrowthCounters,
+    /// 跨战斗资源定价（终局生命权重、最大生命、药水按槽位 / 按档、金币、复活惩罚……），整体或部分下发；
+    /// 省掉的字段取缺省（= 收拢前的常量，行为不变）。见 `pricing::ResourcePricing` 与
+    /// `docs/RESOURCE-PRICING-2026-12-01.md`。成长单价仍是上面的 `growthBudgets`、遗物目标仍是 `relicCounterRules`。
+    #[serde(default)]
+    pub pricing: pricing::ResourcePricing,
     #[serde(default)]
     pub brightest_flame_max_hp_loss_limit: Option<i32>,
     #[serde(default)]
@@ -407,6 +413,7 @@ impl Default for SearchPolicy {
             relic_strategy_enabled: true,
             relic_counter_rules: Vec::new(),
             growth_budgets: GrowthCounters::default(),
+            pricing: pricing::ResourcePricing::default(),
             brightest_flame_max_hp_loss_limit: None,
             initial_brightest_flame_max_hp_spent: 0,
             ignore_long_term_rewards: false,
@@ -515,6 +522,10 @@ pub struct SearchStatistics {
     pub closure_healing_certified: bool,
     pub closure_growth_zero_certified: bool,
     pub termination: String,
+    /// 选中路线的整场结算 V = 长期生命差 − 药水机会成本（centi，按本场定价 `pricing`）；
+    /// 终选在胜负、存活、复活、偷窃之后按它排序。评测口径 `metricV2.solverObjectiveCenti` 应与它相同。
+    #[serde(default)]
+    pub solver_objective_centi: i64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

@@ -406,11 +406,13 @@ pub fn try_classify_potion_use_for_pass(
             renewable_potion_shaped_rock,
             rb.initial_player_max_hp,
             &policy.potion_hp_threshold_overrides,
+            &policy.pricing.potion_tier_cost,
         ),
         None => crate::eval::PotionValuationRegistry::strategic_hp_cost_with_overrides(
             pid,
             renewable_potion_shaped_rock,
             &policy.potion_hp_threshold_overrides,
+            &policy.pricing.potion_tier_cost,
         ),
     };
 

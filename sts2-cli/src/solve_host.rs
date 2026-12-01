@@ -15,7 +15,7 @@
 //! - 一路重解：把中途局面（根状态在进程内执行前缀得到）用 `export_live_state` 导出成请求的 `liveState`，
 //!   预算改成这一轮的份额、`maxDegreeOfParallelism` 改成每路并行度，其余字段不变；
 //! - 每条候选「前缀 + 新后缀」（轨迹转换回 Rust 动作）从**原根**进程内回放、按 v2 口径打分（计价策略同评测裁判：
-//!   默认策略 + 请求的 `isNonFinalAct3Boss`），回放与宿主声称不一致的候选不采纳；严格更好才换；
+//!   默认策略 + 请求的 `isNonFinalAct3Boss` 与资源定价 `policy.pricing`），回放与宿主声称不一致的候选不采纳；严格更好才换；
 //! - 采纳了重解的候选时，响应的 `actions` / `turnOutcomes` / `potionUses` 由「前缀那段（上一条路线的宿主轨迹）+
 //!   后缀那段（这一路的宿主轨迹）」拼成（按回合切开，切点是回合开头），`terminal` 取后缀那一路的、再把相对根的
 //!   累计量（累计掉血、回血、本场预计掉血、洗牌次数）按进程内回放到终局的状态改正；`expandedNodes` 等计数为合计。
@@ -166,9 +166,16 @@ pub fn solve_refined(bytes: &[u8], opts: &RefineOpts, main_share: f64, grace_ms:
         Ok(x) => x,
         Err(e) => return plain(e),
     };
-    // 计价策略同评测裁判（teacher-convert）：默认策略 + 请求的 isNonFinalAct3Boss
+    // 计价策略同评测裁判（teacher-convert）：默认策略 + 请求的 isNonFinalAct3Boss 与资源定价 policy.pricing
+    // （定价是这一场的目标函数，重解挑路线的口径必须与求解器一致）
     let mut metric_policy = crate::bench::bench_base_policy();
     metric_policy.is_non_final_act3_boss = req.is_non_final_act3_boss.unwrap_or(false);
+    if let Some(pr) = req_v.pointer("/policy/pricing").filter(|v| !v.is_null()) {
+        match serde_json::from_value(pr.clone()) {
+            Ok(p) => metric_policy.pricing = p,
+            Err(e) => return plain(format!("policy.pricing 解析失败（交给宿主入口报错）: {e}")),
+        }
+    }
     let overall = req.overall_timeout_milliseconds.max(0) as u64;
     let runs: Mutex<Vec<HostRun>> = Mutex::new(Vec::new());
     let solver = |s: &BattleState, p: &sts2_search::SearchPolicy, cancel: &AtomicBool| -> Result<InCombatSolveResponse, String> {

@@ -292,8 +292,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                         rr.potions.push(info);
                     }
                 }
-                rr.hp_scale_percent =
-                    sts2_search::eval::ActEndingBossPolicy::persistent_hp_scale(ctx.base.boss_hp_relief);
+                rr.hp_scale_percent = ctx.base.pricing.hp_scale(ctx.base.boss_hp_relief);
                 rr.run_ending = ctx.base.encounter_boss_hp_relief == sts2_search::eval::BossHpRelief::RunEnding;
                 rr.room_type = format!("{:?}", st.static_ctx.room_type);
                 rr.act_index = st.static_ctx.act_index;

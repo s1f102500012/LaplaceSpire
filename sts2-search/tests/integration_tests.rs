@@ -2463,13 +2463,15 @@ fn frozen_incumbent_bound_prunes_strictly_worse_and_preserves_v_tie_higher_hp() 
     assert!(!inc.is_pruned(&cert, &rb, 69, 80, 0, 0, 0, false, false, 4, 1, 1, 900, false));
 
     // v0.114 / hot search parity checks: persistent_hp_scale (35/20), BloodPotion root cost, Feed exclusion, no-op potions.
-    assert_eq!(sts2_search::eval::ActEndingBossPolicy::persistent_hp_scale(BossHpRelief::ActClearHeal), 35);
-    assert_eq!(sts2_search::eval::ActEndingBossPolicy::persistent_hp_scale(BossHpRelief::RunEnding), 20);
+    let default_pricing = sts2_search::pricing::ResolvedPricing::default();
+    assert_eq!(default_pricing.hp_scale(BossHpRelief::ActClearHeal), 35);
+    assert_eq!(default_pricing.hp_scale(BossHpRelief::RunEnding), 20);
     assert_eq!(
         sts2_search::eval::PotionValuationRegistry::strategic_hp_cost_for_root(
             PotionId::BloodPotion,
             false,
             80,
+            &Default::default(),
             &Default::default(),
         ),
         17
@@ -2485,6 +2487,7 @@ fn frozen_incumbent_bound_prunes_strictly_worse_and_preserves_v_tie_higher_hp() 
         BossHpRelief::None,
         false,
         3,
+        &default_pricing,
     );
     assert_eq!(feed_delta, 0);
 

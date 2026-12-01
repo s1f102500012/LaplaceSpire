@@ -143,6 +143,9 @@ pub struct HostPolicyDto {
     pub early_turn_exploration_budget_milliseconds: Option<i32>,
     #[serde(default)]
     pub portfolio_scheduling_mode: Option<String>,
+    /// 这一场的资源定价（整体或部分字段，见 `sts2_search::pricing::ResourcePricing`）；省掉 = 缺省定价。
+    #[serde(default)]
+    pub pricing: Option<sts2_search::pricing::ResourcePricing>,
 }
 
 fn default_true() -> bool {
@@ -847,6 +850,7 @@ fn map_policy(
         max_card_branches_per_node: p.max_card_branches_per_node as usize,
         max_pile_choice_branches_per_action: p.max_pile_choice_branches_per_action as usize,
         max_hand_choice_branches_per_action: p.max_hand_choice_branches_per_action as usize,
+        pricing: p.pricing.clone().unwrap_or_default(),
         ..Default::default()
     })
 }
@@ -969,6 +973,7 @@ fn replay_solution_trace(
     prior_battle_hp_lost: i32,
     effective_dop: i32,
     potion_hp_threshold_overrides: &BTreeMap<PotionId, i32>,
+    pricing: &sts2_search::pricing::ResourcePricing,
     content: &dyn ContentDispatcher,
 ) -> Result<HostResultDto, String> {
     let mut sim = root.clone();
@@ -1232,13 +1237,26 @@ fn replay_solution_trace(
             });
             let acc = turn_accs.entry(turn_before).or_default();
             acc.potion_count += 1;
+            // 开战时就在这一栏的药按槽位价（给了的话），否则按种类。
             acc.potion_strategic_cost +=
-                PotionValuationRegistry::strategic_hp_cost_for_root(
-                    *potion_id,
-                    renewable_rock,
-                    root.player.max_hp,
-                    potion_hp_threshold_overrides,
-                );
+                if root.player.potion_slots.get(*potion_slot).copied().flatten() == Some(*potion_id) {
+                    PotionValuationRegistry::root_slot_cost(
+                        *potion_slot,
+                        *potion_id,
+                        renewable_rock,
+                        root.player.max_hp,
+                        potion_hp_threshold_overrides,
+                        pricing,
+                    )
+                } else {
+                    PotionValuationRegistry::strategic_hp_cost_for_root(
+                        *potion_id,
+                        renewable_rock,
+                        root.player.max_hp,
+                        potion_hp_threshold_overrides,
+                        &pricing.potion_tier_cost,
+                    )
+                };
         }
         for (slot_idx, (before_opt, after_opt)) in slots_before
             .iter()
@@ -1262,6 +1280,7 @@ fn replay_solution_trace(
                             *pid,
                             renewable_rock,
                             potion_hp_threshold_overrides,
+                            &pricing.potion_tier_cost,
                         );
                 }
             }
@@ -1721,6 +1740,7 @@ pub fn solve_in_combat_host_v1_json(
         prior_loss,
         dop_i32,
         &search_policy.potion_hp_threshold_overrides,
+        &search_policy.pricing,
         &content,
     );
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;

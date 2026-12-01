@@ -5,6 +5,7 @@ use crate::tt::TranspositionLabel;
 use hashbrown::HashMap;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
+use crate::pricing::{PotionTierCost, ResolvedPricing, ResourcePricing};
 use smallvec::SmallVec;
 use std::borrow::Cow;
 use sts2_kernel::state::{
@@ -73,15 +74,10 @@ pub mod weights {
     pub const OUTSTANDING_STOLEN_RESOURCE_PENALTY: f64 = -1_000_000.0;
     pub const SOLD_HP_PENALTY: f64 = -20_000.0;
 
+    /// 只给 C# 移植的药水资格判据（`PotionUsePolicy::is_eligible` 一系，搜索主路径不调用）用。
+    /// 求解器的药水价值、补给抵扣、炼制补回都在 `crate::pricing::ResourcePricing` 里。
     pub const POTION_MINIMUM_HP_SAVED: i32 = 9;
-    pub const POTION_HIGH_VALUE_HP_SAVED: i32 = POTION_MINIMUM_HP_SAVED * 2;
-    pub const POTION_ELEVATED_VALUE_HP_SAVED: i32 = (POTION_MINIMUM_HP_SAVED * 3 + 1) / 2;
     pub const HP_FIXED_SCALE: i32 = 100;
-    pub const MAX_HP_GAIN_WEIGHT_CENTI: i32 = 200;
-    pub const MAX_HP_LOSS_WEIGHT_CENTI: i32 = 100;
-    pub const RUN_ENDING_POTION_TIE_BREAK_CENTI: i32 = 50;
-    pub const REPLACED_POTION_FLOOR_CENTI: i32 = 50;
-    pub const DEATH_SAVE_PREMIUM_PERCENT: i32 = 900;
 
     pub const SETUP_VALUE_HORIZON_TURNS: i32 = 16;
     pub const MAXIMUM_SEARCH_MAX_DEGREE_OF_PARALLELISM: usize = 16;
@@ -600,6 +596,7 @@ pub fn predict_potion_replacement_hp_credit(
         .relics
         .iter()
         .any(|r| !r.is_melted && r.id == RelicId::WhiteBeastStatue);
+    let pricing = &policy.pricing;
     if policy.predict_potion_reward {
         if let Some(credit) = policy.potion_reward_replacement_hp_credit {
             return credit.max(0);
@@ -609,19 +606,20 @@ pub fn predict_potion_replacement_hp_credit(
                 && (room == RoomType::Boss
                     || (room == RoomType::Monster && !state.static_ctx.encounter_is_weak)));
         if forced {
-            return weights::POTION_MINIMUM_HP_SAVED;
+            return pricing.potion_reward_credit;
         }
-        let chance =
-            (0.40f32 + if room == RoomType::Elite { 0.125 } else { 0.0 }).clamp(0.0, 1.0);
+        let chance = (pricing.potion_reward_chance
+            + if room == RoomType::Elite { pricing.potion_reward_elite_bonus } else { 0.0 })
+        .clamp(0.0, 1.0);
         let mut rng = *state.player_rngs.get(PlayerRngType::Rewards);
         return if rng.random.next_float() < chance {
-            weights::POTION_MINIMUM_HP_SAVED
+            pricing.potion_reward_credit
         } else {
             0
         };
     }
     if has_white_beast {
-        weights::POTION_MINIMUM_HP_SAVED
+        pricing.potion_reward_credit
     } else {
         0
     }
@@ -721,15 +719,6 @@ impl ActEndingBossPolicy {
     }
 
     #[inline]
-    pub const fn persistent_hp_scale(relief: BossHpRelief) -> i32 {
-        match relief {
-            BossHpRelief::ActClearHeal => 35,
-            BossHpRelief::RunEnding => 20,
-            BossHpRelief::None => 100,
-        }
-    }
-
-    #[inline]
     pub const fn round_centi_to_hp(centi: i32) -> i32 {
         if centi >= 0 {
             (centi + 50) / weights::HP_FIXED_SCALE
@@ -751,8 +740,10 @@ impl ActEndingBossPolicy {
         boss_hp_relief: BossHpRelief,
         ignore_long_term_rewards: bool,
         feed_max_hp_excluded: i32,
+        pricing: &ResolvedPricing,
     ) -> i32 {
-        let hp_scale = Self::persistent_hp_scale(boss_hp_relief);
+        let hp_scale = pricing.hp_scale(boss_hp_relief);
+        let counts_max_hp = pricing.counts_max_hp(boss_hp_relief);
         let death_save_hp = death_save_hp_restored.max(0);
         let raw_hp_delta =
             (end_player_hp + post_combat_monotone_heal - death_save_hp) - initial_player_hp;
@@ -760,19 +751,18 @@ impl ActEndingBossPolicy {
         let non_feed_max_hp_gain = (max_hp_gain - feed_max_hp_excluded.max(0)).max(0);
         let max_hp_loss = (initial_player_max_hp - end_player_max_hp).max(0);
 
-        let max_hp_gain_credit_centi =
-            if boss_hp_relief != BossHpRelief::RunEnding && !ignore_long_term_rewards {
-                non_feed_max_hp_gain.saturating_mul(weights::MAX_HP_GAIN_WEIGHT_CENTI)
-            } else {
-                0
-            };
-        let max_hp_loss_penalty_centi = if boss_hp_relief != BossHpRelief::RunEnding {
-            max_hp_loss.saturating_mul(weights::MAX_HP_LOSS_WEIGHT_CENTI)
+        let max_hp_gain_credit_centi = if counts_max_hp && !ignore_long_term_rewards {
+            non_feed_max_hp_gain.saturating_mul(pricing.max_hp_gain_centi)
+        } else {
+            0
+        };
+        let max_hp_loss_penalty_centi = if counts_max_hp {
+            max_hp_loss.saturating_mul(pricing.max_hp_loss_centi)
         } else {
             0
         };
         let death_save_penalty_centi =
-            Self::death_save_premium(death_save_hp).saturating_mul(weights::HP_FIXED_SCALE);
+            pricing.death_save_premium(death_save_hp).saturating_mul(weights::HP_FIXED_SCALE);
 
         raw_hp_delta
             .saturating_mul(hp_scale)
@@ -808,14 +798,9 @@ impl ActEndingBossPolicy {
     }
 
     #[inline]
-    pub fn death_save_premium(death_save_hp_restored: i32) -> i32 {
-        death_save_hp_restored.max(0) * weights::DEATH_SAVE_PREMIUM_PERCENT / 100
-    }
-
-    #[inline]
-    pub fn death_save_beam_cost(death_save_hp_restored: i32) -> i32 {
+    pub fn death_save_beam_cost(death_save_hp_restored: i32, pricing: &ResolvedPricing) -> i32 {
         let r = death_save_hp_restored.max(0);
-        r + Self::death_save_premium(r)
+        r + pricing.death_save_premium(r)
     }
 
     #[inline]
@@ -825,10 +810,11 @@ impl ActEndingBossPolicy {
         recovered_hp: i32,
         relief: BossHpRelief,
         death_save_hp_restored: i32,
+        pricing: &ResolvedPricing,
     ) -> i32 {
         cumulative_hp_lost + max_hp_deficit
             - Self::persistent_value_of_recovered_hp(recovered_hp - death_save_hp_restored, relief)
-            + Self::death_save_premium(death_save_hp_restored)
+            + pricing.death_save_premium(death_save_hp_restored)
     }
 
     #[inline]
@@ -866,7 +852,7 @@ pub struct PotionValuationRegistry;
 
 impl PotionValuationRegistry {
     #[inline]
-    pub fn strategic_hp_cost(id: PotionId, renewable_potion_shaped_rock: bool) -> i32 {
+    pub fn strategic_hp_cost(id: PotionId, renewable_potion_shaped_rock: bool, tiers: &PotionTierCost) -> i32 {
         if id == PotionId::PotionShapedRock
             || (renewable_potion_shaped_rock && id == PotionId::PotionShapedRock)
         {
@@ -879,15 +865,15 @@ impl PotionValuationRegistry {
             | PotionId::GamblersBrew
             | PotionId::Duplicator
             | PotionId::OrobicAcid
-            | PotionId::PotOfGhouls => weights::POTION_HIGH_VALUE_HP_SAVED,
+            | PotionId::PotOfGhouls => tiers.high,
             PotionId::DistilledChaos
             | PotionId::Clarity
             | PotionId::RadiantTincture
             | PotionId::CureAll
             | PotionId::LiquidMemories
             | PotionId::BottledPotential
-            | PotionId::TouchOfInsanity => weights::POTION_ELEVATED_VALUE_HP_SAVED,
-            _ => weights::POTION_MINIMUM_HP_SAVED,
+            | PotionId::TouchOfInsanity => tiers.elevated,
+            _ => tiers.normal,
         }
     }
 
@@ -896,11 +882,12 @@ impl PotionValuationRegistry {
         id: PotionId,
         renewable_potion_shaped_rock: bool,
         overrides: &std::collections::BTreeMap<PotionId, i32>,
+        tiers: &PotionTierCost,
     ) -> i32 {
         if let Some(&cost) = overrides.get(&id) {
             return cost.clamp(0, 100);
         }
-        Self::strategic_hp_cost(id, renewable_potion_shaped_rock)
+        Self::strategic_hp_cost(id, renewable_potion_shaped_rock, tiers)
     }
 
     #[inline]
@@ -909,6 +896,7 @@ impl PotionValuationRegistry {
         renewable_potion_shaped_rock: bool,
         initial_player_max_hp: i32,
         overrides: &std::collections::BTreeMap<PotionId, i32>,
+        tiers: &PotionTierCost,
     ) -> i32 {
         if let Some(&cost) = overrides.get(&id) {
             return cost.clamp(0, 100);
@@ -921,15 +909,38 @@ impl PotionValuationRegistry {
         if id == PotionId::Ambergris {
             let max_hp = initial_player_max_hp.max(1);
             let ceil_40 = (max_hp * 4 + 9) / 10;
-            return weights::POTION_HIGH_VALUE_HP_SAVED.max(ceil_40);
+            return tiers.high.max(ceil_40);
         }
         if id == PotionId::BloodPotion {
             if initial_player_max_hp <= 0 {
-                return weights::POTION_MINIMUM_HP_SAVED;
+                return tiers.normal;
             }
-            return weights::POTION_MINIMUM_HP_SAVED.max((initial_player_max_hp * 20) / 100 + 1);
+            return tiers.normal.max((initial_player_max_hp * 20) / 100 + 1);
         }
-        Self::strategic_hp_cost(id, false)
+        Self::strategic_hp_cost(id, false, tiers)
+    }
+
+    /// 开战时第 `slot` 栏那瓶药的价值：`pricing.potionSlotCost` 给了这一栏就用它，否则按种类
+    /// （[`Self::strategic_hp_cost_for_root`]）。根基线据此冻结 `root_slot_costs`。
+    #[inline]
+    pub fn root_slot_cost(
+        slot: usize,
+        id: PotionId,
+        renewable_potion_shaped_rock: bool,
+        initial_player_max_hp: i32,
+        overrides: &std::collections::BTreeMap<PotionId, i32>,
+        pricing: &ResourcePricing,
+    ) -> i32 {
+        if let Some(cost) = pricing.slot_cost(slot) {
+            return cost;
+        }
+        Self::strategic_hp_cost_for_root(
+            id,
+            renewable_potion_shaped_rock,
+            initial_player_max_hp,
+            overrides,
+            &pricing.potion_tier_cost,
+        )
     }
 
     #[inline]
@@ -962,8 +973,9 @@ impl PotionUsePolicy {
         if optional_paid_count <= 0 || optional_paid_raw_hp_cost <= 0 {
             return 0;
         }
+        let pricing = &root.pricing;
         if root.encounter_boss_hp_relief == BossHpRelief::RunEnding {
-            return optional_paid_count.saturating_mul(weights::RUN_ENDING_POTION_TIE_BREAK_CENTI);
+            return optional_paid_count.saturating_mul(pricing.run_ending_potion_centi);
         }
         let raw_centi = optional_paid_raw_hp_cost.saturating_mul(weights::HP_FIXED_SCALE);
         let mut replacement_centi = 0i32;
@@ -979,13 +991,12 @@ impl PotionUsePolicy {
             let alchemize_refills = remaining_slots
                 .min((alchemize_count - i32::from(root.empty_root_potion_slots)).max(0));
             if alchemize_refills > 0 {
-                replacement_centi += alchemize_refills
-                    * (weights::POTION_MINIMUM_HP_SAVED * weights::HP_FIXED_SCALE);
+                replacement_centi += alchemize_refills * pricing.alchemize_refill_centi;
             }
         }
         let after_replacement_centi = raw_centi - replacement_centi;
-        if after_replacement_centi <= weights::REPLACED_POTION_FLOOR_CENTI {
-            weights::REPLACED_POTION_FLOOR_CENTI
+        if after_replacement_centi <= pricing.replaced_potion_floor_centi {
+            pricing.replaced_potion_floor_centi
         } else {
             after_replacement_centi
         }
@@ -1018,8 +1029,13 @@ impl PotionUsePolicy {
         if root.effective_has_growth_targets || !root.active_relic_targets.is_empty() {
             return true;
         }
+        // 金币计价时，付费药可能换来金币（早杀小偷、多打几下贪婪之手），下面的生命上界管不到。
+        if root.pricing.gold_centi_per_point != 0 {
+            return true;
+        }
 
-        let hp_scale = ActEndingBossPolicy::persistent_hp_scale(root.boss_hp_relief);
+        let hp_scale = root.pricing.hp_scale(root.boss_hp_relief);
+        let counts_max_hp = root.pricing.counts_max_hp(root.boss_hp_relief);
 
         let min_alchemize_refill = i32::from(root.has_alchemize_in_deck && !root.has_sozu);
         let min_net_cost_centi = Self::compute_net_potion_opportunity_cost_centi(
@@ -1060,15 +1076,15 @@ impl PotionUsePolicy {
         let mut max_possible_gain_centi = (max_raw_hp_gain as i64) * (hp_scale as i64);
 
         let max_hp_loss = (root.initial_player_max_hp - end_max_hp).max(0);
-        if max_hp_loss > 0 && root.boss_hp_relief != BossHpRelief::RunEnding {
+        if max_hp_loss > 0 && counts_max_hp {
             max_possible_gain_centi +=
-                (max_hp_loss as i64) * (weights::MAX_HP_LOSS_WEIGHT_CENTI as i64);
+                (max_hp_loss as i64) * (root.pricing.max_hp_loss_centi as i64);
         }
 
         if has_remaining_fruit_juice || has_remaining_entropic {
             let max_hp_gain_bonus =
-                if root.boss_hp_relief != BossHpRelief::RunEnding && !root.ignore_long_term_rewards {
-                    5 * weights::MAX_HP_GAIN_WEIGHT_CENTI
+                if counts_max_hp && !root.ignore_long_term_rewards {
+                    5 * root.pricing.max_hp_gain_centi
                 } else {
                     0
                 };
@@ -1962,6 +1978,10 @@ pub struct RootEvalBaseline {
     pub revive_effective_hp_percent: i32,
     /// 根局面上生命归零时内核会救回的生命（[`probe_revive_hp`]；键关闭时不测，记 0）。
     pub revive_probe_hp: i32,
+    /// 本场的资源定价（策略键 `pricing` 按本场首领折算规则解出），求解器各处折分都从这里取。
+    pub pricing: ResolvedPricing,
+    /// 开战时的金币（金币计价用）。
+    pub initial_gold: i32,
 }
 
 impl Default for RootEvalBaseline {
@@ -2028,6 +2048,8 @@ impl Default for RootEvalBaseline {
             explicit_power_setup_cap: LEGACY_EXPLICIT_POWER_SETUP_CAP,
             revive_effective_hp_percent: 0,
             revive_probe_hp: 0,
+            pricing: ResolvedPricing::default(),
+            initial_gold: 0,
         }
     }
 }
@@ -2267,11 +2289,13 @@ impl RootEvalBaseline {
             policy.allow_potions && effective_potion_policy != SolverPotionPolicy::Disabled;
         for (slot, maybe_pid) in state.player.potion_slots.iter().enumerate().take(16) {
             let Some(pid) = *maybe_pid else { continue };
-            let cost = PotionValuationRegistry::strategic_hp_cost_for_root(
+            let cost = PotionValuationRegistry::root_slot_cost(
+                slot,
                 pid,
                 renewable_potion_shaped_rock,
                 initial_player_max_hp,
                 &policy.potion_hp_threshold_overrides,
+                &policy.pricing,
             );
             root_slot_costs[slot] = cost.clamp(0, i16::MAX as i32) as i16;
             if pid != PotionId::FairyInABottle && policy.allows_explicit_potion_use(slot, pid, false)
@@ -2337,8 +2361,11 @@ impl RootEvalBaseline {
         } else {
             policy.growth_budgets
         };
+        let pricing = policy.pricing.resolve(boss_hp_relief);
+        // 金币计价时「零掉血」不等于整场最好（还能多赚 / 少丢金币），与无界的成长目标同样不提前停。
         let can_stop_at_hp_target = policy.stop_at_acceptable_battle_hp_loss
-            && (!effective_has_growth_targets || growth_opportunity_targets.is_bounded);
+            && (!effective_has_growth_targets || growth_opportunity_targets.is_bounded)
+            && pricing.gold_centi_per_point == 0;
         let feed_max_hp_per_kill = if state
             .cards
             .iter()
@@ -2467,6 +2494,8 @@ impl RootEvalBaseline {
             } else {
                 0
             },
+            pricing,
+            initial_gold: state.player.gold,
         };
         let fast = evaluate_fast(state, content, &baseline, None);
         let full = evaluate_full(state, content, &fast, &baseline);
@@ -2838,7 +2867,11 @@ pub fn evaluate_fast(
         )
     };
     let strategy_goal_hp_credit = growth_hp_credit.saturating_add(relic_eval.hp_credit);
-    let strategic_hp_credit = strategy_goal_hp_credit.saturating_add(relic_eval.healing_hp_credit);
+    // 金币计价（缺省 0）：整场金币净变化折成整点生命，与成长、遗物目标加分一起进长期生命差。
+    let gold_credit_hp = root.pricing.gold_credit_hp(state.player.gold - root.initial_gold);
+    let strategic_hp_credit = strategy_goal_hp_credit
+        .saturating_add(relic_eval.healing_hp_credit)
+        .saturating_add(gold_credit_hp);
     let strategy_goal_count = growth_reward_count.saturating_add(relic_eval.satisfied_priority);
     let brightest_flame_max_hp_spent = root.brightest_flame_spent(state);
     let feed_count = state
@@ -2847,7 +2880,7 @@ pub fn evaluate_fast(
         .feed
         .clamp(0, u8::MAX as i32) as u8;
 
-    let hp_scale = ActEndingBossPolicy::persistent_hp_scale(root.boss_hp_relief) as f64 / 100.0;
+    let hp_scale = root.pricing.hp_scale(root.boss_hp_relief) as f64 / 100.0;
     let base_score = if player_dead || projected_player_hp <= 0 {
         weights::DEATH_PENALTY
             + state.player.turn_number as f64 * 100_000.0
@@ -2863,18 +2896,19 @@ pub fn evaluate_fast(
         let non_feed_max_hp_gain =
             (max_hp_gain - i32::from(feed_count) * root.feed_max_hp_per_kill).max(0);
         let max_hp_loss = (root.initial_player_max_hp - player_max_hp).max(0);
-        let max_hp_term = if root.boss_hp_relief != BossHpRelief::RunEnding {
+        // 与结算同一份最大生命单价（centi / 100 = 点；缺省 2.0 与 1.0，浮点结果与原字面量逐位相同）。
+        let max_hp_term = if root.pricing.counts_max_hp(root.boss_hp_relief) {
             (if !root.ignore_long_term_rewards {
-                non_feed_max_hp_gain as f64 * 2.0 * weights::HP
+                non_feed_max_hp_gain as f64 * (root.pricing.max_hp_gain_centi as f64 / 100.0) * weights::HP
             } else {
                 0.0
-            }) - max_hp_loss as f64 * weights::HP
+            }) - max_hp_loss as f64 * (root.pricing.max_hp_loss_centi as f64 / 100.0) * weights::HP
         } else {
             0.0
         };
         let mut s = raw_hp_delta as f64 * hp_scale * weights::HP
             + max_hp_term
-            + (growth_hp_credit + relic_eval.total_hp_credit()) as f64 * weights::HP
+            + (growth_hp_credit + relic_eval.total_hp_credit() + gold_credit_hp) as f64 * weights::HP
             + relic_eval.satisfied_priority as f64 * 0.1
             - relic_eval.distance as f64 * 0.001
             + enemy_hp as f64 * weights::ENEMY_HP;
@@ -4354,6 +4388,7 @@ fn beam_rank_score_impl(
             root.boss_hp_relief,
             root.ignore_long_term_rewards,
             i32::from(fast.feed_count) * root.feed_max_hp_per_kill,
+            &root.pricing,
         );
         let v_centi = (net_hp_delta_centi as i64) - (net_potion_cost_centi as i64);
         let mut s = weights::VICTORY_BONUS
@@ -4416,6 +4451,7 @@ fn beam_rank_score_impl(
         mid_relief,
         root.ignore_long_term_rewards,
         i32::from(fast.feed_count) * root.feed_max_hp_per_kill,
+        &root.pricing,
     );
     let ongoing_hp_weight = if offense_boss_discount { w.hp * 0.55 } else { w.hp };
     let ongoing_hp_score = (ongoing_net_hp_delta_centi as f64) * ongoing_hp_weight
@@ -4907,6 +4943,7 @@ impl FinalPlanTracker {
             root.boss_hp_relief,
             root.ignore_long_term_rewards,
             i32::from(f.feed_count) * root.feed_max_hp_per_kill,
+            &root.pricing,
         );
         let net_potion_opportunity_cost_centi =
             PotionUsePolicy::compute_net_potion_opportunity_cost_centi(
