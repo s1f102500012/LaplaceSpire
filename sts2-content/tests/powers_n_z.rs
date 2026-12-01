@@ -1206,6 +1206,8 @@ fn monster_stun_and_death_powers_plow_shriek_ravenous_slumber_reattach_stock_sur
         s.creatures.push(c2);
         s.enemy_handles.push(seg2);
         s.creature_mut(enemy).unwrap().monster_id = Some(MonsterId::DecimillipedeSegmentFront);
+        // 段的普通招式可切换（DEAD_MOVE 走不强制的 SetMoveImmediate，夹具默认招式不可切换）
+        s.creature_mut(enemy).unwrap().monster.as_mut().unwrap().next_move_can_transition_away = true;
         power::apply(&mut s, &content, PowerId::ReattachPower, enemy, Dec::from_i32(25), Some(enemy), None).unwrap();
         let reattach_inst = *s.creature(enemy).unwrap().powers.iter().find(|p| p.id == PowerId::ReattachPower).unwrap();
         let dummy_h = push_power(&mut s, enemy, PowerId::StrengthPower, 1, Some(enemy), Vec::new());

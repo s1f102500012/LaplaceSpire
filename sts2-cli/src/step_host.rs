@@ -166,11 +166,7 @@ pub fn step_host(req_json: &[u8]) -> (OracleStepResponse, HostContext, Option<Ba
     let (outcome, won, pending) = match last_outcome {
         StepOutcome::Completed => ("Ok", None, None),
         StepOutcome::NeedsChoice(req) => {
-            // LiveStateJson 不含待选项与续行帧（导入时写死为空），这份 state 不能再单独喂回来。
-            eprintln!(
-                "警告: 停在待选项上（来源 {}）。响应里的 state 不含待选项，再作为请求的 state 导入会丢掉这次选择及其后续效果；请在同一个请求里接着给 ResumeChoice。",
-                req.source_id
-            );
+            // 响应里的 state 带 pendingContinuation（待选项、续行帧与动作中途的引擎字段），可以单独喂回来接着选。
             ("NeedsChoice", None, Some(*req))
         }
         StepOutcome::CombatEnded { won } => ("CombatEnded", Some(won), None),

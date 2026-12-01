@@ -5176,6 +5176,8 @@ pub fn before_card_played(
     )
 }
 
+/// 不处理暂停的 AfterCardPlayed + Late（一次跑完全部监听者）。引擎走 `after_card_played_pausable`；
+/// 这个只留给直接调钩子的测试与工具。
 pub fn after_card_played(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
@@ -5187,27 +5189,86 @@ pub fn after_card_played(
     if skip_combat_hook_mask(state, content, MASK_BOTH)? {
         return Ok(());
     }
-    #[cfg(not(debug_assertions))]
-    let has_cache = state.hook_cache.masks_are_valid();
-    #[cfg(debug_assertions)]
-    let has_cache = state.hook_cache.dirty_mask == 0 && state.hook_cache.cached_tables.is_some();
-    let (run_early, run_late) = if has_cache {
-        let comb = state.hook_cache.masks.combat_combined;
-        (
-            comb.contains(HookSlot::AfterCardPlayed),
-            comb.contains(HookSlot::AfterCardPlayedLate),
-        )
-    } else {
-        (true, true)
-    };
     let args = HookArgs::CardPlay(*ctx);
-    if run_early {
-        dispatch_void_combat_slot(state, content, HookSlot::AfterCardPlayed, &args, false)?;
-    }
-    if run_late {
-        dispatch_void_combat_slot(state, content, HookSlot::AfterCardPlayedLate, &args, false)?;
-    }
+    dispatch_void_combat_slot(state, content, HookSlot::AfterCardPlayed, &args, false)?;
+    dispatch_void_combat_slot(state, content, HookSlot::AfterCardPlayedLate, &args, false)?;
     Ok(())
+}
+
+/// AfterCardPlayed / AfterCardPlayedLate 在某个监听者处停下时的位置：`late` 为真表示停在 Late 段；
+/// `remaining` 是本段在它之后还没跑的监听者（原版 foreach 开头取的快照的剩余部分）。
+#[derive(Clone, Debug)]
+pub struct AfterCardPlayedPause {
+    pub late: bool,
+    pub remaining: Vec<HookListener>,
+}
+
+/// 原版 `Hook.AfterCardPlayed`：先对 `IterateHookListeners()` 的快照逐个 await AfterCardPlayed，再重新取快照
+/// 逐个 await AfterCardPlayedLate。监听者里的选择当场等待，所以某个监听者留下待选项（`state.pending`）后
+/// 立即停下，返回剩余监听者，由引擎垫续行帧、选完再接着跑（`continue_after_card_played`）。
+pub fn after_card_played_pausable(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    ctx: &crate::content_dispatch::CardPlayContext,
+) -> Result<Option<AfterCardPlayedPause>, KernelError> {
+    const MASK_EARLY: HookMask = HookMask::EMPTY.with(HookSlot::AfterCardPlayed);
+    const MASK_LATE: HookMask = HookMask::EMPTY.with(HookSlot::AfterCardPlayedLate);
+    const MASK_BOTH: HookMask = MASK_EARLY.union(MASK_LATE);
+    if skip_combat_hook_mask(state, content, MASK_BOTH)? {
+        return Ok(None);
+    }
+    let listeners = collect_combat_only_listeners_for_mask(state, content, MASK_EARLY)?;
+    continue_after_card_played(state, content, ctx, false, &listeners)
+}
+
+/// 从 `late` 段的 `remaining` 接着跑；`late` 为假时本段跑完后再取快照跑整段 Late。
+pub fn continue_after_card_played(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    ctx: &crate::content_dispatch::CardPlayContext,
+    late: bool,
+    remaining: &[HookListener],
+) -> Result<Option<AfterCardPlayedPause>, KernelError> {
+    let args = HookArgs::CardPlay(*ctx);
+    let slot = if late {
+        HookSlot::AfterCardPlayedLate
+    } else {
+        HookSlot::AfterCardPlayed
+    };
+    if let Some(rest) = run_after_card_played_listeners(state, content, remaining, slot, &args)? {
+        return Ok(Some(AfterCardPlayedPause { late, remaining: rest }));
+    }
+    if late {
+        return Ok(None);
+    }
+    const MASK_LATE: HookMask = HookMask::EMPTY.with(HookSlot::AfterCardPlayedLate);
+    let late_listeners = collect_combat_only_listeners_for_mask(state, content, MASK_LATE)?;
+    if let Some(rest) = run_after_card_played_listeners(
+        state,
+        content,
+        &late_listeners,
+        HookSlot::AfterCardPlayedLate,
+        &args,
+    )? {
+        return Ok(Some(AfterCardPlayedPause { late: true, remaining: rest }));
+    }
+    Ok(None)
+}
+
+fn run_after_card_played_listeners(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    listeners: &[HookListener],
+    slot: HookSlot,
+    args: &HookArgs<'_>,
+) -> Result<Option<Vec<HookListener>>, KernelError> {
+    for (idx, &listener) in listeners.iter().enumerate() {
+        let _ = dispatch_if_eligible_known_slot(state, content, listener, slot, args)?;
+        if state.pending.is_some() {
+            return Ok(Some(listeners[idx + 1..].to_vec()));
+        }
+    }
+    Ok(None)
 }
 
 pub fn modify_card_play_count(

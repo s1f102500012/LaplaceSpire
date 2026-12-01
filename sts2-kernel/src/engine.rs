@@ -587,9 +587,13 @@ impl CombatEngine {
 
         let meta = state.fast_card_meta(content, card_id)?;
         let is_x_energy = meta.flags.contains(CardStaticFlags::IS_X_ENERGY_COST);
-        let local_energy = ordering::resolve_local_energy_cost_card(state, &card, is_x_energy);
-        let energy_cost = if is_x_energy {
+        let (local_energy, local_early) =
+            ordering::resolve_local_energy_cost_card_unclamped(state, &card, is_x_energy);
+        let energy_cost = if is_x_energy || local_early {
             local_energy
+        } else if local_energy < 0 {
+            // 原版：本地修正压到 0 以下时全局修正钩子不生效（原费用 < 0 原样返回），最后截到 0
+            0
         } else if active_combat
             && (!cache_ok
                 || comb.contains(HookSlot::TryModifyEnergyCostInCombat)
@@ -1141,6 +1145,7 @@ impl CombatEngine {
                 stars_spent: resources.stars_spent,
                 star_value: resources.captured_star_x.unwrap_or(resources.star_value),
             };
+            let play_ordinal = ctx.play_ordinal;
 
             if step == 0 {
                 hooks::before_card_played(state, content, &ctx)?;
@@ -1165,6 +1170,7 @@ impl CombatEngine {
                             result_pile,
                             result_position: result_pos,
                             resources,
+                            play_ordinal,
                             on_play_resume_step: next_step,
                         }],
                     });
@@ -1183,6 +1189,7 @@ impl CombatEngine {
                             result_pile,
                             result_position: result_pos,
                             resources,
+                            play_ordinal,
                             on_play_resume_step: nested_resume_step(&play_outcome),
                         },
                     );
@@ -1211,6 +1218,7 @@ impl CombatEngine {
                 result_pile,
                 result_pos,
                 resources,
+                play_ordinal,
                 SmallVec::new(),
             ) {
                 return Ok(outcome);
@@ -1282,7 +1290,24 @@ impl CombatEngine {
         if card_pile::card_has_keyword(state, content, card_handle, CardKeywords::ETHEREAL)? {
             state.record_actor_event("EtherealPlayFinished");
         }
-        hooks::after_card_played(state, content, ctx)?;
+        if let Some(pause) = hooks::after_card_played_pausable(state, content, ctx)? {
+            // 某个监听者留下了待选项：其余监听者等选完再跑（原版钩子里的选择当场等待）。
+            // 垫一帧记住剩余监听者；调用方随后在它外面垫这次出牌的 CardPlayResume（RESUME_AFTER_PLAYED_HOOKS）。
+            // 玩家死亡的检查推迟到全部监听者跑完（原版钩子分发中途不查）。
+            let p = state
+                .pending
+                .as_mut()
+                .expect("after_card_played_pausable paused with pending");
+            p.frames.insert(
+                0,
+                ContinuationFrame::AfterCardPlayedResume {
+                    card_play: *ctx,
+                    late: pause.late,
+                    remaining_listeners: pause.remaining,
+                },
+            );
+            return Ok(false);
+        }
         if state.player_creature().is_none_or(|c| c.is_dead()) {
             state.player.card_or_potion_effect_depth =
                 (state.player.card_or_potion_effect_depth - 1).max(0);
@@ -1326,9 +1351,9 @@ impl CombatEngine {
                 PlayerTurnPhase::AutoPrePlay | PlayerTurnPhase::AutoPostPlay
             )
         {
-            if Self::check_win_condition(state, content)? {
-                return Ok(StepOutcome::CombatEnded { won: state.won });
-            }
+            // 原版只在安全点判胜负（每个 GameAction 做完、回合开始自动出牌阶段整体做完、每个敌人行动后等），
+            // CardCmd.AutoPlay 嵌套打出的牌收尾时不判：外层效果做完之前战斗一直是「进行中但正在结束」
+            // （IsInProgress 为真、IsEnding 为真）。胜负留给外层动作边界的 finish_action_boundary。
             return Ok(StepOutcome::Completed);
         }
         Self::finish_action_boundary(state, content)
@@ -1524,6 +1549,7 @@ impl CombatEngine {
                 result_pile,
                 result_position,
                 resources,
+                play_ordinal,
                 on_play_resume_step,
             } => {
                 let ctx = CardPlayContext {
@@ -1533,7 +1559,7 @@ impl CombatEngine {
                     is_auto_play,
                     play_index,
                     play_count,
-                    play_ordinal: state.player.counters.last_started_play_ordinal(),
+                    play_ordinal,
                     energy_spent: resources.energy_spent,
                     energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                     stars_spent: resources.stars_spent,
@@ -1563,6 +1589,7 @@ impl CombatEngine {
                         result_pile,
                         result_position,
                         resources,
+                        play_ordinal,
                         on_play_resume_step: next_step,
                     });
                     state.pending = Some(pending);
@@ -1581,6 +1608,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
+                            play_ordinal,
                             on_play_resume_step: nested_resume_step(&outcome),
                         },
                     );
@@ -1614,6 +1642,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
+                            play_ordinal,
                             pending.frames,
                         )
                     .expect("pending checked"));
@@ -1872,8 +1901,13 @@ impl CombatEngine {
                     result_pile,
                     result_position,
                     resources,
+                    play_ordinal,
                     on_play_resume_step,
-                }) = pending.frames.pop()
+                }) = if matches!(pending.frames.last(), Some(ContinuationFrame::CardPlayResume { .. })) {
+                    pending.frames.pop()
+                } else {
+                    None
+                }
                 {
                     let hooks_done = on_play_resume_step == RESUME_AFTER_PLAYED_HOOKS;
                     let ctx = CardPlayContext {
@@ -1883,7 +1917,7 @@ impl CombatEngine {
                         is_auto_play,
                         play_index,
                         play_count,
-                        play_ordinal: state.player.counters.last_started_play_ordinal(),
+                        play_ordinal,
                         energy_spent: resources.energy_spent,
                         energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                         stars_spent: resources.stars_spent,
@@ -1916,6 +1950,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
+                            play_ordinal,
                             pending.frames,
                         )
                         .expect("pending checked"));
@@ -2339,6 +2374,7 @@ impl CombatEngine {
                     result_pile,
                     result_position,
                     resources,
+                    play_ordinal,
                     on_play_resume_step,
                 } if on_play_resume_step != u8::MAX
                     && on_play_resume_step != RESUME_AFTER_PLAYED_HOOKS =>
@@ -2351,7 +2387,7 @@ impl CombatEngine {
                         is_auto_play,
                         play_index,
                         play_count,
-                        play_ordinal: state.player.counters.last_started_play_ordinal(),
+                        play_ordinal,
                         energy_spent: resources.energy_spent,
                         energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                         stars_spent: resources.stars_spent,
@@ -2374,6 +2410,7 @@ impl CombatEngine {
                         result_pile,
                         result_position,
                         resources,
+                        play_ordinal,
                         on_play_resume_step: step,
                     };
                     if let Some(next_req) = outcome.needs_choice {
@@ -2405,6 +2442,7 @@ impl CombatEngine {
                     result_pile,
                     result_position,
                     resources,
+                    play_ordinal,
                     on_play_resume_step,
                 } if on_play_resume_step == u8::MAX
                     || on_play_resume_step == RESUME_AFTER_PLAYED_HOOKS =>
@@ -2417,7 +2455,7 @@ impl CombatEngine {
                         is_auto_play,
                         play_index,
                         play_count,
-                        play_ordinal: state.player.counters.last_started_play_ordinal(),
+                        play_ordinal,
                         energy_spent: resources.energy_spent,
                         energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                         stars_spent: resources.stars_spent,
@@ -2449,6 +2487,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
+                            play_ordinal,
                             outer,
                         )
                         .expect("pending checked"));
@@ -2494,6 +2533,51 @@ impl CombatEngine {
                     }
                     if matches!(outcome, StepOutcome::CombatEnded { .. }) {
                         return Ok(outcome);
+                    }
+                }
+                ContinuationFrame::AfterCardPlayedResume {
+                    card_play,
+                    late,
+                    remaining_listeners,
+                } => {
+                    if let Some(pause) = hooks::continue_after_card_played(
+                        state,
+                        content,
+                        &card_play,
+                        late,
+                        &remaining_listeners,
+                    )? {
+                        let mut p = state
+                            .pending
+                            .take()
+                            .expect("continue_after_card_played paused with pending");
+                        p.frames.insert(
+                            0,
+                            ContinuationFrame::AfterCardPlayedResume {
+                                card_play,
+                                late: pause.late,
+                                remaining_listeners: pause.remaining,
+                            },
+                        );
+                        Self::prepend_outer_frames(&mut p, outer);
+                        let req = Box::new(p.request.clone());
+                        state.pending = Some(p);
+                        return Ok(StepOutcome::NeedsChoice(req));
+                    }
+                    if state.player_creature().is_none_or(|c| c.is_dead()) {
+                        // 同 finish_single_card_play_iteration 钩子后玩家死亡：放弃这次出牌的收尾
+                        state.player.card_or_potion_effect_depth =
+                            (state.player.card_or_potion_effect_depth - 1).max(0);
+                        if matches!(
+                            outer.last(),
+                            Some(ContinuationFrame::CardPlayResume { on_play_resume_step, .. })
+                                if *on_play_resume_step == RESUME_AFTER_PLAYED_HOOKS
+                        ) {
+                            outer.pop();
+                        }
+                        if Self::check_win_condition(state, content)? {
+                            return Ok(StepOutcome::CombatEnded { won: state.won });
+                        }
                     }
                 }
                 ContinuationFrame::PotionUseResume {
@@ -3026,7 +3110,8 @@ impl CombatEngine {
 pub(crate) const RESUME_AFTER_PLAYED_HOOKS: u8 = u8::MAX - 1;
 
 /// AfterCardPlayed 钩子留下待选项时，在它下面垫一帧出牌续行（步为 RESUME_AFTER_PLAYED_HOOKS），
-/// 交给玩家选择。原版钩子里的选择会当场等待，这里其余 AfterCardPlayed 监听者已先跑完（近似）。
+/// 交给玩家选择。原版钩子里的选择会当场等待：同一时机其余监听者记在 AfterCardPlayedResume 帧里
+/// （在这一帧之上），选完先跑它们，再回到这一帧收尾。
 #[allow(clippy::too_many_arguments)]
 fn pause_after_played_hooks(
     state: &mut BattleState,
@@ -3039,6 +3124,7 @@ fn pause_after_played_hooks(
     result_pile: PileType,
     result_position: CardPilePosition,
     resources: CardPlayResources,
+    play_ordinal: i32,
     outer: SmallVec<[ContinuationFrame; 2]>,
 ) -> Option<StepOutcome> {
     let mut inner = state.pending.take()?;
@@ -3054,6 +3140,7 @@ fn pause_after_played_hooks(
             result_pile,
             result_position,
             resources,
+            play_ordinal,
             on_play_resume_step: RESUME_AFTER_PLAYED_HOOKS,
         },
     );

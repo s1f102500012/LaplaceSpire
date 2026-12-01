@@ -1606,6 +1606,45 @@ fn energy_cost_hook_skips_unplayable_cards() {
     );
 }
 
+// 原版 CardEnergyCost.GetWithModifiers：本地修正的中间值可为负（3 费 − 4 = −1），全局修正钩子对原费用 < 0
+// 原样返回，最后才截到 0。复现：q015-o069 借来的时间 BorrowedTimePower(+1) + 死过 4 个生物的忧郁（4 条 −1）。
+// Rust 原来先把本地截到 0 再加全局修正，得 1。
+#[test]
+fn energy_cost_global_modifier_applies_before_zero_clamp() {
+    let content = Sts2Content;
+    let deck = [CardId::Bludgeon, CardId::StrikeIronclad, CardId::DefendIronclad];
+    let (mut state, pc, _enemy) = build_test_battle(CharacterId::Ironclad, &deck, &[], 100);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let bludgeon = find_hand_card(&state, CardId::Bludgeon);
+    let strike = find_hand_card(&state, CardId::StrikeIronclad);
+    for h in [bludgeon, strike] {
+        let n = if h == bludgeon { 4 } else { 1 };
+        for _ in 0..n {
+            state.card_ext_mut(h).unwrap().push_local_energy_modifier(sts2_kernel::LocalEnergyModifier {
+                kind: sts2_types::LocalEnergyModifierKind::AddThisCombat,
+                amount: -1,
+                is_reduce_only: false,
+            });
+        }
+    }
+    power::apply(&mut state, &content, PowerId::BorrowedTimePower, pc, Dec::from_i32(2), Some(pc), None)
+        .unwrap();
+    state.invalidate_hook_cache();
+    // 3 − 4 = −1 < 0：全局 +2 不生效，实际 0（修复前 max(0,−1)+2 = 2）
+    assert_eq!(sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, bludgeon).unwrap(), 0);
+    // 1 − 1 = 0 不小于 0：全局 +2 照常生效
+    assert_eq!(sts2_kernel::ordering::resolve_energy_cost(&mut state, &content, strike).unwrap(), 2);
+    // 只看本地修正的值仍截到 0
+    assert_eq!(sts2_kernel::ordering::resolve_local_energy_cost(&state, bludgeon, false), 0);
+    // 可打出判断用同一实际费用：0 能量也能打
+    state.player.energy = 0;
+    assert_eq!(
+        CombatEngine::can_play_card_with_costs(&mut state, &content, bludgeon).unwrap().map(|c| c.0),
+        Some(0)
+    );
+    assert!(CombatEngine::can_play_card_with_costs(&mut state, &content, strike).unwrap().is_none());
+}
+
 // 原版 LoopPower.AfterPlayerTurnStart：OrbCmd.Passive(ctx, Orbs[0], null) 不问触发次数钩子，
 // 金镀线缆 GoldPlatedCables 不让 Loop 的额外被动多触发一次。
 #[test]
@@ -1673,6 +1712,115 @@ fn iron_club_draw_shuffle_pauses_for_stratagem_choice() {
     assert_eq!(state.player.hand.len(), hand_before - 1 + 2);
     assert!(state.player.hand.contains(&picked));
     assert!(state.pending.is_none());
+}
+
+// 原版 Hook.AfterCardPlayed 逐个 await 监听者：IronClub 抽牌 → 洗牌 → StratagemPower 要选牌时，
+// 排在它后面的 Kunai 还没跑，选完、IronClub 抽完才跑。Rust 原来让同一时机的其余监听者先跑完再问选择。
+#[test]
+fn after_card_played_choice_waits_before_later_listeners() {
+    let content = Sts2Content;
+    let deck = [
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::DefendDefect,
+        CardId::DefendDefect,
+        CardId::Zap,
+        CardId::DefendDefect,
+        CardId::StrikeDefect,
+    ];
+    let (mut state, pc, enemy) =
+        build_test_battle(CharacterId::Defect, &deck, &[RelicId::IronClub, RelicId::Kunai], 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    for h in state.player.draw.clone() {
+        sts2_kernel::commands::card_pile::add_sync(
+            &mut state,
+            h,
+            PileType::Discard,
+            sts2_types::CardPilePosition::Bottom,
+        );
+    }
+    let r = state.player.relics.iter_mut().find(|r| r.id == RelicId::IronClub).unwrap();
+    r.private_fields
+        .insert(std::borrow::Cow::Borrowed("IronClub._cardsPlayed"), FieldValue::Int(3));
+    power::apply(&mut state, &content, PowerId::StratagemPower, pc, Dec::ONE, Some(pc), None).unwrap();
+    state.invalidate_hook_cache();
+    let kunai = |s: &BattleState| {
+        match s.player.relics.iter().find(|r| r.id == RelicId::Kunai).unwrap()
+            .private_fields.get("Kunai._attacksThisTurn")
+        {
+            Some(FieldValue::Int(v)) => *v,
+            _ => 0,
+        }
+    };
+    let strike = find_hand_card(&state, CardId::StrikeDefect);
+    let hand_before = state.player.hand.len();
+    let mut choices = SmallVec::new();
+    let out = CombatEngine::play_card(&mut state, &content, strike, Some(enemy), &mut choices).unwrap();
+    assert!(matches!(out, sts2_kernel::StepOutcome::NeedsChoice(_)), "{out:?}");
+    // 停在选择上时 Kunai 还没数这张攻击
+    assert_eq!(kunai(&state), 0);
+    // 停在选择上的状态经搜索打包往返仍能续上（帧编码见 packer）
+    let out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+    assert!(!matches!(out, sts2_kernel::StepOutcome::NeedsChoice(_)), "{out:?}");
+    assert_eq!(kunai(&state), 1);
+    assert_eq!(state.player.hand.len(), hand_before - 1 + 2);
+    assert!(state.pending.is_none());
+    assert!(state.player.discard.contains(&strike));
+    assert_eq!(state.player.card_or_potion_effect_depth, 0);
+}
+
+// 停在选择上的状态经 LiveStateJson 导出 / 导入后能完整续上：出牌中途（AfterCardPlayed 钩子里的洗牌选择，
+// 续行帧带 StratagemPower 的能力监听者——导入会给能力重新编柄号）。两边选同一张、再结束回合，导出逐字相同。
+#[test]
+fn pending_choice_mid_card_play_round_trips_through_live_state() {
+    use sts2_kernel::snapshot::{export_live_state, import_live_state};
+    let content = Sts2Content;
+    let deck = [
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::StrikeDefect,
+        CardId::DefendDefect,
+        CardId::DefendDefect,
+        CardId::Zap,
+        CardId::DefendDefect,
+        CardId::StrikeDefect,
+    ];
+    let (mut state, pc, enemy) =
+        build_test_battle(CharacterId::Defect, &deck, &[RelicId::IronClub, RelicId::Kunai], 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    for h in state.player.draw.clone() {
+        sts2_kernel::commands::card_pile::add_sync(&mut state, h, PileType::Discard, sts2_types::CardPilePosition::Bottom);
+    }
+    let r = state.player.relics.iter_mut().find(|r| r.id == RelicId::IronClub).unwrap();
+    r.private_fields.insert(std::borrow::Cow::Borrowed("IronClub._cardsPlayed"), FieldValue::Int(3));
+    // 先施加再移除一个能力，让 Stratagem 的柄号与它在列表里的下标错开
+    power::apply(&mut state, &content, PowerId::VigorPower, pc, Dec::ONE, Some(pc), None).unwrap();
+    power::apply(&mut state, &content, PowerId::StratagemPower, pc, Dec::ONE, Some(pc), None).unwrap();
+    let vigor = state.creature(pc).unwrap().powers.iter().find(|p| p.id == PowerId::VigorPower).unwrap().handle;
+    power::remove_by_handle(&mut state, &content, pc, vigor).unwrap();
+    state.invalidate_hook_cache();
+    let strike = find_hand_card(&state, CardId::StrikeDefect);
+    let mut choices = SmallVec::new();
+    let out = CombatEngine::play_card(&mut state, &content, strike, Some(enemy), &mut choices).unwrap();
+    assert!(matches!(out, sts2_kernel::StepOutcome::NeedsChoice(_)), "{out:?}");
+    let live = export_live_state(&state).unwrap();
+    assert!(live.pending_continuation.is_some());
+    let text = serde_json::to_string(&live).unwrap();
+    let mut other = import_live_state(&serde_json::from_str(&text).unwrap(), &content).unwrap();
+    assert_eq!(
+        serde_json::to_value(export_live_state(&other).unwrap()).unwrap(),
+        serde_json::to_value(&live).unwrap()
+    );
+    for s in [&mut state, &mut other] {
+        let out = CombatEngine::resume_choice(s, &content, &[1]).unwrap();
+        assert!(matches!(out, sts2_kernel::StepOutcome::Completed), "{out:?}");
+    }
+    let ex = |s: &BattleState| serde_json::to_value(export_live_state(s).unwrap()).unwrap();
+    assert_eq!(ex(&state), ex(&other));
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    CombatEngine::end_player_turn(&mut other, &content).unwrap();
+    assert_eq!(ex(&state), ex(&other));
 }
 
 // 原版 ArtOfWar：重置能量（第 2 回合起）后把「上回合打过攻击」「本回合打过攻击」都清掉，

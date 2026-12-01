@@ -967,6 +967,41 @@ fn shot_that_kills_target_leaves_no_impaled_power_on_corpse() {
     }
 }
 
+// 出牌续行帧带自己的出牌序号：合唱 ChoChorus 自动打出哇奇 WahKi、哇奇停在选择上，选完回到合唱收尾时，
+// 合唱的 AfterCardPlayed 拿到的仍是合唱自己的出牌序号。SongPathPower 按「本回合首张合唱类」（原版
+// MelodyCmd.IsFirstPlayThisTurn 比的是 CardPlay）给格挡；Rust 原来重建出的序号是哇奇的，认不出，少 5 格挡。
+#[test]
+fn card_play_resume_keeps_outer_play_ordinal_for_song_path() {
+    let content = Sts2Content;
+    let run = |with_song_path: bool| {
+        let (mut state, _enemies) = build_fool_battle(
+            &[100],
+            &[],
+            &[],
+            &[CardId::StrikeFool, CardId::DefendFool, CardId::StrikeFool, CardId::DefendFool],
+        );
+        let pc = state.player.creature_handle;
+        let cho = add_card_to_hand(&mut state, &content, CardId::ChoChorus, 0);
+        let _wahki = add_card_to_hand(&mut state, &content, CardId::WahKi, 0);
+        if with_song_path {
+            power::apply(&mut state, &content, PowerId::SongPathPower, pc, Dec::from_i32(5), Some(pc), None)
+                .unwrap();
+        }
+        let block_before = state.creature(pc).unwrap().block;
+        let mut choices: SmallVec<[Vec<usize>; 2]> = SmallVec::new();
+        let mut out = CombatEngine::play_card(&mut state, &content, cho, None, &mut choices).unwrap();
+        let mut guard = 0;
+        while matches!(out, StepOutcome::NeedsChoice(_)) {
+            out = CombatEngine::resume_choice(&mut state, &content, &[0]).unwrap();
+            guard += 1;
+            assert!(guard < 5);
+        }
+        assert!(guard > 0, "WahKi should ask a choice so ChoChorus resumes");
+        state.creature(pc).unwrap().block - block_before
+    };
+    assert_eq!(run(true) - run(false), 5);
+}
+
 // 原版 StretchPower 按 CardPlay 引用认出牌：合唱 ChoChorus 自动打出哇奇 WahKi（其中要选择）后回来收尾，
 // AfterCardPlayed 仍认得合唱这次出牌，减去给过的格挡加成（6 → 0，能力移除）。
 #[test]

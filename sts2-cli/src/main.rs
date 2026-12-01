@@ -128,7 +128,6 @@ fn cmd_new(args: &[String]) -> Result<(), String> {
     let sc: scenario::Scenario = serde_json::from_slice(&read_file(&input)?)
         .map_err(|e| format!("{input}: 场景 JSON 解析失败: {e}"))?;
     let state = scenario::build(&sc)?;
-    scenario::ensure_exportable(&state)?;
     let live = export_live_state(&state).map_err(|e| format!("导出根状态失败: {e}"))?;
     let text = serde_json::to_string_pretty(&live).map_err(|e| format!("序列化失败: {e}"))?;
     match output {

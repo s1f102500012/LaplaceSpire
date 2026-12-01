@@ -410,6 +410,175 @@ pub struct LiveStateJson {
     pub next_power_handle: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_attack_id: Option<u64>,
+    /// 停在待选项上的状态：待选项、续行帧与只在动作中途非缺省的引擎字段。只有 Rust 自己导出、且确实停在
+    /// 选择上时才写；缺省（上游抓取器、普通状态）时导入与旧版相同（没有待选项）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_continuation: Option<PendingStateDto>,
+}
+
+/// `LiveStateJson.pendingContinuation`。续行帧里 `HookListener::Power` 的 `power_handle` 写成该生物能力列表里的
+/// **下标**（导入会给能力重新编柄号，列表次序不变），找不到的写 `u32::MAX`（导入后仍找不到，按不合格跳过）。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingStateDto {
+    pub continuation: crate::continuation::PendingContinuation,
+    #[serde(default)]
+    pub card_or_potion_effect_depth: i32,
+    #[serde(default)]
+    pub end_player_turn_requested: bool,
+    #[serde(default)]
+    pub card_action_boundary_depth: i32,
+    #[serde(default)]
+    pub vakuu_auto_select_depth: u8,
+    #[serde(default)]
+    pub is_starting: bool,
+    #[serde(default)]
+    pub attacking_creatures: Vec<(i32, u16)>,
+    #[serde(default)]
+    pub deferred_death_cleanup: Vec<i32>,
+    /// 牌的临时标志里普通字段没导出的位（选择候选的生成牌标志等）：（柄号，全部标志位）
+    #[serde(default)]
+    pub card_temp_flags: Vec<(i32, u16)>,
+    /// 出牌中途记下的「打完变成」：（柄号，牌 id）
+    #[serde(default)]
+    pub transform_into_after_play: Vec<(i32, String)>,
+}
+
+/// 普通 `CardDto` 字段已经覆盖的临时标志位
+fn exported_card_temp_flags() -> CardTempFlags {
+    CardTempFlags::EXHAUST_ON_NEXT_PLAY
+        | CardTempFlags::IS_DUPE
+        | CardTempFlags::COSTS_X_ENERGY
+        | CardTempFlags::TEMPORARY_FREE_TURN
+        | CardTempFlags::TEMPORARY_FREE_PLAY
+        | CardTempFlags::TEMPORARY_FREE_COMBAT
+        | CardTempFlags::TEMPORARY_RETAIN_TURN
+        | CardTempFlags::TEMPORARY_SLY_TURN
+}
+
+fn map_pending_power_listeners(
+    p: &mut crate::continuation::PendingContinuation,
+    mut f: impl FnMut(CreatureHandle, u32) -> u32,
+) {
+    use crate::content_dispatch::HookListener;
+    use crate::continuation::ContinuationFrame as F;
+    let mut fix = |l: &mut HookListener| {
+        if let HookListener::Power { creature, power_handle } = l {
+            *power_handle = f(*creature, *power_handle);
+        }
+    };
+    for frame in p.frames.iter_mut() {
+        match frame {
+            F::BeforeHandDrawResume { paused_listener, remaining_listeners, .. }
+            | F::AfterShuffleResume { paused_listener, remaining_listeners, .. }
+            | F::AfterPlayerTurnStartResume { paused_listener, remaining_listeners, .. } => {
+                fix(paused_listener);
+                remaining_listeners.iter_mut().for_each(&mut fix);
+            }
+            F::AfterAutoPrePlayResume { remaining_listeners, .. }
+            | F::AfterAutoPostPlayResume { remaining_listeners }
+            | F::AfterCardPlayedResume { remaining_listeners, .. } => {
+                remaining_listeners.iter_mut().for_each(&mut fix);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn frame_has_detached_power(p: &crate::continuation::PendingContinuation) -> bool {
+    use crate::content_dispatch::HookListener;
+    use crate::continuation::ContinuationFrame as F;
+    let det = |l: &HookListener| matches!(l, HookListener::DetachedPower { .. });
+    p.frames.iter().any(|frame| match frame {
+        F::BeforeHandDrawResume { paused_listener, remaining_listeners, .. }
+        | F::AfterShuffleResume { paused_listener, remaining_listeners, .. }
+        | F::AfterPlayerTurnStartResume { paused_listener, remaining_listeners, .. } => {
+            det(paused_listener) || remaining_listeners.iter().any(det)
+        }
+        F::AfterAutoPrePlayResume { remaining_listeners, .. }
+        | F::AfterAutoPostPlayResume { remaining_listeners }
+        | F::AfterCardPlayedResume { remaining_listeners, .. } => remaining_listeners.iter().any(det),
+        _ => false,
+    })
+}
+
+fn export_pending_state(state: &BattleState) -> Result<Option<PendingStateDto>, KernelError> {
+    let Some(p) = &state.pending else {
+        return Ok(None);
+    };
+    if frame_has_detached_power(p) {
+        return Err(KernelError::unsupported(
+            "PendingContinuation",
+            "续行帧里有已脱离生物的能力监听者，不能导出".to_owned(),
+        ));
+    }
+    let mut continuation = p.clone();
+    map_pending_power_listeners(&mut continuation, |creature, handle| {
+        state
+            .creature(creature)
+            .and_then(|c| c.powers.iter().position(|pw| pw.handle == handle))
+            .map_or(u32::MAX, |i| i as u32)
+    });
+    let extra = !exported_card_temp_flags();
+    Ok(Some(PendingStateDto {
+        continuation,
+        card_or_potion_effect_depth: state.player.card_or_potion_effect_depth,
+        end_player_turn_requested: state.end_player_turn_requested,
+        card_action_boundary_depth: state.card_action_boundary_depth,
+        vakuu_auto_select_depth: state.vakuu_auto_select_depth,
+        is_starting: state.is_starting,
+        attacking_creatures: state.attacking_creatures.iter().map(|&(h, n)| (h.0 as i32, n)).collect(),
+        deferred_death_cleanup: state.deferred_death_cleanup.iter().map(|h| h.0 as i32).collect(),
+        card_temp_flags: state
+            .cards
+            .iter()
+            .filter(|c| !c.removed_from_state && c.temp_flags.intersects(extra))
+            .map(|c| (c.handle.0 as i32, c.temp_flags.bits()))
+            .collect(),
+        transform_into_after_play: state
+            .cards
+            .iter()
+            .filter(|c| !c.removed_from_state)
+            .filter_map(|c| c.transform_into_after_play.map(|t| (c.handle.0 as i32, t.model_id_str().to_owned())))
+            .collect(),
+    }))
+}
+
+fn import_pending_state(state: &mut BattleState, dto: &PendingStateDto) -> Result<(), KernelError> {
+    let mut continuation = dto.continuation.clone();
+    map_pending_power_listeners(&mut continuation, |creature, idx| {
+        state
+            .creature(creature)
+            .and_then(|c| c.powers.get(idx as usize))
+            .map_or(u32::MAX, |pw| pw.handle)
+    });
+    state.player.card_or_potion_effect_depth = dto.card_or_potion_effect_depth;
+    state.end_player_turn_requested = dto.end_player_turn_requested;
+    state.card_action_boundary_depth = dto.card_action_boundary_depth;
+    state.vakuu_auto_select_depth = dto.vakuu_auto_select_depth;
+    state.is_starting = dto.is_starting;
+    state.attacking_creatures = dto
+        .attacking_creatures
+        .iter()
+        .map(|&(h, n)| (CreatureHandle(h as u32), n))
+        .collect();
+    state.deferred_death_cleanup = dto.deferred_death_cleanup.iter().map(|&h| CreatureHandle(h as u32)).collect();
+    for &(h, bits) in &dto.card_temp_flags {
+        let flags = CardTempFlags::from_bits(bits).ok_or_else(|| {
+            KernelError::snapshot_import("pendingContinuation.cardTempFlags".to_owned(), format!("unknown bits {bits:#x}"))
+        })?;
+        if let Some(c) = state.card_mut(CardHandle(h as u32)) {
+            c.temp_flags = flags;
+        }
+    }
+    for (h, id) in &dto.transform_into_after_play {
+        let cid = CardId::from_model_id_str(id).ok_or_else(|| KernelError::unsupported("Card", id.clone()))?;
+        if let Some(c) = state.card_mut(CardHandle(*h as u32)) {
+            c.transform_into_after_play = Some(cid);
+        }
+    }
+    state.pending = Some(continuation);
+    Ok(())
 }
 
 /// Complete 10 combat RNG stream words for oracle diff checks.
@@ -1559,6 +1728,9 @@ pub fn import_live_state(
         eot_card_cleanup_dirty,
     };
     synthesize_chains_of_binding_events(&mut out_state);
+    if let Some(p) = &dto.pending_continuation {
+        import_pending_state(&mut out_state, p)?;
+    }
     let init_tk = out_state.current_turn_key();
     out_state.semantic_history.refresh_turn_cache(&init_tk);
     out_state.recompute_handle_layout();
@@ -2065,6 +2237,7 @@ pub fn export_live_state(state: &BattleState) -> Result<LiveStateJson, KernelErr
         next_card_handle: Some(state.next_card_handle),
         next_power_handle: Some(state.next_power_handle),
         next_attack_id: Some(state.next_attack_id),
+        pending_continuation: export_pending_state(state)?,
     })
 }
 

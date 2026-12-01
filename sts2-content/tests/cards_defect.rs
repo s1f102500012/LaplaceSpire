@@ -1066,6 +1066,43 @@ fn hologram_still_selects_while_a_power_stops_combat_from_ending() {
 
 // 原版 AdaptiveStrike → CardPileCmd.AddGeneratedCardToCombat：打死最后一个敌人后战斗正在结束，
 // 仍记一笔生成（不放进牌堆）；战斗已不在进行中则什么也不做。
+// 原版只在动作边界判胜负：牌效果里自动打出的牌打死最后一个敌人、收尾时战斗仍「进行中但正在结束」，
+// 外层效果之后生成的牌照样记一笔生成（不进牌堆）。Rust 原来嵌套收尾就把 is_in_progress 置假。
+#[test]
+fn nested_autoplay_kill_keeps_combat_in_progress_until_action_boundary() {
+    let content = Sts2Content;
+    let (mut state, enemy) = build_defect_battle(&[CardId::StrikeDefect], &[], 5);
+    let strike = state.player.hand[0];
+    // 模拟处在外层牌的效果里
+    state.player.card_or_potion_effect_depth = 1;
+    let out = sts2_kernel::commands::autoplay::from_cards(&mut state, &content, &[strike], Some(enemy), false)
+        .unwrap();
+    assert!(state.creature(enemy).unwrap().is_dead());
+    assert!(matches!(out, StepOutcome::Completed), "{out:?}");
+    assert!(state.is_in_progress, "嵌套收尾不判胜负");
+    assert!(sts2_kernel::hooks::is_ending_checked(&mut state, &content).unwrap());
+    // 外层效果继续：生成牌记一笔生成、不进牌堆
+    let c = sts2_kernel::commands::card_pile::create_card_in_combat(&mut state, &content, CardId::Zap, 0).unwrap();
+    let before = state.player.counters.cards_generated_this_combat;
+    let added = sts2_kernel::commands::card_pile::add_existing_generated_card_to_combat(
+        &mut state,
+        &content,
+        c,
+        PileType::Hand,
+        sts2_types::CardPilePosition::Bottom,
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(added, "战斗仍在进行中：照常走生成流程");
+    assert!(!state.player.hand.contains(&c), "正在结束：不放进牌堆");
+    assert_eq!(state.player.counters.cards_generated_this_combat, before + 1);
+    // 外层动作边界：判胜
+    state.player.card_or_potion_effect_depth = 0;
+    assert!(CombatEngine::check_win_condition(&mut state, &content).unwrap());
+    assert!(state.won && !state.is_in_progress);
+}
+
 #[test]
 fn adaptive_strike_records_generation_when_combat_is_ending() {
     let content = Sts2Content;
