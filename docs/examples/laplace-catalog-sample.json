@@ -1,0 +1,67 @@
+{
+ "_说明": "tools/laplace-host 的 catalog 命令产物的字段说明与条目数样例（v0.114.0，全量产物不入库）。",
+ "formatVersion": 1,
+ "gameVersion": "0.114.0",
+ "counts": {
+  "cards": 718,
+  "relics": 316,
+  "potions": 69,
+  "encounters": 85,
+  "events": 62
+ },
+ "fields": {
+  "cards": [
+   "id",
+   "type",
+   "rarity",
+   "cost",
+   "pool",
+   "keywords",
+   "maxUpgrades",
+   "vars（暂为空，见文档第 6 条）"
+  ],
+  "relics": [
+   "id",
+   "rarity",
+   "pool",
+   "vars"
+  ],
+  "potions": [
+   "id",
+   "rarity",
+   "vars"
+  ],
+  "encounters": [
+   "id",
+   "roomType",
+   "isWeak"
+  ],
+  "events": [
+   "id",
+   "type"
+  ]
+ },
+ "examples": {
+  "card": {
+   "id": "BASH",
+   "type": "Attack",
+   "rarity": "Basic",
+   "cost": "2",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  "relic": {
+   "id": "AKABEKO",
+   "rarity": "Uncommon",
+   "pool": "SHARED_RELIC_POOL",
+   "vars": {}
+  },
+  "encounter": {
+   "id": "BYGONE_EFFIGY_ELITE",
+   "roomType": "Elite",
+   "isWeak": false
+  }
+ }
+}
