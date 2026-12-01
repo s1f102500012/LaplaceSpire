@@ -2,6 +2,7 @@ pub mod arena;
 pub mod boss_tempo;
 pub mod coordinator;
 pub mod early_turn;
+pub mod escort;
 pub mod eval;
 pub mod hash;
 pub mod novelty;
@@ -14,6 +15,7 @@ pub mod pruning;
 pub mod ref_trace;
 pub mod rollout;
 pub mod tt;
+pub mod victory_pool;
 
 use boss_tempo::BossTempoSearchOptions;
 use coordinator::CombatSearchCoordinator;
