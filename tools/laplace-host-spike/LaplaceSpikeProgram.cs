@@ -13,6 +13,7 @@ namespace OfflineSearchHarness;
 /// 整局外壳可行性摸底的入口。子命令：
 ///   --probe-start            只开局（建局 + 进第一幕先古之民），打印状态后退出（第一次运行用，核对写盘）
 ///   --walk                   从开局一路走 --rooms N 个房间（先古之民 + 地图 + 战斗求解回放 + 奖励 + 其他房间）
+///   --smoke                  整局冒烟：--characters A,B,.. --seeds N [--seed-start K] [--max-rooms N] [--dop N] [--only RUNID,..]，见 SmokeRunner
 ///   --branch                 B/C/D：在第 --snap-after-combats 场战斗后的地图边界存快照，验证恢复后同走法逐项相同、两条分叉互不污染、连续恢复 20 次
 /// 公共参数：--seed S --character C --ascension A --sts2 PATH --repo DIR --out DIR
 /// 必须经 tools/laplace-host-spike/run.sh 运行（存档目录比对）。
@@ -33,6 +34,7 @@ internal static class LaplaceSpikeProgram
         public int SnapAfterRooms;
         public int ContinueRooms = 3;
         public int Restores = 20;
+        public SmokeRunner.Opt Smoke = new();
     }
 
     static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -47,7 +49,13 @@ internal static class LaplaceSpikeProgram
             string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{k} 缺少参数");
             switch (k)
             {
-                case "--probe-start": case "--walk": case "--branch": o.Mode = k[2..]; break;
+                case "--probe-start": case "--walk": case "--branch": case "--smoke": case "--probe-victory": o.Mode = k[2..]; break;
+                case "--characters": o.Smoke.Characters = Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(x => x.ToUpperInvariant()).ToList(); break;
+                case "--seeds": o.Smoke.SeedsPerCharacter = int.Parse(Next()); break;
+                case "--seed-start": o.Smoke.SeedStart = int.Parse(Next()); break;
+                case "--max-rooms": o.Smoke.MaxRooms = int.Parse(Next()); break;
+                case "--dop": o.Smoke.Dop = int.Parse(Next()); break;
+                case "--only": o.Smoke.Only = Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(); break;
                 case "--seed": o.Seed = Next(); break;
                 case "--character": o.Character = Next().ToUpperInvariant(); break;
                 case "--ascension": o.Ascension = int.Parse(Next()); break;
@@ -82,6 +90,23 @@ internal static class LaplaceSpikeProgram
         SpikeFidelityPatches.Install(h);
         TraceProbe.Install(h);
         Console.WriteLine($"[boot] {boot.Elapsed.TotalMilliseconds:F0} ms；保真补丁：{string.Join(",", SpikeFidelityPatches.Patched)}");
+        if (o.Mode is "smoke" or "probe-victory")
+        {
+            o.Smoke.Sts2 = o.Sts2;
+            o.Smoke.Repo = o.Repo;
+            o.Smoke.Out = o.Out;
+            o.Smoke.Ascension = o.Ascension;
+            int src = 1;
+            try { src = o.Mode == "smoke" ? SmokeRunner.Run(o.Smoke, loop, h) : SmokeRunner.ProbeVictory(o.Smoke, loop, h, o.Character, o.Seed); }
+            catch (Exception ex) { Console.WriteLine($"[fatal] {ex}"); }
+            finally
+            {
+                try { if (RunManager.Instance.IsInProgress) RunManager.Instance.CleanUp(graceful: false); } catch { }
+                h.UnpatchAll("laplace.host.spike");
+                Console.WriteLine($"[smoke] 游戏日志 [ERROR] {err.ErrorLines} 行、[WARN] {err.WarnLines} 行");
+            }
+            return src;
+        }
 
         SpikeCombat combat = new(o.Sts2, o.Repo, Path.Combine(o.Out, "work"));
         using RunShell shell = new(loop, combat);

@@ -37,9 +37,12 @@ internal sealed class SpikePolicy
     /// <summary>想尽早遇到的房间类型（路线规划按这个排）。</summary>
     public List<MapPointType> Wanted = [MapPointType.Unknown, MapPointType.Shop, MapPointType.RestSite, MapPointType.Elite, MapPointType.Treasure];
 
+    /// <summary>冒烟用的固定局外规则（docs/LAPLACE-RUN-SMOKE-2026-12-01.md 第 1 节）：地图按生命比例的房型优先级、商店买第一件买得起的。</summary>
+    public bool Smoke;
+
     public SpikePolicy Clone() => new()
     {
-        MapPickAt = new(MapPickAt), CardPickAt = new(CardPickAt), Wanted = [.. Wanted],
+        MapPickAt = new(MapPickAt), CardPickAt = new(CardPickAt), Wanted = [.. Wanted], Smoke = Smoke,
     };
 }
 
@@ -236,7 +239,11 @@ internal sealed class RunShell : IDisposable
             var st = S;
             if (st.IsGameOver || Me.Creature.IsDead)
             {
-                Log("game_over", new JsonObject { ["hp"] = Me.Creature.CurrentHp });
+                Log("game_over", new JsonObject
+                {
+                    ["hp"] = Me.Creature.CurrentHp, ["runEnded"] = RunManager.Instance.HasRunEnded,
+                    ["victoryRoom"] = st.CurrentRoom?.IsVictoryRoom ?? false, ["room"] = st.CurrentRoom?.GetType().Name,
+                });
                 return false;
             }
             if (CombatManager.Instance.IsInProgress)
@@ -272,7 +279,8 @@ internal sealed class RunShell : IDisposable
         var st = S;
         List<MapPoint> next = SpikeMap.Travelable(st).OrderBy(p => p.coord.col).ToList();
         if (next.Count == 0) throw new InvalidOperationException($"地图上没有可去的点：{Describe()}");
-        int pick = Policy.MapPickAt.TryGetValue(MapDecisions, out int forced) ? Math.Clamp(forced, 0, next.Count - 1) : PlanPick(st, next);
+        int pick = Policy.MapPickAt.TryGetValue(MapDecisions, out int forced) ? Math.Clamp(forced, 0, next.Count - 1)
+            : Policy.Smoke ? SmokePick(next) : PlanPick(st, next);
         MapPoint dest = next[pick];
         int decision = MapDecisions++;
         AbstractRoom? before = st.CurrentRoom;
@@ -300,6 +308,26 @@ internal sealed class RunShell : IDisposable
             ["encounter"] = (room as CombatRoom)?.Encounter.Id.Entry, ["event"] = CurrentEventId(),
             ["floor"] = S.TotalFloor, ["rng"] = RngCounters(),
         });
+    }
+
+    /// <summary>
+    /// 冒烟的地图规则（只看下一格，确定、可复现）：按当前生命比例取房型优先级，同类取列号最小的。
+    /// 生命 ≥ 70%：精英 > 宝箱 > 问号 > 普通 > 商店 > 休息；40%~70%：宝箱 > 问号 > 普通 > 商店 > 休息 > 精英；
+    /// 低于 40%：休息 > 商店 > 宝箱 > 问号 > 普通 > 精英。其余类型（首领、先古之民）排最后（只有它一个可走时就是它）。
+    /// </summary>
+    static int SmokePick(List<MapPoint> next)
+    {
+        var c = Me.Creature;
+        MapPointType[] order = c.CurrentHp * 10 >= c.MaxHp * 7
+            ? [MapPointType.Elite, MapPointType.Treasure, MapPointType.Unknown, MapPointType.Monster, MapPointType.Shop, MapPointType.RestSite]
+            : c.CurrentHp * 10 >= c.MaxHp * 4
+                ? [MapPointType.Treasure, MapPointType.Unknown, MapPointType.Monster, MapPointType.Shop, MapPointType.RestSite, MapPointType.Elite]
+                : [MapPointType.RestSite, MapPointType.Shop, MapPointType.Treasure, MapPointType.Unknown, MapPointType.Monster, MapPointType.Elite];
+        int Rank(MapPoint p) { int i = Array.IndexOf(order, p.PointType); return i < 0 ? 99 : i; }
+        int best = 0;
+        for (int i = 1; i < next.Count; i++)
+            if (Rank(next[i]) < Rank(next[best])) best = i;
+        return best;
     }
 
     /// <summary>路线规划：从候选里选一条能最早遇到 Wanted 里还没去过的房间类型的路线（只看点类型，问号房按 Unknown）。</summary>
@@ -336,12 +364,20 @@ internal sealed class RunShell : IDisposable
 
     // ---------------- 各类房间 ----------------
 
+    MegaCrit.Sts2.Core.Models.EventModel? _lastEvent;
+    int _eventChoices;
+
     void DoEventOption(MegaCrit.Sts2.Core.Models.EventModel ev)
     {
         var opts = ev.CurrentOptions;
         int k = -1;
         for (int i = 0; i < opts.Count; i++)
             if (!opts[i].IsLocked) { k = i; break; }
+        // 冒烟：同一事件里第 3 次及以后的选择改选最后一个可选项（通常是「离开」），免得反复选第一个把自己耗死（ABYSSAL_BATHS 的 LINGER）
+        if (!ReferenceEquals(_lastEvent, ev)) { _lastEvent = ev; _eventChoices = 0; }
+        if (Policy.Smoke && ++_eventChoices >= 3)
+            for (int i = opts.Count - 1; i > k; i--)
+                if (!opts[i].IsLocked) { k = i; break; }
         if (k < 0) throw new InvalidOperationException($"事件 {ev.Id.Entry} 没有可选项");
         var opt = opts[k];
         Log("event_option", new JsonObject
@@ -398,8 +434,10 @@ internal sealed class RunShell : IDisposable
         foreach (MerchantEntry e in inv.AllEntries)
             shelf.Add($"{EntryLabel(e)}:{e.Cost}{(e.IsStocked ? "" : "(空)")}");
         int goldBefore = me.Gold;
-        // 策略：买一张买得起的最便宜的牌（只为走一遍真实的购买代码）
-        MerchantEntry? buy = inv.AllEntries.Where(e => e is MerchantCardEntry && e.IsStocked && e.EnoughGold).OrderBy(e => e.Cost).FirstOrDefault();
+        // 策略：摸底买一张买得起的最便宜的牌（只为走一遍真实的购买代码）；冒烟按货架次序买第一件买得起的（牌、遗物、有空槽时的药水、删牌）
+        MerchantEntry? buy = Policy.Smoke
+            ? inv.AllEntries.FirstOrDefault(e => e.IsStocked && e.EnoughGold && (e is not MerchantPotionEntry || me.HasOpenPotionSlots))
+            : inv.AllEntries.Where(e => e is MerchantCardEntry && e.IsStocked && e.EnoughGold).OrderBy(e => e.Cost).FirstOrDefault();
         bool? bought = null;
         string? buyLabel = buy == null ? null : $"{EntryLabel(buy)}:{buy.Cost}";
         if (buy != null)
