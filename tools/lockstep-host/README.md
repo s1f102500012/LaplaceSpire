@@ -200,6 +200,13 @@ python3 tools/lockstep-host/versus_report.py target/lockstep/versus-t5/results.j
 | `--only-fight I` | 无 | 只跑第 I 场（取证用，另存该场的生产策略） |
 | `--bundles DIR` | 无 | 改用恢复出的原局：DIR 下每个子目录是一个已解开的社区对局包（见下一节），每场先恢复再对比；此时 `--fights/--seed/--phase` 不起作用 |
 | `--only TAG,...` | 无 | 配合 `--bundles`，只跑这些子目录 |
+| `--specs LIST` | 无 | 改用上游「生成场景规格」文件建局（与上游 `--bench-corpora` 同一套建局代码：`GeneratedScenarioSetup.Prepare` → 进房 → `InjectInitialStateAsync`，第一个玩家回合取根）。LIST 是逗号分隔的规格文件、目录（取其中 `*.json`）或 `.txt` 清单（每行一个路径，相对路径按清单所在目录解析）；`tag` = 规格文件名（不含扩展名），结果行另记 `specPath`、`fixedBudget`、`budgetOverrideMs`（核对建局没打开固定预算）。此时 `--fights/--seed/--phase` 不起作用，最多 200 场；不能与 `--bundles` 同时给 |
+
+上游固定评测根（`coverage/corpora/novelty/dev-*.json`、`holdout-*.json`、`coverage/corpora/strategy/roots/GA-*-spec.json`）上的对比：
+
+```bash
+tools/lockstep-host/run.sh cv-fixed --versus --specs $PWD/target/lockstep/corpora-versus/fixed-specs.txt --budget-s 30 --dop 4 --configs cs,rust-prod --sts2 $PWD/target/release/sts2 --out $PWD/target/lockstep/corpora-versus/fixed
+```
 
 产物：`results.jsonl` 每场一行（开战生命/药水、各配置的状态、耗时、节点、裁判结局 `judge*`、与包里记录同口径的 `projectedBattleHpLost`、Rust 自称结局 `claim*`、自回放结局 `replay*`、拒绝原因；`--bundles` 时另有 `restoreStage1/2`、`turn1PilesMatch`），`policy-prod-f00.json` 是第 0 场的生产策略，`work/` 是最近一次的请求与响应，`logs/` 是模组日志。
 
