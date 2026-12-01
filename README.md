@@ -61,6 +61,8 @@ target/debug/sts2 solve scenarios/silent-two-enemies.json --nodes 20000
 | `--time-ms N` | 120000 | 时间预算（毫秒） |
 | `--policy F` | 无 | 策略文件，见下 |
 | `--refine-turns N` | 0 | 逐回合重解精修，见下面 bench |
+| `--refine-mode M` | serial | `parallel` 为分轮并行重解（默认 4 路：主路线第 1~3 回合末 + 1 个备选开局），见下面 bench |
+| `--total-ms N` | 无 | 主求解与重解共用的总墙钟预算（`--main-share` 默认 0.7、`--grace-ms` 硬停余量），见 `docs/TIMED-VERSUS-2026-12-01.md` 与 `docs/PARALLEL-REFINE-2026-12-01.md` |
 | `--json` | 关 | 输出 `InCombatSolveResponse` JSON（另加顶层 `finalOutcome`，见下面 bench 的终局字段；精修时 `actions` 为最终路线，另加 `refine` 与 `nodesExpandedTotal`），代替文字摘要 |
 
 **策略文件**（`--policy`，`solve` 与 `bench` 都支持）：JSON 对象，对基准策略的部分覆盖，键名是 `SearchPolicy` 的 serde 名字（camelCase），对象逐键递归合并、其它值整体替换，不认识的键（包括嵌在整体替换的值里的）报错；做法与 `tools/policy-lab` 相同，`tools/policy-lab/policies/` 里的文件可以直接用。基准在 `solve` 里是 `SearchPolicy::default()`，在 `bench` 里另把 `timeBudgetMs` 设为 0。命令行上显式给的 `--beam/--nodes/--dop/--time-ms` 覆盖文件里的值。例：
@@ -70,6 +72,14 @@ target/release/sts2 bench corpus/community/scenarios --policy tools/policy-lab/p
 ```
 
 求解后在进程内从同一个根状态把动作序列走一遍，摘要里给出终局生命、用药瓶数、v1 与 v2 折算终局生命、药水栏价值和求解器视角（长期生命差、药水机会成本、V）。文字摘要中，出牌按根状态里的牌柄查牌名；战斗中才生成的牌查不到，显示为 `牌#柄号`。
+
+### solve-host：游戏内求解入口
+
+```bash
+target/release/sts2 solve-host corpus/restored/host-requests/q001-q01-defect-the-insatiable-boss.json -o target/resp.json
+```
+
+原样调模组在游戏里用的宿主入口（`sts2-ffi/src/host_wire.rs` 的 `solve_in_combat_host_v1_json`），请求 / 响应与游戏内相同。请求带时间预算时**默认另做「主求解 + 并行重解 3 回合」**（只沿主路线 3 路，共用请求的预算，主求解占 0.7，到预算 + 余量硬停）：每一路重解把中途局面导出成请求交给同一个宿主入口，候选从原根回放按 v2 打分，采纳时按回合切点拼接宿主轨迹。`--no-refine` 与旧行为完全相同。说明见 `docs/PARALLEL-REFINE-2026-12-01.md` 第 6 节。
 
 ### step：按动作推进状态
 
@@ -108,6 +118,8 @@ target/release/sts2 bench corpus/community/scenarios --policy tools/policy-lab/p
 ```
 
 **逐回合重解精修**（`--refine-turns N`，默认 0 不做，实现在 `sts2-cli/src/refine.rs`）：求解得到路线后，沿当前最好的路线依次在第 2、3、…、N+1 回合开头把前缀定住，从进程内回放得到的中途状态（不经导出/导入）用同一策略重解（回合上限扣掉已过回合），「前缀 + 新后缀」从根整条回放验证，按 v2 口径（胜负优先、再口径值、再终局生命）**严格更好**才换路线，之后沿新路线继续往后。第 t 步只依赖前 t−1 步，所以 N = 5 的结果里 `refine.steps[i].bestAfter` 就是 N = i+1 的结果。额外展开的节点、转移数、耗时都计入 `nodesExpanded` 等合计（`refine.nodesMain` / `nodesExtra` 分开记）。不限时、并行度 1 时结果确定。
+
+**并行重解**（`--refine-mode parallel`，实现同在 `refine.rs`，说明与实测见 `docs/PARALLEL-REFINE-2026-12-01.md`）：分轮——第 1 轮从主求解路线的第 1…N 回合末、外加 `--refine-openings K` 个（默认 1）与主路线第 1 回合末不同局面的备选开局（主求解第 1 回合边界保留下来的束，`sts2-search` 只读导出、按与出牌次序无关的局面去重）同时重解，取严格更好里最好的（并列取最早）；采纳了从第 t* 回合末出发的候选，就从新路线第 t*+1…N 回合末再来一轮。`--refine-lanes`（默认 4，上限 4）同时跑的路数，`--refine-lane-dop`（默认 1）每路并行度；每路并行度 1 时结果与线程调度无关、逐字可复现。结果里每步另有 `round` / `turn` / `kind`，`refine` 另有 `rounds`、`criticalPathNodes`（主求解 + 每轮最长一路，延迟代理）、`lanes`、`laneDop`、`openings`。批跑时 `--jobs` × 路数不要超过 6。调试集（246 根 + 濒死局 44 根）上：串行重解 3 回合遗憾 183.75、濒死 40 胜；并行默认形态 153.00、42 胜，关键路径节点约为串行全部节点的 76%。
 
 `--time-ms` 在 `bench` 里默认 **0 = 不限时**，只靠 `--nodes` 截断。0 的含义取自 `sts2-search`：主束搜索各处都是 `soft_time_budget_ms > 0 && 已用时 >= 预算` 才截断（如 `sts2-search/src/coordinator.rs` 6145 行）。按墙钟截断会让结果随机器负载变化，批跑不要设非 0；若有根以 `TimeLimit` 结束会在 stderr 警告。
 
