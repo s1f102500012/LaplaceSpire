@@ -24,6 +24,10 @@ internal sealed class SolveOptions
     public int Dop = 1;
     public int MaxResolves = 3;
     public string? ReproDir;
+    /// <summary>向常驻句柄请求胜利终局池（returnVictoryPool），记进战斗日志（不含动作序列）。缺省关。</summary>
+    public bool VictoryPool;
+    /// <summary>胜利终局池最多几条（victoryPoolLimit，句柄缺省 32、夹在 1..=256）；null 用句柄缺省。</summary>
+    public int? VictoryPoolLimit;
 }
 
 internal sealed partial class ShellDriver
@@ -172,7 +176,7 @@ internal static partial class RustLockstepFuzzer
 
             // ---- 求解 ----
             sw.Restart();
-            byte[] req = BuildShellRequest($"{combatId}/s{segNo}", rootText, policyText, opt.Dop);
+            byte[] req = BuildShellRequest($"{combatId}/s{segNo}", rootText, policyText, opt.Dop, opt.VictoryPool, opt.VictoryPoolLimit);
             KernelSolveResult r = d.Host.Bridge!.Solve(req);
             double solveMs = sw.Elapsed.TotalMilliseconds;
             solveTotal += solveMs;
@@ -203,6 +207,12 @@ internal static partial class RustLockstepFuzzer
             }
             JsonArray actions = r.Actions!;
             JsonObject sol = r.Response!["solution"]!.AsObject();
+            if (opt.VictoryPool)
+            {
+                JsonObject? pool = VictoryPoolSummary(r.Response["victoryPool"] as JsonObject);
+                seg["victoryPool"] = pool;
+                if (segNo == 0) log["victory_pool"] = pool?.DeepClone();
+            }
             bool claimWon = claimMismatch ? r.Response["won"]?.GetValue<bool>() == true : r.Status == KernelSolveStatus.Won;
             seg["claim"] = claimWon ? "won" : "lost";
             seg["claimHpLost"] = r.Response["hpLost"]?.GetValue<int>();
@@ -441,14 +451,32 @@ internal static partial class RustLockstepFuzzer
         }
     }
 
-    static byte[] BuildShellRequest(string requestId, string rootText, string policyText, int dop)
+    /// <summary>胜利终局池去掉每条的动作序列（控制日志体积），其余字段原样：资源向量（finalHp、potionSlotsUsed、maxHpDelta、goldDelta、
+    /// growthDelta、runRngCounters）与目标值 objectiveCenti；以及池的计数（victoriesSeen / collected / replayedWon / nonDominated / limit / note）。</summary>
+    static JsonObject? VictoryPoolSummary(JsonObject? pool)
+    {
+        if (pool == null) return null;
+        JsonObject o = (JsonObject)pool.DeepClone();
+        if (o["entries"] is JsonArray es)
+            foreach (JsonNode? e in es)
+                if (e is JsonObject eo) { eo["actionCount"] = (eo["actions"] as JsonArray)?.Count; eo.Remove("actions"); }
+        return o;
+    }
+
+    static byte[] BuildShellRequest(string requestId, string rootText, string policyText, int dop, bool victoryPool = false, int? victoryPoolLimit = null)
     {
         StringBuilder sb = new(rootText.Length + policyText.Length + 256);
         sb.Append("{\"requestId\":").Append(System.Text.Json.JsonSerializer.Serialize(requestId))
           .Append(",\"liveState\":").Append(rootText)
           .Append(",\"policy\":").Append(policyText)
           .Append(",\"maxDegreeOfParallelism\":").Append(dop)
-          .Append(",\"returnFinalState\":true}");
+          .Append(",\"returnFinalState\":true");
+        if (victoryPool)
+        {
+            sb.Append(",\"returnVictoryPool\":true");
+            if (victoryPoolLimit is int lim) sb.Append(",\"victoryPoolLimit\":").Append(lim);
+        }
+        sb.Append('}');
         return Encoding.UTF8.GetBytes(sb.ToString());
     }
 

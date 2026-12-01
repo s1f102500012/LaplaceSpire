@@ -51,7 +51,7 @@
 |---|---|---|
 | `reset` | `character`（6 个：IRONCLAD SILENT DEFECT REGENT NECROBINDER FOOL）、`seed`、`ascension`（缺省 10）、`game_mode`（Standard / Dread）、`run_id`?、`log_dir`?、`include_save`（缺省 true，观测里带整份官方存档）、`pricing_tag`?（只记进尾记） | `run_id`、`observation`、`legal_actions`、`screen`、`obsMs` |
 | `step` | `action`（语义键）或 `index`（上一次合法动作列表的下标）、`extra`?（原样记进轨迹） | 新的 `observation` / `legal_actions` / `screen`、`stepMs`、`aborted`? |
-| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
+| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`victory_pool`?（缺省 false，第 7 节）、`victory_pool_limit`?（缺省用句柄的 32）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
 | `snapshot` | `slot`?、`export`?（true 时把快照序列化成 `data` 返回） | `slot`、`bytes`、`snapshotMs`、`data`? |
 | `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`? | 新的观测与合法动作、`restoreMs` |
 | `drop` | `slot` | `slot` |
@@ -168,7 +168,11 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 **局外轨迹** `<run_id>.macro.jsonl`：首条 `start`（含 reset 请求原文）；每步一条 `step`：`step`、`screen`、`act`、`floor`、`observation`（动作之前的）、`legal_actions`、`action`、`extra`（调用方原样，如策略名、对数概率）、`peek_used` / `peek`（这一步之前调过的 peek 及结果）、`combat_log_id`、`ms`；恢复快照记一条 `restore`；尾记 `end`：胜负、中止与原因、死亡的幕 / 层 / 遭遇 / 事件、终局生命、战斗数、是否有重解、对不上场次、游戏模式、策略标签（从 `extra.policy` 收集）、定价标签（reset 的 `pricing_tag`）。
 
-**没做**：Step 2 要求的胜利终局池（`victory_pool`）没有接（需要求解请求带 `returnVictoryPool`，没加）。
+**胜利终局池**（2026-12-01 补）：`solve_combat` 带 `victory_pool: true` 时，求解请求加 `returnVictoryPool`（与 `victory_pool_limit` → `victoryPoolLimit`，见 `reference/ffi-resident-handle.md`「胜利终局池」），战斗日志多一个 `victory_pool`（第 0 段的池；每段另记在 `segments[i].victoryPool`）：池的计数 `victoriesSeen` / `collected` / `replayedWon` / `nonDominated` / `limit` / `note`?，与 `entries`：每条的资源向量（`finalHp`、`potionSlotsUsed`、`maxHpDelta`、`goldDelta`、`growthDelta`、`runRngCounters`）、目标值 `objectiveCenti`、动作步数 `actionCount`——**去掉了动作序列**以控制体积。缺省关；打开与否不改变求解的主结果（句柄侧的保证）。实测（`IRONCLAD:VP1` 一局 26 场）：每场的池约 0.1~1.3 KB，整局战斗日志约 170 KB；败局（没见过胜利终局）时 `entries` 为空。并行度大于 1 时句柄只收集调用线程的部分（`note` 写明）。
+
+**求解器自称数值对不上**（2026-12-01 起）：常驻句柄返回 `InternalError` / `route_replay_mismatch`（路线与终局状态照常给出，只是搜索自称的掉血等与内核重走不一致）时不再中止，照常回放这条路线、由真游戏裁决；该段记 `solverError`（`status`、`errorCode`、`error`、`finalStateCheck`），战斗日志 `solver_errors`（`["s<段>:route_replay_mismatch"]`），复现材料 `repro/<场>-seg<段>-solve-claim-mismatch/`，尾记 `combats_with_solver_error`。其余求解失败（没有路线、`route_replay_failed`、`Unsupported` 等）仍中止这一局。
+
+**事件战在某一步里结束**（2026-12-01 起）：真游戏在执行某一步时结束了战斗（事件战胜利后立刻恢复父事件，动作之后找不到本地玩家而抛异常），这一步算已执行、内核用这一步的响应比结局，段记录 `goneDuringStep`；训练假人超时逃走（`RanOutOfTime`）时真游戏一侧按负算、段记录 `ranOutOfTime`。
 
 ## 8. 自检（都能单独跑，都在 `python/` 下 `python3 -m laplace.checks.…`）
 

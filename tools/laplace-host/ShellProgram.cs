@@ -238,6 +238,8 @@ internal sealed class ShellServer
                     Dop = req["dop"]?.GetValue<int>() ?? 1,
                     MaxResolves = req["max_resolves"]?.GetValue<int>() ?? 3,
                     ReproDir = _logs?.ReproDir ?? (req["repro_dir"]?.GetValue<string>() is { } rd ? Path.GetFullPath(rd) : null),
+                    VictoryPool = req["victory_pool"]?.GetValue<bool>() ?? false,
+                    VictoryPoolLimit = req["victory_pool_limit"]?.GetValue<int>(),
                 };
                 JsonObject? obs = _lastObs;
                 JsonArray? legal = _lastLegal;

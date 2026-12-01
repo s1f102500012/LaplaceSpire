@@ -1,6 +1,6 @@
 """用简单策略经协议跑一整局；多进程并发跑多局。
 
-python3 -m laplace.host_client.runner --out DIR --runs IRONCLAD:S1,SILENT:S2 [--procs 2] [--ascension 10] [--mode Standard]
+python3 -m laplace.host_client.runner --out DIR --runs IRONCLAD:S1,SILENT:S2 [--procs 2] [--ascension 10] [--mode Standard] [--victory-pool]
 一批运行的前后做存档目录比对（guard），每个子进程一个长驻外壳、顺序跑分到的局（外壳支持同一进程先后 reset 多局）。
 """
 import argparse
@@ -67,13 +67,13 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None):
 
 
 def worker(args):
-    idx, runs, out, asc, mode = args
+    idx, runs, out, asc, mode, solve_kw = args
     res = []
     sh = Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
     try:
         for ch, seed in runs:
             try:
-                r = run_one(sh, ch, seed, asc, mode, os.path.join(out, "logs"))
+                r = run_one(sh, ch, seed, asc, mode, os.path.join(out, "logs"), solve_kw=solve_kw)
             except Exception as e:
                 r = {"character": ch, "seed": seed, "mode": mode, "crash": repr(e)}
             st = sh.call("stats", check=False)
@@ -96,11 +96,13 @@ def main():
     ap.add_argument("--procs", type=int, default=1)
     ap.add_argument("--ascension", type=int, default=10)
     ap.add_argument("--mode", default="Standard")
+    ap.add_argument("--victory-pool", action="store_true", help="solve_combat 带 victory_pool=true（胜利终局池进战斗日志）")
     a = ap.parse_args()
+    solve_kw = {"victory_pool": True} if a.victory_pool else None
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     runs = [tuple(x.split(":", 1)) for x in a.runs.split(",") if x]
-    chunks = [(i, runs[i::a.procs], out, a.ascension, a.mode) for i in range(a.procs)]
+    chunks = [(i, runs[i::a.procs], out, a.ascension, a.mode, solve_kw) for i in range(a.procs)]
     t0 = time.time()
     with guard.Guard(f"runner {out}") as g:
         if a.procs == 1:
