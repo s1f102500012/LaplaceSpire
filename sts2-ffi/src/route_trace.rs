@@ -7,7 +7,7 @@
 //! 每步只在本步开始时的状态副本上做同样的几次执行，结果与那些子进程请求的响应逐项相同（`tests/route_trace.rs`
 //! 用 `step_oracle_json` 逐步核对），总复杂度对路线长度是线性的。
 //!
-//! 请求：`{"state": LiveStateJson, "actions": [PlannedAction...]}`。`actions` 就是求解响应的 `solution.actions`
+//! 请求：`{"state": LiveStateJson, "actions": [PlannedAction...], "compact"?: bool}`。`actions` 就是求解响应的 `solution.actions`
 //! （或 `sts2 bench` 结果里的 `actions`）：`PlayCard` / `UsePotion` / `EndTurn`，选择内嵌在 `choices` 里。
 //! `TurnSetup`（开战就停在选择上的根）与 `sts2 step-host` 一样不认识：那一步记为执行失败、停在那里。
 //!
@@ -24,6 +24,8 @@
 //!     为止；之后的动作不再执行。
 //! - 每个响应都是 `sts2_rs_step_oracle` 的响应格式（`OracleStepResponse`）；`CombatEnded` 时带终局摘要，
 //!   「开战」口径是根（与每步从根重放的 `step-host` 相同）。
+//!
+//! - `compact: true` 时每个响应按 [`compact_response`] 瘦身（体积约降一半以上，回放用到的键都保留）。
 //!
 //! 只读，不用求解资源，不碰常驻句柄。
 
@@ -46,6 +48,49 @@ struct RouteTraceRequest {
     state: LiveStateJson,
     #[serde(default)]
     actions: Vec<Value>,
+    /// 为真时每个响应按 [`compact_response`] 瘦身（回放只需要牌堆、牌、生物、药水栏、待决选择与终局摘要）。
+    #[serde(default)]
+    compact: bool,
+}
+
+/// 回放用不到、又占篇幅的状态键（解锁池、其它角色牌、塔罗池、可用药水池、伤害历史）。
+const COMPACT_DROP_STATE_KEYS: &[&str] = &[
+    "unlockedCharacterCards",
+    "unlockedColorlessCards",
+    "unlockedCurseCards",
+    "otherCharacterCards",
+    "tarotCards",
+    "unlockedPotions",
+    "damageHistory",
+];
+
+/// 瘦身一个单步响应（就地）：去掉顶层 `rngStreams`；`state` 去掉 [`COMPACT_DROP_STATE_KEYS`]，`cards` 只留在五个战斗牌堆
+/// （手牌 / 抽牌堆 / 弃牌堆 / 消耗堆 / 打出区）里的牌与待决选择的候选牌（牌组版本的副本、已移出战斗的牌不留）。
+/// 其余字段（`outcome`、`pendingChoice`、`terminalSummary`、`derived`、错误）原样保留。
+/// 回放工具读的键（`RouteReplay.cs` 的 `MapRouteAction` / `IndexRustCards` / `JsonPlayIdentity`）都在保留之列。
+pub fn compact_response(resp: &mut Value) {
+    let candidates: Vec<i64> = resp
+        .pointer("/pendingChoice/candidates")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(Value::as_i64).collect())
+        .unwrap_or_default();
+    let Some(o) = resp.as_object_mut() else { return };
+    o.remove("rngStreams");
+    let Some(Value::Object(st)) = o.get_mut("state") else { return };
+    for k in COMPACT_DROP_STATE_KEYS {
+        st.remove(*k);
+    }
+    let mut keep: std::collections::HashSet<i64> = candidates.into_iter().collect();
+    if let Some(Value::Object(p)) = st.get("player") {
+        for pile in ["handHandles", "drawHandles", "discardHandles", "exhaustHandles", "playHandles"] {
+            if let Some(Value::Array(hs)) = p.get(pile) {
+                keep.extend(hs.iter().filter_map(Value::as_i64));
+            }
+        }
+    }
+    if let Some(Value::Array(cards)) = st.get_mut("cards") {
+        cards.retain(|c| c.get("handle").and_then(Value::as_i64).is_some_and(|h| keep.contains(&h)));
+    }
 }
 
 /// 各牌堆每张牌的实际费用（与 `sts2-cli/src/step_host.rs` 的 `derived_costs` 相同；`sts2-cli` 依赖本包，
@@ -165,6 +210,14 @@ pub fn route_trace_json(req_json: &[u8]) -> Value {
         to_value(r)
     };
 
+    let compact = req.compact;
+    let finish = |mut v: Value| {
+        if compact {
+            compact_response(&mut v);
+        }
+        v
+    };
+    let initial = finish(initial);
     let mut steps: Vec<Value> = Vec::with_capacity(req.actions.len());
     'route: for (k, act) in req.actions.iter().enumerate() {
         let n = act.get("choices").and_then(Value::as_array).map_or(0, Vec::len);
@@ -177,14 +230,14 @@ pub fn route_trace_json(req_json: &[u8]) -> Value {
                     o.insert("derived".to_owned(), json!({ "costs": derived_costs(st) }));
                 }
             }
-            probes.push(resp);
+            probes.push(finish(resp));
             if !needs {
                 steps.push(json!({ "index": k, "probes": probes, "response": Value::Null }));
                 break 'route;
             }
         }
         let (resp, after, outcome) = run_one(&state, &content, act);
-        steps.push(json!({ "index": k, "probes": probes, "response": resp }));
+        steps.push(json!({ "index": k, "probes": probes, "response": finish(resp) }));
         match (after, outcome) {
             (Some(next), Some(StepOutcome::Completed)) => state = next,
             _ => break 'route, // CombatEnded / NeedsChoice / 执行失败：之后的动作不再执行

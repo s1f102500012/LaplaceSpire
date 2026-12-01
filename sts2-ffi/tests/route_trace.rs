@@ -6,7 +6,7 @@ mod common;
 use serde_json::{Value, json};
 use std::ptr;
 use std::slice;
-use sts2_combat_rs::route_trace::{ROUTE_TRACE_VERSION, sts2_rs_route_trace, sts2_rs_route_trace_version};
+use sts2_combat_rs::route_trace::{ROUTE_TRACE_VERSION, compact_response, sts2_rs_route_trace, sts2_rs_route_trace_version};
 use sts2_combat_rs::{step_oracle_json, sts2_rs_free_buffer};
 
 fn trace(req: &Value) -> Value {
@@ -86,6 +86,27 @@ fn check_root(handle: u64, name: &str, beam: usize, nodes: usize) -> (usize, usi
     let last = &steps.last().unwrap()["response"];
     assert_eq!(last["terminalSummary"], resp["finalState"]["terminalSummary"], "{name}");
     assert_eq!(strip(last.clone()), strip(resp["finalState"].clone()), "{name}");
+    // 瘦身版：每个响应 = 全量版瘦身后的结果。
+    let tc = trace(&json!({ "state": root, "actions": actions, "compact": true }));
+    let full_bytes = serde_json::to_vec(&t).unwrap().len();
+    let compact_bytes = serde_json::to_vec(&tc).unwrap().len();
+    assert!(compact_bytes < full_bytes, "{name}: 瘦身后 {compact_bytes} ≥ 全量 {full_bytes}");
+    let shrink = |mut v: Value| {
+        compact_response(&mut v);
+        v
+    };
+    assert_eq!(tc["initial"], shrink(t["initial"].clone()));
+    for (k, (a, b)) in tc["steps"].as_array().unwrap().iter().zip(steps).enumerate() {
+        assert_eq!(a["response"], shrink(b["response"].clone()), "{name} s{k} 瘦身");
+        for (w, (pa, pb)) in a["probes"].as_array().unwrap().iter().zip(b["probes"].as_array().unwrap()).enumerate() {
+            assert_eq!(*pa, shrink(pb.clone()), "{name} s{k} w{w} 瘦身");
+            // 候选牌都留着。
+            let keep: Vec<i64> = pa["state"]["cards"].as_array().unwrap().iter().map(|c| c["handle"].as_i64().unwrap()).collect();
+            for c in pa["pendingChoice"]["candidates"].as_array().unwrap() {
+                assert!(keep.contains(&c.as_i64().unwrap()), "{name} s{k} w{w} 候选牌被瘦掉");
+            }
+        }
+    }
     (steps.len(), probes_seen)
 }
 
