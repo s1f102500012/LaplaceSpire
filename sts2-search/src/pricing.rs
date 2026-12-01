@@ -112,6 +112,10 @@ pub struct ResourcePricing {
     /// 按种类（`potionHpThresholdOverrides`，再回退 `potionTierCost` 与龙涎香 / 血药 / 药水形石头的规则）。
     /// 只作用于开战时有药的栏；夹在 0..=32767。
     pub potion_slot_cost: Vec<Option<i32>>,
+    /// 按槽位给的开战药水价值，厘生命（centi，1 点 = 100）。某栏给了就顶掉同一栏的 `potionSlotCost`，
+    /// 终选、现任解与上界按厘精确计；节点里的整点累计（束内排序、转置支配比较用）取四舍五入、
+    /// 正数至少 1 点（保证「付费 / 免费」的判定与厘值一致）。夹在 0..=3_276_700。
+    pub potion_slot_cost_centi: Vec<Option<i32>>,
     /// 药水按种类的三档缺省价值。
     pub potion_tier_cost: PotionTierCost,
     /// 最终首领战每瓶付费药的代价（centi）。原 `RUN_ENDING_POTION_TIE_BREAK_CENTI` = 50。
@@ -159,6 +163,7 @@ impl Default for ResourcePricing {
             max_hp_counts_on_run_ending: false,
             gold_centi_per_point: 0,
             potion_slot_cost: Vec::new(),
+            potion_slot_cost_centi: Vec::new(),
             potion_tier_cost: PotionTierCost::default(),
             run_ending_potion_centi: 50,
             replaced_potion_floor_centi: 50,
@@ -177,10 +182,29 @@ impl Default for ResourcePricing {
 }
 
 impl ResourcePricing {
-    /// 某个开战药水栏的槽位价（给了才有）。
+    /// 某个开战药水栏的槽位价（整点，给了才有）。给了厘值时取它的整点近似：四舍五入，正数至少 1。
     #[inline]
     pub fn slot_cost(&self, slot: usize) -> Option<i32> {
+        if let Some(c) = self.slot_cost_centi(slot) {
+            return Some(if c > 0 { ((c + 50) / 100).max(1) } else { 0 });
+        }
         self.potion_slot_cost.get(slot).copied().flatten().map(|c| c.clamp(0, i16::MAX as i32))
+    }
+
+    /// 某个开战药水栏的厘值槽位价（`potionSlotCostCenti` 给了这一栏才有）。
+    #[inline]
+    pub fn slot_cost_centi(&self, slot: usize) -> Option<i32> {
+        self.potion_slot_cost_centi
+            .get(slot)
+            .copied()
+            .flatten()
+            .map(|c| c.clamp(0, i16::MAX as i32 * 100))
+    }
+
+    /// 是否给了任何厘值槽位价（给了时根基线打开药价的厘精度结算）。
+    #[inline]
+    pub fn has_centi_slot_costs(&self) -> bool {
+        self.potion_slot_cost_centi.iter().any(Option::is_some)
     }
 
     /// 在根上按本场的首领折算规则解出数值。`relief` 是解完 `MinimizeHpLoss` 之后的规则。
@@ -405,6 +429,17 @@ impl ResolvedPricing {
         let centi = i64::from(gold_delta) * i64::from(self.gold_centi_per_point);
         let hp = if centi >= 0 { (centi + 50) / 100 } else { -((-centi + 50) / 100) };
         hp.clamp(i32::MIN as i64, i32::MAX as i64) as i32
+    }
+
+    /// 金币净变化的厘生命余数：精确值 `gold_delta × 单价` − `gold_credit_hp(gold_delta) × 100`，在 −50..=50。
+    /// 终选与上界把它加回，得到按厘精确的金币当量；不计金币时 0。
+    #[inline]
+    pub fn gold_residual_centi(&self, gold_delta: i32) -> i32 {
+        if self.gold_centi_per_point == 0 || gold_delta == 0 {
+            return 0;
+        }
+        let exact = i64::from(gold_delta) * i64::from(self.gold_centi_per_point);
+        (exact - i64::from(self.gold_credit_hp(gold_delta)) * 100) as i32
     }
 
     /// 现任解上界剪枝（`FrozenIncumbentBound`）在这套定价下是否仍然无损。

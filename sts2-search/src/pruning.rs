@@ -913,13 +913,15 @@ impl FrozenIncumbentBound {
             player_max_hp,
             root.initial_player_max_hp,
             death_save_hp_restored,
-            // 门槛内成长 / 遗物目标加分为 0；金币与生成药水留存的松弛（缺省定价下 0）
-            root.pricing_credit_upper_bound_hp(player_gold),
+            // 门槛内成长 / 遗物目标加分为 0
+            0,
             root.boss_hp_relief,
             root.ignore_long_term_rewards,
             i32::from(feed_count) * root.feed_max_hp_per_kill,
             &root.pricing,
-        );
+        )
+        // 金币（按厘精确）与生成药水留存的松弛；缺省定价下 0
+        .saturating_add(root.pricing_credit_upper_bound_centi(player_gold));
 
         if optional_paid_count == 0
             && explicit_potion_count == 0
