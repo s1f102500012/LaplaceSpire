@@ -10450,8 +10450,9 @@ fn solve_beam_or_portfolio(
                         *bi = Some(BeamWidthPortfolioBaseline {
                             frontier_exhausted: out.termination == "None"
                                 || out.termination == "HpTarget",
+                            // out.hp_lost 是整场累计；「零战损」看的是从根起没掉血
                             proven_zero_damage: out.won
-                                && out.hp_lost == 0
+                                && out.hp_lost <= out.root_baseline.initial_cumulative_hp_lost
                                 && out.potion_count == 0
                                 && cert.healing_certified,
                             elapsed_ms: m_start.elapsed().as_millis() as u64,
