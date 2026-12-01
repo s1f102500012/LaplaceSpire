@@ -225,7 +225,7 @@ pub fn solve_refined(bytes: &[u8], opts: &RefineOpts, main_share: f64, grace_ms:
             terminal_cards_hint: Vec::new(),
             stats: SearchStatistics {
                 won: t.all_enemies_dead,
-                hp_lost: s.player.cumulative_hp_lost + t.cumulative_player_hp_lost,
+                hp_lost: t.cumulative_player_hp_lost,
                 transition_count: res.transition_count.unwrap_or(0).max(0) as u64,
                 elapsed_ms: res.search_elapsed_milliseconds.max(0.0) as u64,
                 termination: if resp.outcome == "Succeeded" { t.search_boundary.clone() } else { resp.outcome.clone() },

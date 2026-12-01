@@ -507,7 +507,7 @@ fn fidelity(root_path: &str, host_path: &str, policy_file: Option<&str>, json_ou
     for p in [root_path, host_path] {
         let (s, kind) = load_any_root(p)?;
         let resp = sts2_search::SearchEngine.solve_state(&s, &policy, &Sts2Content).map_err(|e| format!("{p}: 求解失败: {e}"))?;
-        let f = outcome::evaluate(&s, &resp.actions, resp.stats.won, resp.stats.hp_lost - s.player.cumulative_hp_lost, &policy);
+        let f = outcome::evaluate(&s, &resp.actions, resp.stats.won, resp.stats.hp_lost, &policy);
         sides.push(json!({
             "kind": kind,
             "actIndex": s.static_ctx.act_index,

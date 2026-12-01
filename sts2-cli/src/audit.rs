@@ -519,8 +519,8 @@ fn eval_at(root: &BattleState, states: &[BattleState], a: &[PlannedAction], k: u
                 p.elapsed_ms = resp.stats.elapsed_ms;
                 p.termination = resp.stats.termination.clone();
                 p.suffix = resp.actions;
-                // stats.hp_lost 是终局时玩家的累计掉血（绝对值），与回放口径（相对根）差一个根的累计值
-                (resp.stats.won, resp.stats.hp_lost - root.player.cumulative_hp_lost)
+                // stats.hp_lost 是从求解的根 s 起掉的血；换算成从 root 起要加上前缀掉的
+                (resp.stats.won, resp.stats.hp_lost + (s.player.cumulative_hp_lost - root.player.cumulative_hp_lost))
             }
             Err(e) => {
                 p.error = Some(format!("求解失败: {e}"));
