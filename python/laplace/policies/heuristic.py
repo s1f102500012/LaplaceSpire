@@ -41,6 +41,8 @@ RARITY_BASE = {"Rare": 3.0, "Uncommon": 2.0, "Common": 1.0, "Basic": -2.0, "Curs
                "Ancient": 3.0, "Event": 2.0, "Token": 1.0, "Quest": 0.0}
 RELIC_RANK = {"Rare": 0, "Uncommon": 1, "Common": 2, "Shop": 3}
 EVENT_STEP_CAP = 12
+# 外壳侧已知会让这一局中止的事件选项（离线宿主里抛异常、peek 看不出来；见文档第 7 节）。有别的选项时不选。
+SHELL_BROKEN_EVENT_OPTIONS = {"DENSE_VEGETATION.pages.INITIAL.options.REST"}
 LOOP_CAP = 30
 MAP_TYPES = ("RestSite", "Elite", "Shop", "Treasure", "Unknown", "Monster", "Boss", "Ancient", "Unassigned")
 
@@ -518,6 +520,10 @@ class HeuristicPolicy:
         ev = by.get("event") or []
         if not ev:
             return None
+        ok = [a for a in ev if a.get("textKey") not in SHELL_BROKEN_EVENT_OPTIONS]
+        if ok and len(ok) < len(ev):
+            self.stats["shell_workaround:event_option"] += len(ev) - len(ok)
+            ev = ok
         if len(ev) == 1:
             return ev[0]["key"]
         scr = obs.get("screen") or {}
