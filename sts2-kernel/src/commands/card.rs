@@ -505,13 +505,14 @@ pub fn discard_batch(
 
 /// 原版 `CardCmd.DiscardAndDraw`：逐张弃牌并触发 AfterCardDiscarded，然后抽 `draw_count` 张，
 /// 最后才自动打出被弃掉的奇巧（Sly）牌——这时它们可能已经被洗回抽牌堆、甚至又被抽回手里。
+/// 战斗正在结束或已结束时整体返回（原版开头判 `IsOverOrEnding`）：不移牌、不记弃牌、不抽、不自动打出。
 pub fn discard_and_draw(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
     cards: &[CardHandle],
     draw_count: i32,
 ) -> Result<(), KernelError> {
-    if cards.is_empty() {
+    if cards.is_empty() || hooks::is_over_or_ending_checked(state, content)? {
         return Ok(());
     }
     let mut departed_hand = false;
