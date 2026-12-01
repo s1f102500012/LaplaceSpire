@@ -183,6 +183,9 @@ internal static class RestoreRunner
             InCombatRustHostMetadata meta = InCombatLiveStateCapturer.CaptureHostMetadata(combat, initialMonsters);
             JsonObject obj = JsonSerializer.SerializeToNode(dto, RustKernelAbi.JsonOptions)!.AsObject();
             RustLockstepFuzzer.MergeHostMetadata(obj, meta);
+            // 补充：DEPRECATED_RELIC（存档里认不出的遗物被原版换成的占位，无任何效果）内核没有对应 ID，导出时去掉（CaptureSupplement.cs）。
+            int stripped = CaptureSupplement.StripDeprecatedRelics(obj);
+            if (stripped > 0) row["deprecatedRelicsStripped"] = stripped;
             File.WriteAllText(Path.Combine(outDir, "root.json"), obj.ToJsonString());
             row["rootExported"] = true;
         }
@@ -198,7 +201,10 @@ internal static class RestoreRunner
             row["hostRequestError"] = $"policy_unsupported: {unsupported}";
             return;
         }
-        File.WriteAllBytes(Path.Combine(outDir, "host-request.json"), JsonSerializer.SerializeToUtf8Bytes(req, RustKernelAbi.JsonOptions));
+        JsonObject reqObj = JsonSerializer.SerializeToNode(req, RustKernelAbi.JsonOptions)!.AsObject();
+        if (reqObj["liveState"] is JsonObject reqLive)
+            CaptureSupplement.StripDeprecatedRelics(reqLive);
+        File.WriteAllText(Path.Combine(outDir, "host-request.json"), reqObj.ToJsonString());
         row["hostRequestExported"] = true;
         row["hostBudgetMs"] = budgetMs;
     }

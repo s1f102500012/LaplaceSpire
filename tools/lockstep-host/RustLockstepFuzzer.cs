@@ -53,10 +53,16 @@ internal static partial class RustLockstepFuzzer
         // ---- 覆盖统计与定向补漏 ----
         public int FightStart;          // 只跑生成的第 [FightStart, FightStart+FightCount) 场（分批续跑）
         public int FightCount = -1;
+        public string? ScenarioSet;     // 本宿主自带的专项场景集（paels-eye，见 PaelsEyeScenarios.cs）
         public string? TargetedFile;    // 定向场景：按目标清单在本宿主里构造场景（TargetedScenarios.cs），代替上游生成器
         public string? CoverageOut;     // 覆盖统计 JSON，默认 OUT/coverage.json
         public string? GuidePrior;      // 预载已覆盖的牌/药水（coverage JSON），选动作时它们不再算「未见过」
         public bool GuideUpgrade;       // 选动作的「未见过」按 牌ID+升级 判断（默认只按牌 ID，与上游一致）
+        // ---- 比较层 ----
+        public bool Normalize = true;   // 比较前应用 CompareNormalizer 的规则（--no-normalize 关掉，用于前后对照）
+        public int ProbeNorm;           // 每条规则、每种探针方式最多做几次扰动探针（0 = 不做）
+        public bool ReproBook;          // 连走模式下记账层的差异类也存复现包（repro/book/，取证用）
+        public bool DiffLog = true;     // 有差异的步把全部差异（路径、两边的值）写进 OUT/diffs.jsonl
     }
 
     private sealed class Stats
@@ -67,6 +73,10 @@ internal static partial class RustLockstepFuzzer
         public long CaptureOk;
         public long CaptureFail;
         public Dictionary<string, int> CaptureFailByType = new(StringComparer.Ordinal);
+        public Dictionary<string, int> UpstreamCaptureUnsupported = new(StringComparer.Ordinal); // 上游抓取器抛「不支持」（含补充成功的）
+        public long CaptureSupplemented;                                                          // 补充抓取成功的次数
+        public Dictionary<string, int> CaptureSupplementApplied = new(StringComparer.Ordinal);    // 补充抓取各项改写的次数
+        public string? LastSupplement;                                                            // 最近一次抓取用了补充时的说明（否则 null）
         public long ImportOk;
         public long ImportFail;
         public Dictionary<string, int> ImportFailByCode = new(StringComparer.Ordinal);
@@ -109,6 +119,20 @@ internal static partial class RustLockstepFuzzer
         public long CostStepsWithDiff;
         public List<DivergenceEvent> Divergences = [];
         public List<FightResult> Fights = [];
+        // ---- 归一化与扰动探针 ----
+        public Dictionary<string, int> NormApplied = new(StringComparer.Ordinal); // 规则 → 改写处数
+        public Dictionary<string, int> NormSteps = new(StringComparer.Ordinal);   // 规则 → 改写过的步数
+        public Dictionary<string, int> ProbeOk = new(StringComparer.Ordinal);     // 规则/方式 → 两次输出相同的次数
+        public Dictionary<string, int> ProbeFail = new(StringComparer.Ordinal);   // 规则/方式 → 不同的次数
+        public Dictionary<string, int> ProbeSkip = new(StringComparer.Ordinal);   // 规则/方式 → 探针本身没跑成（Rust 报错等）
+        public List<string> ProbeFailDetails = [];
+        // ---- 战斗结束那一步的终局比较（LockstepTerminal.cs） ----
+        public long TerminalCompared;
+        public long TerminalSubstSteps;
+        public int TerminalReproSaved;
+        public Dictionary<string, int> TerminalClassSteps = new(StringComparer.Ordinal);
+        public Dictionary<string, int> TerminalNotCompared = new(StringComparer.Ordinal);
+        public Dictionary<string, int> TerminalSubstClasses = new(StringComparer.Ordinal); // 终局判据（实质层，扣除正在打出的牌）有差异时的类组合
     }
 
     internal sealed record DivergenceEvent(int Fight, string Tag, int Step, int Turn, int StepsSinceAnchor, string AnchorReason,
@@ -164,6 +188,11 @@ internal static partial class RustLockstepFuzzer
                 case "--chain": o.Chain = Next().ToLowerInvariant(); break;
                 case "--step-cmd": o.StepCmd = Next(); break;
                 case "--save-states": o.SaveStatesDir = Path.GetFullPath(Next()); break;
+                case "--no-normalize": o.Normalize = false; break;
+                case "--scenario-set": o.ScenarioSet = Next().ToLowerInvariant(); break;
+                case "--probe-norm": o.ProbeNorm = Math.Max(0, int.Parse(Next())); break;
+                case "--no-diff-log": o.DiffLog = false; break;
+                case "--repro-book": o.ReproBook = true; break;
                 default: throw new ArgumentException($"--lockstep 未知选项：{key}");
             }
         }
@@ -200,10 +229,16 @@ internal static partial class RustLockstepFuzzer
 
         MainLoopContext loop = new();
         GameBootstrap.EnsureBootstrapped(loop);
+        HarmonyLib.Harmony terminalPatch = PatchTerminal();
 
-        List<FuzzScenarioSpec> all = o.TargetedFile != null
-            ? TargetedScenarios.Build(o.TargetedFile, o.Seed, o.MaxTurns)
-            : FuzzScenarioGenerator.Generate(o.Fights, o.Seed, o.Phase, o.MaxTurns);
+        List<FuzzScenarioSpec> all = o.ScenarioSet switch
+        {
+            "paels-eye" => PaelsEyeScenarios.Build(o.Seed, o.MaxTurns),
+            null => o.TargetedFile != null
+                ? TargetedScenarios.Build(o.TargetedFile, o.Seed, o.MaxTurns)
+                : FuzzScenarioGenerator.Generate(o.Fights, o.Seed, o.Phase, o.MaxTurns),
+            _ => throw new ArgumentException($"--scenario-set 只支持 paels-eye：{o.ScenarioSet}"),
+        };
         int start = Math.Min(o.FightStart, all.Count);
         int count = o.FightCount < 0 ? all.Count - start : Math.Min(o.FightCount, all.Count - start);
         List<FuzzScenarioSpec> scenarios = all.GetRange(start, count);
@@ -219,6 +254,8 @@ internal static partial class RustLockstepFuzzer
         HotChoiceSelection[] choiceOptBuf = new HotChoiceSelection[64];
 
         using StreamWriter stepLog = new(Path.Combine(o.OutDir, "steps.jsonl"), append: false, new UTF8Encoding(false));
+        using StreamWriter? diffLog = o.DiffLog && o.Mode == "diff" ? new(Path.Combine(o.OutDir, "diffs.jsonl"), append: false, new UTF8Encoding(false)) : null;
+        DiffLog = diffLog;
         try
         {
             for (int f = 0; f < scenarios.Count; f++)
@@ -234,11 +271,12 @@ internal static partial class RustLockstepFuzzer
         {
             RealCombatDriver.CleanupActiveRun();
             cov.Detach();
+            terminalPatch.UnpatchAll(TerminalHarmonyId);
         }
 
         cov.Write(o.CoverageOut ?? Path.Combine(o.OutDir, "coverage.json"), new JsonObject
         {
-            ["seed"] = o.Seed, ["phase"] = o.TargetedFile != null ? "targeted" : o.Phase, ["fightsGenerated"] = all.Count,
+            ["seed"] = o.Seed, ["phase"] = o.ScenarioSet ?? (o.TargetedFile != null ? "targeted" : o.Phase), ["fightsGenerated"] = all.Count,
             ["fightStart"] = start, ["fightCount"] = count, ["anchor"] = o.Anchor, ["maxTurns"] = o.MaxTurns,
             ["targeted"] = o.TargetedFile != null ? Path.GetFileName(o.TargetedFile) : null,
             ["guidePrior"] = o.GuidePrior != null, ["guideUpgrade"] = o.GuideUpgrade,
@@ -307,6 +345,7 @@ internal static partial class RustLockstepFuzzer
                 $"char={meta0.CharacterId} asc={meta0.Ascension} mode={meta0.GameMode} dominion={meta0.DominionId ?? "-"} " +
                 $"runModels=[{string.Join(",", meta0.RunModelIds)}] weak={meta0.EncounterIsWeak} monsters={meta0.InitialEncounterMonsterCount} floor={meta0.TotalFloor}");
             HostCtx hctx = new(meta0.ActIndex, meta0.MapCol, meta0.MapRow);
+            CurrentHctx = hctx;
             FightResult fr = new() { Fight = fightIdx, Tag = spec.Tag };
             stats.Fights.Add(fr);
             Chain? chain = null;
@@ -416,10 +455,18 @@ internal static partial class RustLockstepFuzzer
                 fightSteps++;
                 LockstepCardSelector lockstepSelector = new(chosenSpecs, autoSkippable);
                 RecordingCardSelector recordingSelector = new(lockstepSelector, player);
-                using (RunManager.Instance.CardSelectorStack.PushSelector(player, recordingSelector))
+                ArmTerminal(combat, initialMonsterCount);
+                try
                 {
-                    liveOutcome = RealCombatDriver.RunRealCombatAction(
-                        loop, combat, liveAction, externalErrorProbe: () => lockstepSelector.LastError);
+                    using (RunManager.Instance.CardSelectorStack.PushSelector(player, recordingSelector))
+                    {
+                        liveOutcome = RealCombatDriver.RunRealCombatAction(
+                            loop, combat, liveAction, externalErrorProbe: () => lockstepSelector.LastError);
+                    }
+                }
+                finally
+                {
+                    DisarmTerminal();
                 }
 
                 // ---- 旁路 1（续）：真游戏走完再调 Rust，选牌按真游戏实际选中的牌映射。Rust 只读 S_k / 连走状态，不受真游戏执行影响。 ----
@@ -544,6 +591,10 @@ internal static partial class RustLockstepFuzzer
         public List<string> OtherClasses { get; } = [];
         public List<string> CostDetails { get; } = [];
         public string? PickNote { get; set; }
+        public List<string> CaptureNotes { get; } = [];
+        public List<string> NormApplied { get; } = [];
+        public bool TerminalCompared { get; set; }
+        public List<string> TerminalClasses { get; } = [];
     }
 
     private static Chain NewChain(JsonObject sk, int step, string why, Stats stats)
@@ -576,6 +627,7 @@ internal static partial class RustLockstepFuzzer
             rec.Reason = $"S_k 抓取失败:{fail}";
             return null;
         }
+        if (stats.LastSupplement != null) rec.CaptureNotes.Add($"S_k 补充:{stats.LastSupplement}");
         File.WriteAllText(path, sk.ToJsonString());
         return new StepEnv(path, sk, initialMonsterCount);
     }
@@ -584,6 +636,7 @@ internal static partial class RustLockstepFuzzer
     private static JsonObject? TryCaptureJson(CombatState combat, int initialMonsterCount, Stats stats, out string? fail)
     {
         fail = null;
+        stats.LastSupplement = null;
         try
         {
             (RustKernelLiveStateDto dto, _) = InCombatLiveStateCapturer.Capture(combat, new BattleDamageSnapshot(0, 0, 0, Array.Empty<string>()));
@@ -595,9 +648,22 @@ internal static partial class RustLockstepFuzzer
         }
         catch (InCombatLiveCaptureUnsupportedException ex)
         {
+            string upstreamFail = $"{ex.FailureCode}@{ex.FieldPath ?? "-"}";
+            Inc(stats.UpstreamCaptureUnsupported, upstreamFail);
+            // 补充抓取（CaptureSupplement.cs）：只补已核实的两类，补不了照原样记为抓取失败。
+            CaptureSupplement.Result? sup = CaptureSupplement.TryCapture(combat, out string? why);
+            if (sup != null)
+            {
+                MergeHostMetadata(sup.State, InCombatLiveStateCapturer.CaptureHostMetadata(combat, initialMonsterCount));
+                stats.CaptureOk++;
+                stats.CaptureSupplemented++;
+                foreach (string a in sup.Applied) Inc(stats.CaptureSupplementApplied, a);
+                stats.LastSupplement = string.Join(";", sup.Applied);
+                return sup.State;
+            }
             stats.CaptureFail++;
-            fail = $"{ex.FailureCode}@{ex.FieldPath ?? "-"}";
-            Inc(stats.CaptureFailByType, $"InCombatLiveCaptureUnsupportedException:{fail}");
+            fail = $"{upstreamFail}（补充:{why}）";
+            Inc(stats.CaptureFailByType, $"InCombatLiveCaptureUnsupportedException:{fail} | {Trim(ex.Message, 120)}");
             return null;
         }
         catch (Exception ex)
@@ -966,6 +1032,10 @@ internal static partial class RustLockstepFuzzer
                 SaveRepro(o, stats, "subst/" + cls, stepTag, env, chain, action, rPath, null, null, rec);
                 return [cls];
             }
+            if (liveWon && o.Mode == "diff")
+                CompareTerminal(o, rustResp, rPath, work, rec, stats);
+            else
+                Inc(stats.TerminalNotCompared, $"结局 {liveOutcome}（只在胜利时有终局抓取）");
             return [];
         }
 
@@ -976,6 +1046,7 @@ internal static partial class RustLockstepFuzzer
             rec.Reason = $"S_k+1 抓取失败:{fail}";
             return null;
         }
+        if (stats.LastSupplement != null) rec.CaptureNotes.Add($"S_k+1 补充:{stats.LastSupplement}");
         string sk1Path = Path.Combine(work, "sk1.json");
         File.WriteAllText(sk1Path, sk1.ToJsonString());
 
@@ -990,7 +1061,25 @@ internal static partial class RustLockstepFuzzer
             Inc(stats.DiffClasses, cls);
             diffCount++;
         }
-        DiffResult? d = RunDiff(o, rPath, sk1Path, stats);
+        // 归一化与针对性忽略（CompareNormalizer.cs）：只改比较用的副本。
+        string rCmp = rPath, lCmp = sk1Path;
+        if (o.Normalize && rustResp["state"] is JsonObject)
+        {
+            JsonObject rn = (JsonObject)rustResp.DeepClone();
+            JsonObject ln = (JsonObject)sk1.DeepClone();
+            Dictionary<string, int> applied = CompareNormalizer.Apply((JsonObject)rn["state"]!, ln);
+            foreach ((string rule, int n) in applied)
+            {
+                Inc(stats.NormApplied, rule, n);
+                Inc(stats.NormSteps, rule);
+                rec.NormApplied.Add($"{rule}x{n}");
+            }
+            rCmp = Path.Combine(work, "rk1n.json");
+            lCmp = Path.Combine(work, "sk1n.json");
+            File.WriteAllText(rCmp, rn.ToJsonString());
+            File.WriteAllText(lCmp, ln.ToJsonString());
+        }
+        DiffResult? d = RunDiff(o, rCmp, lCmp, stats);
         if (d == null)
         {
             rec.Status = "skipped";
@@ -999,6 +1088,10 @@ internal static partial class RustLockstepFuzzer
             return null;
         }
         rec.Ignored = d.Ignored;
+        if (d.Diffs.Count > 0 && DiffLog != null)
+            WriteDiffLog(rec, d.RawJson);
+        if (o.ProbeNorm > 0 && o.Normalize)
+            ProbeNormRules(o, chain, rustResp, sk1, work, rec, stats);
         diffCount += d.Diffs.Count;
         foreach (DiffItem x in d.Diffs)
         {
@@ -1053,6 +1146,8 @@ internal static partial class RustLockstepFuzzer
                     SaveRepro(o, stats, "subst/" + cls, stepTag, env, chain, action, rPath, sk1Path, d.RawJson, rec);
                 else if (layer == Layer.Other)
                     SaveRepro(o, stats, "other/" + cls, stepTag, env, chain, action, rPath, sk1Path, d.RawJson, rec);
+                else if (o.ReproBook)
+                    SaveRepro(o, stats, "book/" + cls, stepTag, env, chain, action, rPath, sk1Path, d.RawJson, rec);
             }
         }
         return rec.SubstClasses.ToList();
@@ -1150,6 +1245,13 @@ internal static partial class RustLockstepFuzzer
             File.Copy(sk1Path, Path.Combine(dir, "s_k1.json"), true);
         if (diffJson != null)
             File.WriteAllText(Path.Combine(dir, "diff.json"), diffJson);
+        // 归一化后的比较副本（diff.json 就是它们的差异）
+        string work = Path.GetDirectoryName(rPath)!;
+        if (sk1Path != null && File.Exists(Path.Combine(work, "rk1n.json")))
+        {
+            File.Copy(Path.Combine(work, "rk1n.json"), Path.Combine(dir, "r_k1.norm.json"), true);
+            File.Copy(Path.Combine(work, "sk1n.json"), Path.Combine(dir, "s_k1.norm.json"), true);
+        }
         File.WriteAllText(Path.Combine(dir, "meta.json"), JsonSerializer.Serialize(rec, Pretty));
     }
 
@@ -1249,8 +1351,10 @@ internal static partial class RustLockstepFuzzer
         sb.AppendLine("=== --lockstep SUMMARY ===");
         sb.AppendLine($"mode={o.Mode} anchor={o.Anchor} chain={o.Chain} step_cmd={o.StepCmd} fights_run={s.FightsRun} fights_ended_early={s.FightsEndedEarly} total_steps={s.TotalSteps} elapsed={elapsed.TotalSeconds:F1}s rust_calls={s.RustCalls} rust_ms={s.RustMs:F0}");
         sb.AppendLine($"steps_by_kind: {string.Join(", ", Top(s.StepsByKind).Select(static kv => $"{kv.Key}={kv.Value}"))}");
-        sb.AppendLine($"capture_ok={s.CaptureOk} capture_fail={s.CaptureFail}");
+        sb.AppendLine($"capture_ok={s.CaptureOk} capture_fail={s.CaptureFail} capture_supplemented={s.CaptureSupplemented}");
         foreach (var kv in Top(s.CaptureFailByType)) sb.AppendLine($"  capture_fail x{kv.Value} {kv.Key}");
+        foreach (var kv in Top(s.UpstreamCaptureUnsupported)) sb.AppendLine($"  upstream_unsupported x{kv.Value} {kv.Key}");
+        foreach (var kv in Top(s.CaptureSupplementApplied)) sb.AppendLine($"  capture_supplement x{kv.Value} {kv.Key}");
         sb.AppendLine($"rust_import_ok={s.ImportOk} rust_import_fail={s.ImportFail}");
         foreach (var kv in Top(s.ImportFailByCode)) sb.AppendLine($"  import_fail x{kv.Value} {kv.Key}");
         if (o.Mode == "capture")
@@ -1263,6 +1367,20 @@ internal static partial class RustLockstepFuzzer
             long skipped = s.Skipped.Values.Sum();
             sb.AppendLine($"compared_state={s.Compared} compared_outcome_only={s.OutcomeOnlyCompared} skipped={skipped} steps_with_diff={s.StepsWithDiff} choice_steps_mapped={s.ChoiceStepsMapped} potion_self_target_filled={s.PotionSelfTargetFilled}");
             foreach (var kv in Top(s.Skipped)) sb.AppendLine($"  skipped x{kv.Value} {kv.Key}");
+            sb.AppendLine($"terminal: compared={s.TerminalCompared} result_mismatch={s.TerminalSubstSteps} (判据：玩家生命/最大生命/金币/药水；战斗在本步结束、真游戏胜利时，在 Hook.AfterCombatEnd 入口抓的终局状态 vs Rust CombatEnded 状态)");
+            foreach (var kv in Top(s.TerminalNotCompared)) sb.AppendLine($"  terminal_not_compared x{kv.Value} {kv.Key}");
+            foreach (var kv in Top(s.TerminalSubstClasses)) sb.AppendLine($"  terminal_subst x{kv.Value} {kv.Key}");
+            foreach (var kv in Top(s.TerminalClassSteps, 60)) sb.AppendLine($"  terminal_class x{kv.Value} {kv.Key}");
+            sb.AppendLine($"normalize={o.Normalize} norm_rules (rule: occurrences / steps):");
+            foreach (var kv in Top(s.NormApplied)) sb.AppendLine($"  norm {kv.Key}: {kv.Value} / {s.NormSteps[kv.Key]}");
+            if (o.ProbeNorm > 0)
+            {
+                sb.AppendLine($"probe_norm (cap {o.ProbeNorm}): ok={s.ProbeOk.Values.Sum()} fail={s.ProbeFail.Values.Sum()} skip={s.ProbeSkip.Values.Sum()}");
+                foreach (string k in s.ProbeOk.Keys.Union(s.ProbeFail.Keys).OrderBy(static k => k, StringComparer.Ordinal))
+                    sb.AppendLine($"  probe {k}: ok={s.ProbeOk.GetValueOrDefault(k)} fail={s.ProbeFail.GetValueOrDefault(k)}");
+                foreach (var kv in Top(s.ProbeSkip)) sb.AppendLine($"  probe_skip x{kv.Value} {kv.Key}");
+                foreach (string d in s.ProbeFailDetails) sb.AppendLine($"  probe_fail_detail {d}");
+            }
             sb.AppendLine($"ignored_total={s.IgnoredTotal}");
             foreach (var kv in Top(s.IgnoredByPattern)) sb.AppendLine($"  ignored x{kv.Value} {kv.Key}");
             sb.AppendLine("diff_classes (steps / occurrences):");
@@ -1310,6 +1428,9 @@ internal static partial class RustLockstepFuzzer
             s.StepsSubstDiff, s.StepsBookDiff, s.StepsOtherDiff, s.SubstClassSteps, s.BookClassSteps, s.OtherClassSteps,
             s.CostCompared, s.CostStepsWithDiff, s.Anchors, s.MapFailures, s.Divergences, FightResults = s.Fights,
             s.PickMapFailures, s.PickMapFailureDetails, s.PickExtraRustWindows, s.PickNotes,
+            s.UpstreamCaptureUnsupported, s.CaptureSupplemented, s.CaptureSupplementApplied,
+            s.TerminalCompared, s.TerminalSubstSteps, s.TerminalSubstClasses, s.TerminalClassSteps, s.TerminalNotCompared,
+            o.Normalize, s.NormApplied, s.NormSteps, o.ProbeNorm, s.ProbeOk, s.ProbeFail, s.ProbeSkip, s.ProbeFailDetails,
             ElapsedSeconds = Math.Round(elapsed.TotalSeconds, 1),
         }, Pretty));
     }
