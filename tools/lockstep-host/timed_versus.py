@@ -24,8 +24,9 @@ import statistics
 import sys
 from collections import defaultdict
 
-RUST_CFGS = ["rust-single", "rust-refine", "rust-host"]
-CFG_NAMES = {"cs": "C#", "rust-single": "Rust 单次", "rust-refine": "Rust 含重解", "rust-host": "Rust 宿主入口"}
+RUST_CFGS = ["rust-single", "rust-refine", "rust-prefine", "rust-host", "rust-host-single"]
+CFG_NAMES = {"cs": "C#", "rust-single": "Rust 单次", "rust-refine": "Rust 含重解", "rust-prefine": "Rust 并行重解",
+             "rust-host": "Rust 宿主入口（含并行重解）", "rust-host-single": "Rust 宿主入口（单次）"}
 
 
 def load_rows(path):

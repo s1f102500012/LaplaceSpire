@@ -460,6 +460,7 @@ internal static partial class RustLockstepFuzzer
                 LockstepCardSelector lockstepSelector = new(chosenSpecs, autoSkippable);
                 RecordingCardSelector recordingSelector = new(lockstepSelector, player);
                 ArmTerminal(combat, initialMonsterCount);
+                cov.BeginAction();
                 try
                 {
                     using (RunManager.Instance.CardSelectorStack.PushSelector(player, recordingSelector))
@@ -471,6 +472,7 @@ internal static partial class RustLockstepFuzzer
                 finally
                 {
                     DisarmTerminal();
+                    cov.EndAction();
                 }
 
                 // ---- 旁路 1（续）：真游戏走完再调 Rust，选牌按真游戏实际选中的牌映射。Rust 只读 S_k / 连走状态，不受真游戏执行影响。 ----

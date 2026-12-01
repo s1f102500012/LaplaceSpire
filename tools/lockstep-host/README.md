@@ -84,6 +84,7 @@ tools/lockstep-host/run.sh m0 --upstream-fuzz --fights 1 --seed 4026 --max-turns
 | `--targeted FILE` | 无 | 定向补漏：按目标清单在本宿主里构造场景（`TargetedScenarios.cs`，不改上游生成器），代替 `FuzzScenarioGenerator`；清单由 `tools/lockstep_coverage.py targets` 生成 |
 | `--coverage-out FILE` | `OUT/coverage.json` | 实体覆盖统计（见下文「覆盖统计」） |
 | `--guide-prior FILE` | 无 | 预载一份覆盖统计里已执行过的牌与药水：选动作时它们不再算「未见过」（上游的覆盖引导只在单次运行内有效，分批跑时用它接上） |
+| `--targeted FILE`（显式场景） | — | 清单里的 `scenarios` 数组按场构造（角色、遭遇、遗物及私有计数、牌与枚举成员、初始能力/充能球、种子串……，见 `TargetedScenarios.BuildExplicit`），由 `tools/lockstep_coverage.py relic-targets` 或 `tools/start_combat_diff.py pairs` 生成 |
 | `--guide-upgrade` | 关 | 选动作的「未见过」按牌 ID + 升级判断（默认只按牌 ID，与上游一致） |
 | `--no-normalize` | 关 | 不套比较前的归一化规则（前后对照用） |
 | `--probe-norm N` | 0 | 扰动探针：每条规则、每种方式整批最多 N 次 |
@@ -101,6 +102,7 @@ tools/lockstep-host/run.sh m0 --upstream-fuzz --fights 1 --seed 4026 --max-turns
 - 「执行」来自真游戏的 `CombatHistory`（订阅 `Changed`，开战和结局那一步也收得到）：被打出的牌 `card`（`ENTRY+升级`，含自动出牌，自动出牌另记 `card_auto`）、被施加的能力 `power`、被使用的药水 `potion`、怪物执行过的招式 `move`（`怪物/招式`）、被生成的充能球 `orb`、战斗中生成的牌 `generated`；能力/遗物的 `Flashed` 事件记作 `power_flash`/`relic_flash`（原版触发效果时普遍调用 `Flash`，作为「触发过」的近似）；附魔/苦痛所在牌被打出记 `enchant_played`/`affliction_played`。
 - 「在场」来自每个步边界：`relic`、`monster`、`enchant`、`affliction`、`dominion`、`character`、`power_present`、`orb_present`。
 - 边界情形 `edge`：`lethal_action`、`player_defeated`、`multi_enemy_death_one_action`（一个动作后存活敌人少 2 个以上）、`reshuffle_signature`（动作前弃牌堆 ≥2、动作后为 0 且抽牌堆变多，近似重洗）、`hand_full`、`player_low_hp`（≤20%）、`x_cost_played`、`zero_cost_played`、`generated_card_played`、`player_hit_fully_blocked`、`enemy_overkill`。
+- 遗物「效果确实发生」（`RelicTriggerProbe.cs`，Harmony 只读探针）：`relic_mod`（修正确实改了数值）、`relic_effect`（事件钩子前后战斗状态指纹变了）、`relic_counter`/`relic_status`/`relic_field`（计数器与私有字段变化）、`relic_hook`（诊断）；开战期间的键加 `_setup`。每步的触发键另写 `triggers.jsonl`，`tools/lockstep_coverage.py triggers` 与 `steps.jsonl` 连接。`LOCKSTEP_NO_RELIC_PROBE=1` 关掉探针（开/关两次的 `steps.jsonl` 逐字节相同）。口径与结果见 `docs/RELIC-COVERAGE-2026-12-01.md`。
 - 每个键记 `[exec, compared]` 两个步数：真游戏里发生过的步数，和其中 Rust 旁路做了比较（`steps.jsonl` 状态为 `compared`/`outcomeOnly`）的步数。另有每场的键集合（算增长曲线用）。
 
 合并、对内核 ID 全集算覆盖率、生成定向补漏清单、汇总多批的差异：
@@ -232,8 +234,10 @@ python3 -I tools/lockstep-host/timed_versus.py report target/lockstep/timed-rest
 | `--grace-ms` | max(50, B/10) | 硬停余量：到 B + 余量时 C# 取消（用阶段性结果）、Rust 置取消标志 |
 | `--repeats` | 3 | 每根每档每个配置的次数（报告取中位） |
 | `--dop` | 4 | 两边的并行度 |
-| `--configs` | `cs,rust-single,rust-refine` | 另有 `rust-host`（游戏内入口 `solve-host`，只有单次、无硬停，作对照） |
-| `--refine-turns` / `--main-share` | 3 / 0.5 | `rust-refine` 的重解回合数与主求解占预算的比例 |
+| `--configs` | `cs,rust-single,rust-refine` | 另有 `rust-prefine`（`sts2 solve --refine-mode parallel`，并行重解）、`rust-host`（游戏内入口 `solve-host`，现默认主求解 + 并行重解 3 回合、有硬停）、`rust-host-single`（`solve-host --no-refine`，只有单次、无硬停，旧的 `rust-host`） |
+| `--refine-turns` / `--main-share` | 3 / 0.7 | `rust-refine` / `rust-prefine` / `rust-host` 的重解回合数与主求解占预算的比例 |
+| `--refine-lanes` / `--refine-openings` | 4 / 1 | `rust-prefine` 的同时重解路数与多开局候选个数；见 `docs/PARALLEL-REFINE-2026-12-01.md` |
+| `--host-refine-lanes` | 3 | `rust-host` 传给 `solve-host` 的路数（宿主入口只沿主路线重解） |
 | `--warmup` | 2 | 开测前在第一场上跑几次 C#（每次 3 秒，不记录） |
 | `--policy-dir` | 工程的 `tools/policy-lab/policies` | Rust 用的 `prod.json` / `prod-boss.json` |
 

@@ -5416,6 +5416,9 @@ fn run_beam_pass_with_resources_inner(
         zero_pct_b: policy.phase_b_zero_bucket_pct,
         zero_adaptive: policy.phase_b_zero_bucket_adaptive,
         single_bucket: false,
+        tie_salt: policy.tie_break_salt,
+        jitter_ppm: policy.rank_jitter_ppm,
+        jitter_seed: policy.rank_jitter_seed,
     };
     let boundary_tuning = PruneTuning {
         clone_cap: policy.boundary_clone_cap,
@@ -7630,6 +7633,16 @@ fn run_beam_pass_with_resources_inner(
                 &boundary_tuning,
                 options.prefer_potion_buckets,
             );
+        }
+
+        // 多开局候选的只读导出（关着时只读一次原子数；不改任何搜索状态）
+        if turn_layer == 0 && fixed_prefix.is_none() && crate::opening_export::enabled() {
+            let a: &NodeArena = &*arena;
+            crate::opening_export::record_pass(current_turn_frontier.iter().filter_map(|&nid| {
+                let n = a.get(nid);
+                (!n.is_terminal() && !n.fast_eval.player_dead())
+                    .then(|| (a.reconstruct_actions(nid), n.effective_turn_boundary_score()))
+            }));
         }
 
         let mut layer_progressed = false;

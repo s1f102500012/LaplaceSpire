@@ -2474,9 +2474,9 @@ pub(crate) fn dispatch_hook_at(
                             && (meta.base_tags.contains(CardTags::STRIKE)
                                 || meta.base_tags.contains(CardTags::DEFEND))
                         {
-                            if let Some(cm) = state.card_mut(h) {
-                                cm.local_keywords.insert(CardKeywords::ETHEREAL);
-                            }
+                            // 原版 AfterRoomEntered 走 CardCmd.ApplyKeyword → CardModel.AddKeyword：
+                            // 加入本地关键词，同时记进「外加」、从「外减」里去掉（降级重建关键词时靠「外加」保留）
+                            card::apply_keyword(state, h, CardKeywords::ETHEREAL);
                         }
                     }
                 }

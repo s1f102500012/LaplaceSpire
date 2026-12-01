@@ -7,16 +7,15 @@ use smallvec::SmallVec;
 use std::sync::LazyLock;
 use sts2_types::{AfflictionId, CardId, CardStaticFlags, Dec, EnchantmentId, HookSlot, Rng};
 
+/// 本地修正后的费用，**不截到 0**（原版 `CardEnergyCost.GetWithModifiers` 在套全局修正之前的中间值）。
+/// 返回 `(费用, 是否走了提前返回)`：规范费用 < 0（不可打出）或 X 费时原版直接返回基础值，不套任何修正、也不截断。
 #[inline(always)]
-pub fn resolve_local_energy_cost_card(state: &BattleState, card: &CardInst, is_x_energy: bool) -> i32 {
+fn resolve_local_energy_cost_raw(state: &BattleState, card: &CardInst, is_x_energy: bool) -> (i32, bool) {
     if card.canonical_base_energy_cost < 0 || is_x_energy {
-        return card.canonical_base_energy_cost as i32;
+        return (card.canonical_base_energy_cost as i32, true);
     }
     let mut cost = (card.base_energy_cost as i32).max(0);
     if let Some(ext) = state.card_ext(card.ext_index) {
-        if ext.local_energy_modifiers.is_empty() {
-            return cost;
-        }
         for modifier in &ext.local_energy_modifiers {
             let next = if modifier.kind.is_absolute() {
                 modifier.amount
@@ -30,7 +29,30 @@ pub fn resolve_local_energy_cost_card(state: &BattleState, card: &CardInst, is_x
             };
         }
     }
-    cost.max(0)
+    (cost, false)
+}
+
+/// 只含本地修正的费用（原版 `GetWithModifiers(CostModifiers.Local)`：套完本地修正后 `Math.Max(0, …)`）。
+/// 要算实际费用（含全局修正）用 [`resolve_energy_cost`] / [`energy_cost_after_global`]，不能拿这个值再套全局修正：
+/// 原版是先套全局修正、最后才截到 0。
+#[inline(always)]
+pub fn resolve_local_energy_cost_card(state: &BattleState, card: &CardInst, is_x_energy: bool) -> i32 {
+    let (cost, early) = resolve_local_energy_cost_raw(state, card, is_x_energy);
+    if early {
+        cost
+    } else {
+        cost.max(0)
+    }
+}
+
+/// 本地修正后的中间值（可为负）与是否提前返回，给需要自己套全局修正的调用方（引擎的可打出判断）。
+#[inline(always)]
+pub fn resolve_local_energy_cost_card_unclamped(
+    state: &BattleState,
+    card: &CardInst,
+    is_x_energy: bool,
+) -> (i32, bool) {
+    resolve_local_energy_cost_raw(state, card, is_x_energy)
 }
 
 #[inline]
@@ -51,16 +73,27 @@ pub fn resolve_energy_cost(
     let is_x = meta
         .flags
         .contains(sts2_types::CardStaticFlags::IS_X_ENERGY_COST);
-    let local_cost = resolve_local_energy_cost_card(state, card, is_x);
-    if is_x {
-        return Ok(local_cost);
+    let (local_raw, early) = resolve_local_energy_cost_raw(state, card, is_x);
+    if early {
+        return Ok(local_raw);
+    }
+    // 原版 GetWithModifiers：本地修正的中间值可为负；全局 Hook.ModifyEnergyCostInCombat 对原费用 < 0
+    // 直接原样返回（不交给监听者），最后才 Math.Max(0, …)。所以本地压到 0 以下时，加费的全局修正不生效。
+    if local_raw < 0 {
+        return Ok(0);
     }
     let (modified, was_modified) =
-        hooks::modify_energy_cost_in_combat(state, content, card_handle, Dec::from_i32(local_cost))?;
+        hooks::modify_energy_cost_in_combat(state, content, card_handle, Dec::from_i32(local_raw))?;
+    Ok(energy_cost_after_global(local_raw, modified, was_modified)?)
+}
+
+/// 全局修正之后的实际费用：`(int)` 截断后 `Math.Max(0, …)`（原版 `GetWithModifiers` 末尾）。
+#[inline]
+pub fn energy_cost_after_global(local_raw: i32, modified: Dec, was_modified: bool) -> Result<i32, KernelError> {
     if was_modified {
         Ok(modified.max(Dec::ZERO).to_i32_trunc()?)
     } else {
-        Ok(local_cost)
+        Ok(local_raw.max(0))
     }
 }
 

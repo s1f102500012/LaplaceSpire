@@ -705,6 +705,7 @@ mod tests {
             boss_policy: None,
             boss_policy_file: None,
             refine_turns: 0,
+            refine_parallel: None,
             metric_version: None,
         };
         let (op, inferred) = effective_policy(&old);

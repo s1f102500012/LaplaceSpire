@@ -1,4 +1,4 @@
-use crate::content_dispatch::HookListener;
+use crate::content_dispatch::{CardPlayContext, HookListener};
 use crate::state::{CardHandle, CreatureHandle};
 use serde::{Deserialize, Serialize};
 use smallvec::SmallVec;
@@ -25,7 +25,7 @@ pub struct ChoiceRequest {
     pub can_skip: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CardPlayResources {
     pub energy_spent: i32,
     pub energy_value: i32,
@@ -35,7 +35,7 @@ pub struct CardPlayResources {
     pub captured_star_x: Option<i32>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum CardSelectActionKind {
     DiscardSelected,
     ExhaustSelected,
@@ -45,7 +45,7 @@ pub enum CardSelectActionKind {
     },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum ContinuationFrame {
     CardPlayResume {
         card: CardHandle,
@@ -53,6 +53,9 @@ pub enum ContinuationFrame {
         target: Option<CreatureHandle>,
         play_index: i32,
         play_count: i32,
+        /// 这次出牌（CardPlay）自己的出牌序号。续行时原样交回钩子，不能按「最后开始的那张」重算：
+        /// 牌效果里先自动打出别的牌、在内层停下时，最后开始的是内层牌。
+        play_ordinal: i32,
         is_auto_play: bool,
         result_pile: PileType,
         result_position: CardPilePosition,
@@ -119,9 +122,18 @@ pub enum ContinuationFrame {
         power_id: PowerId,
         remaining_iterations: i32,
     },
+    /// 某个 AfterCardPlayed（或 Late）监听者留下了待选项（如 IronClub 抽牌 → 洗牌 → StratagemPower）：
+    /// 原版钩子里的选择当场等待，同一时机其余监听者在选择处理完之后才跑。这一帧记着这次出牌与
+    /// 本段还没跑的监听者；`late` 为假时跑完本段后再跑整段 AfterCardPlayedLate。
+    /// 它总垫在这次出牌的 CardPlayResume（续行步 RESUME_AFTER_PLAYED_HOOKS）之上。
+    AfterCardPlayedResume {
+        card_play: CardPlayContext,
+        late: bool,
+        remaining_listeners: Vec<HookListener>,
+    },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PendingContinuation {
     pub request: ChoiceRequest,
     pub frames: SmallVec<[ContinuationFrame; 2]>,

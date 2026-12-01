@@ -3179,8 +3179,15 @@ pub fn dispatch_hook(
                         && !(are_all_other_segments_dead(state, creature) && owner_dead)
                     {
                         set_bool_field(state, creature, p.handle, "ReattachPower._isReviving", true);
-                        // 原版 DEAD_MOVE 是普通 MoveState，CanTransitionAway 为真
-                        set_monster_move_immediate(state, creature, "DEAD_MOVE", true, None);
+                        // 原版 MonsterModel.SetMoveImmediate（不强制）：当前下一招 CanTransitionAway 为假
+                        // （如本回合先被眩晕）时不换。DEAD_MOVE 是普通 MoveState，CanTransitionAway 为真
+                        let can_switch = state
+                            .creature(creature)
+                            .and_then(|c| c.monster.as_ref())
+                            .is_some_and(|m| m.next_move_id.is_none() || m.next_move_can_transition_away);
+                        if can_switch {
+                            set_monster_move_immediate(state, creature, "DEAD_MOVE", true, None);
+                        }
                     }
                 }
                 Ok(HookResult::default())
