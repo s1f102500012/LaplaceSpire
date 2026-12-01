@@ -2104,21 +2104,7 @@ impl CombatEngine {
                     state.pending = Some(inner);
                     return Ok(StepOutcome::NeedsChoice(req));
                 }
-                if Self::check_win_condition(state, content)? {
-                    return Ok(StepOutcome::CombatEnded { won: state.won });
-                }
-                if let Some(c) = state.creature_mut(current_enemy) {
-                    if let Some(m) = &mut c.monster {
-                        m.is_performing_move = false;
-                    }
-                }
-                crate::commands::creature::flush_all_eligible_deferred_death_cleanups(
-                    state, content,
-                )?;
-                if Self::check_win_condition(state, content)? {
-                    return Ok(StepOutcome::CombatEnded { won: state.won });
-                }
-                Self::execute_enemy_turn_from(state, content, remaining_enemies)
+                Self::finish_enemy_move_and_continue(state, content, current_enemy, remaining_enemies)
             }
             _ => Err(KernelError::unsupported(
                 "ContinuationFrame",
@@ -2353,8 +2339,29 @@ impl CombatEngine {
                         return Ok(outcome);
                     }
                 }
-                ContinuationFrame::EndTurnResume { .. } => {
-                    let outcome = Self::continue_end_player_turn(state, content)?;
+                ContinuationFrame::EndTurnResume { stage } => {
+                    let outcome = Self::continue_end_player_turn_from(state, content, stage)?;
+                    if matches!(outcome, StepOutcome::NeedsChoice(_)) {
+                        if !outer.is_empty() {
+                            if let Some(p) = state.pending.as_mut() {
+                                Self::prepend_outer_frames(p, outer);
+                            }
+                        }
+                        return Ok(outcome);
+                    }
+                    if !matches!(outcome, StepOutcome::Completed) || outer.is_empty() {
+                        return Ok(outcome);
+                    }
+                }
+                ContinuationFrame::EnemyTurnResume {
+                    current_enemy,
+                    remaining_enemies,
+                } => {
+                    // 敌方回合里某个钩子留下了待选项（怪物招式中荆棘反伤打死自己 → 小恶魔之角抽牌 → 洗牌 → 计谋，
+                    // 或敌方回合开始的毒杀同理），选择已在上层帧处理完：补做 current_enemy 招式后的收尾，
+                    // 接着让 remaining_enemies 行动。与 resume_choice 里同名分支的后半段相同。
+                    let outcome =
+                        Self::finish_enemy_move_and_continue(state, content, current_enemy, remaining_enemies)?;
                     if matches!(outcome, StepOutcome::NeedsChoice(_)) {
                         if !outer.is_empty() {
                             if let Some(p) = state.pending.as_mut() {
@@ -2595,10 +2602,12 @@ impl CombatEngine {
                         return Ok(StepOutcome::NeedsChoice(req));
                     }
                 }
-                _ => {
+                other => {
                     return Err(KernelError::unsupported(
                         "ContinuationFrame",
-                        "unsupported_outer_unwind_frame".to_owned(),
+                        format!(
+                            "unsupported_outer_unwind_frame: frame={other:?}; remaining_outer={outer:?}"
+                        ),
                     ));
                 }
             }
@@ -2651,7 +2660,7 @@ impl CombatEngine {
                 })?;
                 pending
                     .frames
-                    .insert(0, ContinuationFrame::EndTurnResume { stage: 0 });
+                    .insert(0, ContinuationFrame::EndTurnResume { stage: END_TURN_STAGE_SIDE_END });
                 pending.request.clone()
             };
             return Ok(StepOutcome::NeedsChoice(Box::new(req)));
@@ -2659,9 +2668,28 @@ impl CombatEngine {
         Self::continue_end_player_turn(state, content)
     }
 
+    /// 回合结束途中某个钩子留下了待选项（原版 `DoTurnEnd` 等用 HookPlayerChoiceContext 当场等待选择）：
+    /// 在最外层垫一帧 `EndTurnResume { stage }`，选择处理完后从 `stage` 接着结束回合。
+    /// 选择本身已在途中（例：回合结束闪电球打死敌人 → 小恶魔之角抽牌 → 洗牌 → 计谋）。
+    fn pause_end_turn_at(state: &mut BattleState, stage: u8) -> Option<StepOutcome> {
+        let p = state.pending.as_mut()?;
+        p.frames.insert(0, ContinuationFrame::EndTurnResume { stage });
+        Some(StepOutcome::NeedsChoice(Box::new(p.request.clone())))
+    }
+
     fn continue_end_player_turn(
         state: &mut BattleState,
         content: &dyn ContentDispatcher,
+    ) -> Result<StepOutcome, KernelError> {
+        Self::continue_end_player_turn_from(state, content, END_TURN_STAGE_SIDE_END)
+    }
+
+    /// 从 `stage` 起结束玩家回合（各阶段见 `END_TURN_STAGE_*`）。每一段跑完若有待选项就停下，
+    /// 原版这几段之间都会等选择做完再往下走（`EndPlayerTurnPhaseOneInternal` / `DoTurnEnd`）。
+    fn continue_end_player_turn_from(
+        state: &mut BattleState,
+        content: &dyn ContentDispatcher,
+        stage: u8,
     ) -> Result<StepOutcome, KernelError> {
         state.end_player_turn_requested = false;
         state.player.phase = PlayerTurnPhase::End;
@@ -2670,24 +2698,61 @@ impl CombatEngine {
             return Ok(StepOutcome::CombatEnded { won: state.won });
         }
 
-        let allies: SmallVec<[CreatureHandle; 8]> = state.ally_handles.iter().copied().collect();
-        hooks::before_side_turn_end_very_early(state, content, CombatSide::Player, &allies)?;
-        hooks::before_side_turn_end_early(state, content, CombatSide::Player, &allies)?;
-        hooks::before_side_turn_end(state, content, CombatSide::Player, &allies)?;
-        if Self::check_win_condition(state, content)? {
-            return Ok(StepOutcome::CombatEnded { won: state.won });
+        if stage <= END_TURN_STAGE_SIDE_END {
+            let allies: SmallVec<[CreatureHandle; 8]> =
+                state.ally_handles.iter().copied().collect();
+            hooks::before_side_turn_end_very_early(state, content, CombatSide::Player, &allies)?;
+            hooks::before_side_turn_end_early(state, content, CombatSide::Player, &allies)?;
+            hooks::before_side_turn_end(state, content, CombatSide::Player, &allies)?;
+            if let Some(o) = Self::pause_end_turn_at(state, END_TURN_STAGE_ORBS) {
+                return Ok(o);
+            }
+            if Self::check_win_condition(state, content)? {
+                return Ok(StepOutcome::CombatEnded { won: state.won });
+            }
         }
 
-        Self::do_turn_end(state, content)?;
-        if Self::check_win_condition(state, content)? {
-            return Ok(StepOutcome::CombatEnded { won: state.won });
+        if stage <= END_TURN_STAGE_ORBS {
+            orb::before_turn_end(state, content)?;
+            if let Some(o) = Self::pause_end_turn_at(state, END_TURN_STAGE_HAND_CARDS) {
+                return Ok(o);
+            }
         }
 
-        hooks::before_flush(state, content)?;
-        if Self::check_win_condition(state, content)? {
-            return Ok(StepOutcome::CombatEnded { won: state.won });
+        if stage <= END_TURN_STAGE_HAND_CARDS {
+            Self::do_turn_end_hand_cards(state, content)?;
+            if let Some(o) = Self::pause_end_turn_at(state, END_TURN_STAGE_BEFORE_FLUSH) {
+                return Ok(o);
+            }
+            if Self::check_win_condition(state, content)? {
+                return Ok(StepOutcome::CombatEnded { won: state.won });
+            }
         }
 
+        if stage <= END_TURN_STAGE_BEFORE_FLUSH {
+            hooks::before_flush(state, content)?;
+            if let Some(o) = Self::pause_end_turn_at(state, END_TURN_STAGE_FLUSH) {
+                return Ok(o);
+            }
+            if Self::check_win_condition(state, content)? {
+                return Ok(StepOutcome::CombatEnded { won: state.won });
+            }
+        }
+
+        if stage <= END_TURN_STAGE_FLUSH {
+            Self::flush_hand_and_end_player_side(state, content)?;
+            if let Some(o) = Self::pause_end_turn_at(state, END_TURN_STAGE_SWITCH_SIDE) {
+                return Ok(o);
+            }
+        }
+
+        Self::switch_side_after_player_turn(state, content)
+    }
+
+    fn flush_hand_and_end_player_side(
+        state: &mut BattleState,
+        content: &dyn ContentDispatcher,
+    ) -> Result<(), KernelError> {
         let retain_whole_hand = !hooks::should_flush(state, content)?;
         let hand_snapshot: SmallVec<[CardHandle; 12]> = SmallVec::from_slice(&state.player.hand);
         let mut flushed: SmallVec<[CardHandle; 12]> = SmallVec::new();
@@ -2714,7 +2779,13 @@ impl CombatEngine {
 
         let allies_end: SmallVec<[CreatureHandle; 8]> = state.ally_handles.iter().copied().collect();
         hooks::after_side_turn_end(state, content, CombatSide::Player, &allies_end)?;
+        Ok(())
+    }
 
+    fn switch_side_after_player_turn(
+        state: &mut BattleState,
+        content: &dyn ContentDispatcher,
+    ) -> Result<StepOutcome, KernelError> {
         if state.player_creature().is_some_and(|c| c.is_alive()) {
             if let Some(extra_source) = hooks::should_take_extra_turn(state, content)? {
                 Self::reset_turn_counters(state);
@@ -2738,11 +2809,12 @@ impl CombatEngine {
         Self::start_turn(state, content, false)
     }
 
-    fn do_turn_end(
+    /// 原版 `DoTurnEnd` 在球的 BeforeTurnEnd（`orb::before_turn_end`，由调用方先跑、可能停下等选择）之后的部分：
+    /// 此刻手牌里的虚无牌消耗、带回合结束效果的牌逐张结算。
+    fn do_turn_end_hand_cards(
         state: &mut BattleState,
         content: &dyn ContentDispatcher,
     ) -> Result<(), KernelError> {
-        orb::before_turn_end(state, content)?;
         if hooks::is_over_or_ending_checked(state, content)? {
             return Ok(());
         }
@@ -2807,12 +2879,59 @@ impl CombatEngine {
         Self::execute_enemy_turn_from(state, content, enemies)
     }
 
+    /// 某只敌人的招式（或招式里的选择）做完之后的收尾，然后让 `remaining_enemies` 接着行动。
+    fn finish_enemy_move_and_continue(
+        state: &mut BattleState,
+        content: &dyn ContentDispatcher,
+        current_enemy: CreatureHandle,
+        remaining_enemies: SmallVec<[CreatureHandle; 8]>,
+    ) -> Result<StepOutcome, KernelError> {
+        if Self::check_win_condition(state, content)? {
+            return Ok(StepOutcome::CombatEnded { won: state.won });
+        }
+        if let Some(c) = state.creature_mut(current_enemy) {
+            if let Some(m) = &mut c.monster {
+                m.is_performing_move = false;
+            }
+        }
+        crate::commands::creature::flush_all_eligible_deferred_death_cleanups(state, content)?;
+        if Self::check_win_condition(state, content)? {
+            return Ok(StepOutcome::CombatEnded { won: state.won });
+        }
+        Self::execute_enemy_turn_from(state, content, remaining_enemies)
+    }
+
+    /// 轮到 `enemies[idx]` 行动前发现已有待选项（敌方回合开始的钩子、上一只的死亡清理等留下的）：
+    /// 原版此刻在等选择，下一只敌人还没动。垫一帧 `EnemyTurnResume`，选完从 `enemies[idx]` 接着行动。
+    /// 帧里的 current_enemy 记的是收尾对象：idx > 0 时是上一只（收尾已做过，再做一遍是幂等的：
+    /// is_performing_move 已是 false，延迟死亡清理已清空），idx == 0 时没有上一只，就记还没行动的这只
+    /// （它的 is_performing_move 本来就是 false）。
+    fn pause_before_enemy(
+        state: &mut BattleState,
+        enemies: &[CreatureHandle],
+        idx: usize,
+    ) -> Option<StepOutcome> {
+        let p = state.pending.as_mut()?;
+        let current_enemy = *enemies.get(idx.wrapping_sub(1)).or_else(|| enemies.get(idx))?;
+        p.frames.insert(
+            0,
+            ContinuationFrame::EnemyTurnResume {
+                current_enemy,
+                remaining_enemies: enemies[idx..].iter().copied().collect(),
+            },
+        );
+        Some(StepOutcome::NeedsChoice(Box::new(p.request.clone())))
+    }
+
     fn execute_enemy_turn_from(
         state: &mut BattleState,
         content: &dyn ContentDispatcher,
         enemies: SmallVec<[CreatureHandle; 8]>,
     ) -> Result<StepOutcome, KernelError> {
         for idx in 0..enemies.len() {
+            if let Some(o) = Self::pause_before_enemy(state, &enemies, idx) {
+                return Ok(o);
+            }
             let eh = enemies[idx];
             let alive = state.creature(eh).is_some_and(|c| c.is_alive());
             if !alive && hooks::should_creature_be_removed_after_death(state, content, eh)? {
@@ -2862,6 +2981,9 @@ impl CombatEngine {
             if Self::check_win_condition(state, content)? {
                 return Ok(StepOutcome::CombatEnded { won: state.won });
             }
+        }
+        if let Some(o) = Self::pause_before_enemy(state, &enemies, enemies.len()) {
+            return Ok(o);
         }
         Self::end_enemy_turn(state, content)
     }
@@ -3111,6 +3233,21 @@ impl CombatEngine {
 /// （如 IronClub 抽牌触发洗牌、StratagemPower 要选牌）留下了待选项；选完后跳过
 /// finish_single_card_play_iteration，直接接着变形 / 下一次出牌 / 收尾。牌效果自己的续行步都远小于它。
 pub(crate) const RESUME_AFTER_PLAYED_HOOKS: u8 = u8::MAX - 1;
+
+// `ContinuationFrame::EndTurnResume { stage }` 的阶段：选择做完后从这一段接着结束玩家回合。
+// 0 与旧的「AutoPostPlay 钩子停下后从头接着结束回合」同义，旧快照里的 stage 0 照旧可用。
+/// BeforeSideTurnEnd（三档）。
+pub(crate) const END_TURN_STAGE_SIDE_END: u8 = 0;
+/// 原版 `DoTurnEnd` 第一步：球的 BeforeTurnEnd（被动触发，如闪电球打人）。
+pub(crate) const END_TURN_STAGE_ORBS: u8 = 1;
+/// `DoTurnEnd` 其余部分：虚无牌消耗、回合结束效果的牌。
+pub(crate) const END_TURN_STAGE_HAND_CARDS: u8 = 2;
+/// BeforeFlush。
+pub(crate) const END_TURN_STAGE_BEFORE_FLUSH: u8 = 3;
+/// 弃手牌、AfterFlush、回合末清理、AfterSideTurnEnd。
+pub(crate) const END_TURN_STAGE_FLUSH: u8 = 4;
+/// 额外回合判定 / 换到敌方回合。
+pub(crate) const END_TURN_STAGE_SWITCH_SIDE: u8 = 5;
 
 /// AfterCardPlayed 钩子留下待选项时，在它下面垫一帧出牌续行（步为 RESUME_AFTER_PLAYED_HOOKS），
 /// 交给玩家选择。原版钩子里的选择会当场等待：同一时机其余监听者记在 AfterCardPlayedResume 帧里
