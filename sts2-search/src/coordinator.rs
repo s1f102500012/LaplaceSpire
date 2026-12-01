@@ -143,6 +143,7 @@ fn should_abort_search_on_kernel_error(err: &KernelError) -> bool {
     matches!(
         err.kind(),
         KernelErrorKind::Unsupported { .. }
+            | KernelErrorKind::UnknownId { .. }
             | KernelErrorKind::InvalidState(_)
             | KernelErrorKind::Dec(_)
             | KernelErrorKind::Rng(_)
@@ -1702,7 +1703,7 @@ fn enumerate_parent_tasks(
                 let Ok(meta) = content.potion_meta(pid) else {
                     continue;
                 };
-                if !policy.allow_random_cards && meta.uses_rng {
+                if !policy.allow_rng_potions() && meta.uses_rng {
                     continue;
                 }
                 let targets = target_candidates_for(state, meta.target_type);

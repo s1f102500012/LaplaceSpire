@@ -73,6 +73,10 @@ pub struct SearchPolicy {
     pub max_nodes: usize,
     pub time_budget_ms: u64,
     pub allow_potions: bool,
+    /// 关掉时跳过 11 种带随机的药水（`uses_rng`：AttackPotion、DistilledChaos、EntropicBrew 等），**不排除任何牌**。
+    /// JSON 名是名副其实的 `allowRngPotions`；旧名 `allowRandomCards` 作为别名照收，行为不变。
+    /// Rust 字段名沿用旧名（改名要动各包的测试构造），读它请用 [`SearchPolicy::allow_rng_potions`]。
+    #[serde(rename = "allowRngPotions", alias = "allowRandomCards")]
     pub allow_random_cards: bool,
     #[serde(default = "default_dop")]
     pub max_degree_of_parallelism: usize,
@@ -393,6 +397,14 @@ impl SearchPolicy {
         self.forced_directive_count().max(usize::from(
             self.potion_policy == SolverPotionPolicy::RequireAtLeastOne,
         ))
+    }
+}
+
+impl SearchPolicy {
+    /// 是否允许使用 11 种带随机的药水（策略键 `allowRngPotions`，旧名 `allowRandomCards`）。
+    #[inline(always)]
+    pub fn allow_rng_potions(&self) -> bool {
+        self.allow_random_cards
     }
 }
 

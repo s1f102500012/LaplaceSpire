@@ -3609,7 +3609,20 @@ fn dispatch_hook_cold(
             Ok(HookResult::default())
         }
 
-        PowerId::HeistPower => Ok(HookResult::default()),
+        // 原版 HeistPower.BeforeDeath：持有者死亡时给房间加一份「偷回的金币」额外奖励（胜利后的奖励界面才发）。
+        // 内核不发奖励，只把数额记进终局摘要用的记账字段，不影响任何结算。
+        PowerId::HeistPower => {
+            if slot == HookSlot::BeforeDeath {
+                if let HookArgs::Creature(target) = args {
+                    if *target == creature {
+                        let sh = &mut state.semantic_history;
+                        sh.gold_recoverable_on_victory =
+                            sh.gold_recoverable_on_victory.saturating_add(p.amount.max(0));
+                    }
+                }
+            }
+            Ok(HookResult::default())
+        }
 
         PowerId::HelloWorldPower => {
             if slot == HookSlot::BeforeHandDraw

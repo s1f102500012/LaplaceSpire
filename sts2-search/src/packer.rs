@@ -3578,10 +3578,14 @@ pub fn pack_state(state: &BattleState, out: &mut Vec<u8>) {
         }
     }
     let gr = &sh.growth_rewards;
+    // 标志字节：位 0 = 成长块；位 1 / 位 2 = 终局摘要的纯记账字段（可追回金币 / 小偷死亡还回的牌组牌）。
+    // 记账字段为空时字节与加字段之前逐位相同。
+    let ledger_bits = (u8::from(sh.gold_recoverable_on_victory != 0) << 1)
+        | (u8::from(!sh.thief_returned_deck_cards.is_empty()) << 2);
     if gr.is_zero() && sh.brightest_flame_max_hp_spent == 0 {
         w.ensure(16);
         unsafe {
-            w.u8_unchecked(0);
+            w.u8_unchecked(ledger_bits);
             w.var_i32_unchecked(sh.prior_player_unblocked_hits);
             w.var_i32_unchecked(sh.prior_player_damaged_turn);
             w.var_i32_unchecked(sh.prior_exhaust_count);
@@ -3589,7 +3593,7 @@ pub fn pack_state(state: &BattleState, out: &mut Vec<u8>) {
     } else {
         w.ensure(60);
         unsafe {
-            w.u8_unchecked(1);
+            w.u8_unchecked(1 | ledger_bits);
             w.i32_unchecked(gr.hand_of_greed);
             w.i32_unchecked(gr.the_hunt);
             w.i32_unchecked(gr.feed);
@@ -3604,6 +3608,21 @@ pub fn pack_state(state: &BattleState, out: &mut Vec<u8>) {
             w.var_i32_unchecked(sh.prior_player_unblocked_hits);
             w.var_i32_unchecked(sh.prior_player_damaged_turn);
             w.var_i32_unchecked(sh.prior_exhaust_count);
+        }
+    }
+    if ledger_bits != 0 {
+        let n = sh.thief_returned_deck_cards.len();
+        w.ensure(10 + 5 * n);
+        unsafe {
+            if (ledger_bits & 2) != 0 {
+                w.var_i32_unchecked(sh.gold_recoverable_on_victory);
+            }
+            if (ledger_bits & 4) != 0 {
+                w.var_u32_unchecked(n as u32);
+                for h in &sh.thief_returned_deck_cards {
+                    w.var_u32_unchecked(h.0);
+                }
+            }
         }
     }
 
@@ -5437,12 +5456,16 @@ fn unpack_state_inner(
             ae_start,
         };
     }
-    match r.u8()? {
+    let sh_tag = r.u8()?;
+    if (sh_tag & !0b111) != 0 {
+        return Err(());
+    }
+    match sh_tag & 1 {
         0 => {
             sh.growth_rewards = GrowthCounters::default();
             sh.brightest_flame_max_hp_spent = 0;
         }
-        1 => {
+        _ => {
             let graw = r.take(44)?;
             sh.growth_rewards.hand_of_greed = slice_i32(graw, 0);
             sh.growth_rewards.the_hunt = slice_i32(graw, 4);
@@ -5456,11 +5479,18 @@ fn unpack_state_inner(
             sh.growth_rewards.mad_science = slice_i32(graw, 36);
             sh.brightest_flame_max_hp_spent = slice_i32(graw, 40);
         }
-        _ => return Err(()),
     }
     sh.prior_player_unblocked_hits = r.var_i32()?;
     sh.prior_player_damaged_turn = r.var_i32()?;
     sh.prior_exhaust_count = r.var_i32()?;
+    sh.gold_recoverable_on_victory = if (sh_tag & 2) != 0 { r.var_i32()? } else { 0 };
+    sh.thief_returned_deck_cards.clear();
+    if (sh_tag & 4) != 0 {
+        let n = r.var_u32()? as usize;
+        for _ in 0..n {
+            sh.thief_returned_deck_cards.push(CardHandle(r.var_u32()?));
+        }
+    }
 
     out.pending = read_pending(r)?;
     out.vakuu_auto_select_depth = r.u8()?;
@@ -7411,6 +7441,52 @@ mod tests {
             unpack_state(&b1, &s1.static_ctx, &mut out).unwrap();
             assert_eq!(out, s1);
         }
+    }
+
+    /// 终局摘要的纯记账字段：打包往返不丢；为空时打包字节与加字段前相同（标志字节为 0）；
+    /// 不进规范化键与两种局面哈希（只差记账字段的两个局面在去重时视为同一个）。
+    #[test]
+    fn terminal_ledger_roundtrips_and_stays_out_of_dedup_keys() {
+        let mut base = empty_scratch_state(dummy_ctx());
+        base.run_rngs = RunRngSet::from_string_seed("LEDGER");
+        let mut plain = Vec::new();
+        pack_state(&base, &mut plain);
+
+        for (gold, cards) in [(15, vec![]), (0, vec![CardHandle(7)]), (40, vec![CardHandle(3), CardHandle(9)])] {
+            let mut s = base.clone();
+            s.semantic_history.gold_recoverable_on_victory = gold;
+            s.semantic_history.thief_returned_deck_cards = cards.clone();
+            let mut b = Vec::new();
+            pack_state(&s, &mut b);
+            assert_ne!(b, plain);
+            let mut out = empty_scratch_state(s.static_ctx.clone());
+            unsafe {
+                unpack_state(&b, &s.static_ctx, &mut out).unwrap();
+                assert_eq!(out, s);
+                assert_eq!(out.semantic_history.gold_recoverable_on_victory, gold);
+                assert_eq!(out.semantic_history.thief_returned_deck_cards, cards);
+                // 复用同一个输出缓冲解回空记账的状态，字段要被清零。
+                unpack_state(&plain, &s.static_ctx, &mut out).unwrap();
+                assert_eq!(out, base);
+            }
+            let (mut k1, mut k2) = (Vec::new(), Vec::new());
+            pack_canonical_key(&base, &mut k1);
+            pack_canonical_key(&s, &mut k2);
+            assert_eq!(k1, k2);
+            assert_eq!(hash_canonical_key(&base), hash_canonical_key(&s));
+            assert_eq!(hash_order_free_key(&base), hash_order_free_key(&s));
+        }
+        // 成长块与记账同时出现。
+        let mut s = base.clone();
+        s.semantic_history.growth_rewards.feed = 2;
+        s.semantic_history.gold_recoverable_on_victory = 5;
+        let mut b = Vec::new();
+        pack_state(&s, &mut b);
+        let mut out = empty_scratch_state(s.static_ctx.clone());
+        unsafe {
+            unpack_state(&b, &s.static_ctx, &mut out).unwrap();
+        }
+        assert_eq!(out, s);
     }
 
     #[test]
