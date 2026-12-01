@@ -93,16 +93,32 @@ internal sealed partial class ShellDriver : IDisposable
 
     public readonly Dictionary<string, List<double>> Timings = new(StringComparer.Ordinal);
 
+    // ---- 开过战的战斗（CombatManager.CombatBegan / CombatEnded 记下）：判断「进了战斗房却没开战」用 ----
+    readonly HashSet<CombatState> _combatBegan = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// 进程里的战斗管理器坏了（上一场的回合循环没结束、进了战斗房没开战）：这一局一律中止，恢复快照也不解除，直到下一次 reset
+    /// （reset 时重新检查回合循环）。类别 combat_not_started / stale_turn_loop。
+    /// </summary>
+    public (string Category, string Reason)? Fatal;
+
     public ShellDriver(MainLoopContext loop, ShellHost host)
     {
         Loop = loop;
         Host = host;
         RewardsSet.testSelector = OfferRewards;
         _active = this;
+        CombatManager.Instance.CombatBegan += OnCombatBegan;
+        CombatManager.Instance.CombatEnded += OnCombatEnded;
     }
+
+    void OnCombatBegan(CombatState s) => _combatBegan.Add(s);
+    void OnCombatEnded(CombatRoom r) => _combatBegan.Add(r.CombatState);
 
     public void Dispose()
     {
+        CombatManager.Instance.CombatBegan -= OnCombatBegan;
+        CombatManager.Instance.CombatEnded -= OnCombatEnded;
         _ui?.Dispose();
         _ui = null;
         if (RewardsSet.testSelector == OfferRewards) RewardsSet.testSelector = null;
@@ -150,7 +166,38 @@ internal sealed partial class ShellDriver : IDisposable
         EntrySnapshot = null;
         RoomActions.Clear();
         RoomHadCombat = false;
+        _combatBegan.Clear();
         InProgress = false;
+    }
+
+    /// <summary>
+    /// 上一场战斗的回合循环（CombatManager._turnLoopTask）必须已经结束：没结束时下一场战斗的 RunTurnLoopAfter 会先等它
+    /// （WaitForPreviousTurnLoopToFinish，真实时间 10 s），外壳看到的就是「进了战斗房却不开战」（event-sweep 第 3.3 节）。
+    /// 在恢复快照 / reset 拆掉旧局面之后调用；最多再泵 1 s 让被取消的循环退出，仍没结束就记为 Fatal（stale_turn_loop）。
+    /// </summary>
+    public void CheckTurnLoopDead(string where)
+    {
+        Task? tl = CombatManager.Instance.DebugOnlyCurrentTurnLoopTask;
+        if (tl == null || tl.IsCompleted) return;
+        DateTime until = DateTime.UtcNow.AddSeconds(1);
+        while (!tl.IsCompleted && DateTime.UtcNow < until)
+            if (Loop.DrainPending() == 0) Loop.PumpOnce(1);
+        if (tl.IsCompleted) return;
+        Fatal ??= ("stale_turn_loop", $"{where} 拆掉旧局面之后，上一场战斗的回合循环仍未结束（任务状态 {tl.Status}）：之后的战斗房不会开战");
+    }
+
+    /// <summary>
+    /// 当前房间是没有预先结束的战斗房，却既不在战斗中、也没开过战（没有 CombatBegan / CombatEnded），也没有挂起的决策点、整局也没结束：
+    /// 「进了战斗房却没开战」。返回说明，否则 null。
+    /// </summary>
+    string? UnstartedCombatRoom()
+    {
+        RunState? st = RunManager.Instance.DebugOnlyGetState();
+        if (st?.CurrentRoom is not CombatRoom cr || cr.IsPreFinished) return null;
+        if (CombatManager.Instance.IsInProgress || _combatBegan.Contains(cr.CombatState)) return null;
+        if (DecisionPending() || RunEnded()) return null;
+        Task? tl = CombatManager.Instance.DebugOnlyCurrentTurnLoopTask;
+        return $"进了战斗房（{cr.RoomType} {cr.Encounter.Id.Entry}，第 {st.TotalFloor} 层）却没有开战；回合循环任务 {(tl == null ? "无" : tl.Status.ToString())}；{Describe()}";
     }
 
     public void AttachRunHooks()
@@ -173,6 +220,9 @@ internal sealed partial class ShellDriver : IDisposable
     public void Reset(string characterId, string seed, int ascension, GameMode mode, string runId)
     {
         CleanUpRun();
+        Fatal = null;
+        ShellWinCapture.BeforeKill = null;
+        CheckTurnLoopDead("reset");
         ShellHost.RestoreBootProgress();
         RunId = runId;
         Character = characterId;
@@ -260,6 +310,7 @@ internal sealed partial class ShellDriver : IDisposable
     public void Pump(Task? t, string label, double timeoutS = 60)
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(timeoutS);
+        DateTime? unstartedGrace = null;
         while (true)
         {
             int n = Loop.DrainPending();
@@ -275,6 +326,13 @@ internal sealed partial class ShellDriver : IDisposable
                 && (CombatManager.Instance.IsInProgress ? CombatPlayable() : ExecutorIdle());
             if (quiet)
             {
+                // 进了战斗房却还没开战：正常开战在同一次泵里就到了，这里最多再等 2 s（不等满上一场回合循环的 10 s），
+                // 仍没开战就返回，由 AfterAction 中止（combat_not_started）
+                if (UnstartedCombatRoom() != null)
+                {
+                    unstartedGrace ??= DateTime.UtcNow.AddSeconds(2);
+                    if (DateTime.UtcNow < unstartedGrace) { Loop.PumpOnce(1); continue; }
+                }
                 if (Loop.DrainPending() == 0) return;
                 continue;
             }
@@ -390,10 +448,19 @@ internal sealed partial class ShellDriver : IDisposable
     /// <summary>每个动作之后：整局结束补调 OnEnded；站到地图边界时把当前房间「离开」（见 EnsureRoomExited）。</summary>
     public void AfterAction()
     {
-        if (!InProgress || AbortReason != null) return;
+        if (!InProgress) return;
+        if (Fatal is { } f && AbortReason == null) Abort(f.Category, f.Reason);
+        if (AbortReason != null) return;
         if (RunEnded())
         {
             HandleGameOver();
+            return;
+        }
+        // 进了战斗房却没开战：明确中止，不能当成房间已处理完回到地图（之前「试走后不再打战斗」就是这样悄悄污染结果的）
+        if (UnstartedCombatRoom() is string why)
+        {
+            Fatal = ("combat_not_started", why);
+            Abort("combat_not_started", why);
             return;
         }
         if (Screen() == "map") EnsureRoomExited();
@@ -428,6 +495,15 @@ internal sealed partial class ShellDriver : IDisposable
             ["victory"] = victory, ["act"] = st.CurrentActIndex + 1, ["floor"] = st.TotalFloor, ["actFloor"] = st.ActFloor,
             ["room"] = st.CurrentRoom?.GetType().Name, ["hp"] = Me.Creature.CurrentHp, ["maxHp"] = Me.Creature.MaxHp,
         };
+        // 通关：WinRun 在 OnEnded 之后把玩家杀死（GuaranteeKillAllPlayers），活的生命恒为 0。hp / maxHp 改用被杀之前那一刻的值，
+        // 原值另记 hpAfterWinRun（ShellWinCapture）
+        if (victory && ShellWinCapture.BeforeKill is { } bk)
+        {
+            info["hp"] = bk.Hp;
+            info["maxHp"] = bk.MaxHp;
+            info["hpAfterWinRun"] = Me.Creature.CurrentHp;
+            info["hpSource"] = "before_win_run_kill";
+        }
         if (!victory)
         {
             info["deathRoomType"] = st.CurrentRoom?.RoomType.ToString();

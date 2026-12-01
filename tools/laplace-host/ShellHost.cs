@@ -39,6 +39,7 @@ internal sealed class ShellHost
         EventUiStub.Install(H);
         ShellWriteGuard.Install(H);
         ShellEntryCapture.Install(H);
+        ShellWinCapture.Install(H);
         RustLockstepFuzzer.ShellInstallEndPatch();
         CardSelectorStackHolder.Scope = MegaCrit.Sts2.Core.CardSelection.CardSelectorStack.SetTestSelector(new ShellCardSelector());
         // 全解锁 = 全部幕已发现（ActModel.GetRandomList 的正式分支读 DiscoveredActs）
@@ -141,5 +142,33 @@ internal static class ShellEntryCapture
         if (!RunManager.Instance.IsChangingRooms) return;
         try { Driver.EntrySnapshot = RunSnapshot.TakeRaw(); }
         catch (Exception ex) { Console.Error.WriteLine($"[shell] 进房快照失败：{ex.Message}"); Driver.EntrySnapshot = null; }
+    }
+}
+
+/// <summary>
+/// 通关时的生命：RunManager.WinRun 先 OnEnded(true)、再 GuaranteeKillAllPlayers（剧情上把玩家全部杀死，生命变成 0），
+/// 所以通关之后观测与尾记里读到的生命恒为 0。在 GuaranteeKillAllPlayers 入口记下这一刻之前的生命 / 最大生命 / 金币，
+/// 外壳的整局结束信息与观测里用它（另记 hpAfterWinRun = 0）。只读，不改游戏行为。
+/// </summary>
+internal static class ShellWinCapture
+{
+    public static (int Hp, int MaxHp, int Gold)? BeforeKill;
+
+    public static void Install(Harmony h)
+    {
+        MethodInfo m = AccessTools.Method(typeof(RunManager), "GuaranteeKillAllPlayers") ?? throw new MissingMethodException("RunManager.GuaranteeKillAllPlayers");
+        h.Patch(m, prefix: new HarmonyMethod(typeof(ShellWinCapture), nameof(Pre)));
+    }
+
+    static void Pre()
+    {
+        try
+        {
+            var st = RunManager.Instance.DebugOnlyGetState();
+            if (st == null || st.Players.Count == 0 || !RunManager.Instance.HasRunEnded) return;
+            var p = st.Players[0];
+            BeforeKill = (p.Creature.CurrentHp, p.Creature.MaxHp, p.Gold);
+        }
+        catch (Exception ex) { Console.Error.WriteLine($"[shell] 记录通关前生命失败：{ex.Message}"); }
     }
 }

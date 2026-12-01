@@ -29,6 +29,8 @@ internal sealed partial class ShellDriver
         _fakeMerchantLeft.Clear();
         _selectChosen.Clear();
         _selectFor = null;
+        _combatBegan.Clear();
+        ShellWinCapture.BeforeKill = null;
         GameOverHandled = false;
     }
 
@@ -94,6 +96,7 @@ internal sealed partial class ShellDriver
                         {
                             DoMapMove(p);
                             AfterAction();
+                            ThrowIfFatal();
                             JsonObject info = RoomInfo();
                             info["coord"] = PointLabel(p);
                             if (rewards && Screen() == "combat") info["combatRewards"] = ForceWinRewards();
@@ -111,6 +114,7 @@ internal sealed partial class ShellDriver
                             if (p == null) { rooms.Add(new JsonObject { ["coord"] = $"{c![0]},{c[1]}", ["error"] = "不可达" }); break; }
                             DoMapMove(p);
                             AfterAction();
+                            ThrowIfFatal();
                             JsonObject info = RoomInfo();
                             info["coord"] = PointLabel(p);
                             rooms.Add(info);
@@ -129,6 +133,7 @@ internal sealed partial class ShellDriver
                         {
                             JsonObject before = Brief();
                             Step(a.Key);
+                            ThrowIfFatal();
                             JsonObject after = Brief();
                             JsonObject o = new() { ["action"] = a.Key, ["before"] = before, ["after"] = after, ["screen"] = Screen() };
                             if (Screen() is "card_select" or "card_reward" or "rewards" or "choose_bundle") o["pendingLegal"] = new JsonArray(LegalActions().Select(x => (JsonNode)x.Key).ToArray());
@@ -153,7 +158,10 @@ internal sealed partial class ShellDriver
         }
         catch
         {
-            try { BackTo(mapSnap, entry, roomActions); } catch (Exception ex) { Abort("peek_restore_failed", ex.Message); }
+            // 试走里发现战斗管理器坏了（Fatal）：照样恢复回 peek 之前，但这一局保持中止（BackTo 末尾会重新标上 Fatal）
+            try { BackTo(mapSnap, entry, roomActions); }
+            catch (Exception ex) { if (Fatal == null) Abort("peek_restore_failed", ex.Message); }
+            if (Fatal is { } f && AbortReason == null) Abort(f.Category, f.Reason);
             throw;
         }
         finally
@@ -166,6 +174,13 @@ internal sealed partial class ShellDriver
         return new JsonObject { ["results"] = results, ["restoredIdentical"] = fp1 == fp0 };
     }
 
+    /// <summary>试走中战斗管理器坏了（Fatal）：中止这一局并结束 peek（错误码 run_aborted）。</summary>
+    void ThrowIfFatal()
+    {
+        if (Fatal is not { } f) return;
+        throw new ShellError("run_aborted", $"peek 试走时这一局中止（{f.Category}）：{f.Reason}");
+    }
+
     void BackTo(RunSnapshot? mapSnap, RunSnapshot? entry, List<string> roomActions)
     {
         AbortReason = null;
@@ -176,10 +191,12 @@ internal sealed partial class ShellDriver
             mapSnap.Restore(this, reenterRoom: false);
             EntrySnapshot = null;
             RoomActions.Clear();
+            if (Fatal is { } f) { Abort(f.Category, f.Reason); ThrowIfFatal(); }
             return;
         }
         entry!.Restore(this, reenterRoom: true);
         AfterAction();
+        ThrowIfFatal();
         bool prev = Replaying;
         Replaying = true;
         try { foreach (string k in roomActions) Step(k); }
