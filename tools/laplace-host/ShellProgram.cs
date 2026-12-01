@@ -240,6 +240,13 @@ internal sealed class ShellServer
                     ReproDir = _logs?.ReproDir ?? (req["repro_dir"]?.GetValue<string>() is { } rd ? Path.GetFullPath(rd) : null),
                     VictoryPool = req["victory_pool"]?.GetValue<bool>() ?? false,
                     VictoryPoolLimit = req["victory_pool_limit"]?.GetValue<int>(),
+                    CachedRoute = req["cached_route"] switch
+                    {
+                        null => null,
+                        JsonObject cr => cr,
+                        _ => throw new ShellError("bad_request", "cached_route 要是对象（上一次 return_route 返回的 combat_log.route）"),
+                    },
+                    ReturnRoute = req["return_route"]?.GetValue<bool>() ?? false,
                 };
                 JsonObject? obs = _lastObs;
                 JsonArray? legal = _lastLegal;
