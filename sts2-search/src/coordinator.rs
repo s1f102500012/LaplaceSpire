@@ -7238,7 +7238,9 @@ fn run_beam_pass_with_resources_inner(
                         choice_replay_attempts,
                         current_turn: root_baseline.start_turn_number + turn_layer,
                         best_won: has_victory,
-                        best_hp_lost: best_won_hp_lost,
+                        best_hp_lost: best_won_hp_lost.map(|v| {
+                            (v - root_baseline.initial_cumulative_hp_lost).max(0)
+                        }),
                         elapsed_ms,
                     });
                 }
@@ -11327,7 +11329,10 @@ impl CombatSearchCoordinator {
         };
 
         let _ = selected.best_node;
-        let _ = selected.root_baseline;
+        // 内部的 `hp_lost` 是终局节点上的整场累计掉血（含根状态之前已掉的）；对外报告的是
+        // 这条路线从根起掉的血，与「从根逐步重走、终局累计减根累计」同一口径。
+        let route_hp_lost =
+            (selected.hp_lost - selected.root_baseline.initial_cumulative_hp_lost).max(0);
 
         Ok(InCombatSolveResponse {
             actions: selected.actions,
@@ -11337,7 +11342,7 @@ impl CombatSearchCoordinator {
             stats: SearchStatistics {
                 won: selected.won,
                 strategic_hp_deficit: selected.strategic_hp_deficit,
-                hp_lost: selected.hp_lost,
+                hp_lost: route_hp_lost,
                 potion_count: selected.potion_count,
                 transition_count: total_transitions,
                 choice_replay_attempts: total_choice_replays,

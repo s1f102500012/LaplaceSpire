@@ -169,7 +169,7 @@ pub struct ResidentSolveResponse {
     pub error: Option<String>,
     /// 返回路线的胜负（有路线时）。
     pub won: Option<bool>,
-    /// 返回路线的累计掉血（有路线时，同 `solution.stats.hpLost`）。
+    /// 返回路线从根起掉的血（有路线时，同 `solution.stats.hpLost`；根之前本场已掉的不算）。
     pub hp_lost: Option<i32>,
     pub effective_budget: Option<EffectiveBudget>,
     /// 搜索结果（动作序列、分数、节点数、统计），与通用入口的 `solution` 同一格式。

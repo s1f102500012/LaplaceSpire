@@ -339,7 +339,7 @@ fn solve_core<C: Clock>(
     let resp = solver(root, main_policy).map_err(|e| format!("求解失败: {e}"))?;
     let main_wall_ms = budget.map_or(0, |(_, c)| c.elapsed_ms());
     let mut best_actions = resp.actions.clone();
-    let mut best_claim = (resp.stats.won, resp.stats.hp_lost - root_lost);
+    let mut best_claim = (resp.stats.won, resp.stats.hp_lost);
     let mut best_fo = outcome::evaluate_with(root, &ctx, &best_actions, best_claim.0, best_claim.1);
     let mut nodes_total = resp.nodes_expanded;
     let mut elapsed = resp.stats.elapsed_ms;
@@ -405,7 +405,8 @@ fn solve_core<C: Clock>(
                 elapsed += r.stats.elapsed_ms;
                 transitions += r.stats.transition_count;
                 let cand: Vec<PlannedAction> = best_actions[..k].iter().chain(r.actions.iter()).cloned().collect();
-                let claim = (r.stats.won, r.stats.hp_lost - root_lost);
+                // stats.hp_lost 是从求解的根（这里是前缀走完后的 s）起掉的血；换算成从 root 起要加上前缀掉的
+                let claim = (r.stats.won, r.stats.hp_lost + (s.player.cumulative_hp_lost - root_lost));
                 let fo = outcome::evaluate_with(root, &ctx, &cand, claim.0, claim.1);
                 step.candidate_centi = metric.centi(&fo);
                 step.candidate_won = fo.metric_won;
@@ -778,7 +779,8 @@ fn run_tasks(
         match solved {
             Ok(r) => {
                 let cand: Vec<PlannedAction> = base[..k].iter().chain(r.actions.iter()).cloned().collect();
-                let claim = (r.stats.won, r.stats.hp_lost - root_lost);
+                // stats.hp_lost 是从求解的根（这里是前缀走完后的 s）起掉的血；换算成从 root 起要加上前缀掉的
+                let claim = (r.stats.won, r.stats.hp_lost + (s.player.cumulative_hp_lost - root_lost));
                 done.fo = Some(outcome::evaluate_with(root, ctx, &cand, claim.0, claim.1));
                 done.cand = cand;
                 done.claim = claim;
@@ -829,7 +831,6 @@ fn solve_core_par<C: Clock>(
 ) -> Result<Solved, String> {
     let n = opts.turns;
     let ctx = MetricCtx::new(root, policy);
-    let root_lost = root.player.cumulative_hp_lost;
     let stopped = || hard_stop.is_some_and(|c| c.load(Ordering::Acquire));
     let mut main_policy = policy.clone();
     if let Some((b, clock)) = budget {
@@ -845,7 +846,7 @@ fn solve_core_par<C: Clock>(
     let main_wall_ms = budget.map_or(0, |(_, c)| c.elapsed_ms());
     let mut best_actions = resp.actions.clone();
     let opening_prefixes = pick_openings(root, &best_actions, &exported, opts.openings);
-    let mut best_claim = (resp.stats.won, resp.stats.hp_lost - root_lost);
+    let mut best_claim = (resp.stats.won, resp.stats.hp_lost);
     let mut best_fo = outcome::evaluate_with(root, &ctx, &best_actions, best_claim.0, best_claim.1);
     let mut nodes_total = resp.nodes_expanded;
     let mut critical = resp.nodes_expanded;

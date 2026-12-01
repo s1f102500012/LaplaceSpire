@@ -45,7 +45,7 @@ pub const USAGE: &str = "\
   每根求解后在进程内从同一个根状态回放动作序列，记录终局字段：v1 的 finalHp / potionsUsed /
   potionsHeldAtStart / adjustedFinalHp，以及 metricV2（v2 口径 adjustedCenti、字面口径 literalCenti、
   药水栏价值、求解器视角），口径见 sts2-cli/src/outcome.rs，与 tools/reference.py 相同。
-  表里的「折算」带 ! 表示回放与搜索声称不一致。
+  表里的「折算」带 ! 表示回放与搜索声称不一致；「掉血」带 ! 表示报告的掉血或胜负与回放不一致（replay.matchesSearch 为假）。
 ";
 
 /// 结果文件格式版本。
@@ -312,7 +312,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                     [
                         name.clone(),
                         if o.won { "胜".to_owned() } else { "负".to_owned() },
-                        o.hp_lost.to_string(),
+                        format!("{}{}", o.hp_lost, if f.is_some_and(|f| !f.replay.matches_search) { "!" } else { "" }),
                         f.map_or("-".to_owned(), |f| f.final_hp.to_string()),
                         f.map_or("-".to_owned(), |f| f.potions_used.to_string()),
                         f.map_or("-".to_owned(), |f| format!("{}{}", f.adjusted_final_hp, if f.replay.ok { "" } else { "!" })),
@@ -452,7 +452,12 @@ fn solve_one(
     } else {
         None
     };
-    let solved = solved?;
+    let mut solved = solved?;
+    // 报告的掉血再与回放核对：最终路线的声称值，以及最终路线就是主求解路线时搜索统计里的原值
+    crate::outcome::check_reported_hp_lost(&mut solved.final_outcome, solved.claimed_won, solved.claimed_hp_lost);
+    if solved.actions == solved.resp.actions && solved.resp.stats.hp_lost != solved.claimed_hp_lost {
+        crate::outcome::check_reported_hp_lost(&mut solved.final_outcome, solved.resp.stats.won, solved.resp.stats.hp_lost);
+    }
     let actions = solved
         .actions
         .iter()
@@ -461,7 +466,7 @@ fn solve_one(
         .map_err(|e| format!("动作序列化失败: {e}"))?;
     Ok(RootOutcome {
         won: solved.claimed_won,
-        hp_lost: solved.claimed_hp_lost + state.player.cumulative_hp_lost,
+        hp_lost: solved.claimed_hp_lost,
         start_hp: state.player.current_hp,
         start_max_hp: state.player.max_hp,
         nodes_expanded: solved.nodes_total,

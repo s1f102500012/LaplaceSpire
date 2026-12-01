@@ -527,6 +527,8 @@ pub enum PlannedAction {
 pub struct SearchStatistics {
     pub won: bool,
     pub strategic_hp_deficit: i32,
+    /// 选中路线从求解的根起掉的血：终局累计掉血减根状态的累计掉血（根之前本场已掉的不算），
+    /// 与「从根逐步执行这条路线、终局 `cumulative_hp_lost` 减根的」同一口径。
     pub hp_lost: i32,
     pub potion_count: usize,
     pub transition_count: u64,
@@ -553,6 +555,7 @@ pub struct SearchProgress {
     pub choice_replay_attempts: u64,
     pub current_turn: i32,
     pub best_won: bool,
+    /// 目前最好的胜利路线从根起掉的血（口径同 [`SearchStatistics::hp_lost`]）。
     pub best_hp_lost: Option<i32>,
     pub elapsed_ms: u64,
 }

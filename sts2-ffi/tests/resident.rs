@@ -374,3 +374,46 @@ fn victory_pool_is_optional_and_does_not_change_main_result() {
     assert!(checked >= 2, "too few won roots checked: {checked}");
     assert_eq!(sts2_rs_resident_destroy(h), 0);
 }
+
+/// 根状态本场已掉过血（`cumulativeHpLost` = 2，第 3 幕开战时就带着）时，搜索自称的掉血与重走一致。
+///
+/// 根是整局外壳验收小样里抓到的储君打骑士精英（KNIGHTS_ELITE，生产配置）：修复前搜索统计报告的是
+/// 终局节点上的整场累计掉血 19（含根之前的 2），按路线重走得到的「终局累计减根累计」是 17，
+/// 常驻句柄据此返回 `InternalError` / `route_replay_mismatch`。
+#[test]
+fn hp_lost_counts_from_root_when_root_already_lost_hp() {
+    let path: std::path::PathBuf =
+        [env!("CARGO_MANIFEST_DIR"), "tests", "data", "hp-lost-regent-knights-elite.json"].iter().collect();
+    let live: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    let start_hp = live["player"]["currentHp"].as_i64().unwrap();
+    let root_cum = live["player"]["cumulativeHpLost"].as_i64().unwrap();
+    assert!(root_cum > 0, "这根要求根状态已掉过血");
+    let prod: Value = serde_json::from_slice(
+        &std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../tools/policy-lab/policies/prod.json")).unwrap(),
+    )
+    .unwrap();
+    let h = create(None);
+    let r = solve(
+        h,
+        &json!({
+            "requestId": "hp-lost-root",
+            "liveState": live,
+            "policy": prod,
+            "maxDegreeOfParallelism": 1,
+            "returnFinalState": true,
+        }),
+    );
+    assert_eq!(r["status"], "Won", "{}", r["error"]);
+    let check = &r["finalStateCheck"];
+    assert_eq!(check["consistent"], true, "{check}");
+    let claimed = r["solution"]["stats"]["hpLost"].as_i64().unwrap();
+    assert_eq!(r["hpLost"].as_i64().unwrap(), claimed);
+    assert_eq!(check["replayHpLost"].as_i64().unwrap(), claimed);
+    let fs = &r["finalState"]["state"]["player"];
+    let final_hp = fs["currentHp"].as_i64().unwrap();
+    assert_eq!(check["finalHp"].as_i64().unwrap(), final_hp);
+    // 这条路线战斗中不回血：终局生命 = 开战生命 − 自称掉血；终局累计 = 根累计 + 自称掉血
+    assert_eq!(final_hp, start_hp - claimed);
+    assert_eq!(fs["cumulativeHpLost"].as_i64().unwrap(), root_cum + claimed);
+    assert_eq!(sts2_rs_resident_destroy(h), 0);
+}

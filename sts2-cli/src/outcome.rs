@@ -528,7 +528,21 @@ pub fn apply(state: &mut BattleState, a: &PlannedAction) -> Result<StepOutcome, 
     }
 }
 
+/// 结果里最终报告的掉血（`RootOutcome.hp_lost`）再与回放核对一次：打赢时两者必须相等，
+/// 否则把 `matchesSearch` / `ok` 置假并写明。`evaluate` 核对的是传进去的声称值，
+/// 调用方若在传入前后做了换算（以前 bench 就是先减根累计再核对、报告时又加回去），
+/// 只核对传入值会漏掉报告值与回放的不一致。
+pub fn check_reported_hp_lost(fo: &mut FinalOutcome, reported_won: bool, reported_hp_lost: i32) {
+    let r = &mut fo.replay;
+    if reported_won && fo.metric_won && r.outcome == "CombatEnded" && reported_hp_lost != r.hp_lost {
+        r.matches_search = false;
+        r.ok = false;
+        r.issues.push(format!("报告的 hpLost {reported_hp_lost} 与回放累计掉血 {} 不一致", r.hp_lost));
+    }
+}
+
 /// 从 `root`（求解用的同一个根）回放 `actions`，与搜索声称的 `claimed_won` / `claimed_hp_lost` 核对。
+/// 两者都按「从 `root` 起掉的血」（终局累计掉血减根的累计掉血）计，与 `SearchStatistics.hp_lost` 同一口径。
 pub fn evaluate(
     root: &BattleState,
     actions: &[PlannedAction],
