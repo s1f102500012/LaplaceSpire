@@ -1,0 +1,9 @@
+{
+  "name": "link-heuristic-a10",
+  "seed_prefix": "LHA",
+  "shard_size": 48,
+  "items": [
+    {"task": "heuristic", "characters": "ALL", "policies": ["Balanced", "GreedyElite", "ThinDeck", "EpsilonExplore"],
+     "mode": "Standard", "ascension": 10, "runs": 104}
+  ]
+}

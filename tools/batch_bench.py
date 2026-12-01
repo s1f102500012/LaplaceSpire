@@ -21,8 +21,8 @@
   prepare-host  把 corpus/restored/host-requests/*.json 转成带 actIndex/mapCol/mapRow 的根状态文件
                 （sts2 的根状态导入会还原这三个键），isNonFinalAct3Boss 为 true 的另写 <名字>.policy.json
 
-内存：开跑每个求解前检查 vm_stat 的空闲 + 非活跃内存，低于 --min-free-gb（默认 3）就等。
-每个求解经 /usr/bin/time -l 运行，峰值常驻内存记进结果（maxRssMb）；超过 --max-rss-gb（默认 4）
+内存：开跑每个求解前检查 vm_stat（Linux 上 /proc/meminfo 的 MemAvailable）的空闲 + 非活跃内存，低于 --min-free-gb（默认 3）就等。
+每个求解经 /usr/bin/time -l 运行（只在 macOS 上；Linux 上不记），峰值常驻内存记进结果（maxRssMb）；超过 --max-rss-gb（默认 4）
 的根照常落盘，但之后不再开新的求解，脚本以退出码 3 结束（停下来报告，避免拖垮同机任务）。
 """
 
@@ -66,6 +66,15 @@ def strip_time(stderr):
 
 
 def free_gb():
+    if sys.platform.startswith("linux"):  # Linux 没有 vm_stat：用 /proc/meminfo 的 MemAvailable
+        try:
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    if line.startswith("MemAvailable:"):
+                        return int(line.split()[1]) / 2**20
+        except OSError:
+            pass
+        return 99.0
     try:
         out = subprocess.run(["vm_stat"], capture_output=True, text=True).stdout
     except OSError:
@@ -199,7 +208,7 @@ def cmd_run(a):
         cmd = [a.sts2, "bench", path, *with_root_policy(args, extra, tmp, key), "-o", out]
         if stop.is_set():
             return
-        if os.path.exists(TIME_BIN):
+        if sys.platform == "darwin" and os.path.exists(TIME_BIN):  # -l 是 BSD time 的写法，GNU time 不认
             cmd = [TIME_BIN, "-l", *cmd]
         wait_memory(a.min_free_gb)
         t0 = time.time()

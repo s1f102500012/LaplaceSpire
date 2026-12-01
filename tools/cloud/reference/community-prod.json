@@ -1,0 +1,535 @@
+{
+ "note": "macOS arm64 参考机的结果；tools/cloud/selfcheck.py --write-reference 生成",
+ "code": {
+  "commit": "089fa230e55b519119ee87b3c601465805f8b99c",
+  "dirty": true,
+  "source": "git"
+ },
+ "machine": {
+  "platform": "darwin",
+  "machine": "arm64"
+ },
+ "summary": {
+  "roots": 64,
+  "won": 64,
+  "errors": 0,
+  "nodesTotal": 4859161,
+  "adjustedFinalHpV2TotalCenti": 188715,
+  "replayIssues": 0
+ },
+ "roots": {
+  "q001-q01-defect-the-insatiable-boss": {
+   "won": true,
+   "hpLost": 0,
+   "nodesExpanded": 7532,
+   "transitionCount": 42052,
+   "v2Centi": 2975,
+   "actions": "a1fd5d96da72f23b"
+  },
+  "q001-q03-silent-aeonglass-boss": {
+   "won": true,
+   "hpLost": 30,
+   "nodesExpanded": 87012,
+   "transitionCount": 748424,
+   "v2Centi": 500,
+   "actions": "e88272c2565a2dcc"
+  },
+  "q001-q04-silent-lagavulin-matriarch-boss": {
+   "won": true,
+   "hpLost": 19,
+   "nodesExpanded": 160668,
+   "transitionCount": 1277140,
+   "v2Centi": 220,
+   "actions": "2cf7dc5478231a08"
+  },
+  "q001-q05-ironclad-test-subject-boss": {
+   "won": true,
+   "hpLost": 40,
+   "nodesExpanded": 158763,
+   "transitionCount": 566913,
+   "v2Centi": 1290,
+   "actions": "afb8121332e99ec3"
+  },
+  "q001-q06-ironclad-aeonglass-boss": {
+   "won": true,
+   "hpLost": 63,
+   "nodesExpanded": 100358,
+   "transitionCount": 353348,
+   "v2Centi": 1290,
+   "actions": "439e6949497bbbe4"
+  },
+  "q001-q07-necrobinder-aeonglass-boss": {
+   "won": true,
+   "hpLost": 17,
+   "nodesExpanded": 173534,
+   "transitionCount": 3043123,
+   "v2Centi": 840,
+   "actions": "d0bfbbd221763e70"
+  },
+  "q001-q08-ironclad-ovicopter-normal": {
+   "won": true,
+   "hpLost": 16,
+   "nodesExpanded": 44041,
+   "transitionCount": 214899,
+   "v2Centi": 5700,
+   "actions": "8114e774b290da73"
+  },
+  "q001-q09-silent-knowledge-demon-boss": {
+   "won": true,
+   "hpLost": 37,
+   "nodesExpanded": 214852,
+   "transitionCount": 1678789,
+   "v2Centi": 1155,
+   "actions": "016014fb2337ee2e"
+  },
+  "q001-q10-defect-knights-elite": {
+   "won": true,
+   "hpLost": 29,
+   "nodesExpanded": 275987,
+   "transitionCount": 1551310,
+   "v2Centi": 2200,
+   "actions": "0f99599feb7080cc"
+  },
+  "q003-o006-regent-soul-nexus-elite": {
+   "won": true,
+   "hpLost": 12,
+   "nodesExpanded": 59472,
+   "transitionCount": 1824861,
+   "v2Centi": 6400,
+   "actions": "4b7c13322122b265"
+  },
+  "q003-o007-regent-ceremonial-beast-boss": {
+   "won": true,
+   "hpLost": 27,
+   "nodesExpanded": 54260,
+   "transitionCount": 290091,
+   "v2Centi": 805,
+   "actions": "f257db642e2f7952"
+  },
+  "q003-o008-defect-kaiser-crab-boss": {
+   "won": true,
+   "hpLost": 31,
+   "nodesExpanded": 104786,
+   "transitionCount": 459491,
+   "v2Centi": 1120,
+   "actions": "48efa22abcdad6f1"
+  },
+  "q003-o009-ironclad-decimillipede-elite": {
+   "won": true,
+   "hpLost": 26,
+   "nodesExpanded": 13132,
+   "transitionCount": 101771,
+   "v2Centi": 6900,
+   "actions": "72735afc695f02cd"
+  },
+  "q003-o010-ironclad-knowledge-demon-boss": {
+   "won": true,
+   "hpLost": 10,
+   "nodesExpanded": 47020,
+   "transitionCount": 233753,
+   "v2Centi": 1910,
+   "actions": "b906f864571b8570"
+  },
+  "q006-o021-silent-tunneler-weak": {
+   "won": true,
+   "hpLost": 58,
+   "nodesExpanded": 57985,
+   "transitionCount": 208977,
+   "v2Centi": 3500,
+   "actions": "02cbc32a2b3e072c"
+  },
+  "q006-o022-ironclad-waterfall-giant-boss": {
+   "won": true,
+   "hpLost": 48,
+   "nodesExpanded": 131218,
+   "transitionCount": 458472,
+   "v2Centi": 420,
+   "actions": "1991259816f2b486"
+  },
+  "q006-o023-ironclad-entomancer-elite": {
+   "won": true,
+   "hpLost": 17,
+   "nodesExpanded": 44419,
+   "transitionCount": 354202,
+   "v2Centi": 5500,
+   "actions": "c9925d13ccc0ad9d"
+  },
+  "q006-o024-regent-inklets-normal": {
+   "won": true,
+   "hpLost": 17,
+   "nodesExpanded": 21164,
+   "transitionCount": 85139,
+   "v2Centi": 2200,
+   "actions": "9f94c81d400dc788"
+  },
+  "q006-o025-necrobinder-knights-elite": {
+   "won": true,
+   "hpLost": 24,
+   "nodesExpanded": 73602,
+   "transitionCount": 528051,
+   "v2Centi": 600,
+   "actions": "44ee6441096e57fb"
+  },
+  "q007-o026-regent-mytes-normal": {
+   "won": true,
+   "hpLost": 4,
+   "nodesExpanded": 27761,
+   "transitionCount": 152622,
+   "v2Centi": 1300,
+   "actions": "3293fc15b32ffde4"
+  },
+  "q007-o027-regent-terror-eel-elite": {
+   "won": true,
+   "hpLost": 2,
+   "nodesExpanded": 44056,
+   "transitionCount": 181115,
+   "v2Centi": 900,
+   "actions": "f19ac8227d0ae4ee"
+  },
+  "q007-o028-defect-axebots-normal": {
+   "won": true,
+   "hpLost": 20,
+   "nodesExpanded": 286814,
+   "transitionCount": 1227646,
+   "v2Centi": 5800,
+   "actions": "be613ea793ca39fb"
+  },
+  "q007-o029-defect-sewer-clam-normal": {
+   "won": true,
+   "hpLost": 0,
+   "nodesExpanded": 50,
+   "transitionCount": 123,
+   "v2Centi": 2500,
+   "actions": "77a0ffe609c6f7f7"
+  },
+  "q007-o030-silent-skulking-colony-elite": {
+   "won": true,
+   "hpLost": 10,
+   "nodesExpanded": 36716,
+   "transitionCount": 159886,
+   "v2Centi": 3500,
+   "actions": "0ea26a2903d2e56b"
+  },
+  "q008-o031-ironclad-turret-operator-weak": {
+   "won": true,
+   "hpLost": 9,
+   "nodesExpanded": 41929,
+   "transitionCount": 319997,
+   "v2Centi": 6400,
+   "actions": "80604be3a8e8abf9"
+  },
+  "q008-o032-defect-mysterious-knight-event-encounter": {
+   "won": true,
+   "hpLost": 0,
+   "nodesExpanded": 13699,
+   "transitionCount": 58610,
+   "v2Centi": 5100,
+   "actions": "0c99fb4d7703b016"
+  },
+  "q008-o033-regent-nibbits-normal": {
+   "won": true,
+   "hpLost": 16,
+   "nodesExpanded": 78380,
+   "transitionCount": 555391,
+   "v2Centi": 300,
+   "actions": "0f6a362736b1dbc4"
+  },
+  "q008-o034-ironclad-gremlin-merc-normal": {
+   "won": true,
+   "hpLost": 8,
+   "nodesExpanded": 2536,
+   "transitionCount": 7325,
+   "v2Centi": 4500,
+   "actions": "ffbbf995d3d8ac1a"
+  },
+  "q008-o035-silent-fabricator-normal": {
+   "won": true,
+   "hpLost": 0,
+   "nodesExpanded": 86566,
+   "transitionCount": 881448,
+   "v2Centi": 4000,
+   "actions": "f69ff1528eecb69f"
+  },
+  "q009-o036-silent-fogmog-normal": {
+   "won": true,
+   "hpLost": 9,
+   "nodesExpanded": 22796,
+   "transitionCount": 83142,
+   "v2Centi": 1000,
+   "actions": "8ded334159d2161e"
+  },
+  "q009-o037-silent-scrolls-of-biting-normal": {
+   "won": true,
+   "hpLost": 0,
+   "nodesExpanded": 74785,
+   "transitionCount": 1904706,
+   "v2Centi": 4200,
+   "actions": "54527a3a62e83e78"
+  },
+  "q009-o038-silent-slithering-strangler-normal": {
+   "won": true,
+   "hpLost": 3,
+   "nodesExpanded": 11807,
+   "transitionCount": 63457,
+   "v2Centi": 4700,
+   "actions": "49a9a29a58c1ec3f"
+  },
+  "q009-o039-silent-exoskeletons-normal": {
+   "won": true,
+   "hpLost": 0,
+   "nodesExpanded": 14485,
+   "transitionCount": 107390,
+   "v2Centi": 6100,
+   "actions": "f1fd87dc6104026d"
+  },
+  "q009-o040-silent-the-kin-boss": {
+   "won": true,
+   "hpLost": 11,
+   "nodesExpanded": 151754,
+   "transitionCount": 1237240,
+   "v2Centi": 280,
+   "actions": "db82114d735e1b0c"
+  },
+  "q010-o041-ironclad-hunter-killer-normal": {
+   "won": true,
+   "hpLost": 3,
+   "nodesExpanded": 9359,
+   "transitionCount": 37931,
+   "v2Centi": 6400,
+   "actions": "dc2b4ba0092a7617"
+  },
+  "q010-o042-ironclad-thieving-hopper-weak": {
+   "won": true,
+   "hpLost": 9,
+   "nodesExpanded": 2496,
+   "transitionCount": 9203,
+   "v2Centi": 5400,
+   "actions": "f626a25d15f5d298"
+  },
+  "q010-o043-ironclad-spiny-toad-normal": {
+   "won": true,
+   "hpLost": 3,
+   "nodesExpanded": 54796,
+   "transitionCount": 317903,
+   "v2Centi": 6800,
+   "actions": "10de232bc26d4770"
+  },
+  "q010-o044-regent-slumbering-beetle-normal": {
+   "won": true,
+   "hpLost": 9,
+   "nodesExpanded": 119595,
+   "transitionCount": 744793,
+   "v2Centi": 6200,
+   "actions": "a5a82e858919d584"
+  },
+  "q010-o045-ironclad-louse-progenitor-normal": {
+   "won": true,
+   "hpLost": 7,
+   "nodesExpanded": 83231,
+   "transitionCount": 411178,
+   "v2Centi": 5900,
+   "actions": "28751a64da56c311"
+  },
+  "q011-o046-regent-test-subject-boss": {
+   "won": true,
+   "hpLost": 0,
+   "nodesExpanded": 36489,
+   "transitionCount": 1261131,
+   "v2Centi": 980,
+   "actions": "673f03c17fc7dcdf"
+  },
+  "q011-o047-ironclad-phrog-parasite-elite": {
+   "won": true,
+   "hpLost": 68,
+   "nodesExpanded": 102392,
+   "transitionCount": 307386,
+   "v2Centi": 1800,
+   "actions": "2c2c94bbaf56b337"
+  },
+  "q011-o048-defect-lagavulin-matriarch-boss": {
+   "won": true,
+   "hpLost": 20,
+   "nodesExpanded": 80079,
+   "transitionCount": 376129,
+   "v2Centi": 350,
+   "actions": "cb6a453634be06b4"
+  },
+  "q011-o049-necrobinder-construct-menagerie-normal": {
+   "won": true,
+   "hpLost": 2,
+   "nodesExpanded": 82154,
+   "transitionCount": 1033860,
+   "v2Centi": 5100,
+   "actions": "0a94c32d368628d9"
+  },
+  "q011-o050-necrobinder-phrog-parasite-elite": {
+   "won": true,
+   "hpLost": 38,
+   "nodesExpanded": 37602,
+   "transitionCount": 108478,
+   "v2Centi": 1400,
+   "actions": "e09c330df9fcb08f"
+  },
+  "q012-o051-ironclad-phrog-parasite-elite": {
+   "won": true,
+   "hpLost": 48,
+   "nodesExpanded": 41892,
+   "transitionCount": 123491,
+   "v2Centi": 4900,
+   "actions": "72e8ae398f11eae2"
+  },
+  "q012-o052-necrobinder-terror-eel-elite": {
+   "won": true,
+   "hpLost": 19,
+   "nodesExpanded": 41754,
+   "transitionCount": 150044,
+   "v2Centi": 1400,
+   "actions": "3cccc70f41a02776"
+  },
+  "q012-o053-silent-vantom-boss": {
+   "won": true,
+   "hpLost": 25,
+   "nodesExpanded": 67760,
+   "transitionCount": 289425,
+   "v2Centi": 525,
+   "actions": "5ba2e6940cd0dac5"
+  },
+  "q012-o054-defect-test-subject-boss": {
+   "won": true,
+   "hpLost": 0,
+   "nodesExpanded": 99240,
+   "transitionCount": 962244,
+   "v2Centi": 1000,
+   "actions": "9895a0123a80f023"
+  },
+  "q012-o055-regent-the-insatiable-boss": {
+   "won": true,
+   "hpLost": 8,
+   "nodesExpanded": 67747,
+   "transitionCount": 624084,
+   "v2Centi": 980,
+   "actions": "93e2a0576fe4b840"
+  },
+  "q013-o056-ironclad-aeonglass-boss": {
+   "won": true,
+   "hpLost": 9,
+   "nodesExpanded": 70219,
+   "transitionCount": 298558,
+   "v2Centi": 1880,
+   "actions": "ee2f43bcde66a422"
+  },
+  "q013-o057-defect-decimillipede-elite": {
+   "won": true,
+   "hpLost": 34,
+   "nodesExpanded": 161405,
+   "transitionCount": 725214,
+   "v2Centi": 2600,
+   "actions": "d88c75b4917878d2"
+  },
+  "q013-o058-ironclad-queen-boss": {
+   "won": true,
+   "hpLost": 33,
+   "nodesExpanded": 41631,
+   "transitionCount": 160598,
+   "v2Centi": 670,
+   "actions": "f0c254fc04b59355"
+  },
+  "q013-o059-ironclad-infested-prisms-elite": {
+   "won": true,
+   "hpLost": 22,
+   "nodesExpanded": 85337,
+   "transitionCount": 314126,
+   "v2Centi": 8000,
+   "actions": "1f64c0e922ca9e5b"
+  },
+  "q013-o060-regent-queen-boss": {
+   "won": true,
+   "hpLost": 27,
+   "nodesExpanded": 85672,
+   "transitionCount": 1237265,
+   "v2Centi": 330,
+   "actions": "82da4fc65fe4b93f"
+  },
+  "q014-o061-regent-aeonglass-boss": {
+   "won": true,
+   "hpLost": 20,
+   "nodesExpanded": 92615,
+   "transitionCount": 1446890,
+   "v2Centi": 640,
+   "actions": "0f1ac7a45e680e04"
+  },
+  "q014-o062-ironclad-infested-prisms-elite": {
+   "won": true,
+   "hpLost": 13,
+   "nodesExpanded": 35875,
+   "transitionCount": 136641,
+   "v2Centi": 6300,
+   "actions": "3e5c7fd5c020d398"
+  },
+  "q014-o063-silent-phantasmal-gardeners-elite": {
+   "won": true,
+   "hpLost": 37,
+   "nodesExpanded": 74727,
+   "transitionCount": 428945,
+   "v2Centi": 1300,
+   "actions": "2f1674042865bd99"
+  },
+  "q014-o064-silent-terror-eel-elite": {
+   "won": true,
+   "hpLost": 7,
+   "nodesExpanded": 32092,
+   "transitionCount": 123163,
+   "v2Centi": 3800,
+   "actions": "ba7fff16531dead3"
+  },
+  "q014-o065-defect-waterfall-giant-boss": {
+   "won": true,
+   "hpLost": 15,
+   "nodesExpanded": 48246,
+   "transitionCount": 153734,
+   "v2Centi": 1645,
+   "actions": "8aa6fed2824658b7"
+  },
+  "q015-o066-regent-phrog-parasite-elite": {
+   "won": true,
+   "hpLost": 9,
+   "nodesExpanded": 66599,
+   "transitionCount": 235012,
+   "v2Centi": 3200,
+   "actions": "6572f22fa150b445"
+  },
+  "q015-o067-silent-infested-prisms-elite": {
+   "won": true,
+   "hpLost": 35,
+   "nodesExpanded": 104990,
+   "transitionCount": 506597,
+   "v2Centi": 2100,
+   "actions": "6d6f2186e8fcfe32"
+  },
+  "q015-o068-regent-seapunk-weak": {
+   "won": true,
+   "hpLost": 3,
+   "nodesExpanded": 2680,
+   "transitionCount": 7143,
+   "v2Centi": 5700,
+   "actions": "4642f8458b490ba2"
+  },
+  "q015-o069-necrobinder-soul-nexus-elite": {
+   "won": true,
+   "hpLost": 30,
+   "nodesExpanded": 161803,
+   "transitionCount": 900050,
+   "v2Centi": 4300,
+   "actions": "35dc2f032fe9fff7"
+  },
+  "q015-o070-defect-aeonglass-boss": {
+   "won": true,
+   "hpLost": 21,
+   "nodesExpanded": 144745,
+   "transitionCount": 656766,
+   "v2Centi": 1010,
+   "actions": "c7b5237ca404090d"
+  }
+ },
+ "wall_s": null
+}
