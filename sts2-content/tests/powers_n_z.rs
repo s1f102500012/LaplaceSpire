@@ -2102,3 +2102,26 @@ fn tools_of_the_trade_sly_tactician_interleaves_after_side_turn_start_before_res
     assert_eq!(state.creature(enemy).unwrap().current_hp, hp_before - 5);
     assert_eq!(letter_skills(&state), Some(3));
 }
+
+// 原版每次带出牌的格挡获得都记一条 BlockGainedEntry；UnmovablePower 数本回合「有 Move 标志」
+// 的出牌（不看 Unpowered），所以 Entrench（Unpowered | Move）也算一次，之后的 Defend 不再翻倍。
+#[test]
+fn unmovable_counts_unpowered_move_block_from_entrench() {
+    let content = Sts2Content;
+    let (mut state, _enemy) =
+        build_battle(CharacterId::Ironclad, &[CardId::Entrench, CardId::DefendIronclad], 100);
+    let pc = state.player.creature_handle;
+    state.player.energy = 10;
+    state.creature_mut(pc).unwrap().block = 5;
+    power::apply(&mut state, &content, PowerId::UnmovablePower, pc, Dec::ONE, Some(pc), None).unwrap();
+    let entrench = state.player.hand[0];
+    let defend = state.player.hand[1];
+    let mut choices = SmallVec::new();
+    // Entrench：再得 5 点格挡，本回合还没有 Move 格挡出牌 → ×2 = 10，共 15
+    CombatEngine::play_card(&mut state, &content, entrench, None, &mut choices).unwrap();
+    assert_eq!(state.creature(pc).unwrap().block, 15);
+    assert_eq!(state.semantic_history.card_block_gains.len(), 1, "Entrench 的格挡应记一条");
+    // Defend：Entrench 已占掉 Unmovable 的 1 次，只得 5，共 20（漏记时 ×2 得 25）
+    CombatEngine::play_card(&mut state, &content, defend, None, &mut choices).unwrap();
+    assert_eq!(state.creature(pc).unwrap().block, 20);
+}
