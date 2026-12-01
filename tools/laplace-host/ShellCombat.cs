@@ -180,15 +180,31 @@ internal static partial class RustLockstepFuzzer
             seg["status"] = r.Status.ToString();
             if (r.ErrorCode != null) seg["errorCode"] = r.ErrorCode;
             if (r.Error != null) seg["error"] = Trim(r.Error, 300);
-            if (r.Status is not (KernelSolveStatus.Won or KernelSolveStatus.Lost) || r.Actions == null)
+            // 「路线本身可执行、只是求解器自称的数值与内核重走对不上」（route_replay_mismatch：solution 与 finalState 照常给出）：
+            // 不弃局，照常回放这条路线、让真游戏裁决；日志打标记、存复现材料。只有真的没有可执行路线时才中止。
+            bool claimMismatch = r.Status == KernelSolveStatus.InternalError && r.ErrorCode == "route_replay_mismatch"
+                && r.Actions != null && r.Response?["finalState"] is JsonObject;
+            if (claimMismatch)
+            {
+                seg["solverError"] = new JsonObject
+                {
+                    ["status"] = r.Status.ToString(), ["errorCode"] = r.ErrorCode, ["error"] = Trim(r.Error ?? "", 300),
+                    ["finalStateCheck"] = r.Response!["finalStateCheck"]?.DeepClone(),
+                };
+                SaveShellRepro(opt, combatId, segNo, "solve-claim-mismatch", rootText, r.Actions!.ToJsonString(), seg);
+                if (log["solver_errors"] is not JsonArray se) log["solver_errors"] = se = [];
+                se.Add($"s{segNo}:{r.ErrorCode}");
+            }
+            else if (r.Status is not (KernelSolveStatus.Won or KernelSolveStatus.Lost) || r.Actions == null)
             {
                 SaveShellRepro(opt, combatId, segNo, "solve-error", rootText, null, seg);
                 log["abort"] = $"求解失败：{r.Status} {r.ErrorCode} {Trim(r.Error ?? "", 200)}";
                 return;
             }
-            JsonArray actions = r.Actions;
+            JsonArray actions = r.Actions!;
             JsonObject sol = r.Response!["solution"]!.AsObject();
-            seg["claim"] = r.Status == KernelSolveStatus.Won ? "won" : "lost";
+            bool claimWon = claimMismatch ? r.Response["won"]?.GetValue<bool>() == true : r.Status == KernelSolveStatus.Won;
+            seg["claim"] = claimWon ? "won" : "lost";
             seg["claimHpLost"] = r.Response["hpLost"]?.GetValue<int>();
             seg["nodes"] = sol["nodesExpanded"]?.GetValue<long>();
             seg["termination"] = (sol["termination"] ?? sol["stats"]?["termination"] ?? r.Response["termination"] ?? r.Response["status"])?.ToJsonString();
@@ -367,7 +383,7 @@ internal static partial class RustLockstepFuzzer
             }
 
             // 求解器自称败局时给的最好路线可能在战斗结束前就停了（败局里只给到比较点）：不是发散，从当前状态接着解（不计重解次数）
-            if (status == "route_unfinished" && !rustEnded && r.Status == KernelSolveStatus.Lost)
+            if (status == "route_unfinished" && !rustEnded && !claimWon)
             {
                 seg["continuation"] = "败局路线放完、战斗未结束，接着解";
                 if (++lostContinuations > 60) { log["abort"] = "败局接续超过 60 段"; break; }

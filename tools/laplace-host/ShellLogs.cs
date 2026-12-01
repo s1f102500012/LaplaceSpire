@@ -18,7 +18,7 @@ internal sealed class ShellLogs
     public readonly string ReproDir;
     readonly string _runId;
     bool _tailed;
-    int _combats, _divergent, _mismatch;
+    int _combats, _divergent, _mismatch, _solverErr;
     JsonObject? _resetReq;
     readonly List<string> _tags = [];
 
@@ -70,6 +70,7 @@ internal sealed class ShellLogs
         _combats++;
         if (log["divergence"]?.GetValue<bool>() == true) _divergent++;
         if (log["mismatch"] is JsonArray m && m.Count > 0) _mismatch++;
+        if (log["solver_errors"] is JsonArray se && se.Count > 0) _solverErr++;
         W(_combat, log);
     }
 
@@ -91,6 +92,7 @@ internal sealed class ShellLogs
             ["death_act"] = e["act"]?.DeepClone(), ["death_floor"] = e["floor"]?.DeepClone(), ["death_encounter"] = e["deathEncounter"]?.DeepClone(),
             ["death_event"] = e["deathEvent"]?.DeepClone(), ["final_hp"] = e["hp"]?.DeepClone(), ["final_max_hp"] = e["maxHp"]?.DeepClone(),
             ["combats"] = _combats, ["has_combat_replan"] = _divergent > 0, ["combats_with_mismatch"] = _mismatch,
+            ["combats_with_solver_error"] = _solverErr,
             ["game_mode"] = d.Mode.ToString(), ["end"] = e.DeepClone(),
             ["policy_tags"] = new JsonArray(_tags.Select(x => JsonNode.Parse(x)).ToArray()),
             ["pricing_tag"] = _resetReq?["pricing_tag"]?.DeepClone(),

@@ -19,7 +19,7 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None):
     t0 = time.time()
     resp = sh.call("reset", character=ch, seed=seed, ascension=asc, game_mode=mode, log_dir=log_dir, include_save=False,
                    run_id=f"{ch}-{seed}-{mode}-A{asc}")
-    steps = combats = mismatch = divergent = 0
+    steps = combats = mismatch = divergent = solver_err = 0
     solve_ms = replay_ms = 0.0
     macro_ms = 0.0
     err = None
@@ -41,6 +41,8 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None):
                     labels += log["mismatch"]
                 if log.get("divergence"):
                     divergent += 1
+                if log.get("solver_errors"):
+                    solver_err += 1
             else:
                 key = pol.act(resp)
                 r = sh.call("step", action=key, extra={"policy": pol.name})
@@ -58,6 +60,7 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None):
         "floor": resp.get("observation", {}).get("run", {}).get("floor"),
         "death": end.get("deathEncounter") or end.get("deathEvent"),
         "mismatch_combats": mismatch, "mismatch_labels": labels, "divergent_combats": divergent,
+        "solver_error_combats": solver_err,
         "wall_s": round(time.time() - t0, 3), "solve_ms": round(solve_ms, 1), "replay_ms": round(replay_ms, 1),
         "macro_ms": round(macro_ms, 1),
     }

@@ -175,7 +175,7 @@
 - **Rust 位置**：`sts2-ffi/src/resident.rs` 取回终局状态时的核对（`hpLost mismatch`）；差异的来源在搜索侧的掉血统计，未定位
 - **Rust 值**：同一条路线，搜索报告的累计掉血比内核逐步执行得到的多。实测一例：开战生命 34、终局生命 17，逐步执行累计掉血 17，搜索自称 19
 - **原版值**：不是原版行为问题（逐步执行的结果与真游戏一致的那一侧是内核）
-- **影响判断**：会影响使用——常驻句柄带 `returnFinalState` 时把它当作 `InternalError`（`route_replay_mismatch`）返回，整局外壳据此中止这一局；命令行批跑走的是另一条路径（终局生命取重走的结果），所以以前没有暴露。搜索按偏多的掉血给路线打分，可能略微偏保守
+- **影响判断**：会影响使用——常驻句柄带 `returnFinalState` 时把它当作 `InternalError`（`route_replay_mismatch`）返回，整局外壳原来据此中止这一局（`tools/laplace-host-fixes` 起改为照常回放这条路线、由真游戏裁决，战斗日志记 `solver_errors`、存复现材料 `…-solve-claim-mismatch/`，不再弃局）；命令行批跑走的是另一条路径（终局生命取重走的结果），所以以前没有暴露。搜索按偏多的掉血给路线打分，可能略微偏保守
 - **来源**：正式外壳合入后的验收小样（2026-12-01，6 局 121 场里出现 1 次）。复现：`cd python && python3 -m laplace.host_client.runner --out <目录> --runs REGENT:ACC4`，第 22 场（第 3 幕 KNIGHTS_ELITE）；该场的根状态在运行产物的 `logs/repro/REGENT-ACC4-Standard-A10_c021-seg0-solve-error/root.json`，用 `sts2 bench <根> --policy tools/policy-lab/policies/prod.json --dop 1` 可见「掉血 19、终局生命 17」
 
 ## 抓取器与内核的接口约定问题
