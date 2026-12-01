@@ -13,8 +13,12 @@ using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Rngs;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Rewards;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
 
 namespace OfflineSearchHarness;
@@ -163,10 +167,25 @@ internal static partial class RustLockstepFuzzer
     private static Player? _endWatchPlayer;
     private static Dictionary<string, object?>? _endSnapshot;
 
-    private static void AfterCombatEndPrefix()
+    // 终局摘要的比较（docs/TERMINAL-SUMMARY-2026-12-01.md）：同一时刻另记随机数流计数、牌组、遗物跨战计数、
+    // 药水栏（含「战斗中生成」标记）与「偷回的金币」额外奖励。生成标记靠 Player.AddPotionInternal 的后缀记下
+    // 这场战斗里加进栏的药水实例（只读、按实例比对，不改返回值，也不碰参数）。
+    private static Dictionary<string, object?>? _endExtra;
+    private static readonly HashSet<PotionModel> _genPotions = new(ReferenceEqualityComparer.Instance);
+
+    private static void AfterCombatEndPrefix(CombatRoom room)
     {
         if (_endWatchPlayer is { } p && _endSnapshot == null)
+        {
             _endSnapshot = LiveBrief(null, p);
+            _endExtra = LiveTerminalExtra(p, room);
+        }
+    }
+
+    private static void AddPotionPostfix(Player __instance, PotionModel potion)
+    {
+        if (_endWatchPlayer != null && ReferenceEquals(__instance, _endWatchPlayer) && _endSnapshot == null)
+            _genPotions.Add(potion);
     }
 
     private static Harmony PatchCombatEnd()
@@ -176,7 +195,251 @@ internal static partial class RustLockstepFuzzer
         MethodInfo prefix = typeof(RustLockstepFuzzer).GetMethod(nameof(AfterCombatEndPrefix), BindingFlags.Static | BindingFlags.NonPublic)!;
         Harmony h = new(EndHarmonyId);
         h.Patch(target, prefix: new HarmonyMethod(prefix) { priority = Priority.First });
+        MethodInfo addPotion = typeof(Player).GetMethod("AddPotionInternal", BindingFlags.Instance | BindingFlags.Public)
+            ?? throw new MissingMethodException("Player.AddPotionInternal");
+        MethodInfo post = typeof(RustLockstepFuzzer).GetMethod(nameof(AddPotionPostfix), BindingFlags.Static | BindingFlags.NonPublic)!;
+        h.Patch(addPotion, postfix: new HarmonyMethod(post));
         return h;
+    }
+
+    private static readonly RunRngType[] RunRngOrder =
+    [
+        RunRngType.UpFront, RunRngType.Shuffle, RunRngType.UnknownMapPoint, RunRngType.CombatCardGeneration,
+        RunRngType.CombatPotionGeneration, RunRngType.CombatCardSelection, RunRngType.CombatEnergyCosts,
+        RunRngType.CombatTargets, RunRngType.MonsterAi, RunRngType.Niche, RunRngType.CombatOrbs, RunRngType.TreasureRoomRelics,
+    ];
+    private static readonly PlayerRngType[] PlayerRngOrder =
+        [PlayerRngType.Rewards, PlayerRngType.Shops, PlayerRngType.Transformations, PlayerRngType.NonCombatGeneration];
+
+    private static Dictionary<string, int> RunRngCounters(Player p)
+        => RunRngOrder.ToDictionary(static t => t.ToString(), t => p.RunState.Rng.GetRng(t)._counter);
+
+    private static Dictionary<string, int> PlayerRngCounters(Player p)
+        => PlayerRngOrder.ToDictionary(static t => t.ToString(), t => p.PlayerRng.GetRng(t)._counter);
+
+    /// <summary>对象在具体类型上声明的 int / bool 私有字段，键写成 内核私有字段的样子「类名._字段」。</summary>
+    private static Dictionary<string, object?> DeclaredScalarFields(object o)
+    {
+        var d = new Dictionary<string, object?>(StringComparer.Ordinal);
+        Type t = o.GetType();
+        foreach (FieldInfo f in t.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            if (f.FieldType == typeof(int) || f.FieldType == typeof(bool))
+                d[$"{t.Name}.{f.Name}"] = f.GetValue(o);
+        }
+        return d;
+    }
+
+    /// <summary>遗物的 [SavedProperty] 属性（原版跨战计数），只取 int / bool / string。</summary>
+    private static Dictionary<string, object?> SavedProps(object o)
+    {
+        var d = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (PropertyInfo pi in o.GetType().GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public))
+        {
+            if (pi.GetCustomAttribute<SavedPropertyAttribute>() == null || pi.GetIndexParameters().Length > 0) continue;
+            if (pi.PropertyType != typeof(int) && pi.PropertyType != typeof(bool) && pi.PropertyType != typeof(string)) continue;
+            try { d[pi.Name] = pi.GetValue(o); } catch { d[pi.Name] = "?"; }
+        }
+        return d;
+    }
+
+    private static Dictionary<string, object?> LiveTerminalExtra(Player p, CombatRoom? room)
+    {
+        int recoverable = 0;
+        int stolenBackRewards = 0;
+        if (room != null && room.ExtraRewards.TryGetValue(p, out List<Reward>? rewards))
+        {
+            FieldInfo? f = typeof(GoldReward).GetField("_wasGoldStolenBack", BindingFlags.Instance | BindingFlags.NonPublic);
+            foreach (Reward rw in rewards)
+            {
+                if (rw is GoldReward g && f?.GetValue(g) is true)
+                {
+                    recoverable += g.Amount;
+                    stolenBackRewards++;
+                }
+            }
+        }
+        var deck = p.Deck.Cards.Select(c => new Dictionary<string, object?>
+        {
+            ["id"] = c.Id.ToString(),
+            ["upgrade"] = c.CurrentUpgradeLevel,
+            ["ench"] = c.Enchantment?.Id.ToString(),
+            ["enchAmount"] = c.Enchantment?.Amount,
+            ["fields"] = DeclaredScalarFields(c),
+        }).ToList();
+        var relics = p.Relics.Select(r => new Dictionary<string, object?>
+        {
+            ["id"] = r.Id.ToString(),
+            ["props"] = SavedProps(r),
+        }).ToList();
+        var potions = Enumerable.Range(0, p.PotionSlots.Count).Select(i =>
+        {
+            PotionModel? pm = p.GetPotionAtSlotIndex(i);
+            return new Dictionary<string, object?> { ["id"] = pm?.Id.ToString(), ["generated"] = pm != null && _genPotions.Contains(pm) };
+        }).ToList();
+        return new Dictionary<string, object?>
+        {
+            ["runRng"] = RunRngCounters(p),
+            ["playerRng"] = PlayerRngCounters(p),
+            ["deck"] = deck,
+            ["relics"] = relics,
+            ["potions"] = potions,
+            ["recoverableGold"] = recoverable,
+            ["stolenBackRewards"] = stolenBackRewards,
+        };
+    }
+
+    private static string DeckKey(string id, int upg, string? ench, int? amt)
+        => $"{EntryOf(id)}+{upg}{(ench != null ? $"/{EntryOf(ench)}:{amt}" : "")}";
+
+    private static string EntryOf(string s) => s.Contains('.') ? s[(s.LastIndexOf('.') + 1)..] : s;
+
+    private static object? JsonScalar(JsonNode? fv)
+    {
+        if (fv is not JsonObject o) return null;
+        if (o["intValue"] is JsonValue iv && iv.TryGetValue(out int i)) return i;
+        if (o["boolValue"] is JsonValue bv && bv.TryGetValue(out bool b)) return b;
+        if (o["stringValue"] is JsonValue sv && sv.TryGetValue(out string? str)) return str;
+        return o.ToJsonString();
+    }
+
+    private static bool ScalarEq(object? a, object? b) => a switch
+    {
+        int x when b is int y => x == y,
+        bool x when b is bool y => x == y,
+        int x when b is bool y => (x != 0) == y,
+        bool x when b is int y => x == (y != 0),
+        _ => Equals(a?.ToString(), b?.ToString()),
+    };
+
+    /// <summary>
+    /// 终局摘要的新字段逐项与真游戏比：每项 {ok, diffs[]}，另记未追踪的遗物跨战计数（内核没有那个键，只列真游戏的值）。
+    /// </summary>
+    private static Dictionary<string, object?> CompareTerminalSummary(JsonObject ts, Dictionary<string, object?> live,
+        Dictionary<string, int> liveStartRun, Dictionary<string, int> liveStartPlayer, bool won)
+    {
+        var res = new Dictionary<string, object?>();
+        void Put(string k, List<string> diffs) => res[k] = new Dictionary<string, object?> { ["ok"] = diffs.Count == 0, ["diffs"] = diffs.Take(12).ToList() };
+
+        // 随机数流：跑局级比终局计数与消耗；玩家级只比消耗（恢复不还原玩家级流的绝对计数）。
+        var runDiffs = new List<string>();
+        var liveRun = (Dictionary<string, int>)live["runRng"]!;
+        foreach (JsonNode? c in ts["rng"]!["run"]!.AsArray())
+        {
+            string name = c!["stream"]!.GetValue<string>();
+            int rEnd = c["end"]!.GetValue<int>(), rCon = c["consumed"]!.GetValue<int>();
+            int lEnd = liveRun[name], lCon = lEnd - liveStartRun[name];
+            if (rEnd != lEnd || rCon != lCon) runDiffs.Add($"{name}: Rust {rEnd}(+{rCon}) 真游戏 {lEnd}(+{lCon})");
+        }
+        Put("rngRun", runDiffs);
+        var plDiffs = new List<string>();
+        var livePl = (Dictionary<string, int>)live["playerRng"]!;
+        foreach (JsonNode? c in ts["rng"]!["player"]!.AsArray())
+        {
+            string name = c!["stream"]!.GetValue<string>();
+            int rCon = c["consumed"]!.GetValue<int>(), lCon = livePl[name] - liveStartPlayer[name];
+            if (rCon != lCon) plDiffs.Add($"{name}: Rust +{rCon} 真游戏 +{lCon}");
+        }
+        Put("rngPlayer", plDiffs);
+
+        // 牌组：Rust 终局牌组 + 小偷死亡还回的牌 vs 真游戏牌组（身份键：ID、升级、附魔与层数）。
+        var liveDeck = (List<Dictionary<string, object?>>)live["deck"]!;
+        List<string> lKeys = liveDeck.Select(d => DeckKey((string)d["id"]!, (int)d["upgrade"]!, (string?)d["ench"], (int?)d["enchAmount"])).ToList();
+        var rCards = ts["deck"]!["end"]!.AsArray().Concat(ts["deck"]!["returnedByThiefDeath"]!.AsArray()).Select(n => n!.AsObject()).ToList();
+        List<string> rKeys = rCards.Select(c => DeckKey(c["cardId"]!.GetValue<string>(), c["upgradeLevel"]!.GetValue<int>(),
+            c["enchantmentId"]?.GetValue<string>(), c["enchantmentAmount"]?.GetValue<int>())).ToList();
+        var deckDiffs = new List<string>();
+        bool ordered = rKeys.SequenceEqual(lKeys);
+        if (!ordered)
+        {
+            var onlyR = rKeys.GroupBy(x => x).Select(g => (g.Key, n: g.Count() - lKeys.Count(y => y == g.Key))).Where(t => t.n > 0).Select(t => $"{t.Key}×{t.n}");
+            var onlyL = lKeys.GroupBy(x => x).Select(g => (g.Key, n: g.Count() - rKeys.Count(y => y == g.Key))).Where(t => t.n > 0).Select(t => $"{t.Key}×{t.n}");
+            string a = string.Join(",", onlyR), b = string.Join(",", onlyL);
+            deckDiffs.Add(a.Length + b.Length == 0 ? "成员相同、次序不同" : $"只在 Rust:{a} 只在真游戏:{b}");
+        }
+        Put("deck", deckDiffs);
+        // 牌组牌的私有数值（按实例的成长）：同位置（次序一致时）或同键第几张对应。
+        var fieldDiffs = new List<string>();
+        int fieldsCompared = 0;
+        for (int i = 0; i < rCards.Count; i++)
+        {
+            if (rCards[i]["privateFields"] is not JsonObject pf || pf.Count == 0) continue;
+            int li = ordered ? i : -1;
+            if (li < 0)
+            {
+                int rank = rKeys.Take(i).Count(k => k == rKeys[i]);
+                li = lKeys.Select((k, j) => (k, j)).Where(t => t.k == rKeys[i]).Select(t => t.j).Skip(rank).DefaultIfEmpty(-1).First();
+            }
+            if (li < 0) continue;
+            var lf = (Dictionary<string, object?>)liveDeck[li]["fields"]!;
+            foreach (var kv in pf)
+            {
+                if (!lf.TryGetValue(kv.Key, out object? lv)) continue; // 真游戏没有同名字段（内核自己的派生键），不比
+                fieldsCompared++;
+                object? rv = JsonScalar(kv.Value);
+                if (!ScalarEq(rv, lv)) fieldDiffs.Add($"{rKeys[i]} {kv.Key}: Rust {rv} 真游戏 {lv}");
+            }
+        }
+        Put("deckFields", fieldDiffs);
+        res["deckFieldsCompared"] = fieldsCompared;
+
+        // 遗物跨战计数：内核追踪了的逐项比；没追踪的只列真游戏值。
+        var liveRelics = (List<Dictionary<string, object?>>)live["relics"]!;
+        var relDiffs = new List<string>();
+        var untracked = new List<string>();
+        int relCompared = 0;
+        foreach (JsonNode? rn in ts["relics"]!.AsArray())
+        {
+            JsonObject r = rn!.AsObject();
+            int idx = r["index"]!.GetValue<int>();
+            string rid = r["relicId"]!.GetValue<string>();
+            if (idx >= liveRelics.Count || !SameModelId((string)liveRelics[idx]["id"]!, rid))
+            {
+                relDiffs.Add($"[{idx}] Rust {rid} 真游戏 {(idx < liveRelics.Count ? liveRelics[idx]["id"] : "无")}");
+                continue;
+            }
+            var props = (Dictionary<string, object?>)liveRelics[idx]["props"]!;
+            if (r["persistentFields"] is not JsonArray pfs) continue;
+            foreach (JsonNode? f in pfs)
+            {
+                string prop = f!["property"]!.GetValue<string>();
+                if (!props.TryGetValue(prop, out object? lv)) continue;
+                if (f["end"] is null)
+                {
+                    untracked.Add($"{EntryOf(rid)}.{prop}={lv}");
+                    continue;
+                }
+                relCompared++;
+                object? rv = JsonScalar(f["end"]);
+                if (!ScalarEq(rv, lv)) relDiffs.Add($"{EntryOf(rid)}.{prop}: Rust {rv} 真游戏 {lv}");
+            }
+        }
+        if (liveRelics.Count != ts["relics"]!.AsArray().Count) relDiffs.Add($"遗物件数 Rust {ts["relics"]!.AsArray().Count} 真游戏 {liveRelics.Count}");
+        Put("relicCounters", relDiffs);
+        res["relicCountersCompared"] = relCompared;
+        res["relicCountersUntracked"] = untracked;
+
+        // 药水栏：每栏 ID 与「战斗中生成」标记。
+        var livePot = (List<Dictionary<string, object?>>)live["potions"]!;
+        var potDiffs = new List<string>();
+        var rSlots = ts["potionSlots"]!.AsArray();
+        for (int i = 0; i < Math.Max(rSlots.Count, livePot.Count); i++)
+        {
+            string? rid = i < rSlots.Count ? rSlots[i]!["end"]?.GetValue<string>() : null;
+            bool rg = i < rSlots.Count && rSlots[i]!["generatedInCombat"]!.GetValue<bool>();
+            string? lid = i < livePot.Count ? (string?)livePot[i]["id"] : null;
+            bool lg = i < livePot.Count && (bool)livePot[i]["generated"]!;
+            bool idOk = (rid == null && lid == null) || (rid != null && lid != null && SameModelId(lid, rid));
+            if (!idOk || rg != lg) potDiffs.Add($"栏 {i}: Rust {rid ?? "空"}{(rg ? "(生成)" : "")} 真游戏 {lid ?? "空"}{(lg ? "(生成)" : "")}");
+        }
+        Put("potions", potDiffs);
+
+        // 偷回的金币：Rust 记账 vs 真游戏房间里「偷回的金币」额外奖励之和（只有胜局原版才加这份奖励）。
+        int rRec = ts["gold"]!["recoverableOnVictory"]!.GetValue<int>();
+        int lRec = (int)live["recoverableGold"]!;
+        Put("recoverableGold", won && rRec != lRec ? [$"Rust {rRec} 真游戏 {lRec}"] : []);
+        res["recoverableGoldValue"] = new[] { rRec, lRec };
+        return res;
     }
 
     public static int RunReplayRoutes(string[] args)
@@ -308,6 +571,9 @@ internal static partial class RustLockstepFuzzer
         JsonObject? rustLast = null;
         List<string> notes = [];
         int liveUsePotion = 0;
+        Dictionary<string, int>? liveStartRun = null, liveStartPlayer = null;
+        Dictionary<string, object?>? liveExtra = null;
+        bool liveWon = false;
         try
         {
             // ---- 真游戏：恢复原局到第 1 回合可操作（同 --versus --bundles） ----
@@ -324,6 +590,10 @@ internal static partial class RustLockstepFuzzer
             row["liveStart"] = LiveBrief(combat, player);
             _endWatchPlayer = player;
             _endSnapshot = null;
+            _endExtra = null;
+            _genPotions.Clear();
+            liveStartRun = RunRngCounters(player);
+            liveStartPlayer = PlayerRngCounters(player);
 
             // ---- 恢复忠实度：S_0 与路线求解时的根状态比 ----
             JsonObject? s0 = TryCaptureJson(combat, imc, stats, out string? fail0);
@@ -483,6 +753,9 @@ internal static partial class RustLockstepFuzzer
 
             // ---- 结局 ----
             row["live"] = LiveFinal(combat, player, liveOutcome, liveUsePotion, row["liveStart"] as Dictionary<string, object?>, _endSnapshot);
+            liveWon = (row["live"] as Dictionary<string, object?>)?["won"] is true;
+            // 胜局取 Hook.AfterCombatEnd 入口的值；败局不经过那里，取当时的值（败局没有偷回的金币奖励）。
+            liveExtra = _endExtra ?? LiveTerminalExtra(player, null);
         }
         catch (Exception ex)
         {
@@ -506,6 +779,17 @@ internal static partial class RustLockstepFuzzer
         row["notes"] = notes.Take(40).ToList();
         if (rustLast != null)
             row["rust"] = RustFinal(rustLast, root, prefixCount: executed, actions);
+        if (rustLast?["terminalSummary"] is JsonObject tsum && liveExtra != null && liveStartRun != null && liveStartPlayer != null)
+        {
+            try
+            {
+                row["summaryCmp"] = CompareTerminalSummary(tsum, liveExtra, liveStartRun, liveStartPlayer, liveWon);
+            }
+            catch (Exception ex)
+            {
+                row["summaryCmp"] = new Dictionary<string, object?> { ["error"] = $"{ex.GetType().Name}: {Trim(ex.Message, 200)}" };
+            }
+        }
         row["liveSummary"] = OutcomeBrief(row.GetValueOrDefault("live") as Dictionary<string, object?>);
         row["rustSummary"] = OutcomeBrief(row.GetValueOrDefault("rust") as Dictionary<string, object?>);
         return row;

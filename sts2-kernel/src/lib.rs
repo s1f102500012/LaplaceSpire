@@ -7,6 +7,7 @@ pub mod hooks;
 pub mod ordering;
 pub mod snapshot;
 pub mod state;
+pub mod terminal_summary;
 
 pub use content_dispatch::{
     rollout_meta_flags, rollout_op_flags, AttackContextInfo, CachedHookListener, CardRolloutProfile,
@@ -16,6 +17,9 @@ pub use continuation::{
     ChoiceRequest, ChoiceTiming, ContinuationFrame, PendingContinuation, StepOutcome,
 };
 pub use hooks::ModifyDamageHookType;
+pub use terminal_summary::{
+    CombatTerminalSummary, TerminalBaseline, build_terminal_summary, build_terminal_summary_from_import,
+};
 pub use engine::CombatEngine;
 pub use error::{KernelError, KernelErrorKind};
 pub use snapshot::{

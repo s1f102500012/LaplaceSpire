@@ -2059,6 +2059,13 @@ pub struct SemanticHistory {
     pub prior_player_unblocked_hits: i32,
     pub prior_player_damaged_turn: i32,
     pub prior_exhaust_count: i32,
+    /// 终局摘要用的纯记账（不影响任何结算）：持有 `HeistPower` 的敌人死亡时累加其数额。原版在
+    /// `HeistPower.BeforeDeath` 里给房间加一份「偷回的金币」额外奖励，胜利后的奖励界面才发；内核不发，只记数。
+    /// 搜索侧不进规范化键与局面哈希（见 `docs/TERMINAL-SUMMARY-2026-12-01.md`）。
+    pub gold_recoverable_on_victory: i32,
+    /// 同上，纯记账：持有 `SwipePower` 的敌人死亡时，原版 `SwipePower.BeforeDeath` 把偷走的牌组牌加回牌组；
+    /// 内核不加回，只记下那张牌组牌的柄号（按发生次序）。
+    pub thief_returned_deck_cards: Vec<CardHandle>,
     pub turn_cache: SemanticHistoryTurnCache,
 }
 
@@ -2077,6 +2084,8 @@ impl Default for SemanticHistory {
             prior_player_unblocked_hits: 0,
             prior_player_damaged_turn: -1,
             prior_exhaust_count: 0,
+            gold_recoverable_on_victory: 0,
+            thief_returned_deck_cards: Vec::new(),
             turn_cache: SemanticHistoryTurnCache::default(),
         }
     }
@@ -2656,6 +2665,8 @@ pub struct RootStaticContext {
     pub has_root_card_hook_mask: bool,
     pub root_initial_card_hook_mask: [u64; 8],
     pub pool_cache: RootPoolCache,
+    /// 终局摘要的「开战」基线（导入那一刻记下，见 `terminal_summary`）。只读、随 `Arc` 共享，搜索不读。
+    pub terminal_baseline: Option<Arc<crate::terminal_summary::TerminalBaseline>>,
 }
 
 impl RootStaticContext {
@@ -2855,6 +2866,7 @@ impl Default for RootStaticContext {
             has_root_card_hook_mask: false,
             root_initial_card_hook_mask: [0; 8],
             pool_cache: RootPoolCache::default(),
+            terminal_baseline: None,
         }
     }
 }

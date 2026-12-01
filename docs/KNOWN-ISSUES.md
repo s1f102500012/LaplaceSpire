@@ -120,11 +120,45 @@
 - **影响判断**：大概率无影响。社区 `q001-q09`（生产配置）插桩：整次探针命中 26 645 次里 28 次与重算不同，回合 1 钩子命中 15 485 次里 76 次不同；以前关掉两处缓存时节点数差 0.01%–0.02%，动作未变
 - **来源**：并行确定性修复，2026-12-01；见 `docs/DOP-DETERMINISM-2026-12-01.md` 第 1 节
 
+### 盗贼死亡时原版加回牌组的牌内核不加回 SwipePower.BeforeDeath（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` `PowerId::SwipePower`（`BeforeDeath`）
+- **Rust 值**：不改牌组；只把偷走的牌组牌柄号记进 `semantic_history.thief_returned_deck_cards`（纯记账，终局摘要的 `deck.returnedByThiefDeath`）
+- **原版值**：`SwipePower.BeforeDeath`（持有者死亡时）经 `RunState.AddCard` 立即把牌加回牌组，另加一份展示用的特殊卡牌奖励
+- **影响判断**：大概率无影响（战斗结果）。牌组版本在战斗内不再被用到；只是内核终局牌组比真游戏少这张，外壳校验时用 `deck.end + returnedByThiefDeath`。`AddCard` 会不会触发 LuckyFysh 这类「牌进牌组」的遗物没有核实，若触发，内核这场的金币会少（不确定）。21 条路线核对里盗贼都逃走了，没有实测
+- **来源**：终局摘要，2026-12-01（`docs/TERMINAL-SUMMARY-2026-12-01.md` 第 3、9 节）
+
+### 持有 HeistPower 的敌人死亡时偷回金币的额外奖励不发 HeistPower.BeforeDeath（能力）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_a_m.rs` `PowerId::HeistPower`
+- **Rust 值**：不发奖励；把层数累加到 `semantic_history.gold_recoverable_on_victory`（纯记账，终局摘要的 `gold.recoverableOnVictory`）
+- **原版值**：`HeistPower.BeforeDeath`（持有者 = 死者）给房间加 `GoldReward(层数, wasGoldStolenBack: true)`，胜利后在奖励界面领取
+- **影响判断**：大概率无影响（战斗结果）。属于战后段，按约定由真游戏回放结算；金币定价下求解器看不到这份追回（`docs/RESOURCE-PRICING-2026-12-01.md` 第 6 节），要计价得把记账字段接进评估（另派）
+- **来源**：终局摘要，2026-12-01
+
 ---
 
 ## 抓取器与内核的接口约定问题
 
 两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。（第六轮后本节暂无条目：停在待选项上的状态已可导出，移到已修复。）
+
+### 终局摘要的「开战」基线是导入那一刻
+
+- **现状**：`terminalSummary` 的 `delta` / `changes` / 随机数流 `consumed` 都相对 `import_live_state` 记下的基线（`RootStaticContext.terminal_baseline`）。从开战第 1 回合导入时就是开战状态；从战斗中途导入时只含导入之后的部分。成长计数只有在导入的状态带了 `growthRewards`（Rust 自己导出时才带）时才是整场的
+- **外壳侧处理**：整场口径自己拿开战时的值相减；校验回放时在 `Hook.AfterCombatEnd` 入口取真游戏的值（之后原版战后段会回血、改计数并消耗随机数流）
+- **来源**：终局摘要，2026-12-01（`docs/TERMINAL-SUMMARY-2026-12-01.md` 第 1、9 节）
+
+### 恢复语料里没有宿主请求的根缺地图坐标，回放时新生成怪物的随机数与真游戏不同
+
+- **现状**：`corpus/restored/roots/` 里 `q008-o034`、`q010-o042` 没有宿主请求，根状态缺 `mapCol` / `mapRow`（导入为 0）；内核按地图坐标给战斗中新生成的怪物定随机数种子（`sts2-kernel/src/commands/creature.rs`），所以 `q008-o034` 打死地精佣兵后，肥地精与鬼祟地精的 `monster.rng` 与真游戏不同（6 步实质差异，结局不受影响）
+- **处理**：回放工具的输入问题，不是内核错；有宿主请求（带坐标）的根不会这样。用这两根做回放时把坐标补进根状态
+- **来源**：终局摘要的 21 条路线核对，2026-12-01
+
+### 常驻句柄的策略覆盖表只认 `allowRandomCards`，不认新名 `allowRngPotions`
+
+- **现状**：`SearchPolicy` 的新名 `allowRngPotions` 在直接反序列化的入口与 `sts2` 的策略文件里与旧名等价；常驻句柄（`sts2-ffi/src/resident.rs`）按序列化后的键校验覆盖表，序列化仍写旧名，所以写新名会报 `unknown policy key`
+- **处理**：在 `resident.rs` 合并覆盖表前加别名映射（照 `sts2-cli/src/policy.rs` 的 `normalize_aliases`），本任务没改 `resident.rs`
+- **来源**：终局摘要与进战完整性，2026-12-01
 
 ---
 

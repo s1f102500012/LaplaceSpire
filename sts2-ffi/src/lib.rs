@@ -1,4 +1,5 @@
 pub mod host_wire;
+pub mod import_check;
 pub mod resident;
 
 use host_wire::{HostProgressDto, solve_in_combat_host_v1_json};
@@ -15,9 +16,10 @@ use sts2_kernel::snapshot::{
     LiveStateJson, OracleRngStreamsDto, export_live_state, export_rng_streams, import_live_state,
 };
 use sts2_kernel::{
-    BattleState, CardHandle, ChoiceRequest, CombatEngine, CreatureHandle, KernelError,
-    KernelErrorKind, StepOutcome,
+    BattleState, CardHandle, ChoiceRequest, CombatEngine, CombatTerminalSummary, CreatureHandle,
+    KernelError, KernelErrorKind, StepOutcome, build_terminal_summary_from_import,
 };
+pub use import_check::{ImportWarningDto, UnknownIdDto, check_import_pools};
 use sts2_search::{InCombatSolveRequest, InCombatSolveResponse, SearchEngine, SearchProgress};
 use sts2_types::Dec;
 
@@ -82,12 +84,41 @@ pub struct OracleStepResponse {
     pub pending_choice: Option<ChoiceRequest>,
     pub error_code: Option<String>,
     pub error: Option<String>,
+    /// 终局摘要：只在 `outcome = "CombatEnded"` 时给出（新增的可选字段，见 `sts2_kernel::terminal_summary`）。
+    /// 「开战」口径是这次请求导入的状态（导入时记下的基线）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal_summary: Option<CombatTerminalSummary>,
+    /// `errorCode = "UnknownId"` 时：导入遇到的不认识的 ID。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unknown_id: Option<UnknownIdDto>,
+    /// 导入时的池核对告警（不影响执行，见 `import_check`）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub import_warnings: Vec<ImportWarningDto>,
 }
 
-fn error_response(code: &str, msg: String) -> OracleStepResponse {
+impl OracleStepResponse {
+    /// 成功执行后的响应骨架（新增可选字段为空）。
+    pub fn ok(outcome: &str, won: Option<bool>, state: LiveStateJson, rng_streams: OracleRngStreamsDto) -> Self {
+        OracleStepResponse {
+            abi_version: ABI_VERSION,
+            outcome: outcome.to_owned(),
+            won,
+            state: Some(state),
+            rng_streams: Some(rng_streams),
+            pending_choice: None,
+            error_code: None,
+            error: None,
+            terminal_summary: None,
+            unknown_id: None,
+            import_warnings: Vec::new(),
+        }
+    }
+}
+
+pub fn error_response(code: &str, msg: String) -> OracleStepResponse {
     OracleStepResponse {
         abi_version: ABI_VERSION,
-        outcome: if code == "Unsupported" {
+        outcome: if code == "Unsupported" || code == "UnknownId" {
             "Unsupported".to_owned()
         } else {
             "Error".to_owned()
@@ -98,6 +129,30 @@ fn error_response(code: &str, msg: String) -> OracleStepResponse {
         pending_choice: None,
         error_code: Some(code.to_owned()),
         error: Some(msg),
+        terminal_summary: None,
+        unknown_id: None,
+        import_warnings: Vec::new(),
+    }
+}
+
+/// 导入失败时的响应。导入阶段的 `Unsupported { kind, id }` 都是「不认识的 ID」（见 `import_live_state` 的说明）：
+/// `outcome = "Unsupported"`、`errorCode = "UnknownId"`、`unknownId = {kind, id}`；其它导入错误 → `SnapshotImport`。
+pub fn import_error_response(e: &KernelError) -> OracleStepResponse {
+    match e.kind() {
+        KernelErrorKind::Unsupported { kind, id } => {
+            let mut r = error_response("UnknownId", format!("unsupported {kind}: {id}"));
+            r.unknown_id = Some(UnknownIdDto { kind: (*kind).to_owned(), id: id.clone() });
+            r
+        }
+        _ => error_response("SnapshotImport", e.to_string()),
+    }
+}
+
+/// 导入失败映射成 `(outcome, errorCode, error)`，给没有 `unknownId` 字段的求解类响应用。
+pub fn import_error_codes(e: &KernelError) -> (&'static str, &'static str, String) {
+    match e.kind() {
+        KernelErrorKind::Unsupported { kind, id } => ("Unsupported", "UnknownId", format!("unsupported {kind}: {id}")),
+        _ => ("Error", "SnapshotImport", e.to_string()),
     }
 }
 
@@ -192,36 +247,18 @@ pub(crate) fn export_oracle_response(
     let rng_streams = export_rng_streams(state);
 
     match last_outcome {
-        StepOutcome::Completed => OracleStepResponse {
-            abi_version: ABI_VERSION,
-            outcome: "Ok".to_owned(),
-            won: None,
-            state: Some(exported),
-            rng_streams: Some(rng_streams),
-            pending_choice: None,
-            error_code: None,
-            error: None,
-        },
-        StepOutcome::NeedsChoice(req) => OracleStepResponse {
-            abi_version: ABI_VERSION,
-            outcome: "NeedsChoice".to_owned(),
-            won: None,
-            state: Some(exported),
-            rng_streams: Some(rng_streams),
-            pending_choice: Some(*req),
-            error_code: None,
-            error: None,
-        },
-        StepOutcome::CombatEnded { won } => OracleStepResponse {
-            abi_version: ABI_VERSION,
-            outcome: "CombatEnded".to_owned(),
-            won: Some(won),
-            state: Some(exported),
-            rng_streams: Some(rng_streams),
-            pending_choice: None,
-            error_code: None,
-            error: None,
-        },
+        StepOutcome::Completed => OracleStepResponse::ok("Ok", None, exported, rng_streams),
+        StepOutcome::NeedsChoice(req) => {
+            let mut r = OracleStepResponse::ok("NeedsChoice", None, exported, rng_streams);
+            r.pending_choice = Some(*req);
+            r
+        }
+        StepOutcome::CombatEnded { won } => {
+            let mut r = OracleStepResponse::ok("CombatEnded", Some(won), exported, rng_streams);
+            // 终局摘要：相对导入时记下的基线（常驻句柄的 returnFinalState 也经过这里）。
+            r.terminal_summary = build_terminal_summary_from_import(state, won);
+            r
+        }
     }
 }
 
@@ -234,8 +271,9 @@ pub fn step_oracle_json(req_json: &[u8]) -> OracleStepResponse {
     let content = Sts2Content;
     let mut state: BattleState = match import_live_state(&req.state, &content) {
         Ok(s) => s,
-        Err(e) => return kernel_error_response(&e, "SnapshotImport"),
+        Err(e) => return import_error_response(&e),
     };
+    let import_warnings = check_import_pools(&state);
 
     let mut last_outcome = StepOutcome::Completed;
     for action in req.actions {
@@ -253,7 +291,9 @@ pub fn step_oracle_json(req_json: &[u8]) -> OracleStepResponse {
         }
     }
 
-    export_oracle_response(&mut state, &content, last_outcome)
+    let mut resp = export_oracle_response(&mut state, &content, last_outcome);
+    resp.import_warnings = import_warnings;
+    resp
 }
 
 /// # Safety
@@ -363,7 +403,15 @@ pub fn solve_in_combat_json(req_json: &[u8]) -> SolveInCombatJsonResponse {
                 abi_version: ABI_VERSION,
                 outcome: "Unsupported".to_owned(),
                 solution: None,
-                error_code: Some("Unsupported".to_owned()),
+                // 这个入口由搜索层导入：出错时重试一次导入，导入本身就失败的是「不认识的 ID」。
+                error_code: Some(
+                    if req.root_state_json.as_ref().is_some_and(|j| import_live_state(j, &Sts2Content).is_err()) {
+                        "UnknownId"
+                    } else {
+                        "Unsupported"
+                    }
+                    .to_owned(),
+                ),
                 error: Some(format!("unsupported {kind}: {id}")),
             },
             KernelErrorKind::PotionPolicyUnsatisfied(_) => SolveInCombatJsonResponse {
@@ -469,26 +517,16 @@ pub fn solve_in_combat_with_controls_json(
     let content = Sts2Content;
     let state = match import_live_state(live_json, &content) {
         Ok(s) => s,
-        Err(e) => match e.kind() {
-            KernelErrorKind::Unsupported { kind, id } => {
-                return SolveInCombatJsonResponse {
-                    abi_version: ABI_VERSION,
-                    outcome: "Unsupported".to_owned(),
-                    solution: None,
-                    error_code: Some("Unsupported".to_owned()),
-                    error: Some(format!("unsupported {kind}: {id}")),
-                };
-            }
-            _ => {
-                return SolveInCombatJsonResponse {
-                    abi_version: ABI_VERSION,
-                    outcome: "Error".to_owned(),
-                    solution: None,
-                    error_code: Some("SnapshotImport".to_owned()),
-                    error: Some(e.to_string()),
-                };
-            }
-        },
+        Err(e) => {
+            let (outcome, code, msg) = import_error_codes(&e);
+            return SolveInCombatJsonResponse {
+                abi_version: ABI_VERSION,
+                outcome: outcome.to_owned(),
+                solution: None,
+                error_code: Some(code.to_owned()),
+                error: Some(msg),
+            };
+        }
     };
     match SearchEngine.solve_state_with_controls(&state, &req.policy, &content, cancel, progress_cb) {
         Ok(sol) => SolveInCombatJsonResponse {

@@ -414,6 +414,20 @@ pub struct LiveStateJson {
     /// 选择上时才写；缺省（上游抓取器、普通状态）时导入与旧版相同（没有待选项）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_continuation: Option<PendingStateDto>,
+    /// 以下 4 项是内核自己的战斗内记账（终局摘要要用），上游抓取器不写；只有 Rust 导出、且非零 / 非空时才写，
+    /// 所以开战第 1 回合的根状态导出与旧版逐字相同。缺省时导入为零（与旧版相同）。
+    /// 成长计数（`GrowthCounters`，10 类）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub growth_rewards: Option<crate::state::GrowthCounters>,
+    /// 药水栏「战斗中生成」掩码：第 i 位 = 第 i 栏的药水是这场战斗里生成的。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub combat_generated_potion_mask: Option<u16>,
+    /// 持有 HeistPower 的敌人死亡时累加的「胜利后原版会还回来」的金币（纯记账）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gold_recoverable_on_victory: Option<i32>,
+    /// 持有 SwipePower 的敌人死亡时原版加回牌组的牌组牌柄号（纯记账，内核不加回）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thief_returned_deck_cards: Vec<i32>,
 }
 
 /// `LiveStateJson.pendingContinuation`。续行帧里 `HookListener::Power` 的 `power_handle` 写成该生物能力列表里的
@@ -851,7 +865,7 @@ fn parse_field_value(dto: &FieldValueDto) -> Result<FieldValue, KernelError> {
     }
 }
 
-fn export_field_value(fv: &FieldValue) -> FieldValueDto {
+pub fn export_field_value(fv: &FieldValue) -> FieldValueDto {
     match fv {
         FieldValue::Int(v) => FieldValueDto {
             kind: "Int".to_owned(),
@@ -1020,6 +1034,13 @@ fn export_field_value(fv: &FieldValue) -> FieldValueDto {
     }
 }
 
+/// 导入状态。遇到内核不认识（或认识但没有实现）的 ID（牌、遗物、能力、药水、怪物、附魔、苦痛、充能球、角色、
+/// 支配、跑局修正、随机数流名）时整次失败，不静默跳过、不替换。
+///
+/// **导入阶段返回的 `KernelErrorKind::Unsupported { kind, id }` 一律表示「不认识的 ID」**（导入时没有别的
+/// 不支持情形）；与执行途中的 `Unsupported`（例如嵌套选择）靠调用阶段区分。单步出口把它报成
+/// `errorCode = "UnknownId"` + `unknownId = {kind, id}`（见 `sts2-ffi` 的 `import_error_response`）。
+/// 不新增错误变体，是为了让已经按 `Unsupported` 映射成「不支持」的入口（常驻句柄、宿主入口）行为不变。
 pub fn import_live_state(
     dto: &LiveStateJson,
     content: &dyn ContentDispatcher,
@@ -1077,16 +1098,16 @@ pub fn import_live_state(
 
     let mut run_rngs = RunRngSet::from_string_seed(&dto.run_rng_seed);
     for (k, words) in &dto.run_rngs {
-        if let Some(rt) = RunRngType::from_pascal_str(k) {
-            *run_rngs.get_mut(rt) = Rng::from_words(*words);
-        }
+        let rt = RunRngType::from_pascal_str(k)
+            .ok_or_else(|| KernelError::unsupported("RunRngStream", k.clone()))?;
+        *run_rngs.get_mut(rt) = Rng::from_words(*words);
     }
 
     let mut player_rngs = PlayerRngSet::from_seed(dto.player_rng_seed);
     for (k, words) in &dto.player_rngs {
-        if let Some(pt) = PlayerRngType::from_pascal_str(k) {
-            *player_rngs.get_mut(pt) = Rng::from_words(*words);
-        }
+        let pt = PlayerRngType::from_pascal_str(k)
+            .ok_or_else(|| KernelError::unsupported("PlayerRngStream", k.clone()))?;
+        *player_rngs.get_mut(pt) = Rng::from_words(*words);
     }
 
     let mut cards = Vec::with_capacity(dto.cards.len());
@@ -1504,7 +1525,7 @@ pub fn import_live_state(
         play: dto.player.play_handles.iter().map(|&h| CardHandle(h as u32)).collect(),
         deck: dto.player.deck_handles.iter().map(|&h| CardHandle(h as u32)).collect(),
         potion_slots,
-        combat_generated_potion_mask: 0,
+        combat_generated_potion_mask: dto.combat_generated_potion_mask.unwrap_or(0),
         orb_capacity: dto.player.orb_capacity,
         orbs,
         arrows,
@@ -1578,6 +1599,13 @@ pub fn import_live_state(
         has_root_card_hook_mask: false,
         root_initial_card_hook_mask: [0; 8],
         pool_cache: crate::state::RootPoolCache::default(),
+        terminal_baseline: Some(Arc::new(crate::terminal_summary::TerminalBaseline::from_parts(
+            &player,
+            &cards,
+            &card_extensions,
+            &run_rngs,
+            &player_rngs,
+        ))),
     };
     static_ctx_val.set_root_initial_cards(&cards, &player);
     let card_meta_dirty = if static_ctx_val.root_combat_delta_len > 0 {
@@ -1666,6 +1694,16 @@ pub fn import_live_state(
             ae.actor_index,
         ));
     }
+
+    if let Some(g) = dto.growth_rewards {
+        semantic_history.growth_rewards = g;
+    }
+    semantic_history.gold_recoverable_on_victory = dto.gold_recoverable_on_victory.unwrap_or(0);
+    semantic_history.thief_returned_deck_cards = dto
+        .thief_returned_deck_cards
+        .iter()
+        .map(|&h| CardHandle(h as u32))
+        .collect();
 
     let eot_card_cleanup_dirty = crate::state::EotCleanupDirtyFlag(
         cards
@@ -2238,6 +2276,18 @@ pub fn export_live_state(state: &BattleState) -> Result<LiveStateJson, KernelErr
         next_power_handle: Some(state.next_power_handle),
         next_attack_id: Some(state.next_attack_id),
         pending_continuation: export_pending_state(state)?,
+        growth_rewards: (!state.semantic_history.growth_rewards.is_zero())
+            .then_some(state.semantic_history.growth_rewards),
+        combat_generated_potion_mask: (state.player.combat_generated_potion_mask != 0)
+            .then_some(state.player.combat_generated_potion_mask),
+        gold_recoverable_on_victory: (state.semantic_history.gold_recoverable_on_victory != 0)
+            .then_some(state.semantic_history.gold_recoverable_on_victory),
+        thief_returned_deck_cards: state
+            .semantic_history
+            .thief_returned_deck_cards
+            .iter()
+            .map(|h| h.0 as i32)
+            .collect(),
     })
 }
 

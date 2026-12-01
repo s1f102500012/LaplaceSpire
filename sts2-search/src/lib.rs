@@ -74,6 +74,12 @@ pub struct SearchPolicy {
     pub max_nodes: usize,
     pub time_budget_ms: u64,
     pub allow_potions: bool,
+    /// 关掉时跳过 11 种带随机的药水（`uses_rng`：AttackPotion、DistilledChaos、EntropicBrew 等），**不排除任何牌**。
+    /// 名副其实的新名是 `allowRngPotions`，输入时与旧名 `allowRandomCards` 等价，行为不变。
+    /// 序列化仍写旧名：常驻句柄（`resident.rs`）与 `sts2` 的策略文件按「序列化后的键」校验覆盖表，结果文件也按
+    /// 键比较，改序列化名会让现有宿主发的 `allowRandomCards` 被拒。Rust 字段名同样沿用旧名，读它请用
+    /// [`SearchPolicy::allow_rng_potions`]。
+    #[serde(rename = "allowRandomCards", alias = "allowRngPotions")]
     pub allow_random_cards: bool,
     #[serde(default = "default_dop")]
     pub max_degree_of_parallelism: usize,
@@ -394,6 +400,14 @@ impl SearchPolicy {
         self.forced_directive_count().max(usize::from(
             self.potion_policy == SolverPotionPolicy::RequireAtLeastOne,
         ))
+    }
+}
+
+impl SearchPolicy {
+    /// 是否允许使用 11 种带随机的药水（策略键 `allowRngPotions`，旧名 `allowRandomCards`）。
+    #[inline(always)]
+    pub fn allow_rng_potions(&self) -> bool {
+        self.allow_random_cards
     }
 }
 

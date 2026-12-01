@@ -140,6 +140,13 @@ def cmd_report(a):
             print(f"   {c}: {n}")
         print(f"   Rust 高估 {len(over)} 根，合计 {-sum(over)} 点；低估 {len(under)} 根，合计 {sum(under)} 点；"
               f"有实质分歧的 {out[src]['firstDivergence']} 根；Rust 现走结局 ≠ 自称 {stale} 根")
+        # 终局摘要的新字段（RouteReplay.cs 的 summaryCmp）：每项一致的条数 / 比较了的条数。
+        sc = [r["summaryCmp"] for r in rs if isinstance(r.get("summaryCmp"), dict) and "error" not in r["summaryCmp"]]
+        if sc:
+            keys = ["rngRun", "rngPlayer", "deck", "deckFields", "relicCounters", "potions", "recoverableGold"]
+            agg = {k: sum(1 for s in sc if s.get(k, {}).get("ok")) for k in keys}
+            out[src]["terminalSummary"] = {"compared": len(sc), "ok": agg}
+            print("   终局摘要 " + "，".join(f"{k} {agg[k]}/{len(sc)}" for k in keys))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
             json.dump({"summary": out, "rows": [{k: v for k, v in r.items() if not k.startswith("_") or k in ("_cat", "_d")} for r in rows]},

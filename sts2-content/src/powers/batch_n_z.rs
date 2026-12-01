@@ -6422,9 +6422,20 @@ fn dispatch_hook_cold(
             _ => Ok(HookResult::default()),
         },
         PowerId::SwipePower => {
+            // 原版 SwipePower.BeforeDeath：持有者死亡时把偷走的牌组牌加回牌组（另给一份展示用的特殊卡牌奖励）。
+            // 内核不改牌组，只把那张牌组牌的柄号记进终局摘要用的记账字段，不影响任何结算。
             if slot == HookSlot::BeforeDeath {
-                // Projections share no RunState combat room; StolenCard remains tracked in private_fields.
-                let _ = args;
+                if let HookArgs::Creature(target) = args {
+                    if *target == creature {
+                        if let Some(deck_h) =
+                            get_card_handle_field(state, &p, "SwipePower.<StolenCard>k__BackingField")
+                        {
+                            if state.card(deck_h).is_some() {
+                                state.semantic_history.thief_returned_deck_cards.push(deck_h);
+                            }
+                        }
+                    }
+                }
             }
             Ok(HookResult::default())
         }

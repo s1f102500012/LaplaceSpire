@@ -307,6 +307,18 @@ static SHARED_POTION_POOL: &[PotionId] = &[
     PotionId::WeakPotion,
 ];
 
+/// 内核自己的静态药水池（角色池在前、共享池在后，与快照不带 `unlockedPotions` 时的回退次序相同），
+/// 供进战核对快照带来的药水池（`sts2-ffi` 的 `import_check`）。
+pub fn static_potion_pool(character: CharacterId) -> Vec<PotionId> {
+    let mut v: Vec<PotionId> = character_potion_pool(character).to_vec();
+    for &p in SHARED_POTION_POOL {
+        if !v.contains(&p) {
+            v.push(p);
+        }
+    }
+    v
+}
+
 fn character_potion_pool(character: CharacterId) -> &'static [PotionId] {
     match character {
         CharacterId::Ironclad => &[

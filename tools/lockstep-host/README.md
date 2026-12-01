@@ -307,6 +307,7 @@ python3 -I tools/lockstep-host/replay_routes.py report target/replay/all/results
 - 目标：R_k 里该生物的 `combatId`；玩家目标传无目标（同上游 `BindToLiveAction`）；真游戏里找不到或已死 → `live_map_fail`。药水：槽位 + 药水 ID。
 - 选牌：本步有 n 个选择时，先用前 0…n−1 个选择各请求 Rust 一次，拿到每个 `NeedsChoice` 窗口，把路线选中的候选记成（牌堆、身份键、同键名次 / 生成候选下标）；真游戏每次调选择器时按同一身份在候选里找（`RouteCardSelector`）。Rust 强制窗口（候选 ≤ 最少选数）真游戏没问时跳过；真游戏强制窗口 Rust 没有对应时按原版全选；其余对不上 → `pick_map_fail`。
 - 结局：胜利时原版在回到宿主之前已做完 `Hook.AfterCombatEnd`（燃烧之血回血等）和 `AfterCombatVictory`，Rust 的 `CombatEnded` 状态与求解器口径都不含这些。宿主用 Harmony 前缀在 `Hook.AfterCombatEnd` 入口记下玩家生命、最大生命、金币、药水作为「战斗结束时」的结局，与 Rust 比；战后的值另记 `afterHp` 等。
+- 终局摘要（`docs/TERMINAL-SUMMARY-2026-12-01.md`）：Rust 最后一步响应带 `terminalSummary` 时，同一个 `Hook.AfterCombatEnd` 前缀还记下 12 条跑局级与 4 条玩家级随机数流的计数、牌组（ID、升级、附魔与层数、牌在具体类型上声明的 int / bool 私有字段）、遗物的 `[SavedProperty]` 跨战计数、药水栏与「战斗中生成」标记（`Player.AddPotionInternal` 的只读后缀按实例记下这场战斗加进栏的药水），以及房间里「偷回的金币」额外奖励之和；结果行的 `summaryCmp` 逐项给 `{ok, diffs}`：`rngRun`（终局计数与消耗）、`rngPlayer`（只比消耗：恢复不还原玩家级流的绝对计数）、`deck`（Rust 终局牌组 + `returnedByThiefDeath` 对真游戏牌组）、`deckFields`（内核有、真游戏同名的牌组牌私有字段）、`relicCounters`（内核追踪了的跨战计数；没追踪的列在 `relicCountersUntracked`）、`potions`、`recoverableGold`（只在胜局比）。败局不经过 `Hook.AfterCombatEnd`，取当时的值。
 
 每条路线的状态：`completed`（走完，战斗结束）、`rust_route_broken`（路线在当前内核上就走不通：动作非法、要的选择与路线不符，多见于旧内核建的参照表路线）、`live_map_fail`、`pick_map_fail`、`live_rejected`（真游戏拒绝执行，如 `TryManualPlay` 返回 false）、`route_unfinished`（路线走完战斗没结束）、`error`。
 
