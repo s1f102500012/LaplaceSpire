@@ -13,7 +13,7 @@
 | 3 测试模式四处分支 | 三选一卡包、开局选幕与首领替换、死亡补回 `OnEnded` **已改成正式行为**；滚石**只读码调查**，宿主保持测试模式行为，没有做最小场景实测（第 5 节）。 |
 | 4 日志 | **完成**（第 7 节）。 |
 | 5 Python 驱动与自检 | **完成**。三个自检（快照一致性含跨进程、`peek` 一致性、协议健壮性）都能单独跑、都通过（第 8 节）。位置按协调者要求放在 `python/laplace/`。 |
-| 6 静态目录 | **部分**：卡牌 / 遗物 / 药水 / 遭遇 / 事件的 ID、类型、稀有度、费用、卡池、关键字、可升级次数能导出；**基础数值（DynamicVars）读出来是空的、升级后的变化没有导出**（第 9 节）。 |
+| 6 静态目录 | 卡牌 / 遗物 / 药水 / 遭遇 / 事件的 ID、类型、稀有度、费用、卡池、关键字、可升级次数；**基础数值与逐级升级后的数值（2026-12-01 补）**；数值写死在代码里的遗物 / 药水与只改代码分支的升级读不到（第 9 节）。 |
 | 7 验收跑 | 按协调者的调整**只跑了小样**：标准模式 6 角色 × 3 种子（18 局）、恐惧模式 6 角色 × 1 种子，并发 2 进程；没有跑 120 局、没有跑同进程 100 局以上的内存曲线（第 11 节）。 |
 
 ## 1. 代码与来源
@@ -51,7 +51,7 @@
 |---|---|---|
 | `reset` | `character`（6 个：IRONCLAD SILENT DEFECT REGENT NECROBINDER FOOL）、`seed`、`ascension`（缺省 10）、`game_mode`（Standard / Dread）、`run_id`?、`log_dir`?、`include_save`（缺省 true，观测里带整份官方存档）、`pricing_tag`?（只记进尾记） | `run_id`、`observation`、`legal_actions`、`screen`、`obsMs` |
 | `step` | `action`（语义键）或 `index`（上一次合法动作列表的下标）、`extra`?（原样记进轨迹） | 新的 `observation` / `legal_actions` / `screen`、`stepMs`、`aborted`? |
-| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
+| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`victory_pool`?（缺省 false，第 7 节）、`victory_pool_limit`?（缺省用句柄的 32）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
 | `snapshot` | `slot`?、`export`?（true 时把快照序列化成 `data` 返回） | `slot`、`bytes`、`snapshotMs`、`data`? |
 | `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`? | 新的观测与合法动作、`restoreMs` |
 | `drop` | `slot` | `slot` |
@@ -61,6 +61,7 @@
 | `catalog` | `out` | 输出路径 |
 | `stats` | `gc`? | 常驻集、托管堆、句柄信息、分项计时、[ERROR] / [WARN] 行数、写盘拦截次数 |
 | `resolve_combat_skip` | — | 错误 `not_implemented`（预留） |
+| `debug_enter_event` / `debug_enter_room` / `debug_grant_relic` / `debug_grant_gold` / `debug_offer_rewards` | 见第 8.1 节（**只用于测试**） | 新的观测与合法动作、`debug`、`debugMs` |
 | `quit` | — | 退出 |
 
 错误码：`bad_json`、`bad_request`、`unknown_command`、`no_run`、`illegal_action`、`wrong_screen`、`pending_combat`（待解战斗时用了 `step`）、`game_over`、`run_aborted`、`illegal_snapshot_point`、`no_such_slot`、`peek_unsupported`、`not_implemented`、`stuck`（60 秒内没到决策点）、`internal_error`（同时把这一局标为中止）。
@@ -77,7 +78,9 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 
 ### 4.1 观测
 
-`observation`：`formatVersion`（=1，唯一的编号）、`runId`、`step`、`screenKind`；`run`（角色、种子、进阶、游戏模式、幕、幕 ID 列表、总层 / 本幕层、**当前领域 `dominion`**（恐惧模式，首领战里为空）、房间）；`player`（生命、最大生命、金币、牌组（ID、升级次数、类型、稀有度、附魔与层数、苦难）、遗物（含层数）、药水栏，以及 `saved` = 官方存档里整份玩家：牌的私有数值、遗物计数字段、玩家级随机数流、概率状态、遗物袋）；`map`（当前幕全部节点、连线、已走过的点、当前位置、首领点）；`rng`（12 条跑局级 + 4 条玩家级流的计数）；`omniscient`（三幕的普通 / 精英遭遇队列与已访问数、事件队列与已访问数、首领 / 第二首领、先古之民；玩家与共享遗物袋）；`screen`（当前界面的内容，见下）；`end`（整局结束后）；`save`（`include_save` 时：整份 `SerializableRun`，读档能完整重建这一局，是无损的部分）。
+`observation`：`formatVersion`（=1，唯一的编号）、`runId`、`step`、`screenKind`；`run`（角色、种子、进阶、游戏模式、幕、幕 ID 列表、总层 / 本幕层、**当前领域 `dominion`**（恐惧模式，首领战里为空）、房间）；`player`（生命、最大生命、金币、牌组（ID、升级次数、类型、稀有度、附魔与层数、苦难）、遗物（含层数）、药水栏，以及 `saved` = 官方存档里整份玩家：牌的私有数值、遗物计数字段、玩家级随机数流、概率状态、遗物袋）；`map`（当前幕全部节点、连线、已走过的点、当前位置、首领点）；`rng`（12 条跑局级 + 4 条玩家级流的计数）；`omniscient`（三幕的普通 / 精英遭遇队列与已访问数、事件队列与已访问数、首领 / 第二首领、先古之民、**该幕领域 `dominion`**；**三幕领域序列 `dominions`**；玩家与共享遗物袋）；`screen`（当前界面的内容，见下）；`end`（整局结束后）；`save`（`include_save` 时：整份 `SerializableRun`，读档能完整重建这一局，是无损的部分）。
+
+**领域序列**（`omniscient.dominions`，2026-12-01 补）：恐惧模式下是 3 项的数组，第 i 项是第 i 幕的领域，取该幕 `(SecondBossEncounter ?? BossEncounter).GetDominion()`（与 `DreadRunModel.ApplyCurrentDominion` 进幕时的取法相同；第 3 幕双首领时取第二只首领的领域），开局就能确定、每步重算；`omniscient.acts[i].dominion` 是同一个值。标准模式为空数组（`acts[i].dominion` 为 null）。与 `run.dominion`（当前生效的领域，首领战里为空）不同。实测：`IRONCLAD:D1` 恐惧模式开局 `["SOUL_FYSH_DOMINION","KNOWLEDGE_DEMON_DOMINION","QUEEN_DOMINION"]`，第一幕 `run.dominion` 与第 1 项相同。
 
 ### 4.2 界面与动作（语义键）
 
@@ -122,7 +125,7 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 
 置空的调用清单在启动日志 `[boot] 事件界面置空：…` 里逐条列出（本轮实测 29 处，都是表现）。另外加了一道兜底：**任何一步执行期间游戏日志出现 `[ERROR]`（多半是任务抛异常被吞、效果被截断），这一局立即标为中止**（`run_aborted`），不让它带着被截断的状态继续。本轮小样 24 局里没有触发。
 
-FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merchant` 界面（买、离开）；扔污秽药水开战不支持。
+FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merchant` 界面（买、离开）；扔污秽药水开战不支持。（2026-12-01 修：之前这个界面因为事件开场就被标成 `IsFinished` 而从不出现，见第 8.1 节。）
 
 ### 4.5 商店「残留货架」警告
 
@@ -166,7 +169,11 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 **局外轨迹** `<run_id>.macro.jsonl`：首条 `start`（含 reset 请求原文）；每步一条 `step`：`step`、`screen`、`act`、`floor`、`observation`（动作之前的）、`legal_actions`、`action`、`extra`（调用方原样，如策略名、对数概率）、`peek_used` / `peek`（这一步之前调过的 peek 及结果）、`combat_log_id`、`ms`；恢复快照记一条 `restore`；尾记 `end`：胜负、中止与原因、死亡的幕 / 层 / 遭遇 / 事件、终局生命、战斗数、是否有重解、对不上场次、游戏模式、策略标签（从 `extra.policy` 收集）、定价标签（reset 的 `pricing_tag`）。
 
-**没做**：Step 2 要求的胜利终局池（`victory_pool`）没有接（需要求解请求带 `returnVictoryPool`，没加）。
+**胜利终局池**（2026-12-01 补）：`solve_combat` 带 `victory_pool: true` 时，求解请求加 `returnVictoryPool`（与 `victory_pool_limit` → `victoryPoolLimit`，见 `reference/ffi-resident-handle.md`「胜利终局池」），战斗日志多一个 `victory_pool`（第 0 段的池；每段另记在 `segments[i].victoryPool`）：池的计数 `victoriesSeen` / `collected` / `replayedWon` / `nonDominated` / `limit` / `note`?，与 `entries`：每条的资源向量（`finalHp`、`potionSlotsUsed`、`maxHpDelta`、`goldDelta`、`growthDelta`、`runRngCounters`）、目标值 `objectiveCenti`、动作步数 `actionCount`——**去掉了动作序列**以控制体积。缺省关；打开与否不改变求解的主结果（句柄侧的保证）。实测（`IRONCLAD:VP1` 一局 26 场）：每场的池约 0.1~1.3 KB，整局战斗日志约 170 KB；败局（没见过胜利终局）时 `entries` 为空。并行度大于 1 时句柄只收集调用线程的部分（`note` 写明）。
+
+**求解器自称数值对不上**（2026-12-01 起）：常驻句柄返回 `InternalError` / `route_replay_mismatch`（路线与终局状态照常给出，只是搜索自称的掉血等与内核重走不一致）时不再中止，照常回放这条路线、由真游戏裁决；该段记 `solverError`（`status`、`errorCode`、`error`、`finalStateCheck`），战斗日志 `solver_errors`（`["s<段>:route_replay_mismatch"]`），复现材料 `repro/<场>-seg<段>-solve-claim-mismatch/`，尾记 `combats_with_solver_error`。其余求解失败（没有路线、`route_replay_failed`、`Unsupported` 等）仍中止这一局。
+
+**事件战在某一步里结束**（2026-12-01 起）：真游戏在执行某一步时结束了战斗（事件战胜利后立刻恢复父事件，动作之后找不到本地玩家而抛异常），这一步算已执行、内核用这一步的响应比结局，段记录 `goneDuringStep`；训练假人超时逃走（`RanOutOfTime`）时真游戏一侧按负算、段记录 `ranOutOfTime`。
 
 ## 8. 自检（都能单独跑，都在 `python/` 下 `python3 -m laplace.checks.…`）
 
@@ -178,21 +185,63 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 每次运行前后都做了存档目录、mods 目录、模组用户目录比对：**全部无差异**（第 12 节）。
 
+`tools/laplace-host-fixes` 分支改完后各重跑一次（2026-12-01 晚）：协议健壮性 26/26；快照一致性 20 个边界进程内与跨进程都 20/20 逐字相同；`peek` 一致性（缺省 40 次）地图 30/30、战斗奖励 15/15（1 场实打死亡跳过）、事件 10/10、peek 后存档 40/40 逐字相同；存档比对均无差异。
+
+### 8.1 调试命令与「小样没走到的路径」自检（2026-12-01 补）
+
+**调试命令只用于测试，不在正常流程里使用**（`tools/laplace-host/ShellDebug.cs`）。只能在地图界面（当前房间已离开、至少走过一格）用，否则 `wrong_screen`；用过之后这一局尾记 `debug_used: true`，局外轨迹每次记一条 `kind: "debug"`（请求与结果原样）。
+
+| 命令 | 参数 | 做什么 |
+|---|---|---|
+| `debug_enter_event` | `event`（事件 ID） | `RunManager.EnterRoomDebug(Event, Unknown, 事件)`：离开当前房间、进指定事件 |
+| `debug_enter_room` | `room_type`（Monster / Elite / Boss / Shop / Treasure / RestSite）、`encounter`? | 同上，进指定房型（战斗房可指定遭遇） |
+| `debug_grant_relic` | `relic` | `RelicCmd.Obtain`（会走遗物的 `AfterObtained`，可能弹出选牌 / 卡包等决策点） |
+| `debug_grant_gold` | `amount` | `PlayerCmd.GainGold` |
+| `debug_offer_rewards` | `rewards`：数组，每项 `{"kind":"card","count"?}`、`{"kind":"gold","amount"}`、`{"kind":"potion","id"?}`、`{"kind":"relic","id"?}`、`{"kind":"linked","of":[…]}` | `RewardsCmd.OfferCustom`（与事件 / 遗物发奖励同一条路；`ModifyRewards` 等钩子照常） |
+
+读码确认这几条新走到的路径不写盘、不联网：`EnterRoomDebug` 与正常进房同样的离房 / 建房 / 进房，不调 `SaveRun`，`CombatReplayWriter.RecordInitialState` 只记内存；`RelicCmd.Obtain` 的 `MarkRelicAsSeen` 只改内存进度；`OfferCustom` 是正常发奖励的路径。第一次运行后存档比对无差异；写盘拦截 2 次，都是开头那场正常战斗胜利后 `CombatManager` 调的 `SaveProgressFile`（原有入口，被拦下；每场胜利一次，正常跑局里一直如此）。
+
+**自检** `python3 -m laplace.checks.debug_paths --out DIR [--run IRONCLAD:DBG1] [--only 子串]`：先照常走完第一个房间，然后每个场景「地图上快照 S0 与指纹 F0 → 发调试命令、按脚本走回地图（每步记界面与全部合法动作键）→ 指纹 F1、快照 S1 → 恢复 S0（= F0）→ 重发同样的命令、照记下的键重走（= F1，且每步合法动作列表相同）→ 恢复 S1（= F1）→ 地图上能再取快照」，并按场景检查枚举。实测 **7/7 通过**，0 行 [ERROR]、没有中止：
+
+| 场景 | 怎么造 | 走过的界面与动作 | 枚举检查 |
+|---|---|---|---|
+| AMALGAMATOR | `debug_enter_event AMALGAMATOR` | `event:0:…COMBINE_STRIKES` → `card_select:add` ×2 → `confirm`；牌组多了 ULTIMATE_STRIKE | 选够 2 张之前没有 `confirm`、选够之后没有 `add` |
+| 假商人 | `debug_grant_gold 400` + `debug_enter_event FAKE_MERCHANT` | `fake_merchant:buy:0:FAKE_MANGO` → `fake_merchant:leave` | 有 `buy` 与 `leave`；**修了一处外壳错误**：假商人没有事件选项，`SetEventState` 开场就把它标成 `IsFinished`，原来的界面判断因此把它直接当成「事件结束」、从不出现 `fake_merchant` 界面（正式外壳的跑局里假商人一直被跳过）；改为只看是否已离开 |
+| 三选一卡包 | `debug_grant_relic SCROLL_BOXES` | `choose_bundle` → `bundle:pick:0` | 至少两个卡包可选 |
+| 关联奖励组 | `debug_offer_rewards`（关联组 [金币, 遗物] + 金币） | `reward:take:1.0:gold`（关联组子项）→ `reward:take:0:gold` → `reward:proceed` | 子项键 `<组>.<子>`；领一项后其余子项消失 |
+| 卡牌奖励重抽 | `debug_grant_relic DRIFTWOOD` + `debug_offer_rewards [card]` | `reward:take:0:card` → `card_reward:alt:REROLL` → 新的三张 → `card_reward:pick:0` | 第一次有 `REROLL`（与 `Skip` 并列），重抽后 `REROLL` 消失、三张牌不同 |
+| 逐张多选（删 2） | `debug_grant_relic EMPTY_CAGE` | `card_select:add` ×2 → `confirm` | 同 AMALGAMATOR |
+| 逐张多选（变 3） | `debug_grant_relic ASTROLABE` | `card_select:add` ×3 → `confirm` | 同上（要 3 张） |
+
+说明与限制：
+- **关联奖励组在 v0.114.0 的游戏内容里没有任何地方构造**（读码：只有界面节点与类本身引用 `LinkedRewardSet`），正常跑局走不到，只能用调试命令造。领其中一项后外壳对关联组调 `OnSkipped`；组里只剩已关的关联组时同步器不认为「已领完」，外壳不自动关闭界面、要 `reward:proceed`（正式界面此时是否自动关闭没有核对）。
+- 这些都是离线宿主里的检查，正式游戏里的对应界面没有对照。
+- 本轮调试命令只覆盖上面这些界面；`debug_enter_room` 实现了但自检没用到。
+
 ## 9. 静态目录
 
-`catalog --out <路径>`（或协议命令 `catalog`）：从 `ModelDb` 只读导出。实测条目数：卡牌 718、遗物 316、药水 69、遭遇 85、事件 62（含测试 / 废弃条目，未过滤）。字段：卡牌 ID / 类型 / 稀有度 / 费用 / 卡池 / 关键字 / 可升级次数；遗物 ID / 稀有度 / 卡池；药水 ID / 稀有度；遭遇 ID / 房型 / 是否弱遭遇；事件 ID / 类名。**基础数值（`vars`）全是空的**（反射取 `DynamicVars` 的方式不对，没查）、**升级后的变化没导出**、角色归属只有卡池 ID。字段说明与条目数的小样例：`docs/reference/examples/laplace-catalog-sample.json`（全量产物不入库）。
+`catalog --out <路径>`（或协议命令 `catalog`）：从 `ModelDb` 只读导出（`formatVersion` 2）。实测条目数：卡牌 718、遗物 316、药水 69、遭遇 85、事件 62（含测试 / 废弃条目，未过滤）。字段：卡牌 ID / 类型 / 稀有度 / 能量费（X 费为 `"X"`）/ 星费 / 卡池 / 关键字 / 可升级次数 / **基础数值 `vars`** / **逐级升级后的 `upgrades`**（费用、星费、关键字、完整变量、相对上一级变了的变量名）；遗物 ID / 稀有度 / 卡池 / `vars`；药水 ID / 稀有度 / `vars`；遭遇 ID / 房型 / 是否弱遭遇；事件 ID / 类名。`counts` 另记有变量的条目数与升级出错数。字段说明与样例：`docs/reference/examples/laplace-catalog-sample.json`（全量产物不入库）。
+
+**数值在哪里（读码 + 实测，2026-12-01 补）**：卡牌、遗物、药水的数值都是动态变量（各模型的 `CanonicalVars` 建出的 `DynamicVarSet`），本地化模板只引用变量名，不含数值。第一版读出来全空，是因为 `DynamicVarSet` 枚举出来是「名字 → 变量」的键值对，按变量对象反射取 `Name` / `BaseValue` 取到的是键值对。现在直接读 `BaseValue`（变量类型一并导出：`DamageVar`、`BlockVar`、`PowerVar:VulnerablePower`、`CalculatedDamageVar` 等）。升级后的值要实例化：对规范模型 `ToMutable()` 拷一份，逐级 `UpgradeInternal(silent)` + `FinalizeUpgradeInternal()`（与读档恢复升级同一做法，不走钩子、不碰局面），再读变量、费用（`CardEnergyCost._base`）、星费、关键字；677 张可升级的牌 0 张出错；`maxUpgrades` 大于 5 的（只有 DINGY_DAGGER）只导到 5 级。
+
+**读不到 / 不完整的**：
+- 计算类变量（`CalculatedDamage`、`CalculatedBlock`、`CalculationBase`、`CalculationExtra` 等）的「基础值」只是公式的底数或系数，实际值要在战斗里按局面算（如 BODY_SLAM 的伤害 = 当前格挡）。
+- 97 张牌没有任何变量（多是能力牌与效果写在代码里的技能牌）；其中 23 张升级只改代码分支（`IsUpgraded` 判断，如 ARMAMENTS 升级后改为升级全部手牌），费用、变量、关键字都不变——名单在样例文件 `upgradeOnlyInCodeBranches`。
+- 83 件遗物、19 瓶药水没有变量：数值写死在代码里（如 PEN_NIB 的「第 10 次」）。名单在样例文件 `relicsWithoutVars` / `potionsWithoutVars`。这些只能逐个读码补表，本轮没做。
+- 本地化文案读不到：文案表在游戏资源包（`res://localization`）里，离线宿主没有加载资源包，`LocString` 只返回键名。
+- 角色归属只有卡池 ID。
 
 ## 10. 已知边界与不支持的内容
 
 - 合法动作「尽量不少」做不到的：局外使用药水（只支持在奖励界面药水栏满时丢药水）、扔污秽药水给商人 / 假商人、Trial 的「放弃本局」、任何界面上的「放弃本局」。
-- 关联奖励组（`LinkedRewardSet`）领其中一项后调 `OnSkipped` 关掉其余，**没有实测**（小样里没出现）。
+- 关联奖励组（`LinkedRewardSet`）：v0.114.0 的游戏内容不会产生；用调试命令造过一次（第 8.1 节），领其中一项后其余关闭；只剩关联组时要手动 `reward:proceed`。
 - 开局选幕 / 首领替换的正式分支与测试分支在全解锁下结果相同：推断，未核。
 - 地图边界提前离开房间与正式游戏的时序差别（第 6 节）。
 - `peek` 的强制结束战斗与实打的奖励差别（第 6 节）；房间里打过战斗后不能在房间里 peek。
 - 知识恶魔领域（恐惧模式）的开局二选一现在会作为 `card_select` 暴露给调用方，但内核的 `resume_dominion_hook_choice` 从没被对拍过（恐惧审计第 172 行）；小样里没走到。
 - 求解器自称败局时给的路线可能在战斗结束前就停了：外壳从当前状态接着解（`lost_continuations`），不算发散。
 - `TurnSetup` 根（开战就停在内核选择上）`route_trace` 不认识，回放会停在第 1 步按发散处理（沿用第一块）。
-- 静态目录不完整（第 9 节）；胜利终局池没接（第 7 节）。
+- 静态目录：数值写死在代码里的 83 件遗物、19 瓶药水，只改代码分支的 23 张牌的升级，计算类变量的实际值，都读不到（第 9 节）。
 - 代码归属只做了一部分（第 1 节）。
 
 ## 11. 验收小样（电池供电、可能低电量模式；并发 2 进程；耗时只当量级）
@@ -212,7 +261,16 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 - 6 局都能开局，全部走到死亡（走到：第一幕 3 局、第二幕 1 局、第三幕 2 局；1 局死在事件 WHISPERING_HOLLOW）；崩溃 / 卡死 / 中止 0。观测里能看到当前领域（如第一幕 `SOUL_FYSH_DOMINION`）。
 - 战斗 69 场，终局摘要一致 64/69；对不上 5 场全部是 PEN_NIB 计数没取模（冒烟第 2 类，同一局拿到笔尖之后的每一场）。发散 0。
 
-### 11.3 没跑的
+### 11.3 恐惧模式，6 角色 × 2 种子（`tools/laplace-host-fixes` 分支，2026-12-01 晚；电池供电、并发 2 进程）
+
+种子 `D1` / `D2`，简单策略，`auto` 档位，经协议（`runner --mode Dread`）。领域序列由种子决定，与角色无关：`D1` 是 灵魂鱼 → 知识恶魔 → 女王，`D2` 是 乐加维林女族长 → 凯撒蟹 → 永恒之镜。
+
+- 12 局崩溃 / 卡死 / 中止 **0**，全部走到死亡（0 通关）。走到：第一幕 2 局（DEFECT D1 第 13 层精英、SILENT D2 第 17 层首领）、第二幕 9 局（第 27~33 层；死在精英 6 局、普通战 2 局、首领 1 局）、第三幕 1 局（IRONCLAD D2 第 37 层）。
+- 战斗 158 场（普通 60、弱 58、精英 27、首领 13）：**逐场终局摘要一致 158/158**；发散 / 重解 0；求解器自称数值对不上 0。
+- **知识恶魔领域的开战二选一**：`D1` 的 6 局里有 5 局走进第二幕，共 24 次开战选择，**全部作为 `card_select` 交给了调用方**（`screen.inCombat: true`，`context.kind` = `FromChooseACardScreen`，`canSkip` 为假，合法动作只有 `card_select:pick:0:SLOTH` / `card_select:pick:1:AMNESIA`、没有空选），选完后进入待解战斗。简单策略都选第一项（懒惰）；另用 `IRONCLAD:D1` 单独跑了一局全选「失忆」：6 次选择、17 场战斗终局一致 17/17。这里的选择发生在抓根之前，内核导入的是选完之后的状态，所以内核的 `resume_dominion_hook_choice` 路径**仍然没有被走到**（审计第 172 行那一条不变）。
+- 存档比对：两批运行前后均无差异。
+
+### 11.4 没跑的
 
 120 局整批、同进程 100 局以上的内存曲线、空闲机器上的耗时、单进程（并行度 1 进程）吞吐。
 
@@ -230,6 +288,6 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 - 正式游戏（全部是离线宿主；没有任何实机或联机验证）。
 - 滚石的最小场景实测（第 5 节）。
-- 按小样 24 局的轨迹统计（实测）：CRYSTAL_SPHERE 走过 2 次（6 次点格）、TRIAL 7 步、WATERFALL_OF_OBVIOUS_SECRETS 2 步、PUNCH_OFF 1 步，都没有触发 [ERROR] 中止；奖励界面丢药水 41 次、宝箱开 / 拿 43 次。**没有走到**：AMALGAMATOR、三选一卡包、假商人、关联奖励组、卡牌奖励重抽、多张选牌的逐张加入——这些只确认了编译、补丁安装与转写清单。
+- 按小样 24 局的轨迹统计（实测）：CRYSTAL_SPHERE 走过 2 次（6 次点格）、TRIAL 7 步、WATERFALL_OF_OBVIOUS_SECRETS 2 步、PUNCH_OFF 1 步，都没有触发 [ERROR] 中止；奖励界面丢药水 41 次、宝箱开 / 拿 43 次。**没有走到**：AMALGAMATOR、三选一卡包、假商人、关联奖励组、卡牌奖励重抽、多张选牌的逐张加入——这些只确认了编译、补丁安装与转写清单。（2026-12-01 起用调试命令各走过一次，见第 8.1 节；关联奖励组正常跑局里不会出现。）
 - 120 局、100 局以上内存曲线、空闲机器耗时。
 - 恐惧模式的规则差别（按约定不在本任务）。

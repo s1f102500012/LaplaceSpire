@@ -175,15 +175,8 @@
 - **Rust 位置**：`sts2-ffi/src/resident.rs` 取回终局状态时的核对（`hpLost mismatch`）；差异的来源在搜索侧的掉血统计，未定位
 - **Rust 值**：同一条路线，搜索报告的累计掉血比内核逐步执行得到的多。实测一例：开战生命 34、终局生命 17，逐步执行累计掉血 17，搜索自称 19
 - **原版值**：不是原版行为问题（逐步执行的结果与真游戏一致的那一侧是内核）
-- **影响判断**：会影响使用——常驻句柄带 `returnFinalState` 时把它当作 `InternalError`（`route_replay_mismatch`）返回，整局外壳据此中止这一局；命令行批跑走的是另一条路径（终局生命取重走的结果），所以以前没有暴露。搜索按偏多的掉血给路线打分，可能略微偏保守
+- **影响判断**：会影响使用——常驻句柄带 `returnFinalState` 时把它当作 `InternalError`（`route_replay_mismatch`）返回，整局外壳原来据此中止这一局（`tools/laplace-host-fixes` 起改为照常回放这条路线、由真游戏裁决，战斗日志记 `solver_errors`、存复现材料 `…-solve-claim-mismatch/`，不再弃局）；命令行批跑走的是另一条路径（终局生命取重走的结果），所以以前没有暴露。搜索按偏多的掉血给路线打分，可能略微偏保守
 - **来源**：正式外壳合入后的验收小样（2026-12-01，6 局 121 场里出现 1 次）。复现：`cd python && python3 -m laplace.host_client.runner --out <目录> --runs REGENT:ACC4`，第 22 场（第 3 幕 KNIGHTS_ELITE）；该场的根状态在运行产物的 `logs/repro/REGENT-ACC4-Standard-A10_c021-seg0-solve-error/root.json`，用 `sts2 bench <根> --policy tools/policy-lab/policies/prod.json --dop 1` 可见「掉血 19、终局生命 17」
-
-### 正式外壳没有带上「事件战在某一步里结束，这一步算已执行」的修正（外壳）
-
-- **位置**：`tools/laplace-host/ShellCombat.cs`（摸底工具里的同一修正在 `tools/laplace-host-spike/SmokeFight.cs`，见 `fidelity/fork-fixes-round8.md` 甲 5）
-- **现象**：BATTLEWORN_DUMMY 事件战里，打死假人的那一步在真游戏里执行并结束了战斗，外壳把它当成没执行，报「真游戏已结束而内核未结束」
-- **影响判断**：不改变对局结果（战后段由原版走完），但这类场次的终局比较会报对不上，拉低一致率
-- **来源**：同一次验收小样，121 场里 2 场，都是 BATTLEWORN_DUMMY
 
 ## 抓取器与内核的接口约定问题
 
@@ -212,7 +205,15 @@
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/fidelity/fork-fixes-round1.md`），之后的在 `fork/round2` 分支（第二轮，`docs/fidelity/fork-fixes-round2.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/fidelity/fork-fixes-round3.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/fidelity/fork-fixes-round4.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/fidelity/fork-fixes-round5.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/fidelity/fork-fixes-round6.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/fidelity/fork-fixes-round7.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。其后 3 条在 `fix/versus-rejects` 分支（求解器对比拒绝的定位，`docs/fidelity/versus-rejects.md`）。最前面 5 条在 `fix/kernel-round8` 分支（第八轮，`docs/fidelity/fork-fixes-round8.md`：整局冒烟的对不上与「战斗正在结束」审计批次 A / B / C）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/fidelity/fork-fixes-round1.md`），之后的在 `fork/round2` 分支（第二轮，`docs/fidelity/fork-fixes-round2.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/fidelity/fork-fixes-round3.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/fidelity/fork-fixes-round4.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/fidelity/fork-fixes-round5.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/fidelity/fork-fixes-round6.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/fidelity/fork-fixes-round7.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。其后 3 条在 `fix/versus-rejects` 分支（求解器对比拒绝的定位，`docs/fidelity/versus-rejects.md`）。其后 5 条在 `fix/kernel-round8` 分支（第八轮，`docs/fidelity/fork-fixes-round8.md`：整局冒烟的对不上与「战斗正在结束」审计批次 A / B / C）。最前面的条目在 `tools/laplace-host-fixes` 分支（整局外壳的修正）。
+
+### 正式外壳没有带上「事件战在某一步里结束，这一步算已执行」的修正（外壳）
+
+- **位置**：`tools/laplace-host/ShellCombat.cs`（摸底工具里的同一修正在 `tools/laplace-host-spike/SmokeFight.cs`，见 `fidelity/fork-fixes-round8.md` 甲 5）
+- **现象**：BATTLEWORN_DUMMY 事件战里，打死假人的那一步在真游戏里执行并结束了战斗，外壳把它当成没执行，报「真游戏已结束而内核未结束」
+- **影响判断**：不改变对局结果（战后段由原版走完），但这类场次的终局比较会报对不上，拉低一致率
+- **来源**：同一次验收小样，121 场里 2 场，都是 BATTLEWORN_DUMMY
+- **修复**：`tools/laplace-host-fixes` 分支。外壳回放里真游戏在执行某一步时结束了战斗（动作之后抛异常、战斗已不在进行），这一步计入已执行、内核用这一步的响应比结局（段记录 `goneDuringStep`）；另外训练假人超时逃走（`BattlewornDummyEventEncounter.RanOutOfTime`）时真游戏一侧按负算（父事件走失败收尾，内核记 EventDefeat）。重跑 `DEFECT:ACC3`、`NECROBINDER:ACC5`（标准模式、进阶 10）：各自第 21 场 BATTLEWORN_DUMMY（V3 超时逃走、V1 打死假人）终局比较通过，两局 0 场对不上
 
 ### 玩家生命归零就算「战斗正在结束」 hooks.rs is_ending_checked（机制）
 

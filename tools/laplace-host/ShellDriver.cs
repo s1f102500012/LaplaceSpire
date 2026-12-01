@@ -183,6 +183,7 @@ internal sealed partial class ShellDriver : IDisposable
         AbortCategory = null;
         GameOverHandled = false;
         EndInfo = null;
+        DebugUsed = false;
         Timings.Clear();
         CharacterModel character = ModelDb.AllCharacters.FirstOrDefault(c => c.Id.Entry == characterId)
             ?? throw new ShellError("bad_request", $"没有角色 {characterId}；可选：{string.Join(",", ModelDb.AllCharacters.Select(c => c.Id.Entry))}");
@@ -369,7 +370,9 @@ internal sealed partial class ShellDriver : IDisposable
         {
             case EventRoom:
                 EventModel? ev = RunManager.Instance.EventSynchronizer.GetLocalEvent();
-                if (ev is FakeMerchant fm && !_fakeMerchantLeft.Contains(fm) && !fm.IsFinished) return "fake_merchant";
+                // 假商人没有事件选项（GenerateInitialOptions 为空），SetEventState 在开场就把它标成 IsFinished；
+                // 正式游戏里货架界面（NFakeMerchant）照样显示、要按「继续」才离开。所以不看 IsFinished，只看是否已离开（扔污秽药水开战不支持）。
+                if (ev is FakeMerchant fm && !_fakeMerchantLeft.Contains(fm) && !fm.StartedFight) return "fake_merchant";
                 if (ev is { IsFinished: false }) return "event";
                 break;
             case RestSiteRoom r when !_restLeft.Contains(r):

@@ -101,12 +101,18 @@ internal static class ShellObservation
     static JsonObject Omniscient(RunState st)
     {
         JsonArray acts = [];
+        bool dread = st.GameMode == GameMode.Dread;
+        JsonArray dominions = [];
         for (int i = 0; i < st.Acts.Count; i++)
         {
             ActModel a = st.Acts[i];
             RoomSet rs = a._rooms;
+            // 恐惧模式下每幕的领域 = 该幕 (SecondBossEncounter ?? BossEncounter).GetDominion()（DreadRunModel.ApplyCurrentDominion），开局就确定；标准模式为空
+            string? dom = dread ? Safe(() => (a.SecondBossEncounter ?? a.BossEncounter)?.GetDominion()?.Id.Entry) : null;
+            if (dread) dominions.Add(dom);
             acts.Add(new JsonObject
             {
+                ["dominion"] = dom,
                 ["act"] = i + 1, ["id"] = a.Id.Entry,
                 ["normal"] = new JsonArray(rs.normalEncounters.Select(e => (JsonNode)e.Id.Entry).ToArray()), ["normalVisited"] = rs.normalEncountersVisited,
                 ["elite"] = new JsonArray(rs.eliteEncounters.Select(e => (JsonNode)e.Id.Entry).ToArray()), ["eliteVisited"] = rs.eliteEncountersVisited,
@@ -118,6 +124,7 @@ internal static class ShellObservation
         return new JsonObject
         {
             ["acts"] = acts,
+            ["dominions"] = dominions,
             ["relicBags"] = new JsonObject
             {
                 ["player"] = BagJson(st.Players[0].RelicGrabBag), ["shared"] = BagJson(st.SharedRelicGrabBag),

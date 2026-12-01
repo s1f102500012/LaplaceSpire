@@ -1,6 +1,6 @@
 """用简单策略经协议跑一整局；多进程并发跑多局。
 
-python3 -m laplace.host_client.runner --out DIR --runs IRONCLAD:S1,SILENT:S2 [--procs 2] [--ascension 10] [--mode Standard]
+python3 -m laplace.host_client.runner --out DIR --runs IRONCLAD:S1,SILENT:S2 [--procs 2] [--ascension 10] [--mode Standard] [--victory-pool]
 一批运行的前后做存档目录比对（guard），每个子进程一个长驻外壳、顺序跑分到的局（外壳支持同一进程先后 reset 多局）。
 """
 import argparse
@@ -19,7 +19,7 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None):
     t0 = time.time()
     resp = sh.call("reset", character=ch, seed=seed, ascension=asc, game_mode=mode, log_dir=log_dir, include_save=False,
                    run_id=f"{ch}-{seed}-{mode}-A{asc}")
-    steps = combats = mismatch = divergent = 0
+    steps = combats = mismatch = divergent = solver_err = 0
     solve_ms = replay_ms = 0.0
     macro_ms = 0.0
     err = None
@@ -41,6 +41,8 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None):
                     labels += log["mismatch"]
                 if log.get("divergence"):
                     divergent += 1
+                if log.get("solver_errors"):
+                    solver_err += 1
             else:
                 key = pol.act(resp)
                 r = sh.call("step", action=key, extra={"policy": pol.name})
@@ -58,19 +60,20 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None):
         "floor": resp.get("observation", {}).get("run", {}).get("floor"),
         "death": end.get("deathEncounter") or end.get("deathEvent"),
         "mismatch_combats": mismatch, "mismatch_labels": labels, "divergent_combats": divergent,
+        "solver_error_combats": solver_err,
         "wall_s": round(time.time() - t0, 3), "solve_ms": round(solve_ms, 1), "replay_ms": round(replay_ms, 1),
         "macro_ms": round(macro_ms, 1),
     }
 
 
 def worker(args):
-    idx, runs, out, asc, mode = args
+    idx, runs, out, asc, mode, solve_kw = args
     res = []
     sh = Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
     try:
         for ch, seed in runs:
             try:
-                r = run_one(sh, ch, seed, asc, mode, os.path.join(out, "logs"))
+                r = run_one(sh, ch, seed, asc, mode, os.path.join(out, "logs"), solve_kw=solve_kw)
             except Exception as e:
                 r = {"character": ch, "seed": seed, "mode": mode, "crash": repr(e)}
             st = sh.call("stats", check=False)
@@ -93,11 +96,13 @@ def main():
     ap.add_argument("--procs", type=int, default=1)
     ap.add_argument("--ascension", type=int, default=10)
     ap.add_argument("--mode", default="Standard")
+    ap.add_argument("--victory-pool", action="store_true", help="solve_combat 带 victory_pool=true（胜利终局池进战斗日志）")
     a = ap.parse_args()
+    solve_kw = {"victory_pool": True} if a.victory_pool else None
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     runs = [tuple(x.split(":", 1)) for x in a.runs.split(",") if x]
-    chunks = [(i, runs[i::a.procs], out, a.ascension, a.mode) for i in range(a.procs)]
+    chunks = [(i, runs[i::a.procs], out, a.ascension, a.mode, solve_kw) for i in range(a.procs)]
     t0 = time.time()
     with guard.Guard(f"runner {out}") as g:
         if a.procs == 1:

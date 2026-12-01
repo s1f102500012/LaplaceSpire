@@ -238,6 +238,8 @@ internal sealed class ShellServer
                     Dop = req["dop"]?.GetValue<int>() ?? 1,
                     MaxResolves = req["max_resolves"]?.GetValue<int>() ?? 3,
                     ReproDir = _logs?.ReproDir ?? (req["repro_dir"]?.GetValue<string>() is { } rd ? Path.GetFullPath(rd) : null),
+                    VictoryPool = req["victory_pool"]?.GetValue<bool>() ?? false,
+                    VictoryPoolLimit = req["victory_pool_limit"]?.GetValue<int>(),
                 };
                 JsonObject? obs = _lastObs;
                 JsonArray? legal = _lastLegal;
@@ -344,6 +346,19 @@ internal sealed class ShellServer
                     ["runsInProcess"] = _runs, ["handle"] = _host.Bridge?.Info(), ["timings"] = timings,
                     ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits,
                 };
+            }
+            case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_gold" or "debug_offer_rewards":
+            {
+                // 只用于测试的调试命令（ShellDebug.cs）：不在正常流程里使用，用过之后尾记 debug_used 为真
+                RequireRun();
+                Stopwatch sw = Stopwatch.StartNew();
+                JsonObject r = _d.Debug(cmd, req);
+                _logs?.Event(_d, "debug", new JsonObject { ["cmd"] = cmd, ["request"] = req.DeepClone(), ["result"] = r.DeepClone() });
+                r["debugMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+                JsonObject resp = State(r);
+                if (_d.AbortReason != null) resp["aborted"] = _d.AbortReason;
+                _logs?.MaybeTail(_d);
+                return resp;
             }
             default:
                 throw new ShellError("unknown_command", $"不认识的命令 {cmd}");
