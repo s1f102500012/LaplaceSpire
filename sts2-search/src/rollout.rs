@@ -456,20 +456,26 @@ impl ChoiceProbeCache {
         }
     }
 
+    /// 换代清空（O(1) 换 epoch）。替换游标每次都归零：资源池（`PASS_RESOURCE_POOL`）复用这张表，
+    /// 游标若沿用上一次求解留下的值，组满时淘汰哪一路就取决于这个进程之前解过什么、按什么次序解，
+    /// 同一根单独解与在批跑里解的结果可能不同。
     pub(crate) fn clear(&self) {
         let mut next = self.epoch.load(Ordering::Relaxed).wrapping_add(1);
-        if next == 0 {
+        let wrapped = next == 0;
+        if wrapped {
             next = 1;
-            for shard in self.shards.iter() {
-                let mut s = shard.lock();
-                if let Some(tbl) = s.table.as_mut() {
+        }
+        for shard in self.shards.iter() {
+            let mut s = shard.lock();
+            if let Some(tbl) = s.table.as_mut() {
+                if wrapped {
                     tbl.tags.fill([0u64; CHOICE_PROBE_WAYS]);
                     for slot in tbl.slots.iter_mut() {
                         slot.flags = 0;
                         slot.epoch = 0;
                     }
-                    tbl.victim_cursor.fill(0);
                 }
+                tbl.victim_cursor.fill(0);
             }
         }
         self.epoch.store(next, Ordering::Relaxed);
@@ -1023,20 +1029,25 @@ impl TurnRolloutCache {
         }
     }
 
+    /// 换代清空。替换位每次都归零（理由同 [`ChoiceProbeCache::clear`]：资源池复用时不能沿用上一次
+    /// 求解留下的淘汰状态；这张表只有 4096 格，批跑里组满淘汰是常态）。
     pub(crate) fn clear(&self) {
         let mut next = self.epoch.load(Ordering::Relaxed).wrapping_add(1);
-        if next == 0 {
+        let wrapped = next == 0;
+        if wrapped {
             next = 1;
-            for shard in self.shards.iter() {
-                let mut s = shard.lock();
+        }
+        for shard in self.shards.iter() {
+            let mut s = shard.lock();
+            if wrapped {
                 if let Some(slots) = s.slots.as_mut() {
                     for slot in slots.iter_mut() {
                         slot.slot_state = 0;
                         slot.epoch = 0;
                     }
                 }
-                s.victim_bits = 0;
             }
+            s.victim_bits = 0;
         }
         self.epoch.store(next, Ordering::Relaxed);
     }
