@@ -2583,10 +2583,11 @@ pub fn continue_after_auto_post_play_phase_entered(
     content: &dyn ContentDispatcher,
     remaining: &[HookListener],
 ) -> Result<bool, KernelError> {
+    // 原版 `Hook.AfterAutoPostPlayPhaseEntered` 只在迭代开始时看一次 `ShouldSkipCombatEffect`，
+    // 之后某个监听者把战斗打完，其余监听者照常被调用（Simpleton / Stampede 仍会消耗 CombatCardSelection，
+    // 自动打出在 `CardCmd.AutoPlay` 里因战斗正在结束而不做）。四个监听者（Simpleton、Stampede、
+    // HowlFromBeyond、IAmInvincible）各自的自动打出都判了正在结束，这里不再在监听者之间提前返回（第九轮甲 2）。
     for (idx, &listener) in remaining.iter().enumerate() {
-        if is_over_or_ending_checked(state, content)? {
-            return Ok(false);
-        }
         let _ = dispatch_if_eligible_known_slot(
             state,
             content,

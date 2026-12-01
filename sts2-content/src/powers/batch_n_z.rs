@@ -7138,11 +7138,11 @@ pub fn run_auto_post_play_power(
         return Ok(());
     }
     for iter in 0..remaining_iterations {
-        if hooks::is_over_or_ending_checked(state, content)?
-            || !state.creature(creature).is_some_and(|c| c.is_alive())
-        {
-            break;
-        }
+        // 原版 Simpleton / Stampede 的循环本身不判战斗是否正在结束：每一轮照常从手牌挑牌、消耗
+        // CombatCardSelection，只是 `CardCmd.AutoPlay` 在 `IsOverOrEnding` 或持有者已死时直接返回。
+        // 内核原来在正在结束时整个跳出，少消耗随机数（第九轮甲 2，FOOL-ACCEPT-09 第 8 场）。
+        let skip_play = hooks::is_over_or_ending_checked(state, content)?
+            || !state.creature(creature).is_some_and(|c| c.is_alive());
         let selected = match power_id {
             PowerId::StampedePower => {
                 let mut attacks: SmallVec<[CardHandle; 12]> = SmallVec::new();
@@ -7217,6 +7217,9 @@ pub fn run_auto_post_play_power(
                 ));
             }
         };
+        if skip_play {
+            continue;
+        }
         if let Some(card) = selected {
             let _ = autoplay::from_cards(state, content, &[card], None, false)?;
             if let Some(pending) = state.pending.as_mut() {

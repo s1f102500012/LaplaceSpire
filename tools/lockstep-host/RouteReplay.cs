@@ -249,11 +249,15 @@ internal static partial class RustLockstepFuzzer
         int stolenBackRewards = 0;
         // 小偷死亡还回的牌：原版 SwipePower.BeforeDeath 只把牌登记回跑局（RunState.AddCard，不进牌组），
         // 另加一份 SpecialCardReward，奖励界面领取时才进牌组。这里记下房间额外奖励里这些牌的身份键。
+        // 只算小偷还回的那种：SwipePower.BeforeDeath 给它设了描述来源 ThievingHopperWeak；房间里别的
+        // SpecialCardReward（如事件 TheLanternKey 开战前就放进来的 LANTERN_KEY）与偷窃无关，不算（第九轮）。
         var specialCards = new List<string>();
         if (room != null && room.ExtraRewards.TryGetValue(p, out List<Reward>? rewards))
         {
             FieldInfo? f = typeof(GoldReward).GetField("_wasGoldStolenBack", BindingFlags.Instance | BindingFlags.NonPublic);
             FieldInfo? fc = typeof(SpecialCardReward).GetField("_card", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo? fsrc = typeof(SpecialCardReward).GetField("_customDescriptionEncounterSourceId", BindingFlags.Instance | BindingFlags.NonPublic);
+            ModelId thiefSrc = ModelDb.Encounter<MegaCrit.Sts2.Core.Models.Encounters.ThievingHopperWeak>().Id;
             foreach (Reward rw in rewards)
             {
                 if (rw is GoldReward g && f?.GetValue(g) is true)
@@ -261,7 +265,8 @@ internal static partial class RustLockstepFuzzer
                     recoverable += g.Amount;
                     stolenBackRewards++;
                 }
-                else if (rw is SpecialCardReward sr && fc?.GetValue(sr) is CardModel c)
+                else if (rw is SpecialCardReward sr && fc?.GetValue(sr) is CardModel c
+                         && fsrc?.GetValue(sr) is ModelId src && src == thiefSrc)
                 {
                     specialCards.Add(DeckKey(c.Id.ToString(), c.CurrentUpgradeLevel, c.Enchantment?.Id.ToString(), c.Enchantment?.Amount));
                 }

@@ -79,6 +79,7 @@
 | [`fidelity/fork-fixes-round6.md`](fidelity/fork-fixes-round6.md) | 分叉后第六轮修复：已知问题清单里规则侧剩下的 6 条 |
 | [`fidelity/fork-fixes-round7.md`](fidelity/fork-fixes-round7.md) | 分叉后第七轮修复：对拍器查出的 4 个规则错、Jackpot 终局一例与清单余项 |
 | [`fidelity/fork-fixes-round8.md`](fidelity/fork-fixes-round8.md) | 第八轮规则修复：整局冒烟的 5 类对不上与「战斗正在结束」审计 |
+| [`fidelity/fork-fixes-round9.md`](fidelity/fork-fixes-round9.md) | 第九轮规则修复：整局正式验收的 4 类对不上（余烬降级、Simpleton 随机数、外壳选牌次序、事件战特殊卡牌奖励） |
 | [`fidelity/hooks-audit.md`](fidelity/hooks-audit.md) | 战斗钩子覆盖对照审计 |
 | [`fidelity/lockstep-freerun.md`](fidelity/lockstep-freerun.md) | 锁步对拍：连走模式与 A/B/C/G 四类差异的定性 |
 | [`fidelity/lockstep-pick-mapping.md`](fidelity/lockstep-pick-mapping.md) | 锁步对拍器：选牌按身份映射 |
