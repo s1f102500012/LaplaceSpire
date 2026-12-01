@@ -136,6 +136,30 @@
 - **影响判断**：大概率无影响（战斗结果）。属于战后段，按约定由真游戏回放结算；金币定价下求解器看不到这份追回（`docs/RESOURCE-PRICING-2026-12-01.md` 第 6 节），要计价得把记账字段接进评估（另派）
 - **来源**：终局摘要，2026-12-01
 
+### 回合开始的手牌选择里看不到同一回合 AfterSideTurnStart 给的牌（机制）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` `run_after_player_turn_start`：`AfterPlayerTurnStart` 要选择时，先建好选择请求，再跑 `AfterSideTurnStart` 与球的回合开始效果
+- **Rust 值**：选项是跑 `AfterSideTurnStart` 之前的手牌（例如 Crossbow 给的牌不在选项里）
+- **原版值**：正式游戏（界面选择）里 `CardSelectCmd.FromHand` 先 `SignalPlayerChoiceBegun`，等任务指派（发生在 `AfterSideTurnStart` 与球的回合开始之后）才取手牌列表，所以那些牌也在选项里
+- **影响判断**：不确定：只在回合开始选手牌（EntropyPower 等）且同回合 `AfterSideTurnStart` 往手里加牌时出现；整局冒烟 `SMOKE-REGENT-07` 那场选的不是新加的牌，没碰上。离线宿主压了选牌器、不走暂停，次序本来就与正式游戏不同（第八轮第 4 节），没法用现有对拍验证
+- **来源**：第八轮定位 ENTROPY_POWER 分歧时读码，2026-12-01
+
+### 玩家死亡确认时先停用钩子、后连带杀 Osty creature.rs resolve_confirmed_death（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/creature.rs` `resolve_confirmed_death_with_force` → `cleanup_confirmed_death_creature`（停用玩家钩子）之后才杀 Osty
+- **Rust 值**：Osty 死亡时玩家钩子已停用，且已算「战斗正在结束」
+- **原版值**：`KillWithoutCheckingWinCondition` 先杀 Osty，再 `DeactivateHooks`、`HandlePlayerDeath`，回到 `Kill` 才 `LoseCombat`
+- **影响判断**：大概率无影响：只在败局已确认之后，影响 Osty 死亡监听者里的命令
+- **来源**：第八轮批次 C 读码，2026-12-01
+
+### 钢笔尖 PenNib 不经出牌的牌伤害在计数 9 时不加倍（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/mod.rs` PenNib `ModifyDamageMultiplicative`（要求有出牌上下文且是记下的那次出牌）
+- **Rust 值**：只给记下的那次出牌加倍
+- **原版值**：`AttackToDouble` 为空时，来源牌不在打出区且 `AttacksPlayed == 9` 也给 2 倍
+- **影响判断**：大概率无影响：没找到实战走得到的来源（带来源牌、不经出牌、又是强化攻击的伤害），主要是预览
+- **来源**：第八轮修 PenNib 计数时读码，2026-12-01
+
 ---
 
 ### HotKernel 回放校验在击杀 / 蜈蚣同时死时误拒 Rust 路线（上游裁判，不修）
@@ -181,7 +205,52 @@
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。最前面 3 条在 `fix/versus-rejects` 分支（求解器对比拒绝的定位，`docs/VERSUS-REJECTS-2026-12-01.md`）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。其后 3 条在 `fix/versus-rejects` 分支（求解器对比拒绝的定位，`docs/VERSUS-REJECTS-2026-12-01.md`）。最前面 5 条在 `fix/kernel-round8` 分支（第八轮，`docs/FORK-FIXES-ROUND8-2026-12-01.md`：整局冒烟的对不上与「战斗正在结束」审计批次 A / B / C）。
+
+### 玩家生命归零就算「战斗正在结束」 hooks.rs is_ending_checked（机制）
+
+- **Rust 位置**：`sts2-kernel/src/hooks.rs` `is_ending_checked` 与缓存路径 `is_ending_checked_cache_ready`
+- **Rust 值**：玩家生命 ≤ 0 立即算正在结束：致死那一下的 AfterCurrentHpChanged / AfterDamageGiven / AfterBlockBroken、BeforeDeath、复活类遗物的 AfterPreventingDeath 里的命令（施加能力、格挡、能量等）都被跳过
+- **原版值**：要等 `CreatureCmd.Kill` 处理完、所有玩家都死时 `LoseCombat` 置 `PendingLoss` 才算；窗口里命令照常执行
+- **影响判断**：会改变战斗结果（只在死亡被阻止时）：RedSkull 在致死那一下记了「给过力量」但力量被跳过，LizardTail 救回后少 3 力量
+- **来源**：`docs/COMBAT-ENDING-AUDIT-2026-12-01.md` 第 4 节 #8
+- **修复**：0b0fb59（第八轮批次 C），玩家死亡确认（钩子已停用或在推迟清理列表里）之后才算；测试 `relics_a_m::lethal_hit_window_is_not_ending_before_kill_so_red_skull_strength_survives_lizard_tail`、`player_death_counts_as_ending_only_after_kill_resolves`
+
+### 弃牌与 MakeItSo 回手在战斗正在结束时照常移牌 card.rs discard_and_draw、regent.rs MakeItSo（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card.rs` `discard_and_draw`；`sts2-content/src/cards/regent.rs` MakeItSo 的 `AfterCardPlayedLate`；`sts2-content/src/lib.rs` 位图快路径里 MakeItSo / RightHandHand 两个分支
+- **Rust 值**：不查正在结束：照常弃牌、记弃牌、抽牌；MakeItSo / RightHandHand 用 `add_sync` 回手
+- **原版值**：`CardCmd.DiscardAndDraw` 开头 `IsOverOrEnding` 返回；`CardPileCmd.Add` 在 `IsEnding` 时不移动
+- **影响判断**：大概率无影响（只改终局牌堆与战斗内计数）
+- **来源**：`docs/COMBAT-ENDING-AUDIT-2026-12-01.md` 第 4 节 #1–#4
+- **修复**：1ffe476（批次 A，私有副本改调内核版）、994a48b（批次 B，快路径分支删掉）；测试 `cards_silent::discard_and_draw_does_nothing_while_combat_is_ending`、`cards_regent_necro::make_it_so_stays_put_when_third_skill_ends_combat`、`make_it_so_and_right_hand_hand_fast_path_respect_combat_ending`
+
+### 着迷（官方中文名未核对） Enthralled 拦下从消耗堆等处自动打出的牌（牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` Enthralled 的 `ShouldPlay`；`sts2-kernel/src/hooks.rs` `should_play`
+- **Rust 值**：用「被打出的牌在不在打出区」猜是否自动打出；从消耗堆 / 抽牌堆 / 弃牌堆 / 手牌自动打出的牌不在打出区，被拦下（移回结算牌堆、不掷随机目标）
+- **原版值**：`Enthralled.ShouldPlay` 只在 `AutoPlayType.None`（手动出牌）时拦；`CardCmd.AutoPlay` 传 `Default`，放行
+- **影响判断**：会改变战斗结果：整局冒烟 `SMOKE-REGENT-06` 第 43 层第 3 回合 Bombardment 没自动打出，内核没打赢而真游戏赢了
+- **来源**：整局冒烟 `docs/LAPLACE-RUN-SMOKE-2026-12-01.md` 第 3.3 节第 3 类
+- **修复**：7fa927f，`HookArgs::AutoPlayCard` 区分自动打出；测试 `cards_regent_necro::regent_bombardment_autoplays_from_exhaust_with_enthralled_in_hand`；重跑后这场一致
+
+### 钢笔尖 PenNib 计数导出没取模（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/mod.rs`、`relics/batch_n_z.rs`、`lib.rs` 的 PenNib BeforeCardPlayed
+- **Rust 值**：`PenNib._attacksPlayed` 只加不取模（10、20…），判定 `% 10 == 0`
+- **原版值**：`PenNib.AttacksPlayed` 的 setter 存 `value % 10`
+- **影响判断**：大概率无影响（加倍时机对），但终局摘要 / 导出值不同，搜索去重也受影响
+- **来源**：整局冒烟第 3.3 节第 2 类（11 场）
+- **修复**：01293a7；测试 `terminal_summary::pen_nib_counter_is_stored_mod_10_like_vanilla`；重跑后 0 场
+
+### 终局摘要比较把小偷还回的牌并进终局牌组（工具口径）
+
+- **Rust 位置**：不是内核规则；`tools/lockstep-host/RouteReplay.cs` `CompareTerminalSummary` 的 `deck` 比较、`docs/TERMINAL-SUMMARY-2026-12-01.md` 第 3 / 9 节
+- **Rust 值**：比较用 `deck.end + returnedByThiefDeath`
+- **原版值**：`SwipePower.BeforeDeath` 的 `RunState.AddCard` 不放进牌组，牌靠 `SpecialCardReward` 在奖励界面领取时才进牌组
+- **影响判断**：无（战斗过程一致），整局冒烟 19 场误报
+- **来源**：整局冒烟第 3.3 节第 1 类
+- **修复**：25eb1f8，`deck` 只比 `deck.end`，还回的牌另比房间 `SpecialCardReward`（`thiefReturnedCards`）；重跑后一致
 
 ### 击杀最后一个敌人的牌送回弃牌堆、RightHandHand 回手 engine.rs conclude_card_play（机制）
 
