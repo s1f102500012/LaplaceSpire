@@ -1,0 +1,326 @@
+{
+ "formatVersion": 1,
+ "gameVersion": "0.114.0",
+ "_说明": "测试用：从外壳 catalog 命令产物里截取样本用到的条目",
+ "cards": [
+  {
+   "id": "AGGRESSION",
+   "type": "Power",
+   "rarity": "Rare",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "ASHEN_STRIKE",
+   "type": "Attack",
+   "rarity": "Uncommon",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "BASH",
+   "type": "Attack",
+   "rarity": "Basic",
+   "cost": "2",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "DEFEND_IRONCLAD",
+   "type": "Skill",
+   "rarity": "Basic",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "DRUM_OF_BATTLE",
+   "type": "Skill",
+   "rarity": "Uncommon",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "FEEL_NO_PAIN",
+   "type": "Power",
+   "rarity": "Uncommon",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "FLAME_BARRIER",
+   "type": "Skill",
+   "rarity": "Uncommon",
+   "cost": "2",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "FORGOTTEN_RITUAL",
+   "type": "Skill",
+   "rarity": "Uncommon",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "Exhaust",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "HEADBUTT",
+   "type": "Attack",
+   "rarity": "Common",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "INFERNAL_BLADE",
+   "type": "Skill",
+   "rarity": "Uncommon",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "Exhaust",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "IRON_WAVE",
+   "type": "Attack",
+   "rarity": "Common",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "MOLTEN_FIST",
+   "type": "Attack",
+   "rarity": "Common",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "Exhaust",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "PERFECTED_STRIKE",
+   "type": "Attack",
+   "rarity": "Common",
+   "cost": "2",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "RUPTURE",
+   "type": "Power",
+   "rarity": "Uncommon",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "SECOND_WIND",
+   "type": "Skill",
+   "rarity": "Uncommon",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "SETUP_STRIKE",
+   "type": "Attack",
+   "rarity": "Common",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "SHRUG_IT_OFF",
+   "type": "Skill",
+   "rarity": "Common",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "STAMPEDE",
+   "type": "Power",
+   "rarity": "Uncommon",
+   "cost": "2",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "STRIKE_IRONCLAD",
+   "type": "Attack",
+   "rarity": "Basic",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "TREMBLE",
+   "type": "Skill",
+   "rarity": "Common",
+   "cost": "1",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "Exhaust",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "UPPERCUT",
+   "type": "Attack",
+   "rarity": "Uncommon",
+   "cost": "2",
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "ANOINTED",
+   "type": "Skill",
+   "rarity": "Rare",
+   "cost": "1",
+   "pool": "COLORLESS_CARD_POOL",
+   "keywords": "Exhaust",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "MIND_BLAST",
+   "type": "Attack",
+   "rarity": "Uncommon",
+   "cost": "1",
+   "pool": "COLORLESS_CARD_POOL",
+   "keywords": "Innate",
+   "maxUpgrades": "1",
+   "vars": {}
+  },
+  {
+   "id": "ASCENDERS_BANE",
+   "type": "Curse",
+   "rarity": "Curse",
+   "cost": "-1",
+   "pool": "CURSE_CARD_POOL",
+   "keywords": "Eternal,Unplayable,Ethereal",
+   "maxUpgrades": "0",
+   "vars": {}
+  },
+  {
+   "id": "DINGY_DAGGER",
+   "type": "Attack",
+   "rarity": "Event",
+   "cost": "0",
+   "pool": "EVENT_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "999999999",
+   "vars": {}
+  }
+ ],
+ "relics": [
+  {
+   "id": "ART_OF_WAR",
+   "rarity": "Rare",
+   "pool": "SHARED_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "BURNING_BLOOD",
+   "rarity": "Starter",
+   "pool": "IRONCLAD_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "FESTIVE_POPPER",
+   "rarity": "Common",
+   "pool": "SHARED_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "GOLDEN_PEARL",
+   "rarity": "Ancient",
+   "pool": "EVENT_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "LARGE_CAPSULE",
+   "rarity": "Ancient",
+   "pool": "EVENT_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "NUNCHAKU",
+   "rarity": "Uncommon",
+   "pool": "SHARED_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "PERMAFROST",
+   "rarity": "Uncommon",
+   "pool": "SHARED_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "RINGING_TRIANGLE",
+   "rarity": "Shop",
+   "pool": "SHARED_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "STRIKE_DUMMY",
+   "rarity": "Common",
+   "pool": "SHARED_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "VAJRA",
+   "rarity": "Common",
+   "pool": "SHARED_RELIC_POOL",
+   "vars": {}
+  },
+  {
+   "id": "WINGED_BOOTS",
+   "rarity": "Ancient",
+   "pool": "EVENT_RELIC_POOL",
+   "vars": {}
+  }
+ ],
+ "potions": []
+}
