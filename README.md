@@ -2,7 +2,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Game Version](https://img.shields.io/badge/Slay%20the%20Spire%202-v0.114.0-orange.svg)](#当前进度)
-[![Language](https://img.shields.io/badge/Core-Rust%20%7C%20C%23%20%7C%20Python-informational.svg)](#系统架构)
+[![Language](https://img.shields.io/badge/Core-Rust%20%7C%20C%23-informational.svg)](#系统架构)
 
 > **面向《杀戮尖塔 2》（Ascension 10）的全知双核极限规划系统。**  
 > An omniscient dual-core planning & solver system for **Slay the Spire 2** (v0.114.0, Ascension 10), pairing a high-fidelity Rust combat solver with a dedicated out-of-combat neural planner to explore the theoretical win-rate ceiling of each seed.
@@ -45,7 +45,7 @@
                ┌─────────────────────▼─────────────────────┐
                │  laplace-kernel（Rust 战斗内核与求解器）    │
                │ • 独立 v0.114.0 全六角色战斗规则与束搜索     │
-               │ • 支持非线性资源定价、多线程确定性与多路线    │
+               │ • 支持可注入的资源定价与多线程确定性求解      │
                └───────────────────────────────────────────┘
 ```
 
@@ -53,16 +53,16 @@
 
 ## 当前进度
 
-项目正按 **Step 0 → Step 3** 渐进推进，目前处于 **Step 1（双核贯通）开发中**：
+项目正按 **Step 0 → Step 3** 渐进推进，目前处于 **Step 1（双核贯通）开发中**。先以标准模式进阶 10 把整条链路跑通，之后主攻更难的恐惧模式（`Dread`）：
 
 - [x] **Step 0：Rust 战斗内核与求解器就绪**（主线已收敛，详见 [`docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md`](docs/KERNEL-READINESS-CHECKLIST-2026-12-01.md)）
   - **规则保真**：467 项单元/集成测试全绿；随机生成锁步对拍 **458 场 / 11,588 步 0 发散**；真实恢复根 **61 / 61 路线放回真游戏 `sts2.dll` 结局完全一致（高估 0 根）**，终局摘要七项各 61/61 一致。
-  - **求解实力**：A10 精英/首领 120 场同机 4 线程对比原版 C# 求解器，胜场 **72 vs 68**、平均折算战损 **35.3 vs 36.7**；不限时下任意并行度结果逐字确定。
+  - **求解实力**：A10 精英/首领 120 场同机 4 线程对比原版 C# 求解器，胜场 **72 vs 68**、平均折算战损 **35.3 vs 36.7**（114 场双方均有有效结果；Rust 默认含逐回合重解，耗时中位数约为原版的 3 倍）；不限时下任意并行度结果逐字确定。
   - **进程内常驻接口**：`sts2-ffi` 常驻句柄 C ABI（`create / destroy / solve / trim`），连解 400 场常驻内存稳定约 90 MB、零 panic 越界；普通战极速档（束宽 24 / 5k 节点）相对生产档胜负翻转仅 0.71%、平均多掉血 1.07 点。
 - [ ] **Step 1：极薄 C# 局外外壳 ⇄ Rust 常驻句柄贯通（进行中）**
   - 离线摸底与 6 角色 60 局（1,090 场战斗）整局冒烟已跑通（详情见 [`docs/LAPLACE-STEP1-PLAN-2026-12-01.md`](docs/LAPLACE-STEP1-PLAN-2026-12-01.md) 与 [`docs/LAPLACE-RUN-SMOKE-2026-12-01.md`](docs/LAPLACE-RUN-SMOKE-2026-12-01.md)）。
   - 正在完成正式长驻外壳、进程内 P/Invoke 闭环、测试模式修正与正式游戏只读对照。
-- [ ] **Step 2：训练战斗代理 `CombatOracleNet`、局外专职模型 `laplace-oracle` 与 Bellman 动态定价**（设计已定稿，见 [`docs/LAPLACE-STEP2-DESIGN-2026-12-01.md`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md)）
+- [ ] **Step 2：训练战斗代理 `CombatOracleNet`、局外专职模型 `laplace-oracle` 与 Bellman 动态定价**（设计方案已出、待 Step 1 完成后按里程碑检验，见 [`docs/LAPLACE-STEP2-DESIGN-2026-12-01.md`](docs/LAPLACE-STEP2-DESIGN-2026-12-01.md)）
 - [ ] **Step 3：整局全知束搜索 `laplace-planner` 与全六角色 A10 冲榜**
 
 ---
