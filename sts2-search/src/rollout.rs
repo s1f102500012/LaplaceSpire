@@ -1153,6 +1153,8 @@ pub(crate) struct RolloutWorkspace {
     pub(crate) seen_keys: Vec<RolloutDedupKey>,
     pub(crate) choice_scored_buf: Vec<(usize, i32, u32)>,
     pub(crate) results_buf: Vec<(usize, Option<RolloutResult>)>,
+    /// 本批推演要写入 `TurnRolloutCache` 的结果（候选序号, 键, 配置, 值），批末按候选序号写入。
+    rollout_cache_out: Vec<(usize, StateHash, u64, Option<TurnRolloutEntry>)>,
 }
 
 impl RolloutWorkspace {
@@ -1179,6 +1181,7 @@ impl RolloutWorkspace {
             seen_keys: Vec::with_capacity(16),
             choice_scored_buf: Vec::with_capacity(32),
             results_buf: Vec::with_capacity(32),
+            rollout_cache_out: Vec::new(),
         }
     }
 }
@@ -4923,6 +4926,7 @@ fn run_pilot_from_base(
 #[allow(clippy::too_many_arguments)]
 fn evaluate_single_candidate(
     ws: &mut RolloutWorkspace,
+    cand_idx: usize,
     pid: NodeId,
     state_arena: &MainStateArena,
     arena: &NodeArena,
@@ -5015,8 +5019,8 @@ fn evaluate_single_candidate(
         || ws.base_state.pending.is_some()
         || !ws.base_state.has_living_player_creature()
     {
-        if let Some(cache) = rollout_cache {
-            cache.insert(pnode_hash, cfg_hash, None);
+        if rollout_cache.is_some() {
+            ws.rollout_cache_out.push((cand_idx, pnode_hash, cfg_hash, None));
         }
         return None;
     }
@@ -5050,7 +5054,7 @@ fn evaluate_single_candidate(
         can_promote,
     );
 
-    if let Some(cache) = rollout_cache {
+    if rollout_cache.is_some() {
         let entry_opt = if res_a.is_none() && res_b.is_none() {
             None
         } else {
@@ -5063,7 +5067,7 @@ fn evaluate_single_candidate(
                     .map_or(TurnRolloutPilotEntry::EMPTY, |r| r.pilot_entry),
             })
         };
-        cache.insert(pnode_hash, cfg_hash, entry_opt);
+        ws.rollout_cache_out.push((cand_idx, pnode_hash, cfg_hash, entry_opt));
     }
 
     let (winner_is_b, chosen) = match (res_a, res_b) {
@@ -5236,14 +5240,16 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
         .clamp(1, crate::eval::weights::MAXIMUM_SEARCH_MAX_DEGREE_OF_PARALLELISM);
     if dop <= 1 || pool.is_none() || m < 4 || workspaces.len() < 2 {
         let ws = &mut workspaces[0];
+        ws.rollout_cache_out.clear();
         out.reserve(m);
-        for &pid in shortlist {
+        for (idx, &pid) in shortlist.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) || deadline.is_some_and(|d| Instant::now() >= d) {
                 out.push(None);
                 continue;
             }
             out.push(evaluate_single_candidate(
                 ws,
+                idx,
                 pid,
                 state_arena,
                 arena,
@@ -5256,6 +5262,9 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
                 horizon_turns,
                 rollout_cache,
             ));
+        }
+        if let Some(cache) = rollout_cache {
+            flush_rollout_cache_writes(cache, &mut workspaces[..1]);
         }
         return;
     }
@@ -5285,6 +5294,7 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
             }
             let r = evaluate_single_candidate(
                 ws,
+                idx,
                 shortlist[idx],
                 state_arena,
                 arena,
@@ -5306,8 +5316,10 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
         .split_first_mut()
         .expect("workers >= 2");
     first_ws.results_buf.clear();
+    first_ws.rollout_cache_out.clear();
     for ws in rest_ws.iter_mut() {
         ws.results_buf.clear();
+        ws.rollout_cache_out.clear();
     }
 
     pool.scope(|scope| {
@@ -5321,6 +5333,26 @@ pub(crate) fn evaluate_turn_boundary_rollouts_into(
         for (idx, res) in ws.results_buf.drain(..) {
             out[idx] = res;
         }
+    }
+    if let Some(cache) = rollout_cache {
+        flush_rollout_cache_writes(cache, &mut workspaces[..workers]);
+    }
+}
+
+/// 把一批推演暂存的缓存写入按候选序号依次写进 `TurnRolloutCache`。
+///
+/// 批内只读缓存、批末确定地写入：一个候选能命中的只有之前各批写入的结果，与本批由几个线程、
+/// 按什么次序推演无关（并行度 1 也走这里，所以并行度 1 与 N 相同）。规范化键相同的两个局面
+/// 推演结果可以不同（牌柄号不进键，见 `docs/DOP-DETERMINISM-2026-12-01.md`），所以「谁先写」
+/// 必须是确定的。
+fn flush_rollout_cache_writes(cache: &TurnRolloutCache, workspaces: &mut [RolloutWorkspace]) {
+    let mut writes: Vec<(usize, StateHash, u64, Option<TurnRolloutEntry>)> = Vec::new();
+    for ws in workspaces.iter_mut() {
+        writes.append(&mut ws.rollout_cache_out);
+    }
+    writes.sort_by_key(|w| w.0);
+    for (_, h, cfg, entry) in writes {
+        cache.insert(h, cfg, entry);
     }
 }
 
