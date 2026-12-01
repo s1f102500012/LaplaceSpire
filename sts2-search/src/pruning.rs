@@ -351,6 +351,14 @@ pub(crate) struct PruneTuning {
     pub zero_adaptive: bool,
     /// 不分药水桶（只给诊断的反事实用）。
     pub single_bucket: bool,
+    /// 打平次序的盐（0 = 关，默认）：非 0 时局面哈希打平项改用 [`salted_state_hash`] 比较。
+    /// 只给评测噪声底用（`SearchPolicy::tie_break_salt`）。
+    pub tie_salt: u64,
+    /// 排序分的确定性相对扰动幅度（百万分之一；0 = 关，默认）：非 0 时束截断用来排序的主分数与推演分
+    /// 乘 1 + 幅度 × u，u ∈ [-1, 1) 由（局面哈希，`jitter_seed`）决定。只给评测噪声底用。
+    pub jitter_ppm: u32,
+    /// 排序分扰动的种子（`SearchPolicy::rank_jitter_seed`）。
+    pub jitter_seed: u64,
 }
 
 impl PruneTuning {
@@ -362,7 +370,116 @@ impl PruneTuning {
         zero_pct_b: 35,
         zero_adaptive: false,
         single_bucket: false,
+        tie_salt: 0,
+        jitter_ppm: 0,
+        jitter_seed: 0,
     };
+
+    #[inline]
+    fn perturbs(&self) -> bool {
+        self.tie_salt != 0 || self.jitter_ppm != 0
+    }
+}
+
+/// 排序分的确定性相对扰动倍数：1 + ppm/1e6 × u，u ∈ [-1, 1) 只由（局面哈希，种子）决定。ppm 为 0 时恒为 1。
+#[inline]
+pub(crate) fn rank_jitter_factor(h: crate::hash::StateHash, ppm: u32, seed: u64) -> f64 {
+    if ppm == 0 {
+        return 1.0;
+    }
+    let lo = h.0 as u64;
+    let hi = (h.0 >> 64) as u64;
+    let z = splitmix64(splitmix64(lo ^ seed) ^ hi ^ seed.rotate_left(17));
+    let u = (z >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0;
+    1.0 + (ppm as f64) * 1e-6 * u
+}
+
+#[inline(always)]
+fn splitmix64(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// 加盐后的局面哈希（只用于束截断里打平时的先后）。盐为 0 时原样返回。
+#[inline]
+pub(crate) fn salted_state_hash(h: crate::hash::StateHash, salt: u64) -> crate::hash::StateHash {
+    if salt == 0 {
+        return h;
+    }
+    let lo = h.0 as u64;
+    let hi = (h.0 >> 64) as u64;
+    let a = splitmix64(lo ^ salt);
+    let b = splitmix64(hi ^ a ^ salt.rotate_left(29));
+    crate::hash::StateHash(((b as u128) << 64) | (a as u128))
+}
+
+/// 给 [`PruneSource`] 套一层评测扰动：打平盐只改返回的局面哈希（打平先后）；排序分扰动只把
+/// 主分数与推演分乘同一个由局面决定的倍数（终选比较器用的 V 不经这里，不受影响）。其余原样转发。
+struct SaltedSource<'a, S: PruneSource> {
+    inner: &'a S,
+    salt: u64,
+    jitter_ppm: u32,
+    jitter_seed: u64,
+}
+
+impl<S: PruneSource> SaltedSource<'_, S> {
+    #[inline]
+    fn factor(&self, h: crate::hash::StateHash) -> f64 {
+        rank_jitter_factor(h, self.jitter_ppm, self.jitter_seed)
+    }
+}
+
+impl<S: PruneSource> PruneSource for SaltedSource<'_, S> {
+    #[inline]
+    fn clone_sig(&self, id: NodeId, tactical: bool) -> u64 {
+        self.inner.clone_sig(id, tactical)
+    }
+
+    #[inline]
+    fn build_prune_entry(
+        &self,
+        id: NodeId,
+        root: &RootEvalBaseline,
+        use_rollout_scores: bool,
+    ) -> (PruneKey, i64, i64, i64, i64, f64, crate::hash::StateHash) {
+        let (mut k, s, t, su, o, mut a, h) = self.inner.build_prune_entry(id, root, use_rollout_scores);
+        if self.jitter_ppm != 0 {
+            let f = self.factor(h);
+            k.primary *= f;
+            k.aux_score *= f;
+            a *= f;
+        }
+        (k, s, t, su, o, a, salted_state_hash(h, self.salt))
+    }
+
+    #[inline]
+    fn potion_count(&self, id: NodeId) -> u8 {
+        self.inner.potion_count(id)
+    }
+
+    #[inline]
+    fn explicit_potion_count(&self, id: NodeId) -> u8 {
+        self.inner.explicit_potion_count(id)
+    }
+
+    #[inline]
+    fn beam_score(&self, id: NodeId, use_rollout_scores: bool) -> f64 {
+        let v = self.inner.beam_score(id, use_rollout_scores);
+        if self.jitter_ppm == 0 {
+            return v;
+        }
+        let (.., sh) = self.inner.tie_break_fields(id);
+        v * self.factor(sh)
+    }
+
+    #[inline]
+    fn tie_break_fields(&self, id: NodeId) -> (i16, i32, bool, f64, crate::hash::StateHash) {
+        let (c, e, h, l, sh) = self.inner.tie_break_fields(id);
+        let l = if self.jitter_ppm != 0 { l * self.factor(sh) } else { l };
+        (c, e, h, l, salted_state_hash(sh, self.salt))
+    }
 }
 
 impl Default for PruneTuning {
@@ -1202,6 +1319,69 @@ impl BeamRetentionPolicy {
         scratch: &mut PruneScratch,
         tuning: &PruneTuning,
     ) {
+        if !tuning.perturbs() {
+            Self::prune_with_source_impl(
+                source,
+                candidates,
+                beam_width,
+                potion_free_beam_width,
+                potion_beam_width,
+                root,
+                second_rank_band,
+                aggressive_power_commitment,
+                prefer_potion_buckets,
+                is_turn_boundary,
+                use_rollout_scores,
+                pool,
+                selected,
+                scratch,
+                tuning,
+            );
+        } else {
+            let salted = SaltedSource {
+                inner: source,
+                salt: tuning.tie_salt,
+                jitter_ppm: tuning.jitter_ppm,
+                jitter_seed: tuning.jitter_seed,
+            };
+            Self::prune_with_source_impl(
+                &salted,
+                candidates,
+                beam_width,
+                potion_free_beam_width,
+                potion_beam_width,
+                root,
+                second_rank_band,
+                aggressive_power_commitment,
+                prefer_potion_buckets,
+                is_turn_boundary,
+                use_rollout_scores,
+                pool,
+                selected,
+                scratch,
+                tuning,
+            );
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prune_with_source_impl<S: PruneSource>(
+        source: &S,
+        candidates: &[NodeId],
+        beam_width: usize,
+        potion_free_beam_width: Option<usize>,
+        potion_beam_width: Option<usize>,
+        root: &RootEvalBaseline,
+        second_rank_band: bool,
+        aggressive_power_commitment: bool,
+        prefer_potion_buckets: bool,
+        is_turn_boundary: bool,
+        use_rollout_scores: bool,
+        pool: Option<&rayon::ThreadPool>,
+        selected: &mut Vec<NodeId>,
+        scratch: &mut PruneScratch,
+        tuning: &PruneTuning,
+    ) {
         selected.clear();
         if candidates.is_empty() || beam_width == 0 {
             return;
@@ -1247,7 +1427,8 @@ impl BeamRetentionPolicy {
                     candidates.iter().enumerate().map(|(k, id)| (id.0, k)).collect();
                 kept_in.sort_unstable_by_key(|id| pos[&id.0]);
                 let inner = PruneTuning { clone_cap: 0, ..*tuning };
-                Self::prune_with_source_into(
+                // 直接进实现：source 已按盐包过一层，不能再经入口包第二层
+                Self::prune_with_source_impl(
                     source,
                     &kept_in,
                     beam_width,
@@ -3226,6 +3407,77 @@ mod tests {
         assert_eq!(tac, capped);
         // 候选数不超过束宽时不受影响
         assert_eq!(run(&PruneTuning { clone_cap: 1, ..PruneTuning::DEFAULT }, 30).len(), 30);
+    }
+
+    #[test]
+    fn tie_salt_only_reorders_exact_ties() {
+        let h = StateHash::from_parts(7, 9);
+        assert_eq!(salted_state_hash(h, 0), h, "盐为 0 时原样");
+        assert_ne!(salted_state_hash(h, 1), h);
+        let root = RootEvalBaseline { ignore_long_term_rewards: true, ..Default::default() };
+        let run = |arena: &NodeArena, cands: &[NodeId], t: &PruneTuning, width: usize| {
+            let mut out = Vec::new();
+            let mut sc = PruneScratch::default();
+            BeamRetentionPolicy::prune_with_source_into(
+                arena, cands, width, None, None, &root, false, false, false, false, false, None, &mut out, &mut sc, t,
+            );
+            out
+        };
+        // 分数各不相同：加盐与否保留结果逐个相同（含克隆上限预筛）
+        let mut arena = NodeArena::default();
+        let cands: Vec<NodeId> =
+            (0..40u64).map(|i| make_scored_node(&mut arena, i, 1000.0 - i as f64, 100 + i / 4)).collect();
+        for cap in [0u16, 1] {
+            let base = PruneTuning { clone_cap: cap, ..PruneTuning::DEFAULT };
+            for salt in [1u64, 2, 0xDEAD_BEEF] {
+                assert_eq!(run(&arena, &cands, &base, 12), run(&arena, &cands, &PruneTuning { tie_salt: salt, ..base }, 12));
+            }
+        }
+        // 全部打平：保留的集合随盐变化（至少有一个盐不同于不加盐），且结果仍是确定的
+        let mut tied = NodeArena::default();
+        let tcands: Vec<NodeId> = (0..40u64).map(|i| make_tied_node(&mut tied, i + 1, false, None)).collect();
+        let plain = run(&tied, &tcands, &PruneTuning::DEFAULT, 8);
+        let salted: Vec<Vec<NodeId>> = (1..=4u64)
+            .map(|s| run(&tied, &tcands, &PruneTuning { tie_salt: s, ..PruneTuning::DEFAULT }, 8))
+            .collect();
+        assert!(salted.iter().any(|v| v != &plain), "打平时盐应改变先后");
+        assert_eq!(salted[0], run(&tied, &tcands, &PruneTuning { tie_salt: 1, ..PruneTuning::DEFAULT }, 8));
+    }
+
+    #[test]
+    fn rank_jitter_is_deterministic_and_only_stirs_close_scores() {
+        let h = StateHash::from_parts(3, 4);
+        assert_eq!(rank_jitter_factor(h, 0, 99), 1.0, "幅度 0 时恒为 1");
+        let f = rank_jitter_factor(h, 5000, 7);
+        assert_eq!(f, rank_jitter_factor(h, 5000, 7), "同局面同种子扰动相同");
+        assert!((f - 1.0).abs() <= 0.005);
+        let root = RootEvalBaseline { ignore_long_term_rewards: true, ..Default::default() };
+        let run = |arena: &NodeArena, cands: &[NodeId], t: &PruneTuning, width: usize| {
+            let mut out = Vec::new();
+            let mut sc = PruneScratch::default();
+            BeamRetentionPolicy::prune_with_source_into(
+                arena, cands, width, None, None, &root, false, false, false, false, false, None, &mut out, &mut sc, t,
+            );
+            out
+        };
+        // 分差远大于扰动幅度：保留结果不变
+        let mut arena = NodeArena::default();
+        let cands: Vec<NodeId> =
+            (0..40u64).map(|i| make_scored_node(&mut arena, i, 1000.0 - 10.0 * i as f64, 100 + i)).collect();
+        let plain = run(&arena, &cands, &PruneTuning::DEFAULT, 12);
+        for seed in 1..=4u64 {
+            let t = PruneTuning { jitter_ppm: 2000, jitter_seed: seed, ..PruneTuning::DEFAULT };
+            assert_eq!(run(&arena, &cands, &t, 12), plain);
+        }
+        // 分差远小于扰动幅度：至少有一个种子改变保留结果
+        let mut close = NodeArena::default();
+        let cc: Vec<NodeId> =
+            (0..40u64).map(|i| make_scored_node(&mut close, i, 100_000.0 - 0.01 * i as f64, 100 + i)).collect();
+        let cplain = run(&close, &cc, &PruneTuning::DEFAULT, 12);
+        let changed = (1..=4u64).any(|seed| {
+            run(&close, &cc, &PruneTuning { jitter_ppm: 2000, jitter_seed: seed, ..PruneTuning::DEFAULT }, 12) != cplain
+        });
+        assert!(changed, "分差极小时扰动应搅动边缘竞争者");
     }
 
     #[test]
