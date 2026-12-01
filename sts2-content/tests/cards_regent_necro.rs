@@ -1741,6 +1741,38 @@ fn gigantification_applies_to_osty_card_attacks() {
     );
 }
 
+// 原版 VulnerablePower 只取攻击者本人身上的 Player 的 PaperPhrog；Osty 是怪物生物、Player 为空，
+// 所以 Osty 的攻击打易伤敌人只乘 1.5，玩家本人的攻击才是 1.75。
+#[test]
+fn paper_phrog_ignores_osty_attacks_on_vulnerable_enemy() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Bodyguard, CardId::Rattle, CardId::StrikeNecrobinder],
+        &[CardId::StrikeNecrobinder, CardId::StrikeNecrobinder],
+        &[],
+        &[RelicId::PaperPhrog],
+        1,
+        200,
+    );
+    state.player.energy = 10;
+    let bg_h = state.player.hand[0];
+    let rattle_h = state.player.hand[1];
+    let strike_h = state.player.hand[2];
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, bg_h, None, &mut choices).unwrap();
+    assert!(state.is_osty_alive());
+    let pc = state.player.creature_handle;
+    power::apply(&mut state, &content, PowerId::VulnerablePower, enemies[0], Dec::from(5), Some(pc), None)
+        .unwrap();
+    CombatEngine::play_card(&mut state, &content, rattle_h, Some(enemies[0]), &mut choices).unwrap();
+    // Rattle 7 × 1.5 = 10.5 → 10（误加纸蛙时 7 × 1.75 = 12.25 → 12）
+    assert_eq!(state.creature(enemies[0]).unwrap().current_hp, 200 - 10);
+    CombatEngine::play_card(&mut state, &content, strike_h, Some(enemies[0]), &mut choices).unwrap();
+    // 玩家本人的 Strike 6 × 1.75 = 10.5 → 10
+    assert_eq!(state.creature(enemies[0]).unwrap().current_hp, 200 - 10 - 10);
+}
+
 // 原版 CardModel.CanPlay：AnyAlly 牌要求活着的玩家生物 ≥ 2（NoLivingAllies），Osty 不算。
 #[test]
 fn any_ally_card_not_playable_with_only_osty() {
