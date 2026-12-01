@@ -5416,6 +5416,9 @@ fn run_beam_pass_with_resources_inner(
         zero_pct_b: policy.phase_b_zero_bucket_pct,
         zero_adaptive: policy.phase_b_zero_bucket_adaptive,
         single_bucket: false,
+        tie_salt: policy.tie_break_salt,
+        jitter_ppm: policy.rank_jitter_ppm,
+        jitter_seed: policy.rank_jitter_seed,
     };
     let boundary_tuning = PruneTuning {
         clone_cap: policy.boundary_clone_cap,

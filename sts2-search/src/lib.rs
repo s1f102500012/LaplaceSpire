@@ -206,6 +206,21 @@ pub struct SearchPolicy {
     /// 夹在 `phase_b_zero_bucket_pct` 与 80% 之间。
     #[serde(default)]
     pub phase_b_zero_bucket_adaptive: bool,
+    /// 只给评测噪声底用的扰动键（0 = 关，默认）：非 0 时，回合内 / 回合边界束截断里主分数等
+    /// 打平项都相同、要靠局面哈希定先后的那一步，改用「局面哈希 ⊕ 盐」再混合后的值比较。
+    /// 只改变真正打平的候选之间的先后（例如同一顺序无关局面的哪一份排列克隆被留下），
+    /// 不改打分、配额与分级。见 `docs/NOISE-FLOOR-2026-12-01.md`。
+    #[serde(default)]
+    pub tie_break_salt: u64,
+    /// 只给评测噪声底用的扰动键（0 = 关，默认）：束截断（回合内、回合边界短名单与最终截断）用来排序的
+    /// 主分数与推演分乘 1 + 幅度 × u，幅度以百万分之一计（2000 = ±0.2%），u ∈ [-1, 1) 是
+    /// （局面哈希，`rankJitterSeed`）的确定函数，同一局面同一种子扰动相同、结果可复现。
+    /// 不改终选比较器用的 V、配额与分级。
+    #[serde(default)]
+    pub rank_jitter_ppm: u32,
+    /// 排序分扰动的种子（只在 `rankJitterPpm` 非 0 时有意义）。
+    #[serde(default)]
+    pub rank_jitter_seed: u64,
     #[serde(default)]
     pub potion_free_beam_width: Option<usize>,
     #[serde(default)]
@@ -433,6 +448,9 @@ impl Default for SearchPolicy {
             mid_turn_primary_floor_pct: default_mid_turn_primary_floor_pct(),
             phase_b_zero_bucket_pct: default_phase_b_zero_bucket_pct(),
             phase_b_zero_bucket_adaptive: false,
+            tie_break_salt: 0,
+            rank_jitter_ppm: 0,
+            rank_jitter_seed: 0,
             potion_free_beam_width: None,
             potion_beam_width: None,
             max_turns: default_max_turns(),
