@@ -55,6 +55,12 @@ pub fn load_any_root(path: &str) -> Result<(BattleState, &'static str), String> 
     if !obj.contains_key("liveState") {
         return crate::load_root(path).map(|s| (s, "root"));
     }
+    let obj = std::mem::take(obj);
+    root_from_host_request(obj).map(|s| (s, "hostRequest")).map_err(|e| format!("{path}: {e}"))
+}
+
+/// 宿主求解请求（JSON 对象）→ 根状态：照 `sts2-ffi/src/host_wire.rs` 的导入方式。
+pub fn root_from_host_request(mut obj: serde_json::Map<String, Value>) -> Result<BattleState, String> {
     // 照 sts2-ffi/src/host_wire.rs 的 solve_in_combat_host_v1_json：请求里的元数据写进 liveState 再导入。
     let mut live = obj.remove("liveState").unwrap_or(Value::Null);
     let get = |k: &str| obj.get(k).cloned().unwrap_or(Value::Null);
@@ -80,8 +86,8 @@ pub fn load_any_root(path: &str) -> Result<(BattleState, &'static str), String> 
         l.insert("totalFloor".into(), get("totalFloor"));
         l.insert("hasMurderousModifier".into(), get("hasMurderousModifier"));
     }
-    let live: LiveStateJson = serde_json::from_value(live).map_err(|e| format!("{path}: liveState 解析失败: {e}"))?;
-    let mut s = import_live_state(&live, &Sts2Content).map_err(|e| format!("{path}: 导入失败: {e}"))?;
+    let live: LiveStateJson = serde_json::from_value(live).map_err(|e| format!("liveState 解析失败: {e}"))?;
+    let mut s = import_live_state(&live, &Sts2Content).map_err(|e| format!("导入失败: {e}"))?;
     let num = |k: &str| obj.get(k).and_then(Value::as_i64).unwrap_or(0) as i32;
     {
         let ctx = Arc::make_mut(&mut s.static_ctx);
@@ -89,7 +95,7 @@ pub fn load_any_root(path: &str) -> Result<(BattleState, &'static str), String> 
         ctx.map_col = num("mapCol");
         ctx.map_row = num("mapRow");
     }
-    Ok((s, "hostRequest"))
+    Ok(s)
 }
 
 /// 宿主求解请求顶层的 `isNonFinalAct3Boss`（没有或不是请求时为 false）。`tools/batch_bench.py prepare-host`
