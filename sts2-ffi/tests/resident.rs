@@ -1,0 +1,265 @@
+//! 常驻句柄入口：生命周期、终止状态、终局回放、panic 不越界、确定性、多句柄并发。
+mod common;
+
+use common::*;
+use serde_json::{Value, json};
+use std::time::Duration;
+use sts2_combat_rs::resident::{
+    RESIDENT_ABI_VERSION, sts2_rs_resident_abi_version, sts2_rs_resident_destroy,
+    sts2_rs_resident_trim,
+};
+use sts2_combat_rs::{ABI_VERSION, sts2_rs_abi_version};
+
+#[test]
+fn versions_and_lifecycle() {
+    // 已有入口的 ABI 版本不变（游戏内 C# 宿主逐字比对 1）。
+    assert_eq!(sts2_rs_abi_version(), 1);
+    assert_eq!(ABI_VERSION, 1);
+    assert_eq!(sts2_rs_resident_abi_version(), RESIDENT_ABI_VERSION);
+
+    let h = create(None);
+    assert_ne!(h, 0);
+    let i = info(h).unwrap();
+    assert_eq!(i["config"]["maxPooledResourceSets"], 1);
+    assert_eq!(i["pooledResourceSets"], 0);
+    assert_eq!(sts2_rs_resident_destroy(h), 0);
+    assert_eq!(sts2_rs_resident_destroy(h), -1, "second destroy reports unknown handle");
+    assert!(info(h).is_none());
+    assert_eq!(sts2_rs_resident_trim(h), -1);
+
+    // 用销毁过的句柄求解：InvalidRequest / invalid_handle，而不是崩溃。
+    let r = solve(h, &small_request(SMALL_NORMAL_ROOTS[0], 16, 2000));
+    assert_eq!(r["status"], "InvalidRequest");
+    assert_eq!(r["errorCode"], "invalid_handle");
+
+    // 配置不合法 → 0。
+    assert_eq!(create(Some(r#"{"maxPooled": 1}"#)), 0);
+    let h2 = create(Some(r#"{"maxPooledResourceSets": 0, "retainNodeLimit": 100000}"#));
+    assert_ne!(h2, 0);
+    assert_eq!(sts2_rs_resident_destroy(h2), 0);
+}
+
+#[test]
+fn invalid_and_unsupported_requests() {
+    let h = create(None);
+    let r = solve_bytes(h, b"{not json");
+    assert_eq!(r["status"], "InvalidRequest");
+    assert_eq!(r["errorCode"], "invalid_request_json");
+
+    let mut req = small_request(SMALL_NORMAL_ROOTS[0], 16, 2000);
+    req["policy"]["beamWidht"] = json!(3);
+    let r = solve(h, &req);
+    assert_eq!(r["status"], "InvalidRequest");
+    assert_eq!(r["errorCode"], "invalid_policy");
+
+    let mut req = small_request(SMALL_NORMAL_ROOTS[0], 16, 2000);
+    req["unknownTopLevel"] = json!(true);
+    assert_eq!(solve(h, &req)["status"], "InvalidRequest");
+
+    let mut req = small_request(SMALL_NORMAL_ROOTS[0], 16, 2000);
+    req["maxNodes"] = json!(0);
+    assert_eq!(solve(h, &req)["errorCode"], "invalid_budget");
+
+    let mut req = small_request(SMALL_NORMAL_ROOTS[0], 16, 2000);
+    req["maxDegreeOfParallelism"] = json!(0);
+    assert_eq!(solve(h, &req)["errorCode"], "invalid_budget");
+
+    let mut req = small_request(SMALL_NORMAL_ROOTS[0], 16, 2000);
+    req["liveState"]["cards"][0]["cardId"] = json!("CARD.NOT_A_REAL_CARD");
+    let r = solve(h, &req);
+    assert_eq!(r["status"], "Unsupported", "{r}");
+
+    // routeAlternatives：大于 1 时照常求解，并写明未实现。
+    let mut req = small_request(SMALL_NORMAL_ROOTS[0], 16, 2000);
+    req["routeAlternatives"] = json!(3);
+    let r = solve(h, &req);
+    assert!(r["status"] == "Won" || r["status"] == "Lost", "{r}");
+    assert_eq!(r["routeAlternatives"]["requested"], 3);
+    assert_eq!(r["routeAlternatives"]["implemented"], false);
+    assert_eq!(r["routeAlternatives"]["returned"], 1);
+    req["routeAlternatives"] = json!(1);
+    assert!(solve(h, &req)["routeAlternatives"].is_null());
+    req["routeAlternatives"] = json!(0);
+    assert_eq!(solve(h, &req)["status"], "InvalidRequest");
+    sts2_rs_resident_destroy(h);
+}
+
+#[test]
+fn node_budget_only_and_final_state_replay() {
+    let h = create(None);
+    for name in SMALL_NORMAL_ROOTS {
+        let mut req = small_request(name, 24, 5000);
+        req["returnFinalState"] = json!(true);
+        let r = solve(h, &req);
+        let status = r["status"].as_str().unwrap();
+        assert!(status == "Won" || status == "Lost", "{name}: {r}");
+        assert_eq!(r["effectiveBudget"]["timeBudgetMs"], 0, "node cap only, no time budget");
+        assert_eq!(r["effectiveBudget"]["maxNodes"], 5000);
+        assert_eq!(r["effectiveBudget"]["maxDegreeOfParallelism"], 1);
+        assert!(r["solution"]["nodesExpanded"].as_u64().unwrap() <= 5000 * 4);
+        let check = &r["finalStateCheck"];
+        assert_eq!(check["consistent"], true, "{name}: {check}");
+        let fs = &r["finalState"];
+        assert!(fs["state"].is_object() && fs["rngStreams"].is_object(), "{name}");
+        if status == "Won" {
+            assert_eq!(fs["outcome"], "CombatEnded");
+            assert_eq!(fs["won"], true);
+            assert_eq!(
+                fs["state"]["player"]["currentHp"].as_i64().unwrap(),
+                check["finalHp"].as_i64().unwrap()
+            );
+        }
+    }
+    sts2_rs_resident_destroy(h);
+}
+
+#[test]
+fn time_budget_is_honoured_when_given() {
+    let h = create(None);
+    let mut req = small_request(SMALL_NORMAL_ROOTS[1], 96, 50_000_000);
+    req["timeBudgetMs"] = json!(30);
+    let r = solve(h, &req);
+    assert_eq!(r["effectiveBudget"]["timeBudgetMs"], 30);
+    let s = r["status"].as_str().unwrap();
+    assert!(matches!(s, "Timeout" | "Won" | "Lost"), "{r}");
+    assert!(r["solution"]["actions"].is_array());
+    sts2_rs_resident_destroy(h);
+}
+
+/// 同一句柄：同一请求先后两次、中间夹着别的局面再解一次，逐字相同；新句柄上也相同。并行度 2 同样。
+#[test]
+fn deterministic_on_same_handle_and_across_handles() {
+    for dop in [1usize, 2] {
+        let h = create(None);
+        let mk = |name: &str| {
+            let mut r = small_request(name, 24, 5000);
+            r["maxDegreeOfParallelism"] = json!(dop);
+            r["returnFinalState"] = json!(true);
+            r
+        };
+        let a = mk(SMALL_NORMAL_ROOTS[0]);
+        let first = canonical(&solve(h, &a));
+        let second = canonical(&solve(h, &a));
+        assert_eq!(first, second, "dop {dop}: back-to-back solves differ");
+        for name in &SMALL_NORMAL_ROOTS[1..] {
+            solve(h, &mk(name));
+        }
+        let third = canonical(&solve(h, &a));
+        assert_eq!(first, third, "dop {dop}: solve after other roots differs");
+        let fresh = create(None);
+        let fourth = canonical(&solve(fresh, &a));
+        assert_eq!(first, fourth, "dop {dop}: fresh handle differs");
+        sts2_rs_resident_destroy(fresh);
+        sts2_rs_resident_destroy(h);
+        println!("dop {dop}: 4 solves identical ({} bytes canonical)", first.len());
+    }
+}
+
+/// 多个句柄在不同线程上同时求解，结果与单线程顺序求解逐字相同。
+#[test]
+fn concurrent_handles_do_not_interfere() {
+    let reqs: Vec<Value> = SMALL_NORMAL_ROOTS.iter().map(|n| small_request(n, 24, 5000)).collect();
+    let h = create(None);
+    let expected: Vec<String> = reqs.iter().map(|r| canonical(&solve(h, r))).collect();
+    sts2_rs_resident_destroy(h);
+    std::thread::scope(|s| {
+        let joins: Vec<_> = (0..3)
+            .map(|t| {
+                let reqs = &reqs;
+                s.spawn(move || {
+                    let h = create(None);
+                    let mut out = Vec::new();
+                    for round in 0..3 {
+                        for i in 0..reqs.len() {
+                            let k = (i + t + round) % reqs.len();
+                            out.push((k, canonical(&solve(h, &reqs[k]))));
+                        }
+                    }
+                    sts2_rs_resident_destroy(h);
+                    out
+                })
+            })
+            .collect();
+        for j in joins {
+            for (k, got) in j.join().unwrap() {
+                assert_eq!(got, expected[k], "root {k} differs under concurrency");
+            }
+        }
+    });
+}
+
+/// panic 变成 InternalError；句柄之后照常可用，结果与新句柄逐字相同。
+#[test]
+fn panic_becomes_internal_error_and_handle_stays_usable() {
+    let h = create(None);
+    let req = small_request(SMALL_NORMAL_ROOTS[2], 24, 5000);
+    let before = canonical(&solve(h, &req));
+    assert_eq!(info(h).unwrap()["pooledResourceSets"], 1);
+
+    let mut bad = req.clone();
+    bad["debugInjectPanic"] = json!(true);
+    let r = solve(h, &bad);
+    assert_eq!(r["status"], "InternalError", "{r}");
+    assert_eq!(r["errorCode"], "rust_kernel_panic");
+    assert_eq!(r["requestId"], SMALL_NORMAL_ROOTS[2]);
+    let i = info(h).unwrap();
+    assert_eq!(i["panics"], 1);
+    assert_eq!(i["pooledResourceSets"], 0, "pool is cleared after a panic");
+    assert_eq!(i["busy"], false);
+
+    let after = canonical(&solve(h, &req));
+    assert_eq!(before, after);
+    sts2_rs_resident_destroy(h);
+}
+
+/// 同一句柄不可重入：另一个线程正在用时，第二个调用立即得到 handle_busy。
+#[test]
+fn same_handle_is_not_reentrant() {
+    let h = create(None);
+    let big = small_request(SMALL_NORMAL_ROOTS[1], 96, 400_000);
+    std::thread::scope(|s| {
+        let t = s.spawn(|| solve(h, &big));
+        let mut busy_seen = false;
+        for _ in 0..2000 {
+            if info(h).unwrap()["busy"] == true {
+                busy_seen = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        println!("busy observed: {busy_seen}");
+        if busy_seen {
+            let r = solve(h, &small_request(SMALL_NORMAL_ROOTS[0], 16, 2000));
+            println!("second call: status {} errorCode {}", r["status"], r["errorCode"]);
+            // 这一小段窗口里大求解可能刚好结束；只要不是 busy，就必须是正常结果。
+            let s = r["status"].as_str().unwrap();
+            assert!(r["errorCode"] == "handle_busy" || s == "Won" || s == "Lost", "{r}");
+        }
+        let big_r = t.join().unwrap();
+        assert!(big_r["solution"].is_object());
+    });
+    sts2_rs_resident_destroy(h);
+}
+
+#[test]
+fn trim_and_pool_limits() {
+    let h = create(None);
+    solve(h, &small_request(SMALL_NORMAL_ROOTS[0], 16, 2000));
+    assert_eq!(info(h).unwrap()["pooledResourceSets"], 1);
+    assert_eq!(sts2_rs_resident_trim(h), 1);
+    assert_eq!(info(h).unwrap()["pooledResourceSets"], 0);
+    assert_eq!(sts2_rs_resident_trim(h), 0);
+    sts2_rs_resident_destroy(h);
+
+    let h0 = create(Some(r#"{"maxPooledResourceSets": 0}"#));
+    solve(h0, &small_request(SMALL_NORMAL_ROOTS[0], 16, 2000));
+    assert_eq!(info(h0).unwrap()["pooledResourceSets"], 0);
+    sts2_rs_resident_destroy(h0);
+
+    let hl = create(Some(r#"{"retainNodeLimit": 10}"#));
+    solve(hl, &small_request(SMALL_NORMAL_ROOTS[0], 16, 2000));
+    let i = info(hl).unwrap();
+    assert_eq!(i["pooledResourceSets"], 0, "solve above retainNodeLimit auto-trims");
+    assert_eq!(i["autoTrims"], 1);
+    sts2_rs_resident_destroy(hl);
+}
