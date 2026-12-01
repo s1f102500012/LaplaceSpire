@@ -37,16 +37,30 @@ pub struct EscortStats {
     pub max_k_kept: u32,
     /// 只按精确哈希算的最大 k。
     pub max_k_kept_exact: u32,
+    /// 每次截断里参照代表的情况：[截断类别（1 回合内 / 2 回合边界）, k, 按主分数（降序）的名次（1 起）,
+    /// 输入个数, 截断前是否已被保留（1/0）]。名次 = 1 + 输入里主分数严格更高的个数。
+    pub events: Vec<[u32; 5]>,
 }
 
+/// 保送生效的截断：回合内。
+pub const STAGE_MID: u8 = 1;
+/// 保送生效的截断：回合边界（短名单、最终截断、开局待选项）。
+pub const STAGE_BOUNDARY: u8 = 2;
+
 struct EscortState {
+    stages: u8,
     exact: HashMap<StateHash, u32>,
     order_free: HashMap<u64, u32>,
     stats: EscortStats,
 }
 
-/// 打开保送。`exact` / `order_free` 是参照各前缀的（哈希，k）；同一哈希保留 k 最大的。
+/// 打开保送（全部截断都保送）。`exact` / `order_free` 是参照各前缀的（哈希，k）；同一哈希保留 k 最大的。
 pub fn install(exact: &[(StateHash, u32)], order_free: &[(u64, u32)], ref_len: u32) {
+    install_stages(exact, order_free, ref_len, STAGE_MID | STAGE_BOUNDARY);
+}
+
+/// 同 [`install`]，只在 `stages`（[`STAGE_MID`] / [`STAGE_BOUNDARY`] 的组合）指定的截断保送。
+pub fn install_stages(exact: &[(StateHash, u32)], order_free: &[(u64, u32)], ref_len: u32, stages: u8) {
     let mut e = HashMap::with_capacity(exact.len());
     for &(h, k) in exact {
         let cur = e.entry(h).or_insert(k);
@@ -61,6 +75,7 @@ pub fn install(exact: &[(StateHash, u32)], order_free: &[(u64, u32)], ref_len: u
         *cur = (*cur).max(k);
     }
     let fresh = EscortState {
+        stages,
         exact: e,
         order_free: o,
         stats: EscortStats { ref_len, ..Default::default() },
@@ -101,6 +116,7 @@ fn lookup(s: &EscortState, hash: StateHash, order_free: u64) -> Option<(u32, boo
 /// 截断之后调用：把输入里不在保留中的参照局面塞回 `kept`。
 /// `hash_of` / `of_of` 给出精确哈希与顺序无关签名，`score_of` 给出截断用的主分数（挤掉最低者）。
 pub(crate) fn fix_kept<I: Copy + PartialEq>(
+    stage: u8,
     inputs: &[I],
     kept: &mut Vec<I>,
     width: usize,
@@ -114,6 +130,9 @@ pub(crate) fn fix_kept<I: Copy + PartialEq>(
     STATE.with(|c| {
         let mut b = c.borrow_mut();
         let Some(s) = b.as_mut() else { return };
+        if s.stages & stage == 0 {
+            return;
+        }
         // 每个 k 取一个代表：精确优先，其次第一个等价的。
         let mut reps: Vec<(u32, I, bool)> = Vec::new();
         for &id in inputs {
@@ -134,6 +153,8 @@ pub(crate) fn fix_kept<I: Copy + PartialEq>(
         s.stats.truncations_with_ref += 1;
         let mut escorted: Vec<I> = Vec::new();
         for &(k, id, exact) in &reps {
+            let my = score_of(id);
+            let rank = 1 + inputs.iter().filter(|&&o| score_of(o) > my).count() as u32;
             let present = if exact {
                 let h = hash_of(id);
                 kept.iter().any(|&n| n == id || hash_of(n) == h)
@@ -141,6 +162,9 @@ pub(crate) fn fix_kept<I: Copy + PartialEq>(
                 let o = of_of(id);
                 kept.iter().any(|&n| n == id || (o != 0 && of_of(n) == o))
             };
+            if s.stats.events.len() < 100_000 {
+                s.stats.events.push([u32::from(stage), k, rank, inputs.len() as u32, u32::from(present)]);
+            }
             if !present {
                 if kept.len() >= width.max(1) {
                     // 挤掉主分数最低、且不是本次已保送的那一个
@@ -182,14 +206,14 @@ mod tests {
         assert!(!enabled());
         let mut kept = vec![1u32, 2, 3];
         // 关着时不动
-        fix_kept(&[1, 2, 3, 4], &mut kept, 3, |i| StateHash(i as u128), |_| 0, |i| i as f64);
+        fix_kept(STAGE_MID, &[1, 2, 3, 4], &mut kept, 3, |i| StateHash(i as u128), |_| 0, |i| i as f64);
         assert_eq!(kept, vec![1, 2, 3]);
         install(&[(StateHash(4), 5)], &[], 9);
-        fix_kept(&[1, 2, 3, 4], &mut kept, 3, |i| StateHash(i as u128), |_| 0, |i| i as f64);
+        fix_kept(STAGE_MID, &[1, 2, 3, 4], &mut kept, 3, |i| StateHash(i as u128), |_| 0, |i| i as f64);
         // 4 被塞回最前，主分数最低的 1 被挤掉
         assert_eq!(kept, vec![4, 2, 3]);
         // 已在保留里时不动
-        fix_kept(&[2, 3, 4], &mut kept, 3, |i| StateHash(i as u128), |_| 0, |i| i as f64);
+        fix_kept(STAGE_MID, &[2, 3, 4], &mut kept, 3, |i| StateHash(i as u128), |_| 0, |i| i as f64);
         assert_eq!(kept, vec![4, 2, 3]);
         let st = take().unwrap();
         assert_eq!((st.forced, st.truncations_with_ref, st.max_k_kept, st.ref_len), (1, 2, 5, 9));

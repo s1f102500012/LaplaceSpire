@@ -280,6 +280,13 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
                     && c.present == present
             });
             m.insert("resolveVectorSeenInDefaultSearch".into(), in_pool.into());
+            // 重解路线按缺省定价的值：比缺省搜索选中的还好，说明缺省搜索漏的是「本来就更好」的路线
+            let back = outcome::evaluate_with(&root, &default_ctx, &rs.actions, rs.claimed_won, rs.claimed_hp_lost);
+            m.insert(
+                "resolveDefaultObjective".into(),
+                back.metric_v2.map(|m| m.solver_objective_centi).into(),
+            );
+            m.insert("resolveActions".into(), json!(rs.actions));
         }
         rows.push(row);
     }
@@ -296,6 +303,7 @@ pub fn pricing_pool(args: &[String]) -> Result<(), String> {
             "nodes": solved.nodes_total,
             "transitions": solved.transition_count_total,
             "elapsedMs": solved.elapsed_ms_total,
+            "actions": solved.actions,
         },
         "pool": {
             "hookCalls": hook_calls,

@@ -6844,6 +6844,7 @@ fn run_beam_pass_with_resources_inner(
             if crate::escort::enabled() {
                 let a: &NodeArena = &*arena;
                 crate::escort::fix_kept(
+                    crate::escort::STAGE_BOUNDARY,
                     &next_step_candidates,
                     &mut current_turn_frontier,
                     beam_width,
@@ -7115,6 +7116,7 @@ fn run_beam_pass_with_resources_inner(
                         cand_source.scratches[acc.w_idx as usize].candidates[acc.c_idx as usize].state_hash
                     };
                     crate::escort::fix_kept(
+                        crate::escort::STAGE_MID,
                         mid_turn_ords,
                         surviving_ords,
                         mid_turn_width,
@@ -7569,6 +7571,7 @@ fn run_beam_pass_with_resources_inner(
                 if crate::escort::enabled() {
                     let a: &NodeArena = &*arena;
                     crate::escort::fix_kept(
+                        crate::escort::STAGE_BOUNDARY,
                         &next_turn_candidates,
                         &mut shortlist_buf,
                         shortlist_cap,
@@ -7829,6 +7832,7 @@ fn run_beam_pass_with_resources_inner(
         if crate::escort::enabled() {
             let a: &NodeArena = &*arena;
             crate::escort::fix_kept(
+                crate::escort::STAGE_BOUNDARY,
                 &next_turn_candidates,
                 &mut current_turn_frontier,
                 beam_width,
