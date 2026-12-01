@@ -136,7 +136,12 @@ internal sealed partial class ShellDriver
                             ThrowIfFatal();
                             JsonObject after = Brief();
                             JsonObject o = new() { ["action"] = a.Key, ["before"] = before, ["after"] = after, ["screen"] = Screen() };
-                            if (Screen() is "card_select" or "card_reward" or "rewards" or "choose_bundle") o["pendingLegal"] = new JsonArray(LegalActions().Select(x => (JsonNode)x.Key).ToArray());
+                            if (Screen() is "card_select" or "card_reward" or "rewards" or "choose_bundle" or "crystal_sphere")
+                            {
+                                o["pendingLegal"] = new JsonArray(LegalActions().Select(x => (JsonNode)x.Key).ToArray());
+                                // 试走停在决策点时带上它的内容（与观测 screen 同一写法：选牌的来源、候选牌、最少 / 最多等）
+                                o["pending"] = ShellObservation.ScreenJson(this, Screen());
+                            }
                             if (AbortReason != null) o["aborted"] = AbortReason;
                             opts.Add(o);
                             AbortReason = null; AbortCategory = null;
@@ -238,6 +243,12 @@ internal sealed partial class ShellDriver
             o["treasureRelics"] = new JsonArray((RunManager.Instance.TreasureRoomRelicSynchronizer.CurrentRelics ?? []).Select(r => (JsonNode)r.Id.Entry).ToArray());
         if (Screen() == "rest_site")
             o["restOptions"] = new JsonArray(RunManager.Instance.RestSiteSynchronizer.GetLocalOptions().Select(x => (JsonNode)x.OptionId).ToArray());
+        // 进房就停在决策点（开战弹选牌、事件开场的选牌等）：带上它的内容与合法动作
+        if (Screen() is "card_select" or "card_reward" or "rewards" or "choose_bundle" or "crystal_sphere")
+        {
+            o["pending"] = ShellObservation.ScreenJson(this, Screen());
+            o["pendingLegal"] = new JsonArray(LegalActions().Select(x => (JsonNode)x.Key).ToArray());
+        }
         return o;
     }
 

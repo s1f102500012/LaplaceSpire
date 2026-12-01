@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Events.Custom.CrystalSphere;
@@ -48,7 +49,11 @@ internal sealed class PendingCardSelect(List<CardModel> options, int min, int ma
 }
 
 /// <summary>最近一次进入 CardSelectCmd.FromXxx 时记下的上下文（选牌器接口本身只有 min / max）。</summary>
-internal sealed record SelectContext(string Kind, bool Cancelable, bool CanSkip, string? Prompt, bool RequireManualConfirmation);
+internal sealed record SelectContext(string Kind, bool Cancelable, bool CanSkip, string? Prompt, bool RequireManualConfirmation)
+{
+    /// <summary>发起选择的模型 ID（FromXxx 的 source 参数，或选择上下文里最近涉及的模型 / 钩子的来源，如遗物、能力、牌）；拿不到为 null。</summary>
+    public string? Source { get; init; }
+}
 
 /// <summary>外壳的挂起决策点：游戏代码在这些地方 await 外壳给的任务，外壳把它们作为界面暴露给调用方。</summary>
 internal static class ShellDecisions
@@ -224,23 +229,46 @@ internal static class ShellScreens
             if (m.ContainsGenericParameters) continue;
             // 按参数名挑前缀（不用 __args）：有 prefs 的读 prefs，有 canSkip 的读 canSkip，其余只记方法名
             string[] names = m.GetParameters().Select(p => p.Name ?? "").ToArray();
-            string pre = names.Contains("prefs") ? nameof(CtxPrefs) : names.Contains("canSkip") ? nameof(CtxCanSkip) : nameof(CtxBare);
+            bool hasCtx = m.GetParameters().Any(p => p.Name == "context" && typeof(PlayerChoiceContext).IsAssignableFrom(p.ParameterType));
+            bool hasSrc = m.GetParameters().Any(p => p.Name == "source" && typeof(AbstractModel).IsAssignableFrom(p.ParameterType));
+            string pre = names.Contains("prefs")
+                ? (hasCtx && hasSrc ? nameof(CtxPrefsCtxSrc) : hasCtx ? nameof(CtxPrefsCtx) : nameof(CtxPrefs))
+                : names.Contains("canSkip") ? (hasCtx ? nameof(CtxCanSkipCtx) : nameof(CtxCanSkip))
+                : hasCtx && hasSrc ? nameof(CtxCtxSrc) : hasCtx ? nameof(CtxCtx) : nameof(CtxBare);
             h.Patch(m, prefix: new HarmonyMethod(typeof(ShellScreens), pre) { priority = Priority.First });
         }
         Installed.Add("CardSelectCmd.From*（记选牌上下文）");
     }
 
-    static void CtxPrefs(MethodBase __originalMethod, CardSelectorPrefs prefs) => SetCtx(__originalMethod.Name, prefs.Cancelable, false, SafePrompt(prefs), prefs.RequireManualConfirmation);
-    static void CtxCanSkip(MethodBase __originalMethod, bool canSkip) => SetCtx(__originalMethod.Name, false, canSkip, null, false);
-    static void CtxBare(MethodBase __originalMethod) => SetCtx(__originalMethod.Name, false, false, null, false);
+    static void CtxPrefs(MethodBase __originalMethod, CardSelectorPrefs prefs) => SetCtx(__originalMethod.Name, prefs.Cancelable, false, SafePrompt(prefs), prefs.RequireManualConfirmation, null);
+    static void CtxPrefsCtx(MethodBase __originalMethod, CardSelectorPrefs prefs, PlayerChoiceContext context) => SetCtx(__originalMethod.Name, prefs.Cancelable, false, SafePrompt(prefs), prefs.RequireManualConfirmation, Src(context, null));
+    static void CtxPrefsCtxSrc(MethodBase __originalMethod, CardSelectorPrefs prefs, PlayerChoiceContext context, AbstractModel source) => SetCtx(__originalMethod.Name, prefs.Cancelable, false, SafePrompt(prefs), prefs.RequireManualConfirmation, Src(context, source));
+    static void CtxCanSkip(MethodBase __originalMethod, bool canSkip) => SetCtx(__originalMethod.Name, false, canSkip, null, false, null);
+    static void CtxCanSkipCtx(MethodBase __originalMethod, bool canSkip, PlayerChoiceContext context) => SetCtx(__originalMethod.Name, false, canSkip, null, false, Src(context, null));
+    static void CtxCtxSrc(MethodBase __originalMethod, PlayerChoiceContext context, AbstractModel source) => SetCtx(__originalMethod.Name, false, false, null, false, Src(context, source));
+    static void CtxCtx(MethodBase __originalMethod, PlayerChoiceContext context) => SetCtx(__originalMethod.Name, false, false, null, false, Src(context, null));
+    static void CtxBare(MethodBase __originalMethod) => SetCtx(__originalMethod.Name, false, false, null, false, null);
 
-    static void SetCtx(string kind, bool cancelable, bool canSkip, string? prompt, bool manual)
+    static string? Src(PlayerChoiceContext? context, AbstractModel? source)
+    {
+        try
+        {
+            AbstractModel? m = source ?? context?.LastInvolvedModel ?? (context as HookPlayerChoiceContext)?.Source;
+            return m?.Id.Entry;
+        }
+        catch { return null; }
+    }
+
+    static void SetCtx(string kind, bool cancelable, bool canSkip, string? prompt, bool manual, string? source)
     {
         SelectContext? prev = ShellDecisions.LastSelectContext;
         // 外层转调内层（FromDeckForRemoval → FromDeckGeneric 等）：内层不覆盖外层还没被用掉的上下文
         if (prev != null && prev.Kind != kind && kind is "FromDeckGeneric" or "FromCombatPile" or "FromDeckForEnchantment" or "FromHand")
+        {
+            if (prev.Source == null && source != null) ShellDecisions.LastSelectContext = prev with { Source = source };
             return;
-        ShellDecisions.LastSelectContext = new SelectContext(kind, cancelable, canSkip, prompt, manual);
+        }
+        ShellDecisions.LastSelectContext = new SelectContext(kind, cancelable, canSkip, prompt, manual) { Source = source };
     }
 
     static string? SafePrompt(CardSelectorPrefs p)

@@ -231,7 +231,7 @@ internal static class ShellObservation
         return a;
     }
 
-    static JsonObject ScreenJson(ShellDriver d, string screen)
+    public static JsonObject ScreenJson(ShellDriver d, string screen)
     {
         JsonObject o = new() { ["kind"] = screen };
         try
@@ -279,7 +279,7 @@ internal static class ShellObservation
                     o["options"] = new JsonArray(p.Options.Select(c => (JsonNode)CardJson(c)).ToArray());
                     o["min"] = p.Min;
                     o["max"] = p.Max;
-                    o["context"] = new JsonObject { ["kind"] = p.Ctx.Kind, ["cancelable"] = p.Ctx.Cancelable, ["canSkip"] = p.Ctx.CanSkip, ["prompt"] = p.Ctx.Prompt };
+                    o["context"] = new JsonObject { ["kind"] = p.Ctx.Kind, ["cancelable"] = p.Ctx.Cancelable, ["canSkip"] = p.Ctx.CanSkip, ["prompt"] = p.Ctx.Prompt, ["source"] = p.Ctx.Source };
                     o["chosen"] = d.SelectChosenJson();
                     o["inCombat"] = MegaCrit.Sts2.Core.Combat.CombatManager.Instance.IsInProgress;
                     break;
