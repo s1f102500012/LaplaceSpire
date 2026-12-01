@@ -75,9 +75,60 @@ void     sts2_rs_free_buffer(uint8_t *ptr, size_t len);
 | `maxDegreeOfParallelism` | 否 | 单场搜索的并行度，1–16。不给时取策略里的值，策略里也没写就是 1。不限时下任意并行度结果逐字相同（`docs/DOP-DETERMINISM-2026-12-01.md`） |
 | `returnFinalState` | 否 | 为真时把求出的路线从根用单步执行走一遍（与 `sts2_rs_step_oracle` 同一段代码 `apply_oracle_action` / `export_oracle_response`），响应带终局完整状态与随机数流，并核对胜负与掉血 |
 | `routeAlternatives` | 否 | 预留（约定第 4 节的多路线分组）。**本次未实现**：1 或不给 = 缺省；大于 1 时照常只返回最优一条，响应的 `routeAlternatives` 写明 `implemented: false`；0 = `InvalidRequest` |
+| `strict` | 否 | 严格模式，缺省关（2026-12-01 新增）。打开时 `liveState` 里出现任何不认识的键（白名单之外）→ `InvalidRequest`，`errorCode: "unknown_key"`，`error` 列出路径与键名（如 `liveState.creatures[].debugTag`）。关着时不认识的键只进响应的 `importWarnings`，行为与以前相同 |
+| `returnVictoryPool` | 否 | 胜利终局池，缺省关（2026-12-01 新增）。见下文「胜利终局池」 |
+| `victoryPoolLimit` | 否 | 胜利终局池最多返回几条，缺省 32，夹在 1..=256 |
 | `debugInjectPanic` | 否 | 测试用：在搜索的第一个进度回调里 panic，验证 panic 不越过 FFI 边界 |
 
-顶层不认识的键 → `InvalidRequest`（`invalid_request_json`）。
+顶层不认识的键 → `InvalidRequest`（`invalid_request_json`）。`policy` 与 `policy.pricing` 里不认识的键 → `invalid_policy`。这两条不论 `strict` 开关都成立。策略键 `allowRngPotions`（`allowRandomCards` 名副其实的新名）与旧名等价，两个同时写 → `invalid_policy`。
+
+### 不认识的键（`liveState`）
+
+检测方法（`sts2-ffi/src/import_check.rs` 的 `unknown_live_state_keys`）：把 `liveState` 反序列化再序列化，原文里有、回程不见的键作候选；再把候选键的值换成两种互不兼容的探针（一个对象、一个字符串），两次整份状态都还能反序列化才算不认识（serde 对不认识的键什么值都收，已知键至少有一种类型对不上）——这样取缺省值、序列化时被跳过的已知键不会误报。路径里数组下标写成 `[]`，同一路径去重、计出现次数，最多 32 条。告警格式（并进已有的 `importWarnings`，单步入口 `sts2_rs_step_oracle` 与 `sts2 step-host` 也报）：
+
+```json
+{ "kind": "unknownKey", "pool": "liveState", "path": "liveState.creatures[]", "ids": ["debugTag"], "count": 3 }
+```
+
+`path` 是新增的可选字段（只在 `unknownKey` 时出现）。常驻句柄响应的 `importWarnings` 也是新增的可选字段，没有告警时不出现。
+
+**白名单**（`IGNORED_LIVE_STATE_KEYS`，抓取器正常会写、内核有意不读的键）：**目前为空**。恢复语料与守门员语料的全部宿主请求根（`liveState`）扫过一遍，没有出现任何不认识的键（`cargo test -p sts2-ffi scan_corpus_unknown_keys -- --ignored --nocapture`）。社区语料是场景格式（`seed` / `deck` / `enemies`，由 `sts2` 命令行建局），不走 `liveState`，不在这条检测范围内。
+
+代价：每次请求多一次把 `liveState` 解析成通用 JSON 与一次往返序列化；有候选键时每个候选再反序列化两次（最多探测 64 个）。
+
+### 胜利终局池（`returnVictoryPool`）
+
+打开时用 `sts2_search::victory_pool`（只读诊断，打开与否搜索走向逐位相同）收集这次搜索见过的胜利终局，搜索结束后逐条从根回放，取资源向量；去掉被支配的（生命、最大生命变化、金币变化、每类成长增量、每个开战药栏「还在」都不差且至少一项更好），按本次请求定价算出的目标值从高到低留前 `victoryPoolLimit` 条。
+
+```json
+"victoryPool": {
+  "victoriesSeen": 4110, "collected": 165, "replayedWon": 165, "nonDominated": 1, "limit": 32,
+  "entries": [ {
+    "finalHp": 62, "potionSlotsUsed": [0], "maxHpDelta": 0, "goldDelta": 0,
+    "growthDelta": { "handOfGreed": 0, "theHunt": 0, "feed": 0, "royalties": 0, "alchemize": 0, "geneticAlgorithm": 0, "theScythe": 0, "goopy": 0, "forbiddenGrimoire": 0, "madScience": 0 },
+    "runRngCounters": { "Shuffle": 12, "CombatCardGeneration": 0, "...": 0 },
+    "objectiveCenti": 600,
+    "actions": [ ... ]
+  } ]
+}
+```
+
+| 字段 | 说明 |
+|---|---|
+| `finalHp` | 终局生命 |
+| `potionSlotsUsed` | 开战时有药的栏位里，终局已不在原栏的（喝掉、自动触发，或栏位被战斗中生成的药占了），栏位号升序 |
+| `maxHpDelta` / `goldDelta` | 终局 − 开战 |
+| `growthDelta` | 内核追踪的十类成长计数（`GrowthCounters`）的增量 |
+| `runRngCounters` | 12 条跑局级随机数流的终局计数（键 = 流名） |
+| `objectiveCenti` | 按本次请求定价的 V（centi），口径同终选与 `solution.stats.solverObjectiveCenti` |
+| `actions` | 与 `solution.actions` 同一格式 |
+| `victoriesSeen` / `collected` / `replayedWon` / `nonDominated` | 搜索见到的胜利终局次数（含重复）/ 按搜索节点资源键去重后的条数 / 回放确认获胜的条数 / 非支配的条数 |
+| `note` | 并行度大于 1 时写明（收集挂在调用线程上，只在并行度 1 时完整） |
+
+- 成长与随机数流计数取自回放终局，不为池里每条另存终局状态，默认路径（不打开）不受影响；打开时的额外代价是逐条回放（池通常几十到几百条）。
+- 已知的局限：搜索侧按「终局生命、最大生命、用掉的药栏、复活次数」去重（节点里只有这些），同一键下金币 / 成长不同的终局只留动作最少的一条，所以池里可能缺「同生命同药、金币更多」的那条。
+- 主结果不变：测试 `victory_pool_is_optional_and_does_not_change_main_result` 比对打开 / 不打开的动作序列与节点数；池里最好的目标值不低于主结果的目标值。
+- `routeAlternatives` 仍是「未实现」（约定第 4 节的分组是另一回事），不受这个字段影响。
 
 **为什么策略用 `SearchPolicy` 而不是宿主的 `HostPolicyDto`**：宿主 DTO 是白名单（`deny_unknown_fields`，`evalWeightSet`、`defeatRescue`、`accelerations`、`transpositionEntryLimit` 下发不了），映射时永远限时、`maxTurns` 写死（审计 §4.1）；`SearchPolicy` 是通用入口已经在用、全部字段都能下发的现成 DTO，极速档与生产档的策略文件也是这个格式。定价（`pricing`）是 `SearchPolicy` 的字段，随主线的定价收拢一起可下发，常驻入口不用另改。
 
@@ -114,7 +165,7 @@ void     sts2_rs_free_buffer(uint8_t *ptr, size_t len);
 | `Lost` | 同上，但返回的路线没打赢：玩家死亡，或到回合上限（`maxTurns`）仍未结束。没有区分这两种，看 `finalState` 或 `solution.stats` | 有 |
 | `Timeout` | `timeBudgetMs > 0` 且搜索因为到时而停下（终止原因含 `TimeLimit`，或搜索耗时 ≥ 预算）。仍返回到时为止最好的路线，`won` 是那条路线的胜负 | 有 |
 | `Unsupported` | 导入、搜索或终局回放时内核报 `Unsupported`：未知的牌 / 遗物 / 能力 / 药水 / 遭遇 / 角色等 ID，或内核明确不支持的机制。`errorCode: "unsupported"`，`error` 写种类与 ID | 无（回放阶段才遇到时有 `solution`） |
-| `InvalidRequest` | 请求本身不合法。`errorCode`：`invalid_request_json`（JSON 解析失败或顶层有不认识的键）、`invalid_policy`（策略覆盖不合法）、`invalid_budget`（`maxNodes` < 1 或并行度不在 1–16）、`invalid_route_alternatives`（0）、`snapshot_import`（`liveState` 导入失败且不是不支持）、`hard_potion_policy_unsatisfied`（硬性药水要求做不到）、`invalid_handle`（句柄不存在或已销毁）、`handle_busy`（同一句柄正在别的线程上求解） | 无 |
+| `InvalidRequest` | 请求本身不合法。`errorCode`：`invalid_request_json`（JSON 解析失败或顶层有不认识的键）、`invalid_policy`（策略覆盖不合法）、`unknown_key`（`strict` 打开且 `liveState` 有不认识的键）、`invalid_budget`（`maxNodes` < 1 或并行度不在 1–16）、`invalid_route_alternatives`（0）、`snapshot_import`（`liveState` 导入失败且不是不支持）、`hard_potion_policy_unsatisfied`（硬性药水要求做不到）、`invalid_handle`（句柄不存在或已销毁）、`handle_busy`（同一句柄正在别的线程上求解） | 无 |
 | `InternalError` | 内核内部错误。`errorCode`：`rust_kernel_panic`（panic，`error` 带 panic 消息）、`search_error`（搜索返回了非「不支持」的错误）、`route_replay_failed`（要了终局但路线回放报错）、`route_replay_mismatch`（回放与搜索声称不一致，`finalStateCheck.issues` 写原因；`solution` 与 `finalState` 照常给出，便于排查） | 视情况 |
 
 ## 6. 线程约定

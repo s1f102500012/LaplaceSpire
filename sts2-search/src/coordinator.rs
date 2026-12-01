@@ -2040,8 +2040,8 @@ fn prepare_staged_candidate(
         || fast_eval.is_event_defeat
         || turn - root_baseline.start_turn_number >= policy.max_turns;
 
-    let net_potion_cost_centi = PotionUsePolicy::compute_net_potion_opportunity_cost_centi(
-        optional_paid_potion_cost,
+    let net_potion_cost_centi = PotionUsePolicy::compute_net_potion_opportunity_cost_from_raw_centi(
+        root_baseline.paid_raw_cost_centi(used_potion_slot_mask, optional_paid_potion_cost),
         optional_paid_potion_count as i32,
         fast_eval.alchemize_count as i32,
         fast_eval.empty_potion_slots as i32,
@@ -2075,6 +2075,7 @@ fn prepare_staged_candidate(
             explicit_potion_count as usize,
             net_potion_cost_centi,
             policy.theft_policy == SolverTheftPolicy::PreserveResources,
+            scratch.state.player.gold,
         )
     {
         scratch.incumbent_pruned += 1;
@@ -5198,6 +5199,9 @@ fn record_victory_and_tighten_precomputed(
             || !cert.healing_certified
             || fast_eval.death_save_use_count > 0
             || (check_theft && (fast_eval.outstanding_stolen > 0 || fast_eval.forfeits_gold()))
+            // 金币会变且计价、或生成药水留存可能加分时，零掉血零用药也不是 V 的上限
+            || (root_baseline.pricing.gold_centi_per_point != 0 && !root_baseline.gold_bound.is_constant())
+            || root_baseline.generated_potion_slack_hp > 0
             || (allow_paid_optional_potions
                 && (root_baseline.paid_heal_potion_slot_mask != 0
                     || root_baseline.paid_fruit_juice_slot_mask != 0
@@ -5224,6 +5228,7 @@ fn record_victory_and_tighten(
     optional_paid_potion_count: u16,
     potion_strategic_cost: i32,
     optional_paid_potion_cost: i32,
+    used_potion_slot_mask: u16,
     forced_used_mask: u64,
     has_victory: &mut bool,
     best_victory_turn: &mut Option<i32>,
@@ -5253,9 +5258,10 @@ fn record_victory_and_tighten(
         root_baseline.ignore_long_term_rewards,
         i32::from(fast_eval.feed_count) * root_baseline.feed_max_hp_per_kill,
         &root_baseline.pricing,
-    );
-    let net_potion_cost_centi = PotionUsePolicy::compute_net_potion_opportunity_cost_centi(
-        optional_paid_potion_cost,
+    )
+    .saturating_add(i32::from(fast_eval.pricing_residual_centi));
+    let net_potion_cost_centi = PotionUsePolicy::compute_net_potion_opportunity_cost_from_raw_centi(
+        root_baseline.paid_raw_cost_centi(used_potion_slot_mask, optional_paid_potion_cost),
         optional_paid_potion_count as i32,
         fast_eval.alchemize_count as i32,
         fast_eval.empty_potion_slots as i32,
@@ -6806,6 +6812,7 @@ fn run_beam_pass_with_resources_inner(
                             pnode.optional_paid_potion_count as u16,
                             pnode.potion_strategic_cost as i32,
                             pnode.optional_paid_potion_cost as i32,
+                            pnode.used_potion_slot_mask,
                             pnode.forced_used_mask,
                             &mut has_victory,
                             &mut best_victory_turn,
@@ -7754,6 +7761,7 @@ fn run_beam_pass_with_resources_inner(
                         pnode.optional_paid_potion_count as u16,
                         pnode.potion_strategic_cost as i32,
                         pnode.optional_paid_potion_cost as i32,
+                        pnode.used_potion_slot_mask,
                         pnode.forced_used_mask,
                         &mut has_victory,
                         &mut best_victory_turn,

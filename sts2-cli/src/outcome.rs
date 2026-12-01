@@ -247,7 +247,8 @@ pub fn metric_v2_centi(root: &BattleState, ctx: &MetricCtx, end: &EndBelt, opts:
         // 字面口径：生命 1:1（不用定价里的权重）。
         b.pricing = ResolvedPricing { hp: HpWeightTable::default(), hp_table: None, ..b.pricing };
     }
-    let mut paid_cost = 0i32;
+    // 付费药按厘累计（`root_slot_costs_centi`：厘精度药价给了的栏用厘值，其余 = 整点 × 100，与原来的整点累计 × 100 相同）
+    let mut paid_cost_centi = 0i32;
     let mut paid_count = 0i32;
     let mut fairy_cost = 0i32;
     for &(slot, pid, v) in &pots {
@@ -258,7 +259,7 @@ pub fn metric_v2_centi(root: &BattleState, ctx: &MetricCtx, end: &EndBelt, opts:
             // 自动触发，不是求解器的「可选付费药水」；按价值直接扣（求解器另用复活惩罚）。
             fairy_cost += v;
         } else if v > 0 {
-            paid_cost += v;
+            paid_cost_centi += base.root_slot_costs_centi[slot];
             paid_count += 1;
         }
     }
@@ -276,7 +277,8 @@ pub fn metric_v2_centi(root: &BattleState, ctx: &MetricCtx, end: &EndBelt, opts:
     {
         fairy_centi = i64::from(b.pricing.run_ending_potion_centi);
     }
-    let potion_cost = i64::from(PotionUsePolicy::compute_net_potion_opportunity_cost_centi(paid_cost, paid_count, alch, empty, &b));
+    let potion_cost =
+        i64::from(PotionUsePolicy::compute_net_potion_opportunity_cost_from_raw_centi(paid_cost_centi, paid_count, alch, empty, &b));
     let relief = if opts.boss_relief { base.boss_hp_relief } else { BossHpRelief::None };
     let hp_centi = if end.won {
         let end_max = if opts.max_hp_credit { end.max_hp } else { base.initial_player_max_hp };
@@ -305,7 +307,9 @@ pub fn metric_v2_centi(root: &BattleState, ctx: &MetricCtx, end: &EndBelt, opts:
             0,
             &b.pricing,
         );
-        i64::from(delta) + i64::from(b.pricing.hp_value_centi(base.initial_player_hp, relief))
+        // 金币按厘精确（整点之外的余数）
+        let gold_residual = if opts.pricing_extras { b.pricing.gold_residual_centi(end.gold_delta) } else { 0 };
+        i64::from(delta) + i64::from(gold_residual) + i64::from(b.pricing.hp_value_centi(base.initial_player_hp, relief))
     } else {
         0
     };
@@ -360,16 +364,17 @@ fn solver_view(root: &BattleState, state: &BattleState, base: &RootEvalBaseline,
         i32::from(f.feed_count) * base.feed_max_hp_per_kill,
         &base.pricing,
     );
-    let mut paid_cost = 0;
+    let persistent = persistent.saturating_add(f.pricing_residual_centi);
+    let mut paid_cost_centi = 0;
     let mut paid_count = 0;
     for (slot, pid, v) in root_potions(root, base) {
         if pid != PotionId::FairyInABottle && v > 0 && consumed(slot, pid, end) {
-            paid_cost += v;
+            paid_cost_centi += base.root_slot_costs_centi[slot];
             paid_count += 1;
         }
     }
-    let cost = PotionUsePolicy::compute_net_potion_opportunity_cost_centi(
-        paid_cost,
+    let cost = PotionUsePolicy::compute_net_potion_opportunity_cost_from_raw_centi(
+        paid_cost_centi,
         paid_count,
         i32::from(f.alchemize_count),
         i32::from(f.empty_potion_slots),

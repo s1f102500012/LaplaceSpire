@@ -263,3 +263,114 @@ fn trim_and_pool_limits() {
     assert_eq!(i["autoTrims"], 1);
     sts2_rs_resident_destroy(hl);
 }
+
+/// 战斗状态里不认识的键：缺省只进 `importWarnings`（结果与不带这个键时相同）；`strict` 打开时 `InvalidRequest`。
+/// 策略键新名 `allowRngPotions` 与旧名等价，两个同时写报错。
+#[test]
+fn unknown_state_keys_strict_mode_and_policy_alias() {
+    let h = create(None);
+    let base = small_request(SMALL_NORMAL_ROOTS[0], 16, 2000);
+    let plain = solve(h, &base);
+    assert!(plain.get("importWarnings").is_none(), "{plain}");
+
+    let mut req = base.clone();
+    req["liveState"]["capturedBy"] = json!("probe");
+    req["liveState"]["creatures"][0]["debugTag"] = json!(7);
+    let r = solve(h, &req);
+    assert_eq!(r["status"], plain["status"]);
+    assert_eq!(r["solution"]["actions"], plain["solution"]["actions"]);
+    let w = r["importWarnings"].as_array().unwrap();
+    assert_eq!(w.len(), 2, "{r}");
+    assert_eq!(w[0]["kind"], "unknownKey");
+    assert_eq!(w[0]["path"], "liveState");
+    assert_eq!(w[0]["ids"][0], "capturedBy");
+    assert_eq!(w[1]["path"], "liveState.creatures[]");
+    assert_eq!(w[1]["ids"][0], "debugTag");
+
+    req["strict"] = json!(true);
+    let r = solve(h, &req);
+    assert_eq!(r["status"], "InvalidRequest");
+    assert_eq!(r["errorCode"], "unknown_key");
+    let msg = r["error"].as_str().unwrap();
+    assert!(msg.contains("liveState.capturedBy") && msg.contains("liveState.creatures[].debugTag"), "{msg}");
+
+    // 严格模式下没有不认识的键：照常求解
+    let mut ok = base.clone();
+    ok["strict"] = json!(true);
+    assert_eq!(solve(h, &ok)["solution"]["actions"], plain["solution"]["actions"]);
+
+    // allowRngPotions（新名）
+    let mut alias = base.clone();
+    let p = alias["policy"].as_object_mut().unwrap();
+    let v = p.remove("allowRandomCards").unwrap();
+    p.insert("allowRngPotions".into(), v);
+    let r = solve(h, &alias);
+    assert_eq!(r["solution"]["actions"], plain["solution"]["actions"], "{r}");
+    alias["policy"]["allowRandomCards"] = json!(true);
+    let r = solve(h, &alias);
+    assert_eq!(r["errorCode"], "invalid_policy");
+    assert_eq!(sts2_rs_resident_destroy(h), 0);
+}
+
+/// 现有语料（恢复语料、守门员语料）的根在严格模式关着时照常导入，且没有不认识的键告警（抽 10 根）。
+#[test]
+fn corpus_roots_import_without_unknown_key_warnings() {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+    let mut files = Vec::new();
+    for dir in ["corpus/restored/host-requests", "corpus/gatekeeper/host-requests"] {
+        let mut fs: Vec<_> = std::fs::read_dir(format!("{root}/{dir}")).unwrap().flatten().map(|e| e.path()).collect();
+        fs.sort();
+        files.extend(fs.into_iter().filter(|f| f.extension().and_then(|e| e.to_str()) == Some("json")).step_by(9).take(5));
+    }
+    assert_eq!(files.len(), 10);
+    let h = create(None);
+    for f in files {
+        let v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
+        let req = json!({"liveState": v["liveState"], "policy": {"beamWidth": 4}, "maxNodes": 50});
+        let r = solve(h, &req);
+        assert!(["Won", "Lost"].contains(&r["status"].as_str().unwrap()), "{}: {r}", f.display());
+        assert!(r.get("importWarnings").is_none(), "{}: {}", f.display(), r["importWarnings"]);
+    }
+    assert_eq!(sts2_rs_resident_destroy(h), 0);
+}
+
+/// 胜利终局池：打开不改变主结果；条目带资源向量、成长与随机数流计数、按请求定价的目标值；有上限；
+/// 池里最好的目标值不低于主结果的目标值（主结果本身就是一个胜利终局）。
+#[test]
+fn victory_pool_is_optional_and_does_not_change_main_result() {
+    let h = create(None);
+    let mut checked = 0;
+    for name in SMALL_NORMAL_ROOTS {
+        let mut base = small_request(name, 16, 4000);
+        base["policy"]["pricing"] = json!({"goldCentiPerPoint": 7});
+        let plain = solve(h, &base);
+        assert!(plain.get("victoryPool").is_none());
+        let mut req = base.clone();
+        req["returnVictoryPool"] = json!(true);
+        req["victoryPoolLimit"] = json!(5);
+        let r = solve(h, &req);
+        assert_eq!(r["solution"]["actions"], plain["solution"]["actions"], "{name}");
+        assert_eq!(r["solution"]["nodesExpanded"], plain["solution"]["nodesExpanded"], "{name}");
+        if plain["won"] != true {
+            continue;
+        }
+        let pool = &r["victoryPool"];
+        let entries = pool["entries"].as_array().unwrap();
+        assert!(!entries.is_empty(), "{name}: {pool}");
+        assert!(entries.len() <= 5);
+        assert_eq!(pool["limit"], 5);
+        let e = &entries[0];
+        for k in ["finalHp", "potionSlotsUsed", "maxHpDelta", "goldDelta", "growthDelta", "runRngCounters", "objectiveCenti", "actions"] {
+            assert!(e.get(k).is_some(), "{name}: missing {k}");
+        }
+        assert!(e["runRngCounters"]["Shuffle"].is_i64());
+        let objs: Vec<i64> = entries.iter().map(|e| e["objectiveCenti"].as_i64().unwrap()).collect();
+        assert!(objs.windows(2).all(|w| w[0] >= w[1]), "{name}: {objs:?}");
+        let main_v = plain["solution"]["stats"]["solverObjectiveCenti"].as_i64().unwrap();
+        assert!(objs[0] >= main_v, "{name}: pool best {} < main {main_v}", objs[0]);
+        eprintln!("{name}: seen {} collected {} nonDominated {} best {} main {main_v}", pool["victoriesSeen"], pool["collected"], pool["nonDominated"], objs[0]);
+        checked += 1;
+    }
+    assert!(checked >= 2, "too few won roots checked: {checked}");
+    assert_eq!(sts2_rs_resident_destroy(h), 0);
+}

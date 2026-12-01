@@ -274,7 +274,11 @@ pub fn step_oracle_json(req_json: &[u8]) -> OracleStepResponse {
         Ok(s) => s,
         Err(e) => return import_error_response(&e),
     };
-    let import_warnings = check_import_pools(&state);
+    let mut import_warnings = check_import_pools(&state);
+    // 战斗状态里不认识的键（只报告，不影响执行）
+    if let Some(raw) = serde_json::from_slice::<serde_json::Value>(req_json).ok().and_then(|v| v.get("state").cloned()) {
+        import_warnings.extend(crate::import_check::unknown_key_warnings(&crate::import_check::unknown_live_state_keys(&raw)));
+    }
 
     let mut last_outcome = StepOutcome::Completed;
     for action in req.actions {
