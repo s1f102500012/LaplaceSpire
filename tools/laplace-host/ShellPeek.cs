@@ -216,11 +216,12 @@ internal sealed partial class ShellDriver
                 foreach (Creature f in foes)
                 {
                     if (!f.IsAlive || !CombatManager.Instance.IsInProgress) continue;
-                    Pump(CreatureCmd.Kill(f, force: true), "peek 杀敌");
+                    RunTask(CreatureCmd.Kill(f, force: true), "peek 杀敌");
                 }
-                Pump(CombatManager.Instance.CheckWinCondition(), "peek 检查胜负");
+                RunTask(CombatManager.Instance.CheckWinCondition(), "peek 检查胜负");
             }
         });
+        Pump(null, "peek 战斗结束后");
         if (CombatManager.Instance.IsInProgress) return new JsonObject { ["error"] = "杀了 8 轮敌人战斗仍未结束" };
         PendingRewards? p = TopRewards;
         if (p == null) return new JsonObject { ["rewards"] = new JsonArray(), ["screen"] = Screen() };

@@ -879,7 +879,7 @@ internal sealed partial class ShellDriver : IDisposable
             ?? throw new ShellError("illegal_action", $"「{key}」不是当前界面（{screen}）的合法动作；合法动作有 {legal.Count} 个");
         int errBefore = Host.Errors.ErrorLines;
         act.Run();
-        if (!Replaying) RoomActions.Add(key);
+        if (!Replaying && act.Kind != "map") RoomActions.Add(key);
         CheckGameErrors(errBefore, $"step {key}");
         AfterAction();
         return act;
