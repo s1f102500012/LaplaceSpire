@@ -8,7 +8,7 @@
 |---|---|
 | 项目现在到哪一步、内核交付了什么 | [`plan/kernel-readiness-checklist.md`](plan/kernel-readiness-checklist.md) |
 | 整局外壳要做成什么样 | [`plan/step1-plan.md`](plan/step1-plan.md)、[`host/protocol.md`](host/protocol.md) |
-| 训练局外模型与动态定价的方案 | [`plan/step2-design.md`](plan/step2-design.md) |
+| 训练局外模型与动态定价的方案 | [`plan/route-search-first.md`](plan/route-search-first.md)（最新路线）、[`plan/step2-design.md`](plan/step2-design.md) |
 | 命令行怎么用 | [`reference/cli.md`](reference/cli.md) |
 | 从别的进程调用求解器 | [`reference/ffi-resident-handle.md`](reference/ffi-resident-handle.md)、[`reference/resource-pricing.md`](reference/resource-pricing.md) |
 | 还有哪些已知的问题 | [`known-issues.md`](known-issues.md) |
@@ -23,6 +23,7 @@
 | [`plan/interface-decisions.md`](plan/interface-decisions.md) | 整局系统（LaplaceSpire）对内核接口的六项约定 |
 | [`plan/step1-plan.md`](plan/step1-plan.md) | Step 1（外壳与内核贯通）的约定 |
 | [`plan/step2-design.md`](plan/step2-design.md) | Step 2 设计方案（局外模型、战斗代理模型、动态定价） |
+| [`plan/route-search-first.md`](plan/route-search-first.md) | 路线调整：先做不带神经网络的整局束搜索、再训练模型；各阶段的止损线 |
 | [`plan/step2-followup.md`](plan/step2-followup.md) | Step 2 方案的补充：恐惧模式下的调整、启发式规则、前瞻打分与规划器预算 |
 | [`plan/kernel-readiness-audit.md`](plan/kernel-readiness-audit.md) | 作为整局系统「战斗内脏」的就绪度审计 |
 | [`plan/external-review-round3.md`](plan/external-review-round3.md) | 第三轮外部评审与据此做的决定 |
