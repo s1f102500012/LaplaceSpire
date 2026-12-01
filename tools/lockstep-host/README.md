@@ -89,7 +89,8 @@ tools/lockstep-host/run.sh m0 --upstream-fuzz --fights 1 --seed 4026 --max-turns
 | `--probe-norm N` | 0 | 扰动探针：每条规则、每种方式整批最多 N 次 |
 | `--repro-book` | 关 | 连走模式下记账层的差异类也存复现包 |
 | `--no-diff-log` | 关 | 不写 `diffs.jsonl` |
-| `--scenario-set paels-eye` | 无 | 用本宿主的 PaelsEye 专项场景代替上游生成器 |
+| `--scenario-set paels-eye\|relic-fields` | 无 | 用本宿主的专项场景（PaelsEye / 遗物私有字段补抓）代替上游生成器 |
+| `--no-terminal` | 关 | 不打终局比较的 Harmony 补丁（核对补丁只读用） |
 
 后三项改变动作选择（与上游 `--fuzz-combat` 的动作序列不再相同），默认都关闭；不带它们时动作序列与原来逐步相同。
 
@@ -162,7 +163,7 @@ target/release/sts2 step target/lockstep/m3-20/repro/<类>/<步>/step-request.js
   - 忽略：只在写明的精确条件下删字段（如 X 费牌的本地费用修正、Rust 只写不读且抓取器不导出的怪物私有字段、Rust 为 null 时的牌 floorAddedToDeck）。
   规则只改比较副本，不影响连走。每条规则的条件与依据写在源码注释里，全表见 `docs/CAPTURE-GAPS-AND-PRIVATE-FIELDS-2026-12-01.md`；汇总的 `norm_rules` 列出每条改写了多少处 / 多少步。换算后仍不同的照常报出——那就不是等价。
 - **扰动探针**（`--probe-norm N`）：对带扰动的规则，在真实请求上把 Rust 输入状态里那一项换成等价表示（或翻转声称不被读取的字段）再跑一次，两次输出都过归一化后必须完全相同。「对齐」方式扰动对齐状态、重放对齐后的全部动作；「R_k」方式扰动 Rust 本步之前的状态、只跑本步。每条规则每种方式每场最多 4 次、整批最多 N 次，只在结束回合的步或该规则本步改写过时探。汇总 `probe_norm`，失败存 `repro/probe/<规则>/`。
-- **补充抓取**（`CaptureSupplement.cs`）：上游抓取器抛「不支持」时，对已核实的两类（逃走后没有状态机的怪物、叠了多层「本回合」星费的牌）临时改写 → 照常抓取 → 立即还原 → 改写成内核表示；补不了照旧记抓取失败。汇总 `capture_supplemented` / `capture_supplement` / `upstream_unsupported`。
+- **补充抓取**（`CaptureSupplement.cs`）：上游抓取器抛「不支持」时，对已核实的两类（逃走后没有状态机的怪物、叠了多层「本回合」星费的牌）临时改写 → 照常抓取 → 立即还原 → 改写成内核表示；补不了照旧记抓取失败。另外每次抓取成功后补上抓取器不写、Rust 会读的几个遗物私有字段（`PumpkinCandle._kindleCount` 等，`relic_field_augmented`）。汇总 `capture_supplemented` / `capture_supplement` / `upstream_unsupported`。
 - **终局比较**：战斗在本步结束且真游戏胜利时，在 `Hook.AfterCombatEnd` 入口（Harmony 前缀）抓一次状态，与 Rust 的 CombatEnded 状态比较。终局抓取在致死动作的收尾途中，牌堆位置、伤害记录尾项、阶段等是中间态，所以只以玩家生命 / 最大生命 / 金币 / 药水为判据（`terminal: result_mismatch`），其余终局差异类只计数（`terminal_class`）。失败、败北时照旧只比结局（`terminal_not_compared`）。
 - **差异明细**：有差异的步写进 `diffs.jsonl`（每处差异的路径与两边的值；终局比较的行带 `terminal: true`），`python3 -I tools/lockstep_diffs.py summary|steps|exits` 汇总、列步、列「没比到」的出口。
 - 复现包：`--anchor step` 沿用原来的 `repro/<类>/`；连走模式只给实质层和未分层的类存包，放在 `repro/subst/<类>/`、`repro/other/<类>/`（`--repro-book` 时记账层另存 `repro/book/<类>/`），另带 `r_k.json`（Rust 在本步之前的状态）与归一化后的比较副本 `r_k1.norm.json` / `s_k1.norm.json`；`step-request.json` 是实际发出的请求（replay 时含对齐状态与对齐后的全部动作），可直接 `sts2 step-host`。

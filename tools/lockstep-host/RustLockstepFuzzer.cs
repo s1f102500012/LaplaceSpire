@@ -59,6 +59,7 @@ internal static partial class RustLockstepFuzzer
         public string? GuidePrior;      // 预载已覆盖的牌/药水（coverage JSON），选动作时它们不再算「未见过」
         public bool GuideUpgrade;       // 选动作的「未见过」按 牌ID+升级 判断（默认只按牌 ID，与上游一致）
         // ---- 比较层 ----
+        public bool Terminal = true;    // 终局比较（Hook.AfterCombatEnd 前缀；--no-terminal 不打补丁，核对补丁只读用）
         public bool Normalize = true;   // 比较前应用 CompareNormalizer 的规则（--no-normalize 关掉，用于前后对照）
         public int ProbeNorm;           // 每条规则、每种探针方式最多做几次扰动探针（0 = 不做）
         public bool ReproBook;          // 连走模式下记账层的差异类也存复现包（repro/book/，取证用）
@@ -75,6 +76,7 @@ internal static partial class RustLockstepFuzzer
         public Dictionary<string, int> CaptureFailByType = new(StringComparer.Ordinal);
         public Dictionary<string, int> UpstreamCaptureUnsupported = new(StringComparer.Ordinal); // 上游抓取器抛「不支持」（含补充成功的）
         public long CaptureSupplemented;                                                          // 补充抓取成功的次数
+        public Dictionary<string, int> RelicFieldsAugmented = new(StringComparer.Ordinal);       // 补上的遗物私有字段（键 → 次数）
         public Dictionary<string, int> CaptureSupplementApplied = new(StringComparer.Ordinal);    // 补充抓取各项改写的次数
         public string? LastSupplement;                                                            // 最近一次抓取用了补充时的说明（否则 null）
         public long ImportOk;
@@ -189,6 +191,7 @@ internal static partial class RustLockstepFuzzer
                 case "--step-cmd": o.StepCmd = Next(); break;
                 case "--save-states": o.SaveStatesDir = Path.GetFullPath(Next()); break;
                 case "--no-normalize": o.Normalize = false; break;
+                case "--no-terminal": o.Terminal = false; break;
                 case "--scenario-set": o.ScenarioSet = Next().ToLowerInvariant(); break;
                 case "--probe-norm": o.ProbeNorm = Math.Max(0, int.Parse(Next())); break;
                 case "--no-diff-log": o.DiffLog = false; break;
@@ -229,15 +232,16 @@ internal static partial class RustLockstepFuzzer
 
         MainLoopContext loop = new();
         GameBootstrap.EnsureBootstrapped(loop);
-        HarmonyLib.Harmony terminalPatch = PatchTerminal();
+        HarmonyLib.Harmony? terminalPatch = o.Terminal ? PatchTerminal() : null;
 
         List<FuzzScenarioSpec> all = o.ScenarioSet switch
         {
             "paels-eye" => PaelsEyeScenarios.Build(o.Seed, o.MaxTurns),
+            "relic-fields" => RelicFieldScenarios.Build(o.Seed, o.MaxTurns),
             null => o.TargetedFile != null
                 ? TargetedScenarios.Build(o.TargetedFile, o.Seed, o.MaxTurns)
                 : FuzzScenarioGenerator.Generate(o.Fights, o.Seed, o.Phase, o.MaxTurns),
-            _ => throw new ArgumentException($"--scenario-set 只支持 paels-eye：{o.ScenarioSet}"),
+            _ => throw new ArgumentException($"--scenario-set 只支持 paels-eye|relic-fields：{o.ScenarioSet}"),
         };
         int start = Math.Min(o.FightStart, all.Count);
         int count = o.FightCount < 0 ? all.Count - start : Math.Min(o.FightCount, all.Count - start);
@@ -271,7 +275,7 @@ internal static partial class RustLockstepFuzzer
         {
             RealCombatDriver.CleanupActiveRun();
             cov.Detach();
-            terminalPatch.UnpatchAll(TerminalHarmonyId);
+            terminalPatch?.UnpatchAll(TerminalHarmonyId);
         }
 
         cov.Write(o.CoverageOut ?? Path.Combine(o.OutDir, "coverage.json"), new JsonObject
@@ -643,6 +647,7 @@ internal static partial class RustLockstepFuzzer
             InCombatRustHostMetadata meta = InCombatLiveStateCapturer.CaptureHostMetadata(combat, initialMonsterCount);
             JsonObject obj = JsonSerializer.SerializeToNode(dto, RustKernelAbi.JsonOptions)!.AsObject();
             MergeHostMetadata(obj, meta);
+            CaptureSupplement.AugmentRelicFields(combat, obj, stats.RelicFieldsAugmented);
             stats.CaptureOk++;
             return obj;
         }
@@ -655,6 +660,7 @@ internal static partial class RustLockstepFuzzer
             if (sup != null)
             {
                 MergeHostMetadata(sup.State, InCombatLiveStateCapturer.CaptureHostMetadata(combat, initialMonsterCount));
+                CaptureSupplement.AugmentRelicFields(combat, sup.State, stats.RelicFieldsAugmented);
                 stats.CaptureOk++;
                 stats.CaptureSupplemented++;
                 foreach (string a in sup.Applied) Inc(stats.CaptureSupplementApplied, a);
@@ -1355,6 +1361,7 @@ internal static partial class RustLockstepFuzzer
         foreach (var kv in Top(s.CaptureFailByType)) sb.AppendLine($"  capture_fail x{kv.Value} {kv.Key}");
         foreach (var kv in Top(s.UpstreamCaptureUnsupported)) sb.AppendLine($"  upstream_unsupported x{kv.Value} {kv.Key}");
         foreach (var kv in Top(s.CaptureSupplementApplied)) sb.AppendLine($"  capture_supplement x{kv.Value} {kv.Key}");
+        foreach (var kv in Top(s.RelicFieldsAugmented)) sb.AppendLine($"  relic_field_augmented x{kv.Value} {kv.Key}");
         sb.AppendLine($"rust_import_ok={s.ImportOk} rust_import_fail={s.ImportFail}");
         foreach (var kv in Top(s.ImportFailByCode)) sb.AppendLine($"  import_fail x{kv.Value} {kv.Key}");
         if (o.Mode == "capture")
@@ -1428,7 +1435,7 @@ internal static partial class RustLockstepFuzzer
             s.StepsSubstDiff, s.StepsBookDiff, s.StepsOtherDiff, s.SubstClassSteps, s.BookClassSteps, s.OtherClassSteps,
             s.CostCompared, s.CostStepsWithDiff, s.Anchors, s.MapFailures, s.Divergences, FightResults = s.Fights,
             s.PickMapFailures, s.PickMapFailureDetails, s.PickExtraRustWindows, s.PickNotes,
-            s.UpstreamCaptureUnsupported, s.CaptureSupplemented, s.CaptureSupplementApplied,
+            s.UpstreamCaptureUnsupported, s.CaptureSupplemented, s.CaptureSupplementApplied, s.RelicFieldsAugmented,
             s.TerminalCompared, s.TerminalSubstSteps, s.TerminalSubstClasses, s.TerminalClassSteps, s.TerminalNotCompared,
             o.Normalize, s.NormApplied, s.NormSteps, o.ProbeNorm, s.ProbeOk, s.ProbeFail, s.ProbeSkip, s.ProbeFailDetails,
             ElapsedSeconds = Math.Round(elapsed.TotalSeconds, 1),

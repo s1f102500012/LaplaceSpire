@@ -1,6 +1,6 @@
 # 锁步对拍：抓取缺口补齐与私有字段差异逐类核实（2026-12-01）
 
-分支 `tool/capture-gaps`（起点主线 `1096d5c`，内核含第五轮修复）。只改了 `tools/lockstep-host/`（新增 `CaptureSupplement.cs`、`CompareNormalizer.cs`、`LockstepCompareExtras.cs`、`LockstepTerminal.cs`、`PaelsEyeScenarios.cs`，改 `RustLockstepFuzzer.cs`、`RestoreRunner.cs`、`README.md`）、`tools/lockstep_diffs.py` 与文档；没有改五个内核包、`sts2-cli`、`TargetedScenarios.cs`、`LockstepCoverage.cs`、`PickMapping.cs`、上游副本。
+分支 `tool/capture-gaps`（起点主线 `1096d5c`，内核含第五轮修复）。只改了 `tools/lockstep-host/`（新增 `CaptureSupplement.cs`、`CompareNormalizer.cs`、`LockstepCompareExtras.cs`、`LockstepTerminal.cs`、`PaelsEyeScenarios.cs`、`RelicFieldScenarios.cs`，改 `RustLockstepFuzzer.cs`、`RestoreRunner.cs`、`README.md`）、`tools/lockstep_diffs.py` 与文档；内核只改了 `sts2-content/src/relics/batch_n_z.rs` 里 PumpkinCandle 的私有字段键名（第 E 节，协调者追加授权）；没有改其余内核文件、`sts2-cli`、`TargetedScenarios.cs`、`LockstepCoverage.cs`、`PickMapping.cs`、上游副本。
 
 标注约定同前几轮：「实测」是本轮运行的输出；「读码」是读两边源码确认的；原版真值用自己的话转述，不摘录源码。
 
@@ -10,6 +10,7 @@
   1. FatGremlin 逃走后原版把状态机清成 null，上游判「缺状态机」——补成 `monster: null`，比较层对 Rust 侧逃走的怪物同样去掉 monster 段（规则 `escaped-monster-no-state`，扰动探针通过）；
   2. NotYet / Slimed / Bodyguard 等牌叠了多层「本回合」星费（BulletTime 的 SetToFreeThisTurn 叠在别的同类层上），上游只收一层——折成最后一层，就是内核唯一的槽位 `temporaryStarCostOverrideThisTurn` 的表示；v0.114.0 里星费只会被设成 0，折叠无损，补充时还逐张核对折叠后的星费与原版 `CurrentStarCost` 相同。
   3. `q001-q02` 的 `RELIC.DEPRECATED_RELIC`：原版占位遗物，无任何效果；恢复导出时去掉（内核缺这个 ID，记进已知问题「接口约定」）。
+  4. 追加（第 E 节）：抓取器不写的遗物私有字段 `PumpkinCandle._kindleCount` 等 5 项每次抓取后补上；PumpkinCandle 的 Rust 键名改成原版字段名（`8aa0bc1`，内核唯一的改动），定向场景里南瓜蜡烛的能量发散 8 → 0。
 - **现在比不到的步**：千场同 10 批（1008 场 25538 步）里，跳过 17 → **0**；「只比结局」1000 → 仍 1003 步只比结局，但其中真游戏胜利的 611 步新增了终局状态比较（在 `Hook.AfterCombatEnd` 入口抓，判据：玩家生命 / 最大生命 / 金币 / 药水，611 步全部一致），剩下 392 步是败北（357 + EventDefeat 26，战斗结束时原版不进 `AfterCombatEnd`）和 9 步终局抓取本身不支持（Toolbox 8、spawnedEnemyHandles 1）。另有 3 场因 C# HotKernel 与真游戏状态戳不一致提前结束（上游主线自检，不是 Rust 的问题，见 A 节表）。
 - **私有字段与记账层差异**：千场同 10 批，比较层原来报 **未分层 46 类 / 2365 类步、记账层 36 类 / 8094 类步**；加了 22 条归一化 / 精确忽略规则后（第 B 节表），剩下的都是**真错，4 个**（都记进 `KNOWN-ISSUES.md`「未修复」，内核未改）；没有「仍未解释」的类。最后一批（high-risk 4026 前 100 场，与基线 `cg0-hr-4026-a` 同一动作序列）：未分层 **26 类 / 457 类步 → 0**，记账层 **26 类 / 1554 类步 → 5 类 / 105 类步（2 场，就是真错 2 与 4）**，实质层 0、发散 0、胜负不一致 0、跳过 0。
 - **查出的真错 4 个**（新记入已知问题）：
@@ -166,3 +167,20 @@
 - 扰动探针只扰动一个字段，证明「这一项换表示不影响结果」，不证明两边的整体实现等价；6 条规则写不出有意义的扰动（成对消去、两边删、按事件补计数等），只有读码依据。
 - 单场复跑不保证复现整批里那一场（见第 C 节）；Unmovable 与 VoidForm 两个真错没有构造「改变结算」的实例，只有读码与「记录 / 计数不同」的实测。
 - 定向批次 `cov-tgt*` 没有重跑。
+
+## E. 追加：遗物私有字段补抓（PumpkinCandle 等）
+
+遗物覆盖对拍（`docs/RELIC-COVERAGE-2026-12-01.md`，另一任务）发现：PumpkinCandle 的剩余场数，上游抓取器没有分支（导出为空），Rust 又读一个原版不存在的键 `PumpkinCandle.<KindleCount>k__BackingField`，拿到南瓜蜡烛后的前 5 场每回合少 1 能量。
+
+- **补抓**（`CaptureSupplement.AugmentRelicFields`，每次抓取成功后都走，只在缺失时补、不覆盖抓取器的值；对拍、补充抓取、终局抓取、恢复导出的根与宿主请求都用）：`PumpkinCandle._kindleCount`、`BoneTea._combatsLeft`、`EmberTea._combatsLeft`、`TeaOfDiscourtesy._combatsLeft`、`Girya._timesLifted`。字段名逐个对照原版类（都是 `private int`）；后四项 Rust 的键名本来就与原版一致（`relics/batch_a_m.rs`、`batch_n_z.rs`），只是以前一直按缺省值算（BoneTea 1、EmberTea 5、TeaOfDiscourtesy 1、Girya 0）。只读：按 `player.Relics` 次序与抓取结果逐个配对并核对 relicId，反射读字段值，不写游戏状态，不用 Harmony。
+- **Rust 键名**（只改 `sts2-content/src/relics/`）：`PumpkinCandle.<KindleCount>k__BackingField` → `PumpkinCandle._kindleCount`，提交 `8aa0bc1`，测试 `pumpkin_candle_reads_original_kindle_count_field`（改前失败、改后通过；`relics_n_z` 全部 7 条通过，原有测试的键名同步改了）。
+- **没补的**：清单里其余几项（FurCoat 的幕与标记坐标只在开战时用；FishingRod、ToyBox、WongosMysteryTicket、SilverCrucible、PaelsTooth 的计数在战斗外；PenNib 的双倍伤害记录、Toolbox 的待选候选只在出牌或选择途中非空，步边界为空）在步边界的抓取里不起作用，没补；若别的项目用抓取的状态让 Rust 自己开下一场战斗，开战类几项还要补。
+- **定向场景**（`--scenario-set relic-fields`，`RelicFieldScenarios.cs`，6 场：PumpkinCandle `_kindleCount` = 3 / 1，三种茶 `_combatsLeft` = 2，Girya `_timesLifted` = 2，开战前用上游 `RelicSpecs` 设值）：
+
+| | 只补抓（Rust 键名未改，`cg-rf-before`） | 补抓 + 改键名（`cg-rf-after`） |
+|---|---|---|
+| PumpkinCandle 两场 | 每次结束回合 `player.energy` 发散，共 8 次（真游戏 4、Rust 3） | **0** |
+| 茶 ×3、Girya | 0 | 0 |
+| 三层差异 / 跳过 / 胜负不一致 | 实质 8 步 / 0 / 0 | **0 / 0 / 0**（扰动探针通过） |
+
+- **Harmony 补丁只读核对**（遗物任务踩过 `__args` 写回 `out` 参数的坑）：本轮唯一的 Harmony 补丁是终局比较的 `Hook.AfterCombatEnd` 前缀，无参数、不注入 `__args`，目标方法也没有 `out` 参数。PaelsEye 专项 42 场开补丁（`cg-ro-on`）与关补丁（`--no-terminal`，`cg-ro-off`）各跑一次：807 步的（场、步、回合、动作、实体、真游戏结局、比较状态、差异类）序列逐项相同（哈希一致；`steps.jsonl` 本身因多了终局字段不逐字节相同）。

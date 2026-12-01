@@ -166,6 +166,49 @@ internal static class CaptureSupplement
     }
 
     /// <summary>
+    /// 上游抓取器没有分支、原版是普通私有字段、Rust 会读的遗物状态（遗物覆盖对拍发现，docs/RELIC-COVERAGE-2026-12-01.md）。
+    /// 字段名逐个对照原版类核实（都是 <c>private int</c>）；键名照抓取器的「类名.字段名」写法。
+    /// 只在抓取结果里这一项缺失时补，不覆盖抓取器自己写的值。
+    /// </summary>
+    private static readonly (Type Relic, string Field)[] RelicIntFields =
+    [
+        (typeof(MegaCrit.Sts2.Core.Models.Relics.PumpkinCandle), "_kindleCount"),      // >0 时每回合 +1 最大能量，每场战斗结束 −1
+        (typeof(MegaCrit.Sts2.Core.Models.Relics.BoneTea), "_combatsLeft"),
+        (typeof(MegaCrit.Sts2.Core.Models.Relics.EmberTea), "_combatsLeft"),
+        (typeof(MegaCrit.Sts2.Core.Models.Relics.TeaOfDiscourtesy), "_combatsLeft"),
+        (typeof(MegaCrit.Sts2.Core.Models.Relics.Girya), "_timesLifted"),
+    ];
+
+    /// <summary>
+    /// 给一次成功的抓取补上 <see cref="RelicIntFields"/> 里的遗物私有字段，返回补了几项。
+    /// 抓取器按 <c>player.Relics</c> 的次序导出遗物，这里按同一次序逐个配对（并核对 relicId）。只读游戏状态（反射取字段值）。
+    /// </summary>
+    public static int AugmentRelicFields(CombatState combat, JsonObject state, Dictionary<string, int>? counter = null)
+    {
+        Player? player = LocalContext.GetMe(combat);
+        if (player == null || state["relics"] is not JsonArray arr) return 0;
+        int n = 0;
+        for (int i = 0; i < player.Relics.Count && i < arr.Count; i++)
+        {
+            RelicModel relic = player.Relics[i];
+            if (arr[i] is not JsonObject r || r["relicId"]?.GetValue<string>() != relic.Id.ToString()) continue;
+            foreach ((Type t, string field) in RelicIntFields)
+            {
+                if (relic.GetType() != t) continue;
+                FieldInfo? fi = t.GetField(field, BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (fi?.GetValue(relic) is not int v) continue;
+                if (r["privateFields"] is not JsonObject pf) { pf = new JsonObject(); r["privateFields"] = pf; }
+                string key = $"{t.Name}.{field}";
+                if (pf[key] != null) continue;
+                pf[key] = new JsonObject { ["kind"] = "Int", ["intValue"] = v };
+                n++;
+                if (counter != null) counter[key] = counter.GetValueOrDefault(key) + 1;
+            }
+        }
+        return n;
+    }
+
+    /// <summary>
     /// 去掉状态里的 <c>RELIC.DEPRECATED_RELIC</c>，返回去掉的个数。
     /// 原版 <c>SaveUtil</c> 把存档里认不出的遗物（社区原局里玩家带的内容模组遗物）换成 DeprecatedRelic；这个类只覆写了
     /// Rarity 与 IsStackable，没有任何钩子，战斗里也没有按遗物个数结算的效果（只有成就与事件计数），所以在本宿主恢复出的

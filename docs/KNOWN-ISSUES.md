@@ -196,6 +196,20 @@
 
 分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），最后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条）。
 
+
+### 南瓜蜡烛（官方中文名未核对） PumpkinCandle 的剩余场数没被抓取（抓取）
+
+- **现状**：原版 `PumpkinCandle` 的剩余场数是普通私有字段 `_kindleCount`（拿到时设为 5，每场战斗结束减 1），大于 0 时 `ModifyMaxEnergy` 每回合 +1 最大能量。上游抓取器 `InCombatLiveStateCapturer.PrivateState.cs` 的 `CaptureRelic` 没有 PumpkinCandle 分支，导出的遗物私有字段为空；Rust（`sts2-content/src/relics/batch_n_z.rs` `RelicId::PumpkinCandle`）读的键是 `PumpkinCandle.<KindleCount>k__BackingField`（按自动属性的写法命名，原版没有这个字段），缺省 0
+- **后果**：从真游戏抓取的状态里，拿到南瓜蜡烛后的前 5 场战斗 Rust 每回合少 1 能量。定向对拍 `rc-tgt1 f32`（`_kindleCount = 3`）每次结束回合都在 `player.energy` 发散（真游戏 4、Rust 3），12 次
+- **影响判断**：会改变战斗结果（前 5 场每回合少 1 能量）
+- **建议**：抓取器补 `fields["PumpkinCandle._kindleCount"] = IntVal(candle._kindleCount)`，Rust 键名同步改为 `PumpkinCandle._kindleCount`（两边一起改，单改一边仍读不到）。本任务不改抓取，Rust 键名也没动
+- **同类（读码，均不影响锁步对拍）**：Rust 读、抓取器不写的遗物私有键还有 `BoneTea._combatsLeft`、`EmberTea._combatsLeft`、`TeaOfDiscourtesy._combatsLeft`、`Girya._timesLifted`、`FurCoat._actIndex`/`_markedCoordinates`（只在开战时用，锁步从开战后的状态出发）、`FishingRod`/`ToyBox`/`WongosMysteryTicket`/`SilverCrucible`/`PaelsTooth` 的计数（战斗外）、`PenNib._doubleDamageCard`/`_doubleDamagePlayOrdinal`、`Toolbox._pendingCandidates`（只在出牌或选择途中非空，步边界为空）。若别的项目用抓取的状态再由 Rust 自己开下一场战斗，开战类的几项也要补
+- **来源**：遗物触发覆盖，2026-12-01；见 `docs/RELIC-COVERAGE-2026-12-01.md`
+- **修复**：`tool/capture-gaps` 分支：宿主补充抓取 `tools/lockstep-host/CaptureSupplement.cs` `AugmentRelicFields` 在每次抓取后补上 `PumpkinCandle._kindleCount`（以及同类的 `BoneTea` / `EmberTea` / `TeaOfDiscourtesy._combatsLeft`、`Girya._timesLifted`，只在缺失时补，上游抓取器未改）；
+Rust 键名改为原版真实字段名 `PumpkinCandle._kindleCount`（8aa0bc1，测试 `pumpkin_candle_reads_original_kindle_count_field`）。
+定向场景 `--scenario-set relic-fields`（`_kindleCount` = 3 与 1 各一场，同 `rc-tgt1 f32` 的设置）：只补抓、不改键名时仍每次结束回合在 `player.energy` 发散（8 次，真游戏 4、Rust 3），两样都改后 0 次，三层无差异（实测，`docs/CAPTURE-GAPS-AND-PRIVATE-FIELDS-2026-12-01.md` 第 E 节）。
+清单里其余几项（FurCoat、FishingRod、ToyBox、WongosMysteryTicket、SilverCrucible、PaelsTooth、PenNib 的双倍伤害记录、Toolbox 的待选候选）在步边界的抓取里不起作用或为空，没有补
+
 ### 「达到可接受掉血就停」不检查战斗中回血 has_reached_acceptable_battle_hp_loss（搜索）
 
 - **Rust 位置**：`sts2-search/src/coordinator.rs:8131-8166`（波内判定）、8188-8208（自适应各级提前退出）；对比 8210-8221 `can_finish_target_portfolio` 多了 `cert.healing_certified && out.recovered_hp == 0`

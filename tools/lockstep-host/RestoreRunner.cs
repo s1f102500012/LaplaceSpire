@@ -184,6 +184,7 @@ internal static class RestoreRunner
             JsonObject obj = JsonSerializer.SerializeToNode(dto, RustKernelAbi.JsonOptions)!.AsObject();
             RustLockstepFuzzer.MergeHostMetadata(obj, meta);
             // 补充：DEPRECATED_RELIC（存档里认不出的遗物被原版换成的占位，无任何效果）内核没有对应 ID，导出时去掉（CaptureSupplement.cs）。
+            CaptureSupplement.AugmentRelicFields(combat, obj);
             int stripped = CaptureSupplement.StripDeprecatedRelics(obj);
             if (stripped > 0) row["deprecatedRelicsStripped"] = stripped;
             File.WriteAllText(Path.Combine(outDir, "root.json"), obj.ToJsonString());
@@ -203,7 +204,10 @@ internal static class RestoreRunner
         }
         JsonObject reqObj = JsonSerializer.SerializeToNode(req, RustKernelAbi.JsonOptions)!.AsObject();
         if (reqObj["liveState"] is JsonObject reqLive)
+        {
+            CaptureSupplement.AugmentRelicFields(combat, reqLive);
             CaptureSupplement.StripDeprecatedRelics(reqLive);
+        }
         File.WriteAllText(Path.Combine(outDir, "host-request.json"), reqObj.ToJsonString());
         row["hostRequestExported"] = true;
         row["hostBudgetMs"] = budgetMs;
