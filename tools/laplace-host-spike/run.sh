@@ -2,14 +2,14 @@
 # 用法: tools/laplace-host-spike/run.sh <标签> <宿主参数...>
 # 照 tools/lockstep-host/run.sh：在 target/laplace-spike/<标签>/ 下运行摸底宿主；运行前后各记一次存档目录、
 # 游戏 mods 目录、CombatSolver/Sentry 用户目录的清单（mtime 大小 路径；存档目录另记子目录），逐项比对。
-# 另加：运行前 pgrep -x SlayTheSpire2，游戏本体在跑就不运行（退出码 98）。
+# 另加：运行前查游戏进程（真实进程名是带空格的 "Slay the Spire 2"，两种名字都查），游戏本体在跑就不运行（退出码 98）。
 set -u
 tag=$1; shift
 ROOT=${0:A:h:h:h}
 OUT=$ROOT/target/laplace-spike/$tag
 SNAP=$ROOT/target/laplace-spike/snap
 DLL=$ROOT/target/laplace-spike/build/bin/Release/net9.0/OfflineSearchHarness.dll
-if pgrep -x SlayTheSpire2 >/dev/null; then
+if pgrep -x "Slay the Spire 2" >/dev/null || pgrep -x SlayTheSpire2 >/dev/null; then
   echo "游戏本体 SlayTheSpire2 正在运行，不启动宿主"; exit 98
 fi
 mkdir -p $OUT $SNAP

@@ -36,6 +36,8 @@ dotnet build tools/lockstep-host/LockstepHost.csproj -c Release
 
 建议用包装脚本 `run.sh` 运行。它在 `target/lockstep/<标签>/` 下跑宿主，运行前后各给以下目录记一次文件清单（mtime、大小、路径）并逐项比对：存档目录 `~/Library/Application Support/SlayTheSpire2/`、游戏的三个 `mods/` 目录、CombatSolver 和 Sentry 的用户目录。比对有差异时，退出码为 99。
 
+`run.sh` 运行前会查游戏本体是否在跑，在跑就不启动宿主（退出码 98）。**游戏的真实进程名是带空格的 `Slay the Spire 2`**，不是 `SlayTheSpire2`：`pgrep -x SlayTheSpire2` 永远匹配不到（2026-12-01 之前的文档与脚本里写的都是这条无效的检查，那些「运行前无游戏进程」的记录只能靠「前后清单无差异」来佐证）。手工检查请用 `pgrep -x "Slay the Spire 2"`。
+
 ```bash
 tools/lockstep-host/run.sh m3-20 --lockstep --fights 20 --seed 4026 --max-turns 30 --sts2 $PWD/target/release/sts2 --ignore-file $PWD/tools/lockstep-host/ignore.txt --out $PWD/target/lockstep/m3-20
 ```

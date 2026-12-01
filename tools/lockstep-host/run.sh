@@ -4,6 +4,10 @@
 # CombatSolver/Sentry 用户目录的文件清单（mtime 大小 路径），并逐项比对。
 set -u
 tag=$1; shift
+# 游戏本体在跑就不运行。真实进程名是带空格的 "Slay the Spire 2"（不是 SlayTheSpire2），两种都查。
+if pgrep -x "Slay the Spire 2" >/dev/null || pgrep -x SlayTheSpire2 >/dev/null; then
+  echo "游戏本体正在运行，不启动宿主"; exit 98
+fi
 ROOT=${0:A:h:h:h}
 OUT=$ROOT/target/lockstep/$tag
 SNAP=$ROOT/target/lockstep/snap
