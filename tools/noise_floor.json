@@ -1,0 +1,3987 @@
+{
+ "schema": 2,
+ "base": "base",
+ "configs": [
+  "base",
+  "b92",
+  "b94",
+  "b95",
+  "b97",
+  "b98",
+  "b100",
+  "s1",
+  "s2",
+  "s3",
+  "s4",
+  "j2-1",
+  "j2-2",
+  "j2-3",
+  "j2-4",
+  "j2-5",
+  "j2-6",
+  "j5-1",
+  "j5-2",
+  "j5-3",
+  "j5-4",
+  "j5-5",
+  "j5-6"
+ ],
+ "official": "jitter",
+ "rules": {
+  "debugK": 2.0,
+  "trimCap": 15.0,
+  "bootReps": 10000,
+  "harmK": -1.0,
+  "holdoutHarmK": -1.0,
+  "ndWinMargin": {
+   "r0": 5,
+   "r3": 3
+  }
+ },
+ "corpora": {
+  "community": {
+   "nRoots": 36,
+   "tracks": {
+    "r0": {
+     "families": {
+      "beam": {
+       "configs": [
+        "base",
+        "b92",
+        "b94",
+        "b95",
+        "b97",
+        "b98",
+        "b100"
+       ],
+       "totals": {
+        "base": 1036.7,
+        "b92": 1037.75,
+        "b94": 1034.45,
+        "b95": 1042.7,
+        "b97": 1033.85,
+        "b98": 1031.4,
+        "b100": 1030.45
+       },
+       "sd": 4.17,
+       "sigmaDelta": 5.9,
+       "sigmaDeltaFromRoots": 6.56,
+       "meanDeltaVsBase": -1.6,
+       "maxAbsDeltaVsBase": 6.25,
+       "maxAbsPairwise": 12.25,
+       "wins": {
+        "base": 36,
+        "b92": 36,
+        "b94": 36,
+        "b95": 36,
+        "b97": 36,
+        "b98": 36,
+        "b100": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 1.46,
+         "sigmaDelta": 2.07,
+         "maxAbsDeltaVsBase": 3.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 1.89,
+         "sigmaDelta": 2.67,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 4.09,
+         "sigmaDelta": 5.78,
+         "maxAbsDeltaVsBase": 8.25
+        }
+       },
+       "meanRootVar": 0.5976,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         0.2088
+        ],
+        "elite": [
+         8,
+         0.4464
+        ],
+        "boss": [
+         15,
+         1.0152
+        ]
+       },
+       "changedPerPair": [
+        7.2,
+        3,
+        9
+       ],
+       "goodMinusBad": {
+        "sd": 2.24,
+        "maxAbs": 4
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.4,
+        "p75": 2.65,
+        "p90": 4.0,
+        "p99": 7.7,
+        "max": 7.7
+       },
+       "topVarRoots": [
+        [
+         "q012-o055-regent-the-insatiable-boss",
+         8.3
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         3.1
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         1.9
+        ],
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         1.8
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         1.1
+        ],
+        [
+         "q001-q04-silent-lagavulin-matriarch-boss",
+         0.8
+        ]
+       ],
+       "subsample": {
+        "4": 1.56,
+        "9": 2.27,
+        "18": 3.11,
+        "36": 4.17
+       },
+       "subsampleAlpha": 0.448
+      },
+      "salt": {
+       "configs": [
+        "base",
+        "s1",
+        "s2",
+        "s3",
+        "s4"
+       ],
+       "totals": {
+        "base": 1036.7,
+        "s1": 1016.6,
+        "s2": 1019.2,
+        "s3": 1026.85,
+        "s4": 1038.6
+       },
+       "sd": 9.95,
+       "sigmaDelta": 14.07,
+       "sigmaDeltaFromRoots": 8.95,
+       "meanDeltaVsBase": -11.39,
+       "maxAbsDeltaVsBase": 20.1,
+       "maxAbsPairwise": 22.0,
+       "wins": {
+        "base": 36,
+        "s1": 36,
+        "s2": 36,
+        "s3": 36,
+        "s4": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 1.1,
+         "sigmaDelta": 1.55,
+         "maxAbsDeltaVsBase": 2.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 0.0,
+         "sigmaDelta": 0.0,
+         "maxAbsDeltaVsBase": 0.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 8.95,
+         "sigmaDelta": 12.65,
+         "maxAbsDeltaVsBase": 18.1
+        }
+       },
+       "meanRootVar": 1.112,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         0.0923
+        ],
+        "elite": [
+         8,
+         0.0
+        ],
+        "boss": [
+         15,
+         2.5889
+        ]
+       },
+       "changedPerPair": [
+        6.3,
+        5,
+        8
+       ],
+       "goodMinusBad": {
+        "sd": 4.36,
+        "maxAbs": 7
+       },
+       "signTestShareP05": 0.3,
+       "absDeltaQuantiles": {
+        "p50": 2.0,
+        "p75": 3.25,
+        "p90": 5.6,
+        "p99": 9.0,
+        "max": 9.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         19.4
+        ],
+        [
+         "q012-o055-regent-the-insatiable-boss",
+         6.0
+        ],
+        [
+         "q001-q04-silent-lagavulin-matriarch-boss",
+         3.3
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         1.2
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         1.0
+        ],
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         1.0
+        ]
+       ],
+       "subsample": {
+        "4": 2.35,
+        "9": 3.67,
+        "18": 5.86,
+        "36": 9.95
+       },
+       "subsampleAlpha": 0.657
+      },
+      "jitter2": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6"
+       ],
+       "totals": {
+        "base": 1036.7,
+        "j2-1": 1028.3,
+        "j2-2": 1036.55,
+        "j2-3": 1034.3,
+        "j2-4": 1048.15,
+        "j2-5": 1045.5,
+        "j2-6": 1043.0
+       },
+       "sd": 6.95,
+       "sigmaDelta": 9.83,
+       "sigmaDeltaFromRoots": 15.36,
+       "meanDeltaVsBase": 2.6,
+       "maxAbsDeltaVsBase": 11.45,
+       "maxAbsPairwise": 19.85,
+       "wins": {
+        "base": 36,
+        "j2-1": 36,
+        "j2-2": 36,
+        "j2-3": 36,
+        "j2-4": 36,
+        "j2-5": 36,
+        "j2-6": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 4.43,
+         "sigmaDelta": 6.26,
+         "maxAbsDeltaVsBase": 10.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 9.05,
+         "sigmaDelta": 12.8,
+         "maxAbsDeltaVsBase": 20.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 7.71,
+         "sigmaDelta": 10.9,
+         "maxAbsDeltaVsBase": 18.55
+        }
+       },
+       "meanRootVar": 3.2775,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         1.2894
+        ],
+        "elite": [
+         8,
+         8.244
+        ],
+        "boss": [
+         15,
+         2.3517
+        ]
+       },
+       "changedPerPair": [
+        11.7,
+        9,
+        15
+       ],
+       "goodMinusBad": {
+        "sd": 1.92,
+        "maxAbs": 4
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.75,
+        "p75": 4.0,
+        "p90": 8.0,
+        "p99": 15.48,
+        "max": 19.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q10-defect-knights-elite",
+         41.3
+        ],
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         19.8
+        ],
+        [
+         "q010-o043-ironclad-spiny-toad-normal",
+         13.1
+        ],
+        [
+         "q006-o023-ironclad-entomancer-elite",
+         11.1
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         4.2
+        ],
+        [
+         "q012-o055-regent-the-insatiable-boss",
+         3.4
+        ]
+       ],
+       "subsample": {
+        "4": 3.35,
+        "9": 4.96,
+        "18": 6.48,
+        "36": 6.95
+       },
+       "subsampleAlpha": 0.34
+      },
+      "jitter5": {
+       "configs": [
+        "base",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": 1036.7,
+        "j5-1": 1046.95,
+        "j5-2": 1039.85,
+        "j5-3": 1023.1,
+        "j5-4": 1040.9,
+        "j5-5": 1040.05,
+        "j5-6": 1034.45
+       },
+       "sd": 7.42,
+       "sigmaDelta": 10.49,
+       "sigmaDeltaFromRoots": 16.02,
+       "meanDeltaVsBase": 0.85,
+       "maxAbsDeltaVsBase": 13.6,
+       "maxAbsPairwise": 23.85,
+       "wins": {
+        "base": 36,
+        "j5-1": 36,
+        "j5-2": 36,
+        "j5-3": 36,
+        "j5-4": 36,
+        "j5-5": 36,
+        "j5-6": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 5.25,
+         "sigmaDelta": 7.43,
+         "maxAbsDeltaVsBase": 10.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 6.47,
+         "sigmaDelta": 9.14,
+         "maxAbsDeltaVsBase": 13.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 7.29,
+         "sigmaDelta": 10.32,
+         "maxAbsDeltaVsBase": 16.25
+        }
+       },
+       "meanRootVar": 3.5639,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         1.4689
+        ],
+        "elite": [
+         8,
+         9.0179
+        ],
+        "boss": [
+         15,
+         2.4708
+        ]
+       },
+       "changedPerPair": [
+        12.6,
+        9,
+        15
+       ],
+       "goodMinusBad": {
+        "sd": 1.81,
+        "maxAbs": 5
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.75,
+        "p75": 4.0,
+        "p90": 8.0,
+        "p99": 13.0,
+        "max": 21.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q10-defect-knights-elite",
+         45.3
+        ],
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         19.8
+        ],
+        [
+         "q010-o043-ironclad-spiny-toad-normal",
+         13.7
+        ],
+        [
+         "q006-o023-ironclad-entomancer-elite",
+         13.7
+        ],
+        [
+         "q012-o055-regent-the-insatiable-boss",
+         3.9
+        ],
+        [
+         "q003-o008-defect-kaiser-crab-boss",
+         3.0
+        ]
+       ],
+       "subsample": {
+        "4": 3.77,
+        "9": 5.29,
+        "18": 6.92,
+        "36": 7.42
+       },
+       "subsampleAlpha": 0.318
+      },
+      "jitter": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": 1036.7,
+        "j2-1": 1028.3,
+        "j2-2": 1036.55,
+        "j2-3": 1034.3,
+        "j2-4": 1048.15,
+        "j2-5": 1045.5,
+        "j2-6": 1043.0,
+        "j5-1": 1046.95,
+        "j5-2": 1039.85,
+        "j5-3": 1023.1,
+        "j5-4": 1040.9,
+        "j5-5": 1040.05,
+        "j5-6": 1034.45
+       },
+       "sd": 7.22,
+       "sigmaDelta": 10.21,
+       "sigmaDeltaFromRoots": 15.77,
+       "meanDeltaVsBase": 1.72,
+       "maxAbsDeltaVsBase": 13.6,
+       "maxAbsPairwise": 25.05,
+       "wins": {
+        "base": 36,
+        "j2-1": 36,
+        "j2-2": 36,
+        "j2-3": 36,
+        "j2-4": 36,
+        "j2-5": 36,
+        "j2-6": 36,
+        "j5-1": 36,
+        "j5-2": 36,
+        "j5-3": 36,
+        "j5-4": 36,
+        "j5-5": 36,
+        "j5-6": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 4.79,
+         "sigmaDelta": 6.78,
+         "maxAbsDeltaVsBase": 10.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 7.96,
+         "sigmaDelta": 11.26,
+         "maxAbsDeltaVsBase": 20.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 7.16,
+         "sigmaDelta": 10.13,
+         "maxAbsDeltaVsBase": 18.55
+        }
+       },
+       "meanRootVar": 3.4537,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         1.3886
+        ],
+        "elite": [
+         8,
+         8.9391
+        ],
+        "boss": [
+         15,
+         2.3179
+        ]
+       },
+       "changedPerPair": [
+        11.8,
+        5,
+        15
+       ],
+       "goodMinusBad": {
+        "sd": 2.18,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.75,
+        "p75": 4.0,
+        "p90": 8.0,
+        "p99": 19.0,
+        "max": 21.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q10-defect-knights-elite",
+         51.3
+        ],
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         20.1
+        ],
+        [
+         "q010-o043-ironclad-spiny-toad-normal",
+         14.4
+        ],
+        [
+         "q006-o023-ironclad-entomancer-elite",
+         11.4
+        ],
+        [
+         "q012-o055-regent-the-insatiable-boss",
+         3.6
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         3.3
+        ]
+       ],
+       "subsample": {
+        "4": 3.6,
+        "9": 5.12,
+        "18": 6.68,
+        "36": 7.22
+       },
+       "subsampleAlpha": 0.325
+      }
+     }
+    },
+    "r3": {
+     "families": {
+      "beam": {
+       "configs": [
+        "base",
+        "b92",
+        "b94",
+        "b95",
+        "b97",
+        "b98",
+        "b100"
+       ],
+       "totals": {
+        "base": 1086.45,
+        "b92": 1096.6,
+        "b94": 1094.05,
+        "b95": 1092.4,
+        "b97": 1084.7,
+        "b98": 1091.3,
+        "b100": 1088.75
+       },
+       "sd": 4.22,
+       "sigmaDelta": 5.97,
+       "sigmaDeltaFromRoots": 5.34,
+       "meanDeltaVsBase": 4.85,
+       "maxAbsDeltaVsBase": 10.15,
+       "maxAbsPairwise": 11.9,
+       "wins": {
+        "base": 36,
+        "b92": 36,
+        "b94": 36,
+        "b95": 36,
+        "b97": 36,
+        "b98": 36,
+        "b100": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 2.44,
+         "sigmaDelta": 3.45,
+         "maxAbsDeltaVsBase": 5.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 1.53,
+         "sigmaDelta": 2.16,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 2.28,
+         "sigmaDelta": 3.22,
+         "maxAbsDeltaVsBase": 4.85
+        }
+       },
+       "meanRootVar": 0.3965,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         0.4579
+        ],
+        "elite": [
+         8,
+         0.2917
+        ],
+        "boss": [
+         15,
+         0.3992
+        ]
+       },
+       "changedPerPair": [
+        5.8,
+        2,
+        8
+       ],
+       "goodMinusBad": {
+        "sd": 1.99,
+        "maxAbs": 4
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.0,
+        "p75": 2.45,
+        "p90": 4.0,
+        "p99": 5.0,
+        "max": 5.0
+       },
+       "topVarRoots": [
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         5.1
+        ],
+        [
+         "q012-o055-regent-the-insatiable-boss",
+         2.2
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         2.0
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         1.5
+        ],
+        [
+         "q003-o008-defect-kaiser-crab-boss",
+         1.1
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         0.2
+        ]
+       ],
+       "subsample": {
+        "4": 1.27,
+        "9": 1.94,
+        "18": 2.82,
+        "36": 4.22
+       },
+       "subsampleAlpha": 0.545
+      },
+      "salt": {
+       "configs": [
+        "base",
+        "s1",
+        "s2",
+        "s3",
+        "s4"
+       ],
+       "totals": {
+        "base": 1086.45,
+        "s1": 1078.2,
+        "s2": 1080.25,
+        "s3": 1085.8,
+        "s4": 1092.4
+       },
+       "sd": 5.6,
+       "sigmaDelta": 7.92,
+       "sigmaDeltaFromRoots": 7.14,
+       "meanDeltaVsBase": -2.29,
+       "maxAbsDeltaVsBase": 8.25,
+       "maxAbsPairwise": 14.2,
+       "wins": {
+        "base": 36,
+        "s1": 36,
+        "s2": 36,
+        "s3": 36,
+        "s4": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 1.79,
+         "sigmaDelta": 2.53,
+         "maxAbsDeltaVsBase": 2.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 0.55,
+         "sigmaDelta": 0.77,
+         "maxAbsDeltaVsBase": 1.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 4.05,
+         "sigmaDelta": 5.73,
+         "maxAbsDeltaVsBase": 7.25
+        }
+       },
+       "meanRootVar": 0.7073,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         0.2462
+        ],
+        "elite": [
+         8,
+         0.0375
+        ],
+        "boss": [
+         15,
+         1.4643
+        ]
+       },
+       "changedPerPair": [
+        5.6,
+        4,
+        8
+       ],
+       "goodMinusBad": {
+        "sd": 2.97,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.0,
+        "p75": 2.45,
+        "p90": 4.0,
+        "p99": 9.0,
+        "max": 9.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         13.0
+        ],
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         2.6
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         2.2
+        ],
+        [
+         "q012-o055-regent-the-insatiable-boss",
+         1.0
+        ],
+        [
+         "q001-q04-silent-lagavulin-matriarch-boss",
+         0.9
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         0.2
+        ]
+       ],
+       "subsample": {
+        "4": 1.72,
+        "9": 2.5,
+        "18": 3.72,
+        "36": 5.6
+       },
+       "subsampleAlpha": 0.539
+      },
+      "jitter2": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6"
+       ],
+       "totals": {
+        "base": 1086.45,
+        "j2-1": 1076.85,
+        "j2-2": 1080.0,
+        "j2-3": 1093.2,
+        "j2-4": 1100.35,
+        "j2-5": 1091.15,
+        "j2-6": 1090.0
+       },
+       "sd": 8.0,
+       "sigmaDelta": 11.31,
+       "sigmaDeltaFromRoots": 11.53,
+       "meanDeltaVsBase": 2.14,
+       "maxAbsDeltaVsBase": 13.9,
+       "maxAbsPairwise": 23.5,
+       "wins": {
+        "base": 36,
+        "j2-1": 36,
+        "j2-2": 36,
+        "j2-3": 36,
+        "j2-4": 36,
+        "j2-5": 36,
+        "j2-6": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 4.12,
+         "sigmaDelta": 5.82,
+         "maxAbsDeltaVsBase": 8.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 6.07,
+         "sigmaDelta": 8.59,
+         "maxAbsDeltaVsBase": 12.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 4.19,
+         "sigmaDelta": 5.92,
+         "maxAbsDeltaVsBase": 10.6
+        }
+       },
+       "meanRootVar": 1.847,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         1.304
+        ],
+        "elite": [
+         8,
+         3.7143
+        ],
+        "boss": [
+         15,
+         1.3218
+        ]
+       },
+       "changedPerPair": [
+        9.0,
+        5,
+        12
+       ],
+       "goodMinusBad": {
+        "sd": 2.59,
+        "maxAbs": 8
+       },
+       "signTestShareP05": 0.048,
+       "absDeltaQuantiles": {
+        "p50": 2.0,
+        "p75": 3.0,
+        "p90": 8.0,
+        "p99": 13.0,
+        "max": 13.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q10-defect-knights-elite",
+         23.6
+        ],
+        [
+         "q010-o043-ironclad-spiny-toad-normal",
+         12.6
+        ],
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         9.9
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         3.7
+        ],
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         2.0
+        ],
+        [
+         "q012-o055-regent-the-insatiable-boss",
+         1.6
+        ]
+       ],
+       "subsample": {
+        "4": 2.7,
+        "9": 4.04,
+        "18": 5.69,
+        "36": 8.0
+       },
+       "subsampleAlpha": 0.494
+      },
+      "jitter5": {
+       "configs": [
+        "base",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": 1086.45,
+        "j5-1": 1085.7,
+        "j5-2": 1090.25,
+        "j5-3": 1094.35,
+        "j5-4": 1089.9,
+        "j5-5": 1095.2,
+        "j5-6": 1090.2
+       },
+       "sd": 3.57,
+       "sigmaDelta": 5.05,
+       "sigmaDeltaFromRoots": 10.69,
+       "meanDeltaVsBase": 4.48,
+       "maxAbsDeltaVsBase": 8.75,
+       "maxAbsPairwise": 9.5,
+       "wins": {
+        "base": 36,
+        "j5-1": 36,
+        "j5-2": 36,
+        "j5-3": 36,
+        "j5-4": 36,
+        "j5-5": 36,
+        "j5-6": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 3.93,
+         "sigmaDelta": 5.56,
+         "maxAbsDeltaVsBase": 8.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 6.18,
+         "sigmaDelta": 8.75,
+         "maxAbsDeltaVsBase": 14.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 3.12,
+         "sigmaDelta": 4.41,
+         "maxAbsDeltaVsBase": 5.9
+        }
+       },
+       "meanRootVar": 1.5865,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         1.1172
+        ],
+        "elite": [
+         8,
+         3.7798
+        ],
+        "boss": [
+         15,
+         0.8235
+        ]
+       },
+       "changedPerPair": [
+        9.3,
+        6,
+        11
+       ],
+       "goodMinusBad": {
+        "sd": 2.17,
+        "maxAbs": 7
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 2.0,
+        "p75": 3.85,
+        "p90": 5.95,
+        "p99": 8.24,
+        "max": 13.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q10-defect-knights-elite",
+         15.0
+        ],
+        [
+         "q006-o023-ironclad-entomancer-elite",
+         7.7
+        ],
+        [
+         "q010-o043-ironclad-spiny-toad-normal",
+         7.3
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         5.2
+        ],
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         5.1
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         3.3
+        ]
+       ],
+       "subsample": {
+        "4": 2.39,
+        "9": 3.42,
+        "18": 4.22,
+        "36": 3.57
+       },
+       "subsampleAlpha": 0.199
+      },
+      "jitter": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": 1086.45,
+        "j2-1": 1076.85,
+        "j2-2": 1080.0,
+        "j2-3": 1093.2,
+        "j2-4": 1100.35,
+        "j2-5": 1091.15,
+        "j2-6": 1090.0,
+        "j5-1": 1085.7,
+        "j5-2": 1090.25,
+        "j5-3": 1094.35,
+        "j5-4": 1089.9,
+        "j5-5": 1095.2,
+        "j5-6": 1090.2
+       },
+       "sd": 6.23,
+       "sigmaDelta": 8.81,
+       "sigmaDeltaFromRoots": 11.38,
+       "meanDeltaVsBase": 3.31,
+       "maxAbsDeltaVsBase": 13.9,
+       "maxAbsPairwise": 23.5,
+       "wins": {
+        "base": 36,
+        "j2-1": 36,
+        "j2-2": 36,
+        "j2-3": 36,
+        "j2-4": 36,
+        "j2-5": 36,
+        "j2-6": 36,
+        "j5-1": 36,
+        "j5-2": 36,
+        "j5-3": 36,
+        "j5-4": 36,
+        "j5-5": 36,
+        "j5-6": 36
+       },
+       "winsRange": [
+        36,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 13,
+         "sd": 4.11,
+         "sigmaDelta": 5.81,
+         "maxAbsDeltaVsBase": 8.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 6.29,
+         "sigmaDelta": 8.9,
+         "maxAbsDeltaVsBase": 14.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 4.24,
+         "sigmaDelta": 5.99,
+         "maxAbsDeltaVsBase": 10.6
+        }
+       },
+       "meanRootVar": 1.7984,
+       "rootVarByRoom": {
+        "normal": [
+         13,
+         1.2663
+        ],
+        "elite": [
+         8,
+         4.0433
+        ],
+        "boss": [
+         15,
+         1.0622
+        ]
+       },
+       "changedPerPair": [
+        9.0,
+        5,
+        12
+       ],
+       "goodMinusBad": {
+        "sd": 2.54,
+        "maxAbs": 8
+       },
+       "signTestShareP05": 0.026,
+       "absDeltaQuantiles": {
+        "p50": 2.0,
+        "p75": 3.85,
+        "p90": 8.0,
+        "p99": 13.0,
+        "max": 13.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q10-defect-knights-elite",
+         22.9
+        ],
+        [
+         "q010-o043-ironclad-spiny-toad-normal",
+         11.4
+        ],
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         5.8
+        ],
+        [
+         "q006-o023-ironclad-entomancer-elite",
+         4.6
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         4.2
+        ],
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         3.8
+        ]
+       ],
+       "subsample": {
+        "4": 2.54,
+        "9": 3.85,
+        "18": 5.21,
+        "36": 6.23
+       },
+       "subsampleAlpha": 0.413
+      }
+     }
+    }
+   }
+  },
+  "restored": {
+   "nRoots": 34,
+   "tracks": {
+    "r0": {
+     "families": {
+      "beam": {
+       "configs": [
+        "base",
+        "b92",
+        "b94",
+        "b95",
+        "b97",
+        "b98",
+        "b100"
+       ],
+       "totals": {
+        "base": 1071.2,
+        "b92": 1079.0,
+        "b94": 1077.05,
+        "b95": 1075.65,
+        "b97": 1076.8,
+        "b98": 1078.05,
+        "b100": 1075.95
+       },
+       "sd": 2.51,
+       "sigmaDelta": 3.54,
+       "sigmaDeltaFromRoots": 9.8,
+       "meanDeltaVsBase": 5.88,
+       "maxAbsDeltaVsBase": 7.8,
+       "maxAbsPairwise": 7.8,
+       "wins": {
+        "base": 34,
+        "b92": 34,
+        "b94": 34,
+        "b95": 34,
+        "b97": 34,
+        "b98": 34,
+        "b100": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 1.89,
+         "sigmaDelta": 2.67,
+         "maxAbsDeltaVsBase": 5.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 1.4,
+         "sigmaDelta": 1.98,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 4.11,
+         "sigmaDelta": 5.81,
+         "maxAbsDeltaVsBase": 13.75
+        }
+       },
+       "meanRootVar": 1.4118,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.3247
+        ],
+        "elite": [
+         8,
+         0.1905
+        ],
+        "boss": [
+         15,
+         2.8604
+        ]
+       },
+       "changedPerPair": [
+        7.7,
+        3,
+        12
+       ],
+       "goodMinusBad": {
+        "sd": 2.54,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.75,
+        "p75": 2.9,
+        "p90": 5.6,
+        "p99": 12.5,
+        "max": 12.5
+       },
+       "topVarRoots": [
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         19.1
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         7.8
+        ],
+        [
+         "q003-o008-defect-kaiser-crab-boss",
+         3.7
+        ],
+        [
+         "q008-o035-silent-fabricator-normal",
+         3.1
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         2.4
+        ],
+        [
+         "q001-q05-ironclad-test-subject-boss",
+         2.1
+        ]
+       ],
+       "subsample": {
+        "4": 2.19,
+        "8": 3.03,
+        "17": 3.74,
+        "34": 2.51
+       },
+       "subsampleAlpha": 0.088
+      },
+      "salt": {
+       "configs": [
+        "base",
+        "s1",
+        "s2",
+        "s3",
+        "s4"
+       ],
+       "totals": {
+        "base": 1071.2,
+        "s1": 1067.95,
+        "s2": 1063.5,
+        "s3": 1070.7,
+        "s4": 1065.4
+       },
+       "sd": 3.33,
+       "sigmaDelta": 4.7,
+       "sigmaDeltaFromRoots": 10.08,
+       "meanDeltaVsBase": -4.31,
+       "maxAbsDeltaVsBase": 7.7,
+       "maxAbsPairwise": 7.7,
+       "wins": {
+        "base": 34,
+        "s1": 34,
+        "s2": 34,
+        "s3": 34,
+        "s4": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 2.68,
+         "sigmaDelta": 3.79,
+         "maxAbsDeltaVsBase": 6.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 1.14,
+         "sigmaDelta": 1.61,
+         "maxAbsDeltaVsBase": 3.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 1.95,
+         "sigmaDelta": 2.76,
+         "maxAbsDeltaVsBase": 3.5
+        }
+       },
+       "meanRootVar": 1.4942,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.6545
+        ],
+        "elite": [
+         8,
+         0.175
+        ],
+        "boss": [
+         15,
+         2.8135
+        ]
+       },
+       "changedPerPair": [
+        7.4,
+        4,
+        10
+       ],
+       "goodMinusBad": {
+        "sd": 1.07,
+        "maxAbs": 2
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.9,
+        "p75": 3.4,
+        "p90": 6.0,
+        "p99": 9.0,
+        "max": 9.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         19.4
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         8.6
+        ],
+        [
+         "q008-o035-silent-fabricator-normal",
+         5.8
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         2.9
+        ],
+        [
+         "q001-q05-ironclad-test-subject-boss",
+         1.3
+        ],
+        [
+         "q001-q03-silent-aeonglass-boss",
+         1.1
+        ]
+       ],
+       "subsample": {
+        "4": 2.33,
+        "8": 3.1,
+        "17": 3.85,
+        "34": 3.33
+       },
+       "subsampleAlpha": 0.18
+      },
+      "jitter2": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6"
+       ],
+       "totals": {
+        "base": 1071.2,
+        "j2-1": 1064.0,
+        "j2-2": 1076.45,
+        "j2-3": 1085.4,
+        "j2-4": 1080.85,
+        "j2-5": 1085.9,
+        "j2-6": 1094.55
+       },
+       "sd": 10.18,
+       "sigmaDelta": 14.4,
+       "sigmaDeltaFromRoots": 15.6,
+       "meanDeltaVsBase": 9.99,
+       "maxAbsDeltaVsBase": 23.35,
+       "maxAbsPairwise": 30.55,
+       "wins": {
+        "base": 34,
+        "j2-1": 34,
+        "j2-2": 34,
+        "j2-3": 34,
+        "j2-4": 34,
+        "j2-5": 34,
+        "j2-6": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 1.6,
+         "sigmaDelta": 2.27,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 5.02,
+         "sigmaDelta": 7.1,
+         "maxAbsDeltaVsBase": 12.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 8.73,
+         "sigmaDelta": 12.34,
+         "maxAbsDeltaVsBase": 16.2
+        }
+       },
+       "meanRootVar": 3.5782,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.3636
+        ],
+        "elite": [
+         8,
+         2.494
+        ],
+        "boss": [
+         15,
+         6.5138
+        ]
+       },
+       "changedPerPair": [
+        11.7,
+        8,
+        16
+       ],
+       "goodMinusBad": {
+        "sd": 2.82,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.75,
+        "p75": 4.0,
+        "p90": 5.5,
+        "p99": 19.5,
+        "max": 19.5
+       },
+       "topVarRoots": [
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         69.7
+        ],
+        [
+         "q001-q10-defect-knights-elite",
+         6.1
+        ],
+        [
+         "q006-o025-necrobinder-knights-elite",
+         5.4
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         5.1
+        ],
+        [
+         "q001-q03-silent-aeonglass-boss",
+         3.8
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         3.7
+        ]
+       ],
+       "subsample": {
+        "4": 3.84,
+        "8": 5.17,
+        "17": 7.54,
+        "34": 10.18
+       },
+       "subsampleAlpha": 0.461
+      },
+      "jitter5": {
+       "configs": [
+        "base",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": 1071.2,
+        "j5-1": 1067.65,
+        "j5-2": 1083.45,
+        "j5-3": 1076.95,
+        "j5-4": 1076.4,
+        "j5-5": 1065.0,
+        "j5-6": 1096.25
+       },
+       "sd": 10.62,
+       "sigmaDelta": 15.02,
+       "sigmaDeltaFromRoots": 17.92,
+       "meanDeltaVsBase": 6.42,
+       "maxAbsDeltaVsBase": 25.05,
+       "maxAbsPairwise": 31.25,
+       "wins": {
+        "base": 34,
+        "j5-1": 34,
+        "j5-2": 34,
+        "j5-3": 34,
+        "j5-4": 34,
+        "j5-5": 34,
+        "j5-6": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 3.06,
+         "sigmaDelta": 4.32,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 4.32,
+         "sigmaDelta": 6.11,
+         "maxAbsDeltaVsBase": 11.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 9.64,
+         "sigmaDelta": 13.64,
+         "maxAbsDeltaVsBase": 17.05
+        }
+       },
+       "meanRootVar": 4.7213,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.961
+        ],
+        "elite": [
+         8,
+         3.0833
+        ],
+        "boss": [
+         15,
+         8.3523
+        ]
+       },
+       "changedPerPair": [
+        13.4,
+        10,
+        16
+       ],
+       "goodMinusBad": {
+        "sd": 2.5,
+        "maxAbs": 4
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 2.0,
+        "p75": 4.0,
+        "p90": 6.0,
+        "p99": 19.5,
+        "max": 24.3
+       },
+       "topVarRoots": [
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         78.3
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         17.9
+        ],
+        [
+         "q006-o025-necrobinder-knights-elite",
+         7.3
+        ],
+        [
+         "q008-o035-silent-fabricator-normal",
+         6.2
+        ],
+        [
+         "q001-q10-defect-knights-elite",
+         6.1
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         5.4
+        ]
+       ],
+       "subsample": {
+        "4": 4.23,
+        "8": 6.19,
+        "17": 8.51,
+        "34": 10.62
+       },
+       "subsampleAlpha": 0.429
+      },
+      "jitter": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": 1071.2,
+        "j2-1": 1064.0,
+        "j2-2": 1076.45,
+        "j2-3": 1085.4,
+        "j2-4": 1080.85,
+        "j2-5": 1085.9,
+        "j2-6": 1094.55,
+        "j5-1": 1067.65,
+        "j5-2": 1083.45,
+        "j5-3": 1076.95,
+        "j5-4": 1076.4,
+        "j5-5": 1065.0,
+        "j5-6": 1096.25
+       },
+       "sd": 10.32,
+       "sigmaDelta": 14.6,
+       "sigmaDeltaFromRoots": 16.96,
+       "meanDeltaVsBase": 8.2,
+       "maxAbsDeltaVsBase": 25.05,
+       "maxAbsPairwise": 32.25,
+       "wins": {
+        "base": 34,
+        "j2-1": 34,
+        "j2-2": 34,
+        "j2-3": 34,
+        "j2-4": 34,
+        "j2-5": 34,
+        "j2-6": 34,
+        "j5-1": 34,
+        "j5-2": 34,
+        "j5-3": 34,
+        "j5-4": 34,
+        "j5-5": 34,
+        "j5-6": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 2.49,
+         "sigmaDelta": 3.52,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 4.53,
+         "sigmaDelta": 6.4,
+         "maxAbsDeltaVsBase": 12.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 9.2,
+         "sigmaDelta": 13.01,
+         "maxAbsDeltaVsBase": 17.05
+        }
+       },
+       "meanRootVar": 4.2281,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.5932
+        ],
+        "elite": [
+         8,
+         2.6987
+        ],
+        "boss": [
+         15,
+         7.7094
+        ]
+       },
+       "changedPerPair": [
+        12.2,
+        5,
+        17
+       ],
+       "goodMinusBad": {
+        "sd": 2.72,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 2.0,
+        "p75": 4.0,
+        "p90": 6.0,
+        "p99": 19.5,
+        "max": 24.3
+       },
+       "topVarRoots": [
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         82.7
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         12.5
+        ],
+        [
+         "q006-o025-necrobinder-knights-elite",
+         6.4
+        ],
+        [
+         "q001-q10-defect-knights-elite",
+         6.2
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         5.1
+        ],
+        [
+         "q008-o035-silent-fabricator-normal",
+         4.2
+        ]
+       ],
+       "subsample": {
+        "4": 4.28,
+        "8": 5.79,
+        "17": 7.87,
+        "34": 10.32
+       },
+       "subsampleAlpha": 0.411
+      }
+     }
+    },
+    "r3": {
+     "families": {
+      "beam": {
+       "configs": [
+        "base",
+        "b92",
+        "b94",
+        "b95",
+        "b97",
+        "b98",
+        "b100"
+       ],
+       "totals": {
+        "base": 1128.05,
+        "b92": 1125.05,
+        "b94": 1130.9,
+        "b95": 1126.15,
+        "b97": 1130.95,
+        "b98": 1128.0,
+        "b100": 1130.5
+       },
+       "sd": 2.37,
+       "sigmaDelta": 3.35,
+       "sigmaDeltaFromRoots": 8.48,
+       "meanDeltaVsBase": 0.54,
+       "maxAbsDeltaVsBase": 3.0,
+       "maxAbsPairwise": 5.9,
+       "wins": {
+        "base": 34,
+        "b92": 34,
+        "b94": 34,
+        "b95": 34,
+        "b97": 34,
+        "b98": 34,
+        "b100": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 1.13,
+         "sigmaDelta": 1.6,
+         "maxAbsDeltaVsBase": 3.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 3.85,
+         "sigmaDelta": 5.44,
+         "maxAbsDeltaVsBase": 10.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 3.64,
+         "sigmaDelta": 5.15,
+         "maxAbsDeltaVsBase": 10.45
+        }
+       },
+       "meanRootVar": 1.0573,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.1169
+        ],
+        "elite": [
+         8,
+         2.131
+        ],
+        "boss": [
+         15,
+         1.1743
+        ]
+       },
+       "changedPerPair": [
+        7.5,
+        5,
+        11
+       ],
+       "goodMinusBad": {
+        "sd": 1.84,
+        "maxAbs": 5
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.88,
+        "p75": 3.11,
+        "p90": 4.93,
+        "p99": 7.0,
+        "max": 7.0
+       },
+       "topVarRoots": [
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         12.0
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         5.6
+        ],
+        [
+         "q003-o008-defect-kaiser-crab-boss",
+         3.1
+        ],
+        [
+         "q001-q01-defect-the-insatiable-boss",
+         2.5
+        ],
+        [
+         "q012-o051-ironclad-phrog-parasite-elite",
+         2.2
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         2.1
+        ]
+       ],
+       "subsample": {
+        "4": 1.99,
+        "8": 2.56,
+        "17": 3.27,
+        "34": 2.37
+       },
+       "subsampleAlpha": 0.108
+      },
+      "salt": {
+       "configs": [
+        "base",
+        "s1",
+        "s2",
+        "s3",
+        "s4"
+       ],
+       "totals": {
+        "base": 1128.05,
+        "s1": 1130.9,
+        "s2": 1123.9,
+        "s3": 1126.7,
+        "s4": 1124.1
+       },
+       "sd": 2.92,
+       "sigmaDelta": 4.13,
+       "sigmaDeltaFromRoots": 9.19,
+       "meanDeltaVsBase": -1.65,
+       "maxAbsDeltaVsBase": 4.15,
+       "maxAbsPairwise": 7.0,
+       "wins": {
+        "base": 34,
+        "s1": 34,
+        "s2": 34,
+        "s3": 34,
+        "s4": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 0.0,
+         "sigmaDelta": 0.0,
+         "maxAbsDeltaVsBase": 0.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 3.96,
+         "sigmaDelta": 5.6,
+         "maxAbsDeltaVsBase": 8.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 2.4,
+         "sigmaDelta": 3.39,
+         "maxAbsDeltaVsBase": 6.65
+        }
+       },
+       "meanRootVar": 1.2407,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.0
+        ],
+        "elite": [
+         8,
+         1.9
+        ],
+        "boss": [
+         15,
+         1.7988
+        ]
+       },
+       "changedPerPair": [
+        5.8,
+        4,
+        8
+       ],
+       "goodMinusBad": {
+        "sd": 0.84,
+        "maxAbs": 2
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 2.6,
+        "p75": 4.95,
+        "p90": 7.0,
+        "p99": 7.43,
+        "max": 8.0
+       },
+       "topVarRoots": [
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         11.8
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         8.6
+        ],
+        [
+         "q001-q04-silent-lagavulin-matriarch-boss",
+         6.4
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         3.9
+        ],
+        [
+         "q014-o061-regent-aeonglass-boss",
+         2.2
+        ],
+        [
+         "q001-q03-silent-aeonglass-boss",
+         0.5
+        ]
+       ],
+       "subsample": {
+        "4": 2.19,
+        "8": 2.9,
+        "17": 3.55,
+        "34": 2.92
+       },
+       "subsampleAlpha": 0.149
+      },
+      "jitter2": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6"
+       ],
+       "totals": {
+        "base": 1128.05,
+        "j2-1": 1122.6,
+        "j2-2": 1129.6,
+        "j2-3": 1118.65,
+        "j2-4": 1125.05,
+        "j2-5": 1120.5,
+        "j2-6": 1126.8
+       },
+       "sd": 4.04,
+       "sigmaDelta": 5.72,
+       "sigmaDeltaFromRoots": 8.93,
+       "meanDeltaVsBase": -4.18,
+       "maxAbsDeltaVsBase": 9.4,
+       "maxAbsPairwise": 10.95,
+       "wins": {
+        "base": 34,
+        "j2-1": 34,
+        "j2-2": 34,
+        "j2-3": 34,
+        "j2-4": 34,
+        "j2-5": 34,
+        "j2-6": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 1.51,
+         "sigmaDelta": 2.14,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 4.31,
+         "sigmaDelta": 6.1,
+         "maxAbsDeltaVsBase": 12.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 4.46,
+         "sigmaDelta": 6.31,
+         "maxAbsDeltaVsBase": 7.4
+        }
+       },
+       "meanRootVar": 1.1729,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.2078
+        ],
+        "elite": [
+         8,
+         1.4583
+        ],
+        "boss": [
+         15,
+         1.7285
+        ]
+       },
+       "changedPerPair": [
+        8.7,
+        6,
+        11
+       ],
+       "goodMinusBad": {
+        "sd": 2.6,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.75,
+        "p75": 3.3,
+        "p90": 4.96,
+        "p99": 9.0,
+        "max": 9.0
+       },
+       "topVarRoots": [
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         9.8
+        ],
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         6.8
+        ],
+        [
+         "q001-q03-silent-aeonglass-boss",
+         4.1
+        ],
+        [
+         "q003-o008-defect-kaiser-crab-boss",
+         4.0
+        ],
+        [
+         "q001-q09-silent-knowledge-demon-boss",
+         2.0
+        ],
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         2.0
+        ]
+       ],
+       "subsample": {
+        "4": 2.18,
+        "8": 2.86,
+        "17": 3.78,
+        "34": 4.04
+       },
+       "subsampleAlpha": 0.297
+      },
+      "jitter5": {
+       "configs": [
+        "base",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": 1128.05,
+        "j5-1": 1122.4,
+        "j5-2": 1129.6,
+        "j5-3": 1129.65,
+        "j5-4": 1128.2,
+        "j5-5": 1119.8,
+        "j5-6": 1120.15
+       },
+       "sd": 4.44,
+       "sigmaDelta": 6.28,
+       "sigmaDeltaFromRoots": 10.03,
+       "meanDeltaVsBase": -3.08,
+       "maxAbsDeltaVsBase": 8.25,
+       "maxAbsPairwise": 9.85,
+       "wins": {
+        "base": 34,
+        "j5-1": 34,
+        "j5-2": 34,
+        "j5-3": 34,
+        "j5-4": 34,
+        "j5-5": 34,
+        "j5-6": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 1.51,
+         "sigmaDelta": 2.14,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 5.22,
+         "sigmaDelta": 7.39,
+         "maxAbsDeltaVsBase": 14.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 2.4,
+         "sigmaDelta": 3.39,
+         "maxAbsDeltaVsBase": 6.15
+        }
+       },
+       "meanRootVar": 1.4797,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.2078
+        ],
+        "elite": [
+         8,
+         3.119
+        ],
+        "boss": [
+         15,
+         1.5381
+        ]
+       },
+       "changedPerPair": [
+        8.7,
+        6,
+        12
+       ],
+       "goodMinusBad": {
+        "sd": 2.19,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.75,
+        "p75": 3.15,
+        "p90": 6.0,
+        "p99": 10.38,
+        "max": 12.0
+       },
+       "topVarRoots": [
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         18.0
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         8.5
+        ],
+        [
+         "q001-q04-silent-lagavulin-matriarch-boss",
+         4.9
+        ],
+        [
+         "q003-o008-defect-kaiser-crab-boss",
+         2.7
+        ],
+        [
+         "q001-q03-silent-aeonglass-boss",
+         2.2
+        ],
+        [
+         "q010-o045-ironclad-louse-progenitor-normal",
+         2.0
+        ]
+       ],
+       "subsample": {
+        "4": 2.28,
+        "8": 3.18,
+        "17": 4.17,
+        "34": 4.44
+       },
+       "subsampleAlpha": 0.317
+      },
+      "jitter": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": 1128.05,
+        "j2-1": 1122.6,
+        "j2-2": 1129.6,
+        "j2-3": 1118.65,
+        "j2-4": 1125.05,
+        "j2-5": 1120.5,
+        "j2-6": 1126.8,
+        "j5-1": 1122.4,
+        "j5-2": 1129.6,
+        "j5-3": 1129.65,
+        "j5-4": 1128.2,
+        "j5-5": 1119.8,
+        "j5-6": 1120.15
+       },
+       "sd": 4.18,
+       "sigmaDelta": 5.9,
+       "sigmaDeltaFromRoots": 9.22,
+       "meanDeltaVsBase": -3.63,
+       "maxAbsDeltaVsBase": 9.4,
+       "maxAbsPairwise": 11.0,
+       "wins": {
+        "base": 34,
+        "j2-1": 34,
+        "j2-2": 34,
+        "j2-3": 34,
+        "j2-4": 34,
+        "j2-5": 34,
+        "j2-6": 34,
+        "j5-1": 34,
+        "j5-2": 34,
+        "j5-3": 34,
+        "j5-4": 34,
+        "j5-5": 34,
+        "j5-6": 34
+       },
+       "winsRange": [
+        34,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 11,
+         "sd": 1.11,
+         "sigmaDelta": 1.57,
+         "maxAbsDeltaVsBase": 4.0
+        },
+        "elite": {
+         "nRoots": 8,
+         "sd": 4.2,
+         "sigmaDelta": 5.93,
+         "maxAbsDeltaVsBase": 14.0
+        },
+        "boss": {
+         "nRoots": 15,
+         "sd": 3.71,
+         "sigmaDelta": 5.24,
+         "maxAbsDeltaVsBase": 7.4
+        }
+       },
+       "meanRootVar": 1.2502,
+       "rootVarByRoom": {
+        "normal": [
+         11,
+         0.1119
+        ],
+        "elite": [
+         8,
+         2.1042
+        ],
+        "boss": [
+         15,
+         1.6296
+        ]
+       },
+       "changedPerPair": [
+        8.2,
+        3,
+        12
+       ],
+       "goodMinusBad": {
+        "sd": 2.46,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 1.75,
+        "p75": 3.48,
+        "p90": 5.24,
+        "p99": 9.0,
+        "max": 12.0
+       },
+       "topVarRoots": [
+        [
+         "q014-o063-silent-phantasmal-gardeners-elite",
+         12.4
+        ],
+        [
+         "q001-q07-necrobinder-aeonglass-boss",
+         9.9
+        ],
+        [
+         "q003-o008-defect-kaiser-crab-boss",
+         3.4
+        ],
+        [
+         "q001-q03-silent-aeonglass-boss",
+         3.4
+        ],
+        [
+         "q001-q04-silent-lagavulin-matriarch-boss",
+         2.8
+        ],
+        [
+         "q012-o052-necrobinder-terror-eel-elite",
+         1.6
+        ]
+       ],
+       "subsample": {
+        "4": 2.13,
+        "8": 3.01,
+        "17": 3.82,
+        "34": 4.18
+       },
+       "subsampleAlpha": 0.315
+      }
+     }
+    }
+   }
+  },
+  "neardeath": {
+   "nRoots": 44,
+   "tracks": {
+    "r0": {
+     "families": {
+      "beam": {
+       "configs": [
+        "base",
+        "b92",
+        "b94",
+        "b95",
+        "b97",
+        "b98",
+        "b100"
+       ],
+       "totals": {
+        "base": -1103.4,
+        "b92": -1070.0,
+        "b94": -1086.5,
+        "b95": -1117.75,
+        "b97": -1184.6,
+        "b98": -1100.8,
+        "b100": -1121.4
+       },
+       "sd": 36.53,
+       "sigmaDelta": 51.66,
+       "sigmaDeltaFromRoots": 36.65,
+       "meanDeltaVsBase": -10.11,
+       "maxAbsDeltaVsBase": 81.2,
+       "maxAbsPairwise": 114.6,
+       "wins": {
+        "base": 33,
+        "b92": 34,
+        "b94": 32,
+        "b95": 31,
+        "b97": 30,
+        "b98": 33,
+        "b100": 34
+       },
+       "winsRange": [
+        30,
+        34
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 6.82,
+         "sigmaDelta": 9.64,
+         "maxAbsDeltaVsBase": 17.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 17.09,
+         "sigmaDelta": 24.17,
+         "maxAbsDeltaVsBase": 29.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 35.58,
+         "sigmaDelta": 50.31,
+         "maxAbsDeltaVsBase": 54.2
+        }
+       },
+       "meanRootVar": 15.2653,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         1.7619
+        ],
+        "elite": [
+         10,
+         13.3714
+        ],
+        "boss": [
+         18,
+         28.3204
+        ]
+       },
+       "changedPerPair": [
+        10.9,
+        5,
+        17
+       ],
+       "goodMinusBad": {
+        "sd": 4.34,
+        "maxAbs": 10
+       },
+       "signTestShareP05": 0.095,
+       "absDeltaQuantiles": {
+        "p50": 6.0,
+        "p75": 11.45,
+        "p90": 19.0,
+        "p99": 32.0,
+        "max": 33.0
+       },
+       "topVarRoots": [
+        [
+         "s7001-sweep-f020-hp85",
+         154.4
+        ],
+        [
+         "s4026-high-risk-f040-hp10",
+         127.7
+        ],
+        [
+         "s7001-sweep-f020-hp77",
+         78.6
+        ],
+        [
+         "s7002-sweep-f007-hp78",
+         69.0
+        ],
+        [
+         "s4026-high-risk-f000-hp11",
+         25.1
+        ],
+        [
+         "s7001-sweep-f035-hp83",
+         24.0
+        ]
+       ],
+       "subsample": {
+        "6": 10.05,
+        "11": 14.09,
+        "22": 21.68,
+        "44": 36.53
+       },
+       "subsampleAlpha": 0.646
+      },
+      "salt": {
+       "configs": [
+        "base",
+        "s1",
+        "s2",
+        "s3",
+        "s4"
+       ],
+       "totals": {
+        "base": -1103.4,
+        "s1": -1079.0,
+        "s2": -1051.85,
+        "s3": -1064.1,
+        "s4": -1057.3
+       },
+       "sd": 20.71,
+       "sigmaDelta": 29.29,
+       "sigmaDeltaFromRoots": 35.25,
+       "meanDeltaVsBase": 40.34,
+       "maxAbsDeltaVsBase": 51.55,
+       "maxAbsPairwise": 51.55,
+       "wins": {
+        "base": 33,
+        "s1": 32,
+        "s2": 34,
+        "s3": 34,
+        "s4": 36
+       },
+       "winsRange": [
+        32,
+        36
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 2.17,
+         "sigmaDelta": 3.07,
+         "maxAbsDeltaVsBase": 5.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 9.93,
+         "sigmaDelta": 14.05,
+         "maxAbsDeltaVsBase": 23.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 16.43,
+         "sigmaDelta": 23.23,
+         "maxAbsDeltaVsBase": 43.1
+        }
+       },
+       "meanRootVar": 14.1161,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         1.6063
+        ],
+        "elite": [
+         10,
+         24.59
+        ],
+        "boss": [
+         18,
+         19.4172
+        ]
+       },
+       "changedPerPair": [
+        10.6,
+        8,
+        14
+       ],
+       "goodMinusBad": {
+        "sd": 2.1,
+        "maxAbs": 5
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 6.5,
+        "p75": 11.45,
+        "p90": 20.0,
+        "p99": 24.81,
+        "max": 27.0
+       },
+       "topVarRoots": [
+        [
+         "s7001-sweep-f020-hp77",
+         107.0
+        ],
+        [
+         "s4026-high-risk-f040-hp10",
+         106.8
+        ],
+        [
+         "s7001-sweep-f035-hp83",
+         77.8
+        ],
+        [
+         "s7002-sweep-f007-hp78",
+         57.4
+        ],
+        [
+         "s7001-sweep-f035-hp75",
+         36.0
+        ],
+        [
+         "s7002-sweep-f007-hp86",
+         25.4
+        ]
+       ],
+       "subsample": {
+        "6": 9.1,
+        "11": 12.4,
+        "22": 16.27,
+        "44": 20.71
+       },
+       "subsampleAlpha": 0.409
+      },
+      "jitter2": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6"
+       ],
+       "totals": {
+        "base": -1103.4,
+        "j2-1": -1020.5,
+        "j2-2": -1082.4,
+        "j2-3": -1058.75,
+        "j2-4": -1079.45,
+        "j2-5": -993.75,
+        "j2-6": -1106.85
+       },
+       "sd": 42.46,
+       "sigmaDelta": 60.05,
+       "sigmaDeltaFromRoots": 58.5,
+       "meanDeltaVsBase": 46.45,
+       "maxAbsDeltaVsBase": 109.65,
+       "maxAbsPairwise": 113.1,
+       "wins": {
+        "base": 33,
+        "j2-1": 37,
+        "j2-2": 37,
+        "j2-3": 36,
+        "j2-4": 36,
+        "j2-5": 40,
+        "j2-6": 36
+       },
+       "winsRange": [
+        33,
+        40
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 13.66,
+         "sigmaDelta": 19.32,
+         "maxAbsDeltaVsBase": 32.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 18.2,
+         "sigmaDelta": 25.74,
+         "maxAbsDeltaVsBase": 51.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 28.99,
+         "sigmaDelta": 41.0,
+         "maxAbsDeltaVsBase": 71.65
+        }
+       },
+       "meanRootVar": 38.8913,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         12.4821
+        ],
+        "elite": [
+         10,
+         56.5381
+        ],
+        "boss": [
+         18,
+         52.5622
+        ]
+       },
+       "changedPerPair": [
+        18.7,
+        15,
+        21
+       ],
+       "goodMinusBad": {
+        "sd": 4.34,
+        "maxAbs": 8
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 8.0,
+        "p75": 14.0,
+        "p90": 24.0,
+        "p99": 38.45,
+        "max": 48.0
+       },
+       "topVarRoots": [
+        [
+         "s7001-sweep-f020-hp77",
+         302.8
+        ],
+        [
+         "s7001-sweep-f020-hp85",
+         188.9
+        ],
+        [
+         "s4026-high-risk-f040-hp10",
+         181.0
+        ],
+        [
+         "s7002-sweep-f007-hp78",
+         144.2
+        ],
+        [
+         "s7002-sweep-f007-hp86",
+         124.0
+        ],
+        [
+         "s7001-sweep-f020-hp64",
+         100.1
+        ]
+       ],
+       "subsample": {
+        "6": 14.71,
+        "11": 20.99,
+        "22": 29.45,
+        "44": 42.46
+       },
+       "subsampleAlpha": 0.527
+      },
+      "jitter5": {
+       "configs": [
+        "base",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": -1103.4,
+        "j5-1": -1041.55,
+        "j5-2": -1019.15,
+        "j5-3": -1095.8,
+        "j5-4": -1052.45,
+        "j5-5": -1038.95,
+        "j5-6": -1107.25
+       },
+       "sd": 35.81,
+       "sigmaDelta": 50.64,
+       "sigmaDeltaFromRoots": 47.95,
+       "meanDeltaVsBase": 44.21,
+       "maxAbsDeltaVsBase": 84.25,
+       "maxAbsPairwise": 88.1,
+       "wins": {
+        "base": 33,
+        "j5-1": 36,
+        "j5-2": 37,
+        "j5-3": 36,
+        "j5-4": 37,
+        "j5-5": 38,
+        "j5-6": 35
+       },
+       "winsRange": [
+        33,
+        38
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 5.22,
+         "sigmaDelta": 7.38,
+         "maxAbsDeltaVsBase": 15.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 14.85,
+         "sigmaDelta": 21.0,
+         "maxAbsDeltaVsBase": 21.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 35.17,
+         "sigmaDelta": 49.74,
+         "maxAbsDeltaVsBase": 93.45
+        }
+       },
+       "meanRootVar": 26.1297,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         5.631
+        ],
+        "elite": [
+         10,
+         28.7667
+        ],
+        "boss": [
+         18,
+         42.8858
+        ]
+       },
+       "changedPerPair": [
+        18.5,
+        14,
+        23
+       ],
+       "goodMinusBad": {
+        "sd": 3.98,
+        "maxAbs": 6
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 6.0,
+        "p75": 10.0,
+        "p90": 17.0,
+        "p99": 38.45,
+        "max": 38.45
+       },
+       "topVarRoots": [
+        [
+         "s7001-sweep-f020-hp77",
+         185.1
+        ],
+        [
+         "s4026-high-risk-f040-hp9",
+         179.5
+        ],
+        [
+         "s7001-sweep-f020-hp64",
+         110.0
+        ],
+        [
+         "s4026-high-risk-f040-hp10",
+         94.3
+        ],
+        [
+         "s7002-sweep-f007-hp86",
+         61.1
+        ],
+        [
+         "s7001-sweep-f035-hp83",
+         54.1
+        ]
+       ],
+       "subsample": {
+        "6": 12.64,
+        "11": 16.73,
+        "22": 24.5,
+        "44": 35.81
+       },
+       "subsampleAlpha": 0.526
+      },
+      "jitter": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": -1103.4,
+        "j2-1": -1020.5,
+        "j2-2": -1082.4,
+        "j2-3": -1058.75,
+        "j2-4": -1079.45,
+        "j2-5": -993.75,
+        "j2-6": -1106.85,
+        "j5-1": -1041.55,
+        "j5-2": -1019.15,
+        "j5-3": -1095.8,
+        "j5-4": -1052.45,
+        "j5-5": -1038.95,
+        "j5-6": -1107.25
+       },
+       "sd": 37.53,
+       "sigmaDelta": 53.07,
+       "sigmaDeltaFromRoots": 53.99,
+       "meanDeltaVsBase": 45.33,
+       "maxAbsDeltaVsBase": 109.65,
+       "maxAbsPairwise": 113.5,
+       "wins": {
+        "base": 33,
+        "j2-1": 37,
+        "j2-2": 37,
+        "j2-3": 36,
+        "j2-4": 36,
+        "j2-5": 40,
+        "j2-6": 36,
+        "j5-1": 36,
+        "j5-2": 37,
+        "j5-3": 36,
+        "j5-4": 37,
+        "j5-5": 38,
+        "j5-6": 35
+       },
+       "winsRange": [
+        33,
+        40
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 10.33,
+         "sigmaDelta": 14.61,
+         "maxAbsDeltaVsBase": 32.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 20.66,
+         "sigmaDelta": 29.21,
+         "maxAbsDeltaVsBase": 51.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 31.81,
+         "sigmaDelta": 44.98,
+         "maxAbsDeltaVsBase": 93.45
+        }
+       },
+       "meanRootVar": 33.1204,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         9.0769
+        ],
+        "elite": [
+         10,
+         44.3128
+        ],
+        "boss": [
+         18,
+         48.2743
+        ]
+       },
+       "changedPerPair": [
+        18.4,
+        12,
+        24
+       ],
+       "goodMinusBad": {
+        "sd": 3.99,
+        "maxAbs": 10
+       },
+       "signTestShareP05": 0.013,
+       "absDeltaQuantiles": {
+        "p50": 6.0,
+        "p75": 11.1,
+        "p90": 21.4,
+        "p99": 38.45,
+        "max": 48.0
+       },
+       "topVarRoots": [
+        [
+         "s7001-sweep-f020-hp77",
+         256.8
+        ],
+        [
+         "s7001-sweep-f020-hp85",
+         157.6
+        ],
+        [
+         "s4026-high-risk-f040-hp10",
+         130.7
+        ],
+        [
+         "s7001-sweep-f020-hp64",
+         111.1
+        ],
+        [
+         "s7002-sweep-f007-hp78",
+         105.9
+        ],
+        [
+         "s4026-high-risk-f040-hp9",
+         104.6
+        ]
+       ],
+       "subsample": {
+        "6": 14.1,
+        "11": 18.74,
+        "22": 26.47,
+        "44": 37.53
+       },
+       "subsampleAlpha": 0.492
+      }
+     }
+    },
+    "r3": {
+     "families": {
+      "beam": {
+       "configs": [
+        "base",
+        "b92",
+        "b94",
+        "b95",
+        "b97",
+        "b98",
+        "b100"
+       ],
+       "totals": {
+        "base": -834.4,
+        "b92": -866.2,
+        "b94": -918.3,
+        "b95": -878.8,
+        "b97": -924.4,
+        "b98": -896.05,
+        "b100": -866.35
+       },
+       "sd": 31.8,
+       "sigmaDelta": 44.97,
+       "sigmaDeltaFromRoots": 44.47,
+       "meanDeltaVsBase": -57.28,
+       "maxAbsDeltaVsBase": 90.0,
+       "maxAbsPairwise": 90.0,
+       "wins": {
+        "base": 40,
+        "b92": 41,
+        "b94": 40,
+        "b95": 39,
+        "b97": 39,
+        "b98": 39,
+        "b100": 40
+       },
+       "winsRange": [
+        39,
+        41
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 8.18,
+         "sigmaDelta": 11.57,
+         "maxAbsDeltaVsBase": 14.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 30.29,
+         "sigmaDelta": 42.83,
+         "maxAbsDeltaVsBase": 78.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 16.5,
+         "sigmaDelta": 23.34,
+         "maxAbsDeltaVsBase": 34.2
+        }
+       },
+       "meanRootVar": 22.4685,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         5.1161
+        ],
+        "elite": [
+         10,
+         59.2476
+        ],
+        "boss": [
+         18,
+         17.4602
+        ]
+       },
+       "changedPerPair": [
+        12.0,
+        9,
+        17
+       ],
+       "goodMinusBad": {
+        "sd": 3.49,
+        "maxAbs": 8
+       },
+       "signTestShareP05": 0.048,
+       "absDeltaQuantiles": {
+        "p50": 6.0,
+        "p75": 11.22,
+        "p90": 20.0,
+        "p99": 37.75,
+        "max": 37.75
+       },
+       "topVarRoots": [
+        [
+         "s7002-sweep-f007-hp86",
+         241.7
+        ],
+        [
+         "s4026-high-risk-f040-hp8",
+         174.5
+        ],
+        [
+         "s7002-sweep-f007-hp78",
+         173.9
+        ],
+        [
+         "s7002-sweep-f007-hp52",
+         73.7
+        ],
+        [
+         "s7001-sweep-f019-hp8",
+         41.4
+        ],
+        [
+         "s7001-sweep-f020-hp77",
+         37.1
+        ]
+       ],
+       "subsample": {
+        "6": 11.5,
+        "11": 15.4,
+        "22": 22.23,
+        "44": 31.8
+       },
+       "subsampleAlpha": 0.513
+      },
+      "salt": {
+       "configs": [
+        "base",
+        "s1",
+        "s2",
+        "s3",
+        "s4"
+       ],
+       "totals": {
+        "base": -834.4,
+        "s1": -896.05,
+        "s2": -855.05,
+        "s3": -857.7,
+        "s4": -850.0
+       },
+       "sd": 22.78,
+       "sigmaDelta": 32.21,
+       "sigmaDeltaFromRoots": 34.48,
+       "meanDeltaVsBase": -30.3,
+       "maxAbsDeltaVsBase": 61.65,
+       "maxAbsPairwise": 61.65,
+       "wins": {
+        "base": 40,
+        "s1": 40,
+        "s2": 40,
+        "s3": 40,
+        "s4": 41
+       },
+       "winsRange": [
+        40,
+        41
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 5.41,
+         "sigmaDelta": 7.66,
+         "maxAbsDeltaVsBase": 15.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 18.56,
+         "sigmaDelta": 26.24,
+         "maxAbsDeltaVsBase": 40.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 11.74,
+         "sigmaDelta": 16.6,
+         "maxAbsDeltaVsBase": 22.65
+        }
+       },
+       "meanRootVar": 13.5108,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         3.3687
+        ],
+        "elite": [
+         10,
+         30.55
+        ],
+        "boss": [
+         18,
+         13.0598
+        ]
+       },
+       "changedPerPair": [
+        9.7,
+        5,
+        13
+       ],
+       "goodMinusBad": {
+        "sd": 1.79,
+        "maxAbs": 4
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 5.0,
+        "p75": 9.0,
+        "p90": 17.6,
+        "p99": 33.04,
+        "max": 34.0
+       },
+       "topVarRoots": [
+        [
+         "s7002-sweep-f007-hp78",
+         153.4
+        ],
+        [
+         "s4026-high-risk-f040-hp9",
+         135.5
+        ],
+        [
+         "s7002-sweep-f007-hp86",
+         80.2
+        ],
+        [
+         "s7001-sweep-f019-hp8",
+         27.0
+        ],
+        [
+         "s4026-high-risk-f000-hp11",
+         20.5
+        ],
+        [
+         "s4026-high-risk-f000-hp12",
+         19.4
+        ]
+       ],
+       "subsample": {
+        "6": 8.93,
+        "11": 11.92,
+        "22": 16.45,
+        "44": 22.78
+       },
+       "subsampleAlpha": 0.469
+      },
+      "jitter2": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6"
+       ],
+       "totals": {
+        "base": -834.4,
+        "j2-1": -830.75,
+        "j2-2": -903.95,
+        "j2-3": -839.9,
+        "j2-4": -882.95,
+        "j2-5": -846.7,
+        "j2-6": -868.2
+       },
+       "sd": 27.67,
+       "sigmaDelta": 39.13,
+       "sigmaDeltaFromRoots": 53.99,
+       "meanDeltaVsBase": -27.67,
+       "maxAbsDeltaVsBase": 69.55,
+       "maxAbsPairwise": 73.2,
+       "wins": {
+        "base": 40,
+        "j2-1": 42,
+        "j2-2": 40,
+        "j2-3": 41,
+        "j2-4": 40,
+        "j2-5": 41,
+        "j2-6": 42
+       },
+       "winsRange": [
+        40,
+        42
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 16.4,
+         "sigmaDelta": 23.19,
+         "maxAbsDeltaVsBase": 29.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 24.84,
+         "sigmaDelta": 35.13,
+         "maxAbsDeltaVsBase": 61.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 38.21,
+         "sigmaDelta": 54.03,
+         "maxAbsDeltaVsBase": 81.65
+        }
+       },
+       "meanRootVar": 33.1266,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         8.5387
+        ],
+        "elite": [
+         10,
+         36.7905
+        ],
+        "boss": [
+         18,
+         52.9471
+        ]
+       },
+       "changedPerPair": [
+        21.1,
+        15,
+        25
+       ],
+       "goodMinusBad": {
+        "sd": 3.75,
+        "maxAbs": 7
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 5.0,
+        "p75": 9.53,
+        "p90": 19.0,
+        "p99": 38.8,
+        "max": 38.8
+       },
+       "topVarRoots": [
+        [
+         "s4026-high-risk-f040-hp8",
+         290.8
+        ],
+        [
+         "s4026-high-risk-f040-hp9",
+         185.5
+        ],
+        [
+         "s7001-sweep-f020-hp77",
+         112.5
+        ],
+        [
+         "s7002-sweep-f007-hp78",
+         110.0
+        ],
+        [
+         "s7002-sweep-f007-hp86",
+         102.1
+        ],
+        [
+         "s7001-sweep-f020-hp64",
+         100.7
+        ]
+       ],
+       "subsample": {
+        "6": 13.26,
+        "11": 17.89,
+        "22": 23.53,
+        "44": 27.67
+       },
+       "subsampleAlpha": 0.37
+      },
+      "jitter5": {
+       "configs": [
+        "base",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": -834.4,
+        "j5-1": -831.35,
+        "j5-2": -860.8,
+        "j5-3": -848.3,
+        "j5-4": -834.45,
+        "j5-5": -825.45,
+        "j5-6": -952.2
+       },
+       "sd": 44.36,
+       "sigmaDelta": 62.73,
+       "sigmaDeltaFromRoots": 58.52,
+       "meanDeltaVsBase": -24.36,
+       "maxAbsDeltaVsBase": 117.8,
+       "maxAbsPairwise": 126.75,
+       "wins": {
+        "base": 40,
+        "j5-1": 41,
+        "j5-2": 42,
+        "j5-3": 42,
+        "j5-4": 43,
+        "j5-5": 42,
+        "j5-6": 40
+       },
+       "winsRange": [
+        40,
+        43
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 12.58,
+         "sigmaDelta": 17.79,
+         "maxAbsDeltaVsBase": 21.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 24.06,
+         "sigmaDelta": 34.03,
+         "maxAbsDeltaVsBase": 72.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 30.82,
+         "sigmaDelta": 43.59,
+         "maxAbsDeltaVsBase": 57.05
+        }
+       },
+       "meanRootVar": 38.9132,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         6.7619
+        ],
+        "elite": [
+         10,
+         45.0619
+        ],
+        "boss": [
+         18,
+         64.0761
+        ]
+       },
+       "changedPerPair": [
+        20.0,
+        16,
+        25
+       ],
+       "goodMinusBad": {
+        "sd": 4.44,
+        "maxAbs": 10
+       },
+       "signTestShareP05": 0.0,
+       "absDeltaQuantiles": {
+        "p50": 7.0,
+        "p75": 10.0,
+        "p90": 24.0,
+        "p99": 38.8,
+        "max": 39.15
+       },
+       "topVarRoots": [
+        [
+         "s4026-high-risk-f040-hp9",
+         285.2
+        ],
+        [
+         "s4026-high-risk-f040-hp8",
+         219.6
+        ],
+        [
+         "s7001-sweep-f020-hp64",
+         190.6
+        ],
+        [
+         "s7002-sweep-f007-hp78",
+         153.8
+        ],
+        [
+         "s7001-sweep-f020-hp77",
+         125.9
+        ],
+        [
+         "s7002-sweep-f007-hp86",
+         119.1
+        ]
+       ],
+       "subsample": {
+        "6": 15.36,
+        "11": 21.18,
+        "22": 30.44,
+        "44": 44.36
+       },
+       "subsampleAlpha": 0.531
+      },
+      "jitter": {
+       "configs": [
+        "base",
+        "j2-1",
+        "j2-2",
+        "j2-3",
+        "j2-4",
+        "j2-5",
+        "j2-6",
+        "j5-1",
+        "j5-2",
+        "j5-3",
+        "j5-4",
+        "j5-5",
+        "j5-6"
+       ],
+       "totals": {
+        "base": -834.4,
+        "j2-1": -830.75,
+        "j2-2": -903.95,
+        "j2-3": -839.9,
+        "j2-4": -882.95,
+        "j2-5": -846.7,
+        "j2-6": -868.2,
+        "j5-1": -831.35,
+        "j5-2": -860.8,
+        "j5-3": -848.3,
+        "j5-4": -834.45,
+        "j5-5": -825.45,
+        "j5-6": -952.2
+       },
+       "sd": 36.39,
+       "sigmaDelta": 51.46,
+       "sigmaDeltaFromRoots": 55.68,
+       "meanDeltaVsBase": -26.02,
+       "maxAbsDeltaVsBase": 117.8,
+       "maxAbsPairwise": 126.75,
+       "wins": {
+        "base": 40,
+        "j2-1": 42,
+        "j2-2": 40,
+        "j2-3": 41,
+        "j2-4": 40,
+        "j2-5": 41,
+        "j2-6": 42,
+        "j5-1": 41,
+        "j5-2": 42,
+        "j5-3": 42,
+        "j5-4": 43,
+        "j5-5": 42,
+        "j5-6": 40
+       },
+       "winsRange": [
+        40,
+        43
+       ],
+       "byRoom": {
+        "normal": {
+         "nRoots": 16,
+         "sd": 15.03,
+         "sigmaDelta": 21.26,
+         "maxAbsDeltaVsBase": 29.0
+        },
+        "elite": {
+         "nRoots": 10,
+         "sd": 21.02,
+         "sigmaDelta": 29.72,
+         "maxAbsDeltaVsBase": 72.0
+        },
+        "boss": {
+         "nRoots": 18,
+         "sd": 33.93,
+         "sigmaDelta": 47.98,
+         "maxAbsDeltaVsBase": 81.65
+        }
+       },
+       "meanRootVar": 35.234,
+       "rootVarByRoom": {
+        "normal": [
+         16,
+         7.1418
+        ],
+        "elite": [
+         10,
+         35.709
+        ],
+        "boss": [
+         18,
+         59.941
+        ]
+       },
+       "changedPerPair": [
+        20.4,
+        13,
+        28
+       ],
+       "goodMinusBad": {
+        "sd": 4.4,
+        "maxAbs": 10
+       },
+       "signTestShareP05": 0.013,
+       "absDeltaQuantiles": {
+        "p50": 6.0,
+        "p75": 9.7,
+        "p90": 20.82,
+        "p99": 38.8,
+        "max": 48.0
+       },
+       "topVarRoots": [
+        [
+         "s4026-high-risk-f040-hp8",
+         264.5
+        ],
+        [
+         "s4026-high-risk-f040-hp9",
+         248.3
+        ],
+        [
+         "s7001-sweep-f020-hp77",
+         157.6
+        ],
+        [
+         "s7001-sweep-f020-hp64",
+         156.7
+        ],
+        [
+         "s7002-sweep-f007-hp78",
+         144.6
+        ],
+        [
+         "s7001-sweep-f020-hp85",
+         94.2
+        ]
+       ],
+       "subsample": {
+        "6": 14.32,
+        "11": 20.01,
+        "22": 26.96,
+        "44": 36.39
+       },
+       "subsampleAlpha": 0.463
+      }
+     }
+    }
+   }
+  },
+  "gatekeeper": {
+   "nRoots": 176,
+   "extrapolated": true,
+   "method": "社区 + 恢复按房间类型的每根方差 × 守门房间构成 × 有改进余地根比例之比",
+   "shareGatekeeper": 0.312,
+   "shareSmall": 0.471,
+   "ratio": 0.663,
+   "rooms": {
+    "boss": 33,
+    "normal": 108,
+    "elite": 35
+   },
+   "tracks": {
+    "r0": {
+     "families": {
+      "beam": {
+       "meanRootVar": 0.3894,
+       "meanRootVarUpper": 0.5874,
+       "sigmaDelta": 11.71,
+       "sigmaDeltaUpper": 14.38
+      },
+      "salt": {
+       "meanRootVar": 0.4896,
+       "meanRootVarUpper": 0.7386,
+       "sigmaDelta": 13.13,
+       "sigmaDeltaUpper": 16.12
+      },
+      "jitter2": {
+       "meanRootVar": 1.6106,
+       "meanRootVarUpper": 2.4297,
+       "sigmaDelta": 23.81,
+       "sigmaDeltaUpper": 29.24
+      },
+      "jitter5": {
+       "meanRootVar": 1.973,
+       "meanRootVarUpper": 2.9764,
+       "sigmaDelta": 26.35,
+       "sigmaDeltaUpper": 32.37
+      },
+      "jitter": {
+       "meanRootVar": 1.8068,
+       "meanRootVarUpper": 2.7256,
+       "sigmaDelta": 25.22,
+       "sigmaDeltaUpper": 30.97
+      }
+     }
+    },
+    "r3": {
+     "families": {
+      "beam": {
+       "meanRootVar": 0.3802,
+       "meanRootVarUpper": 0.5735,
+       "sigmaDelta": 11.57,
+       "sigmaDeltaUpper": 14.21
+      },
+      "salt": {
+       "meanRootVar": 0.3847,
+       "meanRootVarUpper": 0.5804,
+       "sigmaDelta": 11.64,
+       "sigmaDeltaUpper": 14.29
+      },
+      "jitter2": {
+       "meanRootVar": 0.8565,
+       "meanRootVarUpper": 1.2922,
+       "sigmaDelta": 17.36,
+       "sigmaDeltaUpper": 21.33
+      },
+      "jitter5": {
+       "meanRootVar": 0.8864,
+       "meanRootVarUpper": 1.3371,
+       "sigmaDelta": 17.66,
+       "sigmaDeltaUpper": 21.7
+      },
+      "jitter": {
+       "meanRootVar": 0.8723,
+       "meanRootVarUpper": 1.316,
+       "sigmaDelta": 17.52,
+       "sigmaDeltaUpper": 21.52
+      }
+     }
+    }
+   }
+  }
+ },
+ "sum3": {
+  "r0": {
+   "sigma": 34.24
+  },
+  "r3": {
+   "sigma": 22.84
+  }
+ },
+ "falsePositive": {
+  "corpora": [
+   "community",
+   "restored"
+  ],
+  "r0": {
+   "c1": 5,
+   "c2": 27,
+   "c3": 223,
+   "pass": 4,
+   "n": 506,
+   "kAbsMax": 2.369
+  },
+  "r3": {
+   "c1": 0,
+   "c2": 2,
+   "c3": 233,
+   "pass": 0,
+   "n": 506,
+   "kAbsMax": 1.772
+  }
+ }
+}
