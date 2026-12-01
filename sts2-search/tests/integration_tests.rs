@@ -2014,6 +2014,7 @@ fn unified_centi_hp_value_and_potion_costs_have_no_post_hoc_veto() {
             false,
             80,
             &Default::default(),
+            &Default::default(),
         ),
         0
     );
@@ -2023,6 +2024,7 @@ fn unified_centi_hp_value_and_potion_costs_have_no_post_hoc_veto() {
             false,
             80,
             &Default::default(),
+            &Default::default(),
         ),
         32
     );
@@ -2031,6 +2033,7 @@ fn unified_centi_hp_value_and_potion_costs_have_no_post_hoc_veto() {
             PotionId::Ambergris,
             false,
             30,
+            &Default::default(),
             &Default::default(),
         ),
         18
