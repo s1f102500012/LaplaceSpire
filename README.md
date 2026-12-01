@@ -71,6 +71,8 @@ target/debug/sts2 solve scenarios/silent-two-enemies.json --nodes 20000
 target/release/sts2 bench corpus/community/scenarios --policy tools/policy-lab/policies/pf-adaptive.json --beam 90 --nodes 2000000 --dop 4 -o target/bench-adaptive90.json
 ```
 
+**资源定价**（策略键 `pricing`，对象，可只写要改的字段）：求解器把跨战资源折成分数的全部参数——每点终局生命的权重（`hpCentiPerPoint` 三档 / `hpCentiPerPointOverride` / 单调不减的整表 `hpValueTableCenti`）、内部首领折算开关 `internalBossAdjustments`、最大生命单价 `maxHpGainCenti` / `maxHpLossCenti`、金币单价 `goldCentiPerPoint`（缺省 0）、按槽位的药水价 `potionSlotCost`（回退 `potionHpThresholdOverrides` 再回退三档 `potionTierCost`）、终局首领药价、补给抵扣与炼制补回、复活惩罚、未胜固定值 `defeatValueCenti`、生成药水留存开关 `generatedPotionCredit`。缺省值等于收拢前的常量（行为逐位不变）；单位 centi = 百分之一点生命，药水价为整点。宿主请求在 `policy.pricing` 里给同样的对象。字段表、上界剪枝在非缺省定价下的处理与例子（`docs/examples/pricing-*.json`）见 [`docs/RESOURCE-PRICING-2026-12-01.md`](docs/RESOURCE-PRICING-2026-12-01.md)。`solve --json` 的 `stats.solverObjectiveCenti` 是选中路线的 V，与 `finalOutcome.metricV2.solverObjectiveCenti` 相同。
+
 求解后在进程内从同一个根状态把动作序列走一遍，摘要里给出终局生命、用药瓶数、v1 与 v2 折算终局生命、药水栏价值和求解器视角（长期生命差、药水机会成本、V）。文字摘要中，出牌按根状态里的牌柄查牌名；战斗中才生成的牌查不到，显示为 `牌#柄号`。
 
 ### solve-host：游戏内求解入口

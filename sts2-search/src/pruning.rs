@@ -828,6 +828,7 @@ impl FrozenIncumbentBound {
         theft_preserve_resources: bool,
     ) -> bool {
         if !won
+            || !root.pricing.incumbent_bound_sound()
             || root.has_any_heal_or_unknown_generation
             || root.effective_has_growth_targets
             || !root.effective_growth_budgets.is_zero()
@@ -890,6 +891,7 @@ impl FrozenIncumbentBound {
     ) -> bool {
         if !cert.healing_certified
             || !cert.growth_certified_zero
+            || !root.pricing.incumbent_bound_sound()
             || root.has_any_heal_or_unknown_generation
             || root.effective_has_growth_targets
             || !root.effective_growth_budgets.is_zero()
@@ -914,6 +916,7 @@ impl FrozenIncumbentBound {
             root.boss_hp_relief,
             root.ignore_long_term_rewards,
             i32::from(feed_count) * root.feed_max_hp_per_kill,
+            &root.pricing,
         );
 
         if optional_paid_count == 0
@@ -980,6 +983,7 @@ pub fn is_pruned_by_certified_incumbent(
 ) -> bool {
     if !cert.healing_certified
         || !cert.growth_certified_zero
+        || !root.pricing.incumbent_bound_sound()
         || death_save_use_count > 0
         || root.all_forced_potion_mask != 0
         || root.effective_has_growth_targets
@@ -1007,6 +1011,7 @@ pub fn is_pruned_by_certified_incumbent(
         max_heal,
         relief,
         death_save_hp_restored,
+        &root.pricing,
     );
 
     if potions_used == 0 && !has_relic_targets {
