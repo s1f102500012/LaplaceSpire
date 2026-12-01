@@ -102,6 +102,11 @@ class ShellPool:
             t.join()
         return results
 
+    def recycle(self):
+        """关掉全部外壳；下一次取用时各自起新进程（定期换新，长驻外壳的内存会涨）。不计入 restarts。"""
+        self.close()
+        self.recycles = getattr(self, "recycles", 0) + 1
+
     def close(self):
         for i, s in enumerate(self.shells):
             if s is not None:
