@@ -1176,6 +1176,43 @@ fn knowledge_demon_curse_power_applier_is_player() {
 // 原版 DecimillipedeSegment 的 DEAD_MOVE 是普通招式（没有「必须先执行一次」），CanTransitionAway 为真；
 // ReattachPower.AfterDeath 用 SetMoveImmediate 切到它。Rust 原来记为假（读取方另行补偿），
 // 与抓取到的 nextMoveCanTransitionAway 不同。
+// 原版 ReattachPower.AfterDeath 走不强制的 SetMoveImmediate：段先被眩晕（眩晕招式不可切换）再被打死时，
+// 保留眩晕招式与它的跟进招式。Rust 原来无条件换成 DEAD_MOVE。
+#[test]
+fn decimillipede_stunned_segment_keeps_stun_move_on_death() {
+    let content = Sts2Content;
+    let (mut state, segs) = build_battle_with(
+        CharacterId::Ironclad,
+        &[CardId::StrikeIronclad; 5],
+        &[
+            (MonsterId::DecimillipedeSegmentFront, 41, Some("segment1")),
+            (MonsterId::DecimillipedeSegmentMiddle, 41, Some("segment2")),
+            (MonsterId::DecimillipedeSegmentBack, 41, Some("segment3")),
+        ],
+        0,
+        GameMode::Standard,
+        "DECI",
+    );
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let pc = state.player.creature_handle;
+    sts2_kernel::commands::creature::stun(&mut state, segs[0], None).unwrap();
+    let follow_up = state.creature(segs[0]).unwrap().monster.as_ref().unwrap()
+        .transient_move_follow_up_state_id.clone();
+    damage::damage_targets(&mut state, &content, &[segs[0]], Dec::from_i32(100), ValueProp::MOVE, Some(pc), None, None)
+        .unwrap();
+    let m0 = state.creature(segs[0]).unwrap().monster.as_ref().unwrap();
+    assert_eq!(m0.next_move_id.as_deref(), Some("STUNNED"));
+    assert!(!m0.next_move_can_transition_away);
+    assert_eq!(m0.transient_move_follow_up_state_id, follow_up);
+    // 复活中照样不能被打
+    let reattach = state.creature(segs[0]).unwrap().powers.iter().any(|p| p.id == PowerId::ReattachPower);
+    assert!(reattach);
+    // 敌方回合照常走完：眩晕招式执行后转到跟进招式
+    CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    let m0 = state.creature(segs[0]).unwrap().monster.as_ref().unwrap();
+    assert_ne!(m0.next_move_id.as_deref(), Some("STUNNED"));
+}
+
 #[test]
 fn decimillipede_dead_move_can_transition_away() {
     let content = Sts2Content;
