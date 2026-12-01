@@ -9,9 +9,12 @@
       "shard_size": 40,                  # 每个分片的局数
       "items": [
         {"task": "heuristic", "characters": "ALL", "policies": ["Balanced", "GreedyElite", "ThinDeck", "EpsilonExplore"],
-         "mode": "Standard", "ascension": 10, "runs": 104}          # 每个（角色, 策略）跑 runs 局
+         "mode": "Standard", "ascension": 10, "runs": 104},         # 每个（角色, 策略）跑 runs 局
+        {"task": "beam", "characters": "ALL", "policies": ["beam4"], "mode": "Standard", "ascension": 10, "runs": 35,
+         "extra": {"max_combats": 140}}                               # 内置束搜索任务（collect/beam.py），策略名 beam<束宽>
       ],
-      "tasks": {"beam": {"command": "..."}}  # 可选：命令模板类任务（见 shard.py 的 run_command_attempt）
+      "tasks": {"其它": {"command": "..."}}  # 可选：命令模板类任务（见 shard.py 的 run_command_attempt）；
+                                            # 给了 tasks.beam.command 时 beam 也按命令模板跑（兼容旧写法）
     }
 
 种子名 = 前缀 + 6 位全局序号（如 H1A000123），在整个计划里互不相同（不再让 6 个角色共用同名种子）；
@@ -30,7 +33,7 @@ import sys
 
 from .common import CHARACTERS, SEED_ALPHABET, read_json, write_json
 
-TASKS_BUILTIN = ("heuristic",)
+TASKS_BUILTIN = ("heuristic", "beam")
 NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
 
@@ -55,6 +58,10 @@ def normalize(plan):
         if bad:
             raise ValueError(f"第 {i} 项：不认识的角色 {bad}")
         pols = it.get("policies") or [it.get("policy", "Balanced")]
+        if task == "beam" and not (tasks.get("beam") or {}).get("command"):
+            from .beam import beam_width
+            for p in pols:
+                beam_width(p)   # 内置束搜索任务：策略名必须是 beam<束宽>
         mode = it.get("mode", "Standard")
         if mode not in ("Standard", "Dread"):
             raise ValueError(f"第 {i} 项：mode 只能是 Standard / Dread")

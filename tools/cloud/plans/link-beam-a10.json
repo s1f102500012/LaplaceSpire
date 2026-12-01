@@ -1,0 +1,8 @@
+{
+  "name": "link-beam-a10",
+  "seed_prefix": "LBA",
+  "shard_size": 12,
+  "items": [
+    {"task": "beam", "characters": "ALL", "policies": ["beam4"], "mode": "Standard", "ascension": 10, "runs": 35}
+  ]
+}

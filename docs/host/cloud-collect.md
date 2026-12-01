@@ -124,7 +124,7 @@ python3 -m laplace.collect.plan ../tools/cloud/plans/link-heuristic-a10.json --o
 
 计划写角色 × 模式 × 策略 × 局数、种子前缀、分片大小（例子在 `tools/cloud/plans/`）。种子名 = 前缀 + 6 位全局序号（如 `LHA000123`），整个计划里互不相同；不同计划用不同前缀，`verify` 合并时查重。分片按（任务, 模式, 进阶）分组，组内按固定次序打乱后切块（角色 / 策略混在一起，耗时均匀）。计划目录里 `plan.json` 带 `plan_hash`，结果目录记同一个哈希，改了计划不会误续跑旧结果。
 
-任务类型：`heuristic`（调 `run_batch`）已实现；束搜索合入后在计划的 `tasks.<名字>.command` 写命令模板即可接上（每局一个子进程，模板变量 `{python} {repo} {out} {log_dir} {seed} {character} {policy} {mode} {ascension}`，退出码 0 算成功，命令在 `{out}/results/<种子>.json` 写的结果会并进记录）；例子 `tools/cloud/plans/link-beam-a10.example.json`。
+任务类型：`heuristic`（调 `run_batch`）、`beam`（整局束搜索，见 7.4）是内置的；其它名字在计划的 `tasks.<名字>.command` 写命令模板（每局一个子进程，模板变量 `{python} {repo} {out} {log_dir} {seed} {character} {policy} {mode} {ascension}`，退出码 0 算成功，命令在 `{out}/results/<种子>.json` 写的结果会并进记录）。
 
 ### 7.2 跑分片
 
@@ -159,7 +159,50 @@ python3 -m laplace.collect.throughput ../target/cloud/results --target-runs 2500
 
 `verify` 查：种子重复（跨分片 / 跨计划）、同名日志多份（data 管线按文件名去重，必须先查清）、清单记了但不存在 / 存在但没记的日志、局外轨迹缺尾记、战斗日志条数与记录不符、计划里缺局或多出计划外的局；提醒失败局、中止局、终局对不上的场次，以及各分片提交 / 构建 / 静态目录是否一致。
 
-data 管线直接吃结果根目录：`python/laplace/data/combat_dataset.py` 的 `expand_log_paths` 递归找 `*.combat.jsonl` 并跳过路径含 `poisoned` 的文件，同目录的 `.macro.jsonl` 用于补字段。
+data 管线直接吃结果根目录：`python/laplace/data/combat_dataset.py` 的 `expand_log_paths` 递归找 `*.combat.jsonl` 并跳过路径含 `poisoned` 的文件，同目录的 `.macro.jsonl` 用于补字段；束搜索的一局目录另找 `combats.jsonl`（见 7.4）。
+
+### 7.4 束搜索任务（`task: "beam"`）
+
+计划写法（`tools/cloud/plans/link-beam-a10.json`，恐惧模式 `link-beam-dread.json`）：
+
+```json
+{"name": "link-beam-a10", "seed_prefix": "LBA", "shard_size": 12,
+ "items": [{"task": "beam", "characters": "ALL", "policies": ["beam4"], "mode": "Standard", "ascension": 10, "runs": 35}]}
+```
+
+- 策略名写 `beam<束宽>`（`beam4`、`beam6`），别的写法计划阶段就报错；同一分片里混束宽时按束宽分开调用。
+- 可选 `"extra": {"max_combats": N}`：真解预算，缺省按束宽取 `laplace.search.beam.MAX_COMBATS`（束宽 4 为 140）。它改变结果，所以写在计划里（进 `plan_hash`）；每局几个外壳进程是资源配置，写在命令行。
+- 计划里如果仍给了 `tasks.beam.command`，按旧的命令模板任务跑（兼容），不走下面的内置实现。
+
+跑法与启发式一样（`tools/cloud/run_shard.sh … --procs P --beam-workers W`）：每局一个 `python -m laplace.search.cli run --out <attempt>/beam/<种子> --runs <角色>:<种子> --beam B --workers W` 子进程，同时跑 `P // W` 局，任何时刻外壳进程数不超过 `P`（另有每个 attempt 开头导出静态目录的 1 个，在开局之前、单独占用）。`W` 缺省 2；束宽 4 每层至多 8 个展开任务，`W` 取 2~4 比较划算（`W` 大了层内等最慢的任务，多数进程空转）。
+
+```
+<结果根>/<计划名>/shards/<分片>/
+  attempt-01/
+    catalog.json                 本 attempt 导出一次，拷进每局的 --out（束搜索就不再为每局起外壳导出）
+    runs-beam.jsonl              一局一行：状态、胜负、幕 / 层、真解场数（combats）、缓存命中、降级、重走是否一致、beam_dir
+    cmd-<种子>.log               子进程的标准输出（含束搜索与保护层的打印）
+    beam/<种子>/                 一局的 --out：runs.jsonl、batch-summary.json、shell-*.stderr.log、gamelogs/、
+      <模式>/<角色>/<种子>/      summary.json、layers.jsonl、combats.jsonl、best_trajectory.{macro,combat}.jsonl、best_snapshots.jsonl.gz、repro/
+  poisoned/attempt-01/beam/<种子>/   失败局（崩溃 / 退出码非 0 / 没有 summary.json）与没有记录的半截局整目录挪到这里
+```
+
+- 断点续跑、失败重试与启发式相同（按 `runs-beam.jsonl` 的记录判断；已完成的种子跳过）。被杀的那一局没有记录，下次在新的 attempt 里从头重跑（束搜索不支持一局之内续跑）。
+- 束搜索子进程自己的保护层报差异（退出码 99）时不再起新的局，整个驱动器退出码 99。
+
+**校验**：`verify` 对束搜索逐局查（`collect/beam.py` 的 `check_seed_dir`）：摘要与五个文件齐全、`combats.jsonl` 条数 = `summary.combats_true`、最终轨迹的局外轨迹有尾记、最终轨迹战斗日志条数 = 重走时打的场数、`laplace.search.audit` 的核对通过（战斗房数与实际战斗数：进了战斗房却没开战为 0；走进地图格直接回到地图为 0；最终轨迹重走与搜索一致），（模式, 角色, 种子）在所有给的目录里只出现一次。提醒：分支任务出错、终局对不上的场次、降级到第 3 级。
+
+**直接调用的目录**：今晚云端是绕过驱动器、每路一个 `laplace.search.cli run --out <目录>`（里面多局）跑的。`verify` 与 data 管线都直接认这种目录（`<out>/<模式>/<角色>/<种子>/`，没有 `manifest.json`）：
+
+```bash
+cd python
+python3 -m laplace.collect.verify ../target/cloud/beam-out          # 下面是 beam4-0/、beam4-1/ … 各路的 --out
+python3 -m laplace.data.dataset_stats --logs ../target/cloud/beam-out --json ../target/cloud/beam-out/dataset-stats.json
+```
+
+没有 `summary.json` 的半截局：`--out` 的 `runs.jsonl` 记了 crash 的只提醒（崩溃局），否则报错（没跑完 / 被杀；正在跑的批次最后一局也会报这条）。data 管线一律跳过半截局。
+
+**data 管线怎么吃**（细节见 `docs/plan/combat-oracle-v1-impl.md` 第 10 节）：每局以 `combats.jsonl` 为准（所有分支、含被淘汰分支的真解战斗，同战缓存命中不重复写），同一开战根只算一次；`best_trajectory.combat.jsonl` 只用来把最终分支上的战斗标成 `beam_final`；同一颗种子的多个目录（重跑、换束宽）按开战根合并。样本来源分三类：`greedy`（贪心启发式）/ `beam_final` / `beam_other`，数据集统计与评测报表各多出一栏。
 
 ## 8. 实测记录
 
@@ -198,6 +241,19 @@ data 管线直接吃结果根目录：`python/laplace/data/combat_dataset.py` �
 - **PLT1000005（DEFECT / GreedyElite，第 3 幕第 35 层 TURRET_OPERATOR_WEAK，`unsupported_outer_unwind_frame`）**：内核在搜索里展开到某个局面时，出牌 / 用药水之后的收尾（`sts2-kernel/src/engine.rs` 里逐层展开外层续延帧）遇到不支持的外层帧（只支持 `BeforeHandDrawResume`、`AfterPlayerTurnStartResume`、`EndTurnResume`、`CardPlayResume`、`AfterCardPlayedResume`、收尾阶段的 `PotionUseResume` 等，其余一律报这个错），整次求解直接失败。复现（实测）：复现材料的 `root.json` 交给 `sts2 solve`，`fast-normal` 与 `prod` 两档都失败；`--beam 4` 时节点上限 78 能解完、79 就报错。根的局面：第 1 回合、WHISPERING_EARRING 已经自动打完 6 张牌（手牌空、能量 2），玩家带 STRATAGEM_POWER（洗牌时选牌）与 GREMLIN_HORN、MUMMIFIED_HAND 等，敌人 LIVING_SHIELD（RAMPART）+ TURRET_OPERATOR。沿搜索给出的路线逐个前缀穷举下一步（出牌、全部目标、药水、选择的各种组合）与随机续走，共约 1.7 万次 `step-host` 单步都没有触发——所以触发点在只有搜索走的路径上（搜索的选择重放 / 置换等，`stats.choiceReplayAttempts` 64），没能定位到具体是哪一步、哪一种外层帧。外壳侧不能安全绕过：根是真游戏开战后的状态，抓根时点改不了；换档位或换求解参数会改变结果、也不保证避开。按约定不改 Rust；这一类仍按「求解失败」中止这一局（战斗日志 `abort`，复现材料 `repro/<场>-seg0-solve-error/`），留给内核修。
 
 注意：被中断的那次调用来不及写 `manifest.json`，下一次调用会补上；在这之前 `verify` 会把那些日志报成「清单没记的日志」（这是对的：结果还不完整）。
+
+### 8.3 macOS 束搜索任务小试（2 局，束宽 4，2 个外壳进程；同机有重负载，负载均值约 5~6）
+
+计划 `beam-smoke-2`（IRONCLAD / SILENT 各 1 局，种子 `BSM000000`、`BSM000001`，进阶 10 标准模式），`--procs 2 --beam-workers 2`（一次一局、每局 2 个外壳），构建是本分支起点 d655560 现编的外壳与 Rust 库：
+
+- 2 局都完成（`ok`），都死在第三幕最后一层（49 层）首领；真解 110 / 133 场、缓存命中 188 / 187、降级到第 1 / 2 级，单局 41 s / 48 s（整次调用约 1.5 分钟，含导出静态目录）。
+- 落盘：`attempt-01/beam/<种子>/Standard/<角色>/<种子>/` 下五个文件齐全；`combats.jsonl` 条数 = `combats_true`；`audit` 两局 298 / 306 个战斗房全部开战、0 个 `map_move_no_room`、最终轨迹重走一致。
+- 续跑：再调一次没有起任何外壳（两局都有记录，直接跳过、只重写清单）。
+- `verify --plan-dir`：0 错误 0 提醒；与直接调用的 `smoke-final` 目录一起给也是 0 错误（7 局）。
+- data 管线：243 场读入（最终轨迹 51 条按根丢掉），每簇上限截掉 41，留 202 场（beam_final 45、beam_other 157），2 颗种子都落训练集。
+- 保护层（驱动器外层与两个束搜索子进程各一层）三次比对存档 / mods / 模组用户目录均无差异；另外自己前后列了存档目录（5308 项、修改时间与大小）也无差异。
+
+（小试之后把 attempt 里写记录的方式从「按提交次序」改成「一局跑完就写」，只在同时跑多局时有区别，小试是一次一局，没有重跑。）
 
 ## 9. 资源估算
 
