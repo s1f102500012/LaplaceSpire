@@ -1,0 +1,8 @@
+{
+  "name": "link-beam-dread",
+  "seed_prefix": "LBD",
+  "shard_size": 12,
+  "items": [
+    {"task": "beam", "characters": "ALL", "policies": ["beam4"], "mode": "Dread", "ascension": 10, "runs": 10}
+  ]
+}

@@ -5,6 +5,9 @@
   跨角色共享地图与部分局外结构（设计方意见，`docs/plan/route-followup-2.md`）。
 - 簇 `(game_mode, character, seed, act, encounter)`：精确去重 → 每簇最多 K_MAX 条 → 权重 1/sqrt(m_kept)；
   另给 `w_cw = 1/m_kept`（每簇总权 1），验证报表的 cluster_weighted 口径用它。
+- 束搜索的样本（`source` 为 beam_final / beam_other）走同一套：同一局所有分支同一颗种子 → 同一个组、同一侧；
+  同一局同一幕同一遭遇的兄弟分支战斗落在同一个簇里，受同一个每簇上限与降权。按来源的计数记在
+  `stats["src:<来源>:<项>"]`，含束搜索样本的簇数 `beam:clusters`、其中被上限截过的簇数 `beam:clusters_capped`。
 """
 from __future__ import annotations
 
@@ -69,6 +72,10 @@ def _pick_cluster(items: list[dict], k: int) -> list[dict]:
     return keep
 
 
+def _src(s: dict) -> str:
+    return s.get("source") or "greedy"
+
+
 def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_max: int = K_MAX,
                      stats: Counter | None = None) -> dict[str, list[dict]]:
     """返回 {train, val, test}，每条样本加 split / group / cluster / w / w_cw / m_kept 字段。"""
@@ -88,11 +95,23 @@ def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_ma
             sig = dedup_signature(s)
             if sig in seen:
                 stats["dedup_exact"] += 1
+                stats[f"src:{_src(s)}:dedup_exact"] += 1
                 continue
             seen[sig] = s
         uniq = list(seen.values())
         kept = uniq if len(uniq) <= k_max else _pick_cluster(uniq, k_max)
         stats["cap_dropped"] += len(uniq) - len(kept)
+        kept_ids = {id(s) for s in kept}
+        for s in uniq:
+            if id(s) not in kept_ids:
+                stats[f"src:{_src(s)}:cap_dropped"] += 1
+        for s in kept:
+            stats[f"src:{_src(s)}:kept"] += 1
+        stats["clusters"] += 1
+        if any(_src(s) != "greedy" for s in items):
+            # 束搜索的簇：含束搜索样本的簇数、其中触发每簇上限的簇数
+            stats["beam:clusters"] += 1
+            stats["beam:clusters_capped"] += len(uniq) > len(kept)
         m = len(kept)
         gk = (ck[0], ck[2])  # 簇 (模式, 角色, 种子, 幕, 遭遇) → 组 (模式, 种子)
         sp = split_of_bucket(group_bucket(*gk))
@@ -107,7 +126,21 @@ def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_ma
     for k in SPLIT_NAMES:
         stats[f"n_{k}"] = len(out[k])
         stats[f"groups_{k}"] = len({s["group"] for s in out[k]})
+        for s in out[k]:
+            stats[f"src:{_src(s)}:n_{k}"] += 1
     return out
+
+
+def source_table(stats: Counter) -> list[dict]:
+    """把 stats 里 `src:<来源>:<项>` 的计数整理成每个来源一行（数据集统计与文档用）。"""
+    rows = []
+    for o in ("greedy", "beam_final", "beam_other"):
+        r = {"source": o}
+        for k in ("records", "kept_after_filter", "dedup_exact", "cap_dropped", "kept", "n_train", "n_val", "n_test"):
+            r[k] = stats.get(f"src:{o}:{k}", 0)
+        if any(v for k, v in r.items() if k != "source"):
+            rows.append(r)
+    return rows
 
 
 def assert_no_leak(splits: dict[str, list[dict]]):

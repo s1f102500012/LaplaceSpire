@@ -1,7 +1,7 @@
 """按分片运行：断点续跑、失败的局单独记录并可重试、每个分片写一份清单。
 
     python3 -m laplace.collect.shard --plan-dir PLANDIR --out RESULTS (--shard s0003 [--shard s0004] | --machine K --machines M | --all)
-                                     [--procs 8] [--retry-failed] [--max-retries 2]
+                                     [--procs 8] [--beam-workers 2] [--retry-failed] [--max-retries 2]
 
 结果目录：RESULTS/<计划名>/shards/<分片>/
     manifest.json          分片清单（提交哈希、静态目录版本、外壳构建指纹、机器信息、每次调用的起止时间、各局状态与结果路径）
@@ -16,7 +16,10 @@
 
 任务类型：
 - heuristic：调用 run_batch（每个子进程一个长驻外壳，经 guard 保护层）。
-- 其它名字：计划里 tasks.<名字>.command 给的命令模板（束搜索合入后在这里接上，见 docs/host/cloud-collect.md），
+- beam：整局束搜索（collect/beam.py）。每局一个 laplace.search.cli run 子进程、--beam-workers 个外壳，同时
+  --procs // --beam-workers 局；一局目录在 attempt-NN/beam/<种子>/，记录在 attempt-NN/runs-beam.jsonl。
+  计划里给了 tasks.beam.command 时按命令模板跑（兼容旧写法）。
+- 其它名字：计划里 tasks.<名字>.command 给的命令模板（见 docs/host/cloud-collect.md），
   每局起一个子进程（cwd 是仓库的 python/），模板里可用 {python} {repo} {out} {log_dir} {seed} {character} {policy}
   {mode} {ascension}；退出码 0 记 ok，否则 failed；命令若在 {out}/results/<种子>.json 写了结果，会并进这一局的记录。
 保护层（guard）在任何一次运行后报告有差异时，立即停止全部分片、退出码 99（不自行还原，停下汇报）。
@@ -70,8 +73,10 @@ def log_files(sdir, ad):
 
 
 def quarantine(sdir, recs):
-    """把「没有结果记录的半截局」与「失败局」的日志挪进 poisoned/（不删除；data 管线按路径跳过）。返回挪走的文件数。"""
-    moved = 0
+    """把「没有结果记录的半截局」与「失败局」的日志挪进 poisoned/（不删除；data 管线按路径跳过）。返回挪走的文件数。
+    束搜索任务的一局目录（attempt-NN/beam/<种子>）整个挪（beam.quarantine）。"""
+    from . import beam as B
+    moved = B.quarantine(sdir, recs)
     for ad in attempt_dirs(sdir):
         for fn in log_files(sdir, ad):
             seed = C.seed_of_log(fn)
@@ -139,12 +144,20 @@ def run_record_summary(seed, ad, r, sdir):
            "rss_mb": r.get("rss_mb")}
     if st != "ok":
         out["error"] = r.get("crash") or r.get("error") or r.get("aborted")
+    if r.get("beam_dir"):
+        from .beam import beam_logs
+        out["beam_dir"] = os.path.join(ad, r["beam_dir"])
+        out["logs"] = beam_logs(sdir, ad, r)
+        for k in ("cache_hits", "total_combats_solved", "degrade_stage", "task_errors", "trajectory_replay_ok", "beam_width"):
+            if k in r:
+                out[k] = r[k]
+        return out
     logs = [f for f in log_files(sdir, ad) if C.seed_of_log(f) == seed]
     out["logs"] = [os.path.join(ad, "logs", f) for f in logs]
     return out
 
 
-def process_shard(plan, shard, out, procs, retry_failed=False, max_retries=2, max_attempts=3, log=print):
+def process_shard(plan, shard, out, procs, retry_failed=False, max_retries=2, max_attempts=3, log=print, beam_workers=2):
     sdir = shard_dir(out, plan["name"], shard["shard"])
     os.makedirs(sdir, exist_ok=True)
     mpath = os.path.join(sdir, "manifest.json")
@@ -161,7 +174,7 @@ def process_shard(plan, shard, out, procs, retry_failed=False, max_retries=2, ma
     template = None
     if task != "heuristic":
         template = (plan.get("tasks", {}).get(task) or {}).get("command")
-        if not template:
+        if not template and task != "beam":
             raise SystemExit(f"任务类型 {task} 没有命令模板（计划的 tasks.{task}.command）")
     guard_ok = True
     for _ in range(max_attempts):
@@ -186,8 +199,11 @@ def process_shard(plan, shard, out, procs, retry_failed=False, max_retries=2, ma
             run = [jobs[s] for s in pending]
             if task == "heuristic":
                 ok = run_heuristic_attempt(adir, shard, run, procs)
-            else:
+            elif template:
                 ok = run_command_attempt(adir, shard, run, procs, template)
+            else:
+                from .beam import run_beam_attempt
+                ok = run_beam_attempt(adir, shard, run, procs, beam_workers, log=log)
         finally:
             a["end"] = C.now_iso()
             a["wall_s"] = round(time.time() - t0, 1)
@@ -253,6 +269,7 @@ def main(argv=None):
     ap.add_argument("--machines", type=int, default=0)
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--procs", type=int, default=2, help="本机同时运行的外壳进程数（每个常驻中位约 0.65 GB、最大约 2.2 GB，按 2.5 GB 留）")
+    ap.add_argument("--beam-workers", type=int, default=2, help="束搜索任务：每局的外壳进程数（同时跑 procs // beam-workers 局）")
     ap.add_argument("--retry-failed", action="store_true")
     ap.add_argument("--max-retries", type=int, default=2)
     ap.add_argument("--max-attempts", type=int, default=3, help="一次调用里每个分片最多开几个 attempt（补跑没轮到的局）")
@@ -265,7 +282,7 @@ def main(argv=None):
     for sid in sids:
         try:
             m = process_shard(plan, load_shard(a.plan_dir, sid), os.path.abspath(a.out), a.procs, a.retry_failed,
-                              a.max_retries, a.max_attempts, log=lambda s: print(s, flush=True))
+                              a.max_retries, a.max_attempts, log=lambda s: print(s, flush=True), beam_workers=a.beam_workers)
         except GuardTripped as e:
             print(f"[collect] !!! {e}", flush=True)
             return 99

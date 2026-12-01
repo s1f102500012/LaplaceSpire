@@ -210,3 +210,52 @@ preds = ens.predict_batch([CombatQuery(obs=observation, encounter="NIBBITS_WEAK"
 | dropout 0.12、wd 3e-2 | 0.923（0.887） | −10.6% | 0.040 | 0.914（0.836） | +7.6% | 0.038 |
 
 两次的数据量判据都输出「训练 4034 场（< 1 万）… → 只验管线，不下结论」，与预期一致。**这组数字不能拿来下性能结论**：验证集 2 个组、2 场败局，AUROC 与 mae_gain% 基本由这两个种子决定（验证 mae_gain% 为负、测试为正就是这个原因）；正则化两组之间的差别也在噪声里。新组键下每个组更大、组数更少，在 74 个组的数据上 85/10/5 的哈希切分波动很大，等每局种子名互不相同的新数据进来后才会稳定。
+
+## 10. 束搜索数据（2026-12-02，分支 `python/beam-data-integration`）
+
+整局束搜索（`python/laplace/search/`，`docs/plan/macro-beam-v0-results.md`）的产出接进数据管线。束搜索侧代码没有改。
+
+### 10.1 束搜索一局落了什么（读码 + 对现成产物实测）
+
+一局目录 `<out>/<模式>/<角色>/<种子>/`：
+
+| 文件 | 内容 |
+|---|---|
+| `combats.jsonl` | 本局**所有分支**（含被淘汰、死亡的分支）**真解**的战斗，外壳标准战斗日志格式（与 `*.combat.jsonl` 同字段），另加 `branch_id`、`depth`（层号）、`host_combat_id`；`combat_id` 换成束搜索自己的编号 `<层>-<任务>-<叶>/c<n>`（只在一局内唯一），去掉了 `route`。同战缓存命中（外壳按开战根指纹裁决）的场次**不写**——缓存回放就是同一场战斗 |
+| `best_trajectory.combat.jsonl` / `.macro.jsonl` | 结束后在新进程里照最终分支的动作键从 `reset` 重走（战斗全部走缓存路线）时外壳写的标准日志与局外轨迹；战斗与 `combats.jsonl` 里同根的场次重复 |
+| `summary.json` / `layers.jsonl` | 摘要（`combats_true` = `combats.jsonl` 行数）/ 逐层记录（每条分支的 `combat_ids`、淘汰原因等）；没有 `summary.json` 的是半截局 |
+
+`smoke-final` 5 局（实测）：`combats.jsonl` 共 585 场 = 各局 `total_combats_solved`，开战根两两不同（0 个重复根）；按 `layers.jsonl` 归属，这 585 场里最终分支自己真解的 82 场，其余在被截掉（`beam_cut` 299）、死亡（16）、当层幸存但后代被淘汰（181）或没被选为最终分支的另一条通关分支（7）上。最终轨迹 122 场，根**全部**能在 `combats.jsonl` 里找到（其中一部分是最终分支命中了别的分支先解出的缓存）。新字段齐全：顶层 `dominion` / `act_dominion`、`start.relics` 为 `{id, stack, counter, counters}` 对象、每张牌带 `growth`。最终轨迹的 `.macro.jsonl` 与 `.combat.jsonl` 按 `combat_log_id` 26/26 对得上（能用来补字段）；`combats.jsonl` 没有对应的局外轨迹（各分支的局外步在不同外壳进程的快照恢复里走，没有落盘）。`b4`、`b6` 的战斗日志同样带这些字段。
+
+### 10.2 管线怎么吃（`combat_dataset.py`）
+
+- `expand_log_paths`：目录下除了 `*.combat.jsonl`，再找束搜索一局目录（同目录有 `layers.jsonl` 或 `summary.json`）里的 `combats.jsonl`；`best_trajectory.combat.jsonl` 本来就匹配 `*.combat.jsonl`。路径含 `poisoned` 的照旧跳过。
+- `dedup_log_files`：贪心日志照旧按文件名去重；束搜索的文件不按文件名去重（每局目录里文件名都一样，旧逻辑会把所有局的 `best_trajectory.combat.jsonl` 去成一份——这是接入前的实际缺陷）。
+- `load_records` → `load_beam_seed`：同一个「模式/角色/种子」的所有目录合成一局处理——
+  - 以 `combats.jsonl` 为准；**同一个开战根（第一段 `segments[0].rootSha`）只留第一条**（目录按路径排序，目录内按文件次序 = 层号、任务号次序）。同一颗种子的多个目录（重跑、换束宽）也按根合并，重跑得到的同一场自然去掉。开战状态不同（根不同）的同一遭遇是不同样本。
+  - `best_trajectory.combat.jsonl` 只用来标来源：根落在最终轨迹里的记 `beam_final`，其余 `beam_other`；它自己的记录与 `combats.jsonl` 同根，丢掉（计 `beam:traj_dup_dropped`）。万一有 `combats.jsonl` 里没有的根，作为 `beam_final` 收进来，并从同名 `.macro.jsonl` 补缺字段（`beam:traj_only`）。
+  - `combat_id` 改成 `<角色>-<种子>-<模式>-A<进阶>-beam<束宽>[#目录序号]/<束搜索编号>`，全局唯一；原值存 `beam_combat_id`。
+  - 没有 `summary.json` 的目录整个跳过（`beam:incomplete_seed_dirs`）。
+- 样本（`normalize_record`）多三个元数据字段：`source`（`greedy` / `beam_final` / `beam_other`）、`branch_id`、`beam_depth`。贪心日志的记录次序、内容与原来相同（单元测试核对）。
+
+### 10.3 切分与降权（`splits.py`，规格 3.5）
+
+- **切分**：组键仍是（模式, 种子）（第 9.1 节）。束搜索同一局的所有分支是同一颗种子，必然同一个组、同一侧；`assert_no_leak` 照旧断言。
+- **相关样本**：没有另起规则——规格 3.5 的簇 `(模式, 角色, 种子, 幕, 遭遇)` 正好把「同一局里打同一个遭遇的兄弟分支」归进同一簇（同一幕的遭遇序列由种子定，各分支在同一幕遇到同一个遭遇），走同一套：簇内精确去重 → 每簇最多 4 条（优先 1 条败局、其余按掉血分位）→ 权重 `1/sqrt(m_kept)`、验证口径 `w_cw = 1/m_kept`。训练端本来就用 `w`，不需要改。
+- **统计**：`stats["src:<来源>:<项>"]`（`records` / `kept_after_filter` / `dedup_exact` / `cap_dropped` / `kept` / `n_train|val|test`），`beam:clusters`（含束搜索样本的簇）、`beam:clusters_capped`（其中被上限截过的簇）、`beam:root_dup_dropped` 等。`python -m laplace.data.dataset_stats --logs …` 不训练、只建数据集打印这些（与训练入口同一套函数）。
+- **评测**：`eval_combat_oracle.py` 的分层表多一张「按样本来源」（cluster_weighted）；旧的 `samples.pkl` 没有 `source` 字段，按 `greedy` 计。
+
+### 10.4 `smoke-final` 上的统计（实测）
+
+`python -m laplace.data.dataset_stats --logs <smoke-final>`：5 局、10 个文件，读入 585 场（最终轨迹的 122 条全部按根丢掉），过滤 0 场，精确去重 3，**每簇上限截掉 89**，留 493 场；簇 139 个，其中 33 个被截过。
+
+| 来源 | 读入 | 过滤后 | 精确去重 | 上限截掉 | 留下 | 训练 | 验证 | 测试 |
+|---|---|---|---|---|---|---|---|---|
+| beam_final | 122 | 122 | 0 | 10 | 112 | 66 | 0 | 46 |
+| beam_other | 463 | 463 | 3 | 79 | 381 | 229 | 0 | 152 |
+
+每局留 91~105 场、权重和 47~54（贪心启发式一局约 20~25 场）。5 颗种子 3 颗落训练、2 颗落测试、验证 0——种子太少，切分比例没有意义。
+
+`smoke-final` + `b4` + `b6` 一起给（17 局完整、1 局半截跳过；14 局在两三个目录里各有一份）：读入 4161 场，按根去掉 975 场重复（`smoke-final` 与 `b4` 那 5 局逐场相同），每簇上限截掉 2181，留 1908 场（beam_final 387、beam_other 1521），518 个簇里 364 个被截过——同一颗种子跑束宽 4 和束宽 6 时同一遭遇的样本更多，上限截得更狠。
+
+**要留意（推断，没有验证）**：束搜索一局的样本数约是贪心一局的 4~5 倍，每簇上限与 `1/sqrt(m)` 只管簇内，不管「一颗种子占多少总权重」。按规格就是这样；正式训练时如果束搜索种子数远少于贪心种子，验证集按种子的波动会很大（一颗束搜索种子约等于 4~5 颗贪心种子的权重）。要不要再加种子级的权重上限，等正式数据的分层报表（按来源一栏）再定。

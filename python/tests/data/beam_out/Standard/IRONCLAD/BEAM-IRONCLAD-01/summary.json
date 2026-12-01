@@ -1,0 +1,43 @@
+{
+ "seed": "BEAM-IRONCLAD-01",
+ "character": "IRONCLAD",
+ "game_mode": "Standard",
+ "ascension": 10,
+ "beam_width": 4,
+ "max_combats": 140,
+ "spec_exact": true,
+ "won": true,
+ "best_act": 3,
+ "best_floor": 49,
+ "best_hp": 0,
+ "depth_reached": 48,
+ "final_status": "won",
+ "final_reason": null,
+ "death": {
+  "room_type": null,
+  "encounter": null,
+  "event": null
+ },
+ "total_combats_solved": 4,
+ "cache_hits": 202,
+ "cache_rejected": 0,
+ "degrade_stage": 1,
+ "degrade_events": [],
+ "winner_branch_id": "48-0-0",
+ "final_branch_id": "48-0-0",
+ "combats_true": 4,
+ "terminal_summary_ok": 4,
+ "mismatch_combats": 0,
+ "combat_aborts": 0,
+ "task_errors": [],
+ "trajectory_replay": {
+  "ok": true,
+  "screen": "game_over",
+  "cached_used": 2,
+  "resolved": 0,
+  "diff": null
+ },
+ "timing": {
+  "wall_ms": 51172
+ }
+}
