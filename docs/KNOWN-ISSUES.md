@@ -162,14 +162,6 @@
 - **处理**：回放工具的输入问题，不是内核错；有宿主请求（带坐标）的根不会这样。用这两根做回放时把坐标补进根状态
 - **来源**：终局摘要的 21 条路线核对，2026-12-01
 
-### 常驻句柄的策略覆盖表只认 `allowRandomCards`，不认新名 `allowRngPotions`
-
-- **现状**：`SearchPolicy` 的新名 `allowRngPotions` 在直接反序列化的入口与 `sts2` 的策略文件里与旧名等价；常驻句柄（`sts2-ffi/src/resident.rs`）按序列化后的键校验覆盖表，序列化仍写旧名，所以写新名会报 `unknown policy key`
-- **处理**：在 `resident.rs` 合并覆盖表前加别名映射（照 `sts2-cli/src/policy.rs` 的 `normalize_aliases`），本任务没改 `resident.rs`
-- **来源**：终局摘要与进战完整性，2026-12-01
-
----
-
 ### 内核没有 DEPRECATED_RELIC（`RELIC.DEPRECATED_RELIC`）
 
 - **现状**：原版 `SaveUtil` 把存档里认不出的遗物（社区原局里玩家带的内容模组遗物）换成 `DeprecatedRelic`，这个类只覆写了稀有度与可堆叠，没有任何钩子，战斗里也没有按遗物个数结算的效果；内核没有这个 ID，导入报 `unsupported Relic`（`q001-q02`）
@@ -182,6 +174,13 @@
 ## 已修复
 
 分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。最前面 3 条在 `fix/versus-rejects` 分支（求解器对比拒绝的定位，`docs/VERSUS-REJECTS-2026-12-01.md`）。
+
+### 常驻句柄的策略覆盖表只认 `allowRandomCards`，不认新名 `allowRngPotions`
+
+- **现状**：`SearchPolicy` 的新名 `allowRngPotions` 在直接反序列化的入口与 `sts2` 的策略文件里与旧名等价；常驻句柄（`sts2-ffi/src/resident.rs`）按序列化后的键校验覆盖表，序列化仍写旧名，所以写新名会报 `unknown policy key`
+- **处理**：在 `resident.rs` 合并覆盖表前加别名映射（照 `sts2-cli/src/policy.rs` 的 `normalize_aliases`），本任务没改 `resident.rs`
+- **来源**：终局摘要与进战完整性，2026-12-01
+- **修复**：`resident.rs` 合并覆盖表前把顶层别名换成序列化名（两个同时写报 `invalid_policy`），测试 `unknown_state_keys_strict_mode_and_policy_alias`；分支 `search/pricing-gaps`（`docs/FFI-RESIDENT-HANDLE-2026-12-01.md` 第 4 节）
 
 ### 击杀最后一个敌人的牌送回弃牌堆、RightHandHand 回手 engine.rs conclude_card_play（机制）
 
