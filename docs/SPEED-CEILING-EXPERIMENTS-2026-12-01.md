@@ -220,8 +220,8 @@
 ## 6. 复现
 
 ```bash
-R=/Users/iniad/Projects/sts2-combat-kernel/target/exp1-parallel/roots
-B=/Users/iniad/Projects/sts2-combat-kernel/target/exp1-parallel/d1j4/d1j4.jsonl
+R=<主仓库>/target/exp1-parallel/roots
+B=<主仓库>/target/exp1-parallel/d1j4/d1j4.jsonl
 # P（根表 target/sc/p_roots.txt：5 角色 × 精英/首领各 3 根，见 2.2）
 python3 -I tools/speed_ceiling/run_each.py --roots $R --only <30 根> --out-dir target/sc/p --jobs 3
 python3 -I tools/speed_ceiling/analyze_p.py target/sc/p $B

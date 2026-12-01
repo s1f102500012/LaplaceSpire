@@ -37,3 +37,14 @@ Random Foreseer code and the portions of Combat Solver derived from it remain su
 Combat Solver does not load or distribute the Random Foreseer assembly as a runtime dependency. This runtime separation does not alter the source relationship described above.
 
 At the time the permission above was granted, the Random Foreseer repository did not contain a public software license. Random Foreseer now publishes its repository under the MIT License. The earlier permission record remains here to preserve the attribution and source history under which the integration began.
+
+## AlphaDefect
+
+`tools/laplace-host-spike/BorrowedAlphaDefect.cs` 改编自 AlphaDefect 的若干片段（测试模式分支的修正、原生调用陷阱与 `StringName` / `NodePath` 构造置空、发战斗奖励与宝箱遗物的流程、可走地图点的计算）。该文件头保留了原许可声明全文。
+
+`tools/laplace-host-spike/BorrowedAlphaDefect.cs` adapts portions of AlphaDefect. The original permission notice is retained in full in that file's header.
+
+- Project: AlphaDefect
+- Author and copyright holder: Qiyue Chen
+- GitHub: https://github.com/hmty-CHEN/AlphaDefect-Public
+- License: MIT License — Copyright (c) 2026 Qiyue Chen
