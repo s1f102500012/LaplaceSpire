@@ -354,6 +354,10 @@ pub enum HookArgs<'a> {
     },
     CardPlay(CardPlayContext),
     CardOnly(CardHandle),
+    /// `ShouldPlay` 的自动打出版：原版 `Hook.ShouldPlay(…, AutoPlayType.Default / SlyDiscard)`
+    /// （`CardCmd.AutoPlay`、ImitationLearning 的克隆等）。手动出牌的可打出判断仍用
+    /// `CardOnly`（= `AutoPlayType.None`）。只有在乎打出方式的监听者（Enthralled）区分两者。
+    AutoPlayCard(CardHandle),
     ShouldDraw {
         from_hand_draw: bool,
     },

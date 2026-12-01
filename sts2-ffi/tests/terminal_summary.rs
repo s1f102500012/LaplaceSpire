@@ -368,7 +368,13 @@ fn swipe_card_returned_on_thief_death() {
     assert_eq!(ret[0]["handle"], 5);
     assert_eq!(ret[0]["cardId"], "CARD.STRIKE_IRONCLAD");
     assert_eq!(resp["state"]["thiefReturnedDeckCards"], json!([5]));
-    assert!(s["postCombatPending"].as_array().unwrap().iter().any(|e| e["id"] == "POWER.SWIPE_POWER"));
+    // 原版 RunState.AddCard 不放进牌组，战斗结束那一刻真游戏牌组里没有这张牌（领取 SpecialCardReward 才加入）：
+    // 终局牌组 `end` 不含它，与真游戏 Hook.AfterCombatEnd 时的牌组逐张对应。
+    let end = s["deck"]["end"].as_array().unwrap();
+    assert!(end.iter().all(|c| c["handle"] != 5));
+    assert_eq!(end.len(), root_deck.len() - 1);
+    let pend = s["postCombatPending"].as_array().unwrap().iter().find(|e| e["id"] == "POWER.SWIPE_POWER").unwrap().clone();
+    assert!(pend["basis"].as_str().unwrap().contains("领取时才进牌组"), "{pend}");
 }
 
 #[test]
@@ -407,6 +413,26 @@ fn relic_persistent_counter_terminal_value() {
     assert_eq!(f["end"]["intValue"], 4);
     assert_eq!(f["changed"], true);
     assert_eq!(nib["presentAtStart"], true);
+}
+
+#[test]
+fn pen_nib_counter_is_stored_mod_10_like_vanilla() {
+    // 原版 `PenNib.AttacksPlayed` 的 setter 存 `value % 10`：第 10 次攻击（计数 9 → 加倍）之后存 0，不是 10。
+    let mut st = opening(MonsterId::FuzzyWurmCrawler, 1, &[RelicId::PenNib]);
+    for r in st["relics"].as_array_mut().unwrap() {
+        if r["relicId"] == "RELIC.PEN_NIB" {
+            r["privateFields"] = json!({"PenNib._attacksPlayed": int_field(9)});
+        }
+    }
+    let resp = step(&st, strike(&st));
+    let s = summary(&resp);
+    let nib = s["relics"].as_array().unwrap().iter().find(|r| r["relicId"] == "RELIC.PEN_NIB").unwrap();
+    let f = &nib["persistentFields"][0];
+    assert_eq!(f["start"]["intValue"], 9);
+    assert_eq!(f["end"]["intValue"], 0, "{nib}");
+    // 导出的状态里同样是取模后的值。
+    let relic = resp["state"]["relics"].as_array().unwrap().iter().find(|r| r["relicId"] == "RELIC.PEN_NIB").unwrap();
+    assert_eq!(relic["privateFields"]["PenNib._attacksPlayed"]["intValue"], 0, "{relic}");
 }
 
 #[test]

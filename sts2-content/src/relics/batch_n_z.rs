@@ -1560,7 +1560,8 @@ pub(crate) fn dispatch_hook_at(
                         {
                             let next =
                                 get_int_at(state, id, relic_idx, "PenNib._attacksPlayed", 0) + 1;
-                            set_int_at(state, id, relic_idx, "PenNib._attacksPlayed", next);
+                            // 原版 `PenNib.AttacksPlayed` 的 setter 存 `value % 10`。
+                            set_int_at(state, id, relic_idx, "PenNib._attacksPlayed", next % 10);
                             if next % 10 == 0 {
                                 set_int_at(
                                     state,

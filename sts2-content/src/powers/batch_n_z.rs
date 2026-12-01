@@ -5254,7 +5254,7 @@ fn dispatch_hook_cold(
                 Ok(HookResult::default())
             }
             HookSlot::ShouldPlay => {
-                if let HookArgs::CardOnly(card) = args {
+                if let HookArgs::CardOnly(card) | HookArgs::AutoPlayCard(card) = args {
                     if creature == state.player.creature_handle
                         && state
                             .card(*card)
@@ -5795,7 +5795,7 @@ fn dispatch_hook_cold(
                 Ok(HookResult::default())
             }
             HookSlot::ShouldPlay => {
-                if let HookArgs::CardOnly(card) = args {
+                if let HookArgs::CardOnly(card) | HookArgs::AutoPlayCard(card) = args {
                     if creature == state.player.creature_handle
                         && state
                             .card(*card)

@@ -775,3 +775,19 @@ fn knife_trap_keeps_dead_target_for_remaining_shivs() {
     assert_eq!(ks.creature(ken[1]).unwrap().current_hp, 100 - 12, "小刀不应改打别的敌人");
     assert_eq!(ks.run_rngs.get_mut(sts2_types::RunRngType::CombatTargets).counter, rng_before);
 }
+
+/// 原版 `CardCmd.DiscardAndDraw` 开头判 `IsOverOrEnding`：战斗正在结束时整体返回（不移牌、不记弃牌、
+/// 不抽牌）。审计 COMBAT-ENDING-AUDIT 第 4 节 #1：内核版原来没有这个判断（内容层两份私有副本有）。
+#[test]
+fn discard_and_draw_does_nothing_while_combat_is_ending() {
+    let (mut ks, kh, ken) = build_combat(&[CardId::StrikeSilent, CardId::DefendSilent], &[CardId::Neutralize], &[10], 3);
+    // 最后一个主要敌人生命归零（Kill 之前即算正在结束）
+    ks.creature_mut(ken[0]).unwrap().current_hp = 0;
+    let discarded_before = ks.player.counters.cards_discarded_this_turn;
+    card_cmd::discard_and_draw(&mut ks, &Sts2Content, &[kh[0]], 1).unwrap();
+    assert_eq!(ks.card(kh[0]).unwrap().pile, PileType::Hand);
+    assert_eq!(ks.player.counters.cards_discarded_this_turn, discarded_before);
+    assert_eq!(ks.player.hand.len(), 2, "不应抽牌");
+    card_cmd::discard_batch(&mut ks, &Sts2Content, &[kh[1]]).unwrap();
+    assert_eq!(ks.card(kh[1]).unwrap().pile, PileType::Hand);
+}

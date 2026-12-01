@@ -2787,7 +2787,7 @@ pub fn on_play(
             if !state.player.hand.is_empty() {
                 let hand_snapshot: SmallVec<[CardHandle; 16]> =
                     SmallVec::from_slice(&state.player.hand);
-                discard_and_draw(state, content, &hand_snapshot, draw_count)?;
+                card_cmd::discard_and_draw(state, content, &hand_snapshot, draw_count)?;
             } else {
                 let _ = card_pile::draw(state, content, draw_count, false)?;
             }
@@ -3107,14 +3107,15 @@ pub fn dispatch_hook(
                 if ci.pile != PileType::Hand {
                     return Ok(bool_result(true));
                 }
-                if let HookArgs::CardOnly(target_card) = args {
-                    if *target_card == card {
-                        return Ok(bool_result(true));
+                // 原版 `Enthralled.ShouldPlay`：只拦手动出牌（AutoPlayType.None）；自动打出
+                // （AutoPlayType.Default，例如回合开始从消耗堆自动打出的 Bombardment）一律放行，
+                // 与被自动打出的牌当时在哪个牌堆无关。
+                match args {
+                    HookArgs::AutoPlayCard(_) => return Ok(bool_result(true)),
+                    HookArgs::CardOnly(target_card) => {
+                        return Ok(bool_result(*target_card == card));
                     }
-                    let is_autoplay = state
-                        .card(*target_card)
-                        .is_some_and(|c| c.pile == PileType::Play);
-                    return Ok(bool_result(is_autoplay));
+                    _ => {}
                 }
             }
             Ok(HookResult::default())
@@ -4011,41 +4012,6 @@ fn count_non_temporary_debuffs(
         }
     }
     Ok(count)
-}
-
-fn discard_and_draw(
-    state: &mut BattleState,
-    content: &dyn ContentDispatcher,
-    cards: &[CardHandle],
-    draw_count: i32,
-) -> Result<(), KernelError> {
-    if cards.is_empty() || hooks::is_over_or_ending_checked(state, content)? {
-        return Ok(());
-    }
-    let departed_hand = cards
-        .iter()
-        .any(|&h| state.card(h).is_some_and(|c| c.pile == PileType::Hand));
-    let mut sly_cards = SmallVec::<[CardHandle; 8]>::new();
-    for &h in cards {
-        if state.card(h).is_some_and(|c| c.pile == PileType::Hand)
-            && card_pile::card_has_keyword(state, content, h, CardKeywords::SLY)?
-        {
-            sly_cards.push(h);
-        }
-    }
-    for &h in cards {
-        card_pile::add_sync(state, h, PileType::Discard, CardPilePosition::Bottom);
-        state.player.counters.cards_discarded_this_turn += 1;
-        hooks::after_card_discarded(state, content, h)?;
-    }
-    if draw_count > 0 {
-        let _ = card_pile::draw(state, content, draw_count, false)?;
-    }
-    card_pile::notify_hand_departure(state, content, departed_hand)?;
-    if !sly_cards.is_empty() {
-        let _ = autoplay::from_cards(state, content, &sly_cards, None, false)?;
-    }
-    Ok(())
 }
 
 fn roll_alchemize_potion(state: &mut BattleState) -> Option<PotionId> {

@@ -465,6 +465,8 @@ pub fn dispatch_hook(
                                 .inc_int("PenNib._attacksPlayed");
                             if next % 10 == 0 {
                                 let r = &mut state.player.relics[relic_idx];
+                                // 原版 `PenNib.AttacksPlayed` 的 setter 存 `value % 10`。
+                                r.private_fields.set_int_inplace("PenNib._attacksPlayed", next % 10);
                                 r.private_fields.set_int_inplace(
                                     "PenNib._doubleDamagePlayOrdinal",
                                     cp.play_ordinal,

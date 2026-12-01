@@ -1572,11 +1572,15 @@ fn is_ending_checked_cache_ready(
         if unsafe { creatures.get_unchecked(pi) }.current_hp <= 0 {
             #[cfg(debug_assertions)]
             debug_assert!(!state.has_living_player_creature());
-            return Ok(true);
+            if player_loss_pending(state) {
+                return Ok(true);
+            }
         }
         #[cfg(debug_assertions)]
-        debug_assert!(state.has_living_player_creature());
-    } else if !state.has_living_player_creature() {
+        if creatures[pi].current_hp > 0 {
+            debug_assert!(state.has_living_player_creature());
+        }
+    } else if !state.has_living_player_creature() && player_loss_pending(state) {
         return Ok(true);
     }
     if state.battleworn_dummy_timed_out {
@@ -1633,16 +1637,28 @@ pub fn is_ending_checked(
     {
         return is_ending_checked_cache_ready(state, content);
     }
-    if state.ally_handles.len() == 1 && state.player.current_hp <= 0 {
-        return Ok(true);
-    }
-    if has_lost(state) || state.battleworn_dummy_timed_out {
+    if state.battleworn_dummy_timed_out || (has_lost(state) && player_loss_pending(state)) {
         return Ok(true);
     }
     if !has_won_raw(state) {
         return Ok(false);
     }
     Ok(!should_stop_combat_from_ending(state, content)?)
+}
+
+/// 原版败局的「正在结束」看 `CombatManager.PendingLoss`：玩家生命归零时还不算，要等
+/// `CreatureCmd.Kill` 处理完（死亡没被阻止、`AfterDeath` / 移除能力 / 连带杀 Osty / 停用玩家钩子都做完）、
+/// 所有玩家都死了才 `LoseCombat` 置位。在那之前（致死那一下的 AfterBlockBroken / AfterCurrentHpChanged /
+/// AfterDamageGiven、BeforeDeath、ShouldDie、复活类遗物的 AfterPreventingDeath 等）命令照常执行。
+/// 内核里「Kill 处理完」的标志是玩家钩子已停用（`resolve_confirmed_death` 的清理），死在自己攻击途中、
+/// 清理被推迟时是玩家在 `deferred_death_cleanup` 里。调用方已确认玩家生命 ≤ 0。
+/// 只用玩家状态里已有、会打包的字段推出，不另加标志，避免复用的搜索状态缓冲里残留。
+#[inline(always)]
+fn player_loss_pending(state: &BattleState) -> bool {
+    !state.player.is_active_for_hooks
+        || state
+            .deferred_death_cleanup
+            .contains(&state.player.creature_handle)
 }
 
 #[inline(always)]
@@ -5127,10 +5143,19 @@ pub fn after_power_amount_changed(
     )
 }
 
+/// 手动出牌的可打出判断（原版 `Hook.ShouldPlay(…, AutoPlayType.None)`）。
 pub fn should_play_unchecked_active(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
     card: CardHandle,
+) -> Result<bool, KernelError> {
+    should_play_with_args(state, content, &HookArgs::CardOnly(card))
+}
+
+fn should_play_with_args(
+    state: &mut BattleState,
+    content: &dyn ContentDispatcher,
+    args: &HookArgs<'_>,
 ) -> Result<bool, KernelError> {
     let mut allowed = true;
     dispatch_cached_query_listeners_slot(state, content, HookSlot::ShouldPlay, |s, c, listener| {
@@ -5139,7 +5164,7 @@ pub fn should_play_unchecked_active(
             c,
             listener,
             HookSlot::ShouldPlay,
-            &HookArgs::CardOnly(card),
+            args,
         )?;
         if res.bool_val == Some(false) {
             allowed = false;
@@ -5150,6 +5175,8 @@ pub fn should_play_unchecked_active(
     Ok(allowed)
 }
 
+/// 自动打出时的 ShouldPlay（原版 `CardCmd.AutoPlay` 里的 `Hook.ShouldPlay(…, AutoPlayType.Default)`；
+/// 内核里调它的都是自动打出路径）。监听者收到 `HookArgs::AutoPlayCard`。
 pub fn should_play(
     state: &mut BattleState,
     content: &dyn ContentDispatcher,
@@ -5159,7 +5186,7 @@ pub fn should_play(
     if skip_combat_hook_mask_checked(state, content, MASK)? {
         return Ok(true);
     }
-    should_play_unchecked_active(state, content, card)
+    should_play_with_args(state, content, &HookArgs::AutoPlayCard(card))
 }
 
 pub fn before_card_played(

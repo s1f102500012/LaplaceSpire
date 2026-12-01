@@ -162,42 +162,6 @@ fn create_shivs_in_hand(
     Ok(())
 }
 
-/// Exact port of `CardCmd.DiscardAndDraw` when `cards_to_draw > 0` must happen
-/// after `AfterCardDiscarded` hooks and before `NotifyHandDeparture` / `AutoPlayCmd` (Sly).
-fn discard_and_draw(
-    state: &mut BattleState,
-    content: &dyn ContentDispatcher,
-    cards: &[CardHandle],
-    draw_count: usize,
-) -> Result<(), KernelError> {
-    if cards.is_empty() || hooks::is_over_or_ending_checked(state, content)? {
-        return Ok(());
-    }
-    let mut departed_hand = false;
-    let mut sly_cards = SmallVec::<[CardHandle; 8]>::new();
-    for &h in cards {
-        if state.card(h).is_some_and(|c| c.pile == PileType::Hand) {
-            departed_hand = true;
-            if card_pile::card_has_keyword(state, content, h, CardKeywords::SLY)? {
-                sly_cards.push(h);
-            }
-        }
-    }
-    for &h in cards {
-        card_pile::add_sync(state, h, PileType::Discard, CardPilePosition::Bottom);
-        state.player.counters.cards_discarded_this_turn += 1;
-        hooks::after_card_discarded(state, content, h)?;
-    }
-    if draw_count > 0 {
-        let _ = card_pile::draw(state, content, draw_count as i32, false)?;
-    }
-    card_pile::notify_hand_departure(state, content, departed_hand)?;
-    if !sly_cards.is_empty() {
-        autoplay::from_cards(state, content, &sly_cards, None, false)?;
-    }
-    Ok(())
-}
-
 fn add_local_energy_modifier(
     state: &mut BattleState,
     card: CardHandle,
@@ -428,7 +392,7 @@ pub fn on_play(
         }
         CardId::CalculatedGamble => {
             let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
-            discard_and_draw(state, content, &hand, hand.len())?;
+            card_cmd::discard_and_draw(state, content, &hand, hand.len() as i32)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::CloakAndDagger => {

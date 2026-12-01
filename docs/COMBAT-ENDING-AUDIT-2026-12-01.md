@@ -6,6 +6,16 @@
 
 接续：`VERSUS-REJECTS-2026-12-01.md` 第 6 节两条未查项（内容层约 40 处 `add_sync`；`conclude_card_play` 的消耗 / 移出战斗分支）、`FORK-FIXES-ROUND7-2026-12-01.md` 第 1.5 节（牌效果里 32 处「正在结束」判断已核对过，本文不重复）。
 
+## 第八轮处理情况（2026-12-01，`fix/kernel-round8`，见 `FORK-FIXES-ROUND8-2026-12-01.md`）
+
+| # | 处理 |
+|---|---|
+| 1 `discard_and_draw` | **已修**（批次 A，`1ffe476`）：开头判 `is_over_or_ending_checked`；`silent.rs`、`colorless_special.rs` 的私有副本删掉改调内核版 |
+| 2 MakeItSo | **已修**（批次 B，`994a48b`）：改用 `add_and_notify` |
+| 3 / 4 `lib.rs` 位图快路径 | **已修**（批次 B，`994a48b`）：两个分支删掉，回落到逐牌分发 |
+| 8 玩家生命归零即算正在结束 | **已修**（批次 C，`0b0fb59`）：死亡确认（玩家钩子已停用，或玩家在推迟清理列表里）之后才算；窗口里的监听者列在 ROUND8 文档第 8.1 节。遗留：内核先停用玩家钩子再连带杀 Osty，原版相反（ROUND8 第 8.4 节） |
+| 5 / 6 / 7 | 没改（批次 D，按本文建议） |
+
 ## 结论
 
 - **原版规则不是一个「置位」的标志**：`CombatManager.IsEnding` 是随时计算的属性——战斗在进行中，且（有待处理的败局，或没有活着的主要敌人且没有「阻止战斗结束」的钩子）。所以最后一个主要敌人的生命一落到 0（`Creature.IsAlive` 只看 `CurrentHp > 0`），哪怕 `Kill` 还没跑，也已经算「正在结束」。原版的跳过分两层：**钩子分发层**（`Hook.IterateCombatHookListeners` 在 `ShouldSkipCombatEffect` 时一个监听者也不给，只有 11 个战斗钩子和全部跑局级钩子例外）和**命令层**（各命令自己判断 `IsEnding` / `IsOverOrEnding` / `ShouldSkipCombatEffect`）。第 1 节列全表。
@@ -128,11 +138,11 @@
 
 | # | Rust 位置 | 涉及 | 原版行为（出处） | Rust 行为 | 一致 | 体现在哪个字段 | 带出战斗 | 建议改法 | 把握 |
 |---|---|---|---|---|---|---|---|---|---|
-| 8 | `sts2-kernel/src/hooks.rs:1624`（`is_ending_checked`）与 1555（缓存路径） | 玩家受致死伤害到 `Kill` 处理完之间的窗口；死亡被阻止（LizardTail、FairyInABottle）时最相关 | 玩家生命归零时还不算正在结束，`Kill` 里所有玩家都死才 `LoseCombat`（`CreatureCmd.Kill`、`IsCombatEnding` 看 `PendingLoss`） | 玩家生命 ≤ 0 立即算正在结束：窗口里的门控钩子空转，`power::apply`、`gain_block`、`gain_energy` 等被跳过（方向：Rust 多跳） | 不一致 | 致死伤害那一下的连带效果（对方 `AfterDamageGiven` 施加的能力、`AfterBlockBroken` 等）；死亡被阻止后战斗继续，可能连带生命 / 随机数 | **可能间接带出**（只在死亡被阻止时；败局本身整局结束） | 败局一侧改成「待处理败局」语义：`resolve_potential_death` 确认玩家真死（没被阻止）后置一个 `pending_loss` 标志，`is_ending_checked` 用它代替 `has_lost`；搜索侧的粗判断可以保留 `has_lost` | 规则差异读码确认；影响面推断（窗口里实际被跳过的监听者没有逐个列全） |
-| 1 | `sts2-kernel/src/commands/card.rs:508`（`discard_and_draw`；`discard_single` / `discard_batch` 经它） | Scrape（`defect.rs:1433`）抽牌途中因抽牌触发的伤害打死最后一个敌人后，弃掉已抽的牌；以及以后任何在攻击后弃牌的调用者 | `CardCmd.DiscardAndDraw` 正在结束时整体返回（`IsOverOrEnding`） | 照常把牌移进弃牌堆、`cards_discarded_this_turn += 1`、发（门控、空转的）弃牌钩子、空手检查 | 不一致 | 牌堆归属 / 手牌数；战斗内计数 | 不带 | 在 `discard_and_draw` 开头加 `is_over_or_ending_checked` 返回；之后 `silent.rs:167`、`colorless_special.rs:4016` 两份私有副本可以删掉改调内核版 | 规则读码确认；可达性推断（现有调用者里只有 Scrape 理论上走得到，概率很低） |
-| 2 | `sts2-content/src/cards/regent.rs:1867` | MakeItSo（AfterCardPlayedLate） | 本回合打完的技能数逢 3 的倍数时 `CardPileCmd.Add(this, Hand)`，正在结束时失败（`MakeItSo.AfterCardPlayedLate`） | `add_sync` 直接移进手牌 | 不一致 | 牌堆归属 / 手牌数 | 不带 | 改用 `card_pile::add_and_notify`（与第七轮 RightHandHand 同法） | 读码确认；可达性：第 3 / 6 / 9 张技能本身（或它触发的钩子）打死最后一个敌人时 |
-| 3 | `sts2-content/src/lib.rs:1073` | MakeItSo 的位图快路径（`dispatch_after_card_played_late_listener_fast`） | 同上 | `add_sync` | 不一致（潜在） | 同上 | 不带 | 同 #2；或删掉这两个快路径分支让它回落到逐牌分发 | 读码确认：只有 `hooks::after_card_played`（非暂停版，引擎不用，只有 `tests/relics_n_z.rs` 调）会走到；引擎路径是 `after_card_played_pausable` → 逐监听者分发 |
-| 4 | `sts2-content/src/lib.rs:1084` | RightHandHand 的位图快路径 | `CardPileCmd.Add(this, Hand)`，正在结束时失败（`RightHandHand.AfterCardPlayedLate`） | `add_sync`（第七轮只改了 `necrobinder.rs` 的逐牌分发，这里还是修复前的写法） | 不一致（潜在） | 同上 | 不带 | 同 #3 | 读码确认（可达性同 #3） |
+| 8（第八轮已修） | `sts2-kernel/src/hooks.rs:1624`（`is_ending_checked`）与 1555（缓存路径） | 玩家受致死伤害到 `Kill` 处理完之间的窗口；死亡被阻止（LizardTail、FairyInABottle）时最相关 | 玩家生命归零时还不算正在结束，`Kill` 里所有玩家都死才 `LoseCombat`（`CreatureCmd.Kill`、`IsCombatEnding` 看 `PendingLoss`） | 玩家生命 ≤ 0 立即算正在结束：窗口里的门控钩子空转，`power::apply`、`gain_block`、`gain_energy` 等被跳过（方向：Rust 多跳） | 不一致 | 致死伤害那一下的连带效果（对方 `AfterDamageGiven` 施加的能力、`AfterBlockBroken` 等）；死亡被阻止后战斗继续，可能连带生命 / 随机数 | **可能间接带出**（只在死亡被阻止时；败局本身整局结束） | 败局一侧改成「待处理败局」语义：`resolve_potential_death` 确认玩家真死（没被阻止）后置一个 `pending_loss` 标志，`is_ending_checked` 用它代替 `has_lost`；搜索侧的粗判断可以保留 `has_lost` | 规则差异读码确认；影响面推断（窗口里实际被跳过的监听者没有逐个列全） |
+| 1（第八轮已修） | `sts2-kernel/src/commands/card.rs:508`（`discard_and_draw`；`discard_single` / `discard_batch` 经它） | Scrape（`defect.rs:1433`）抽牌途中因抽牌触发的伤害打死最后一个敌人后，弃掉已抽的牌；以及以后任何在攻击后弃牌的调用者 | `CardCmd.DiscardAndDraw` 正在结束时整体返回（`IsOverOrEnding`） | 照常把牌移进弃牌堆、`cards_discarded_this_turn += 1`、发（门控、空转的）弃牌钩子、空手检查 | 不一致 | 牌堆归属 / 手牌数；战斗内计数 | 不带 | 在 `discard_and_draw` 开头加 `is_over_or_ending_checked` 返回；之后 `silent.rs:167`、`colorless_special.rs:4016` 两份私有副本可以删掉改调内核版 | 规则读码确认；可达性推断（现有调用者里只有 Scrape 理论上走得到，概率很低） |
+| 2（第八轮已修） | `sts2-content/src/cards/regent.rs:1867` | MakeItSo（AfterCardPlayedLate） | 本回合打完的技能数逢 3 的倍数时 `CardPileCmd.Add(this, Hand)`，正在结束时失败（`MakeItSo.AfterCardPlayedLate`） | `add_sync` 直接移进手牌 | 不一致 | 牌堆归属 / 手牌数 | 不带 | 改用 `card_pile::add_and_notify`（与第七轮 RightHandHand 同法） | 读码确认；可达性：第 3 / 6 / 9 张技能本身（或它触发的钩子）打死最后一个敌人时 |
+| 3（第八轮已修） | `sts2-content/src/lib.rs:1073` | MakeItSo 的位图快路径（`dispatch_after_card_played_late_listener_fast`） | 同上 | `add_sync` | 不一致（潜在） | 同上 | 不带 | 同 #2；或删掉这两个快路径分支让它回落到逐牌分发 | 读码确认：只有 `hooks::after_card_played`（非暂停版，引擎不用，只有 `tests/relics_n_z.rs` 调）会走到；引擎路径是 `after_card_played_pausable` → 逐监听者分发 |
+| 4（第八轮已修） | `sts2-content/src/lib.rs:1084` | RightHandHand 的位图快路径 | `CardPileCmd.Add(this, Hand)`，正在结束时失败（`RightHandHand.AfterCardPlayedLate`） | `add_sync`（第七轮只改了 `necrobinder.rs` 的逐牌分发，这里还是修复前的写法） | 不一致（潜在） | 同上 | 不带 | 同 #3 | 读码确认（可达性同 #3） |
 | 5 | `sts2-kernel/src/commands/card_pile.rs:235`（`remove`；`conclude_card_play` 的移出战斗分支、复制品、`move_to_result_pile_without_playing`） | 能力牌、复制品出牌收尾 | `RemoveFromCombat` 发 `AfterCardChangedPiles`（跑局级，正在结束也发） | 不发换牌堆钩子 | 不一致（与正在结束无关，平时也一样） | 目前无（监听者都只认进牌组） | 不带 | 暂不改；以后新增认「离开战斗牌堆」的监听者时再补 | 规则读码确认；「无可观察差异」是推断 |
 | 6 | `sts2-kernel/src/engine.rs:1106–1108`（`try_transform_after_play`） | 设了 TransformIntoAfterPlay 的牌在致死后 | 变化返回空，字段保持已设 | 字段清掉 | 不一致 | 无（战斗副本，战斗随即结束） | 不带 | 不改 | 读码确认 |
 | 7 | `sts2-kernel/src/commands/damage.rs:601`、`826` | 致死那一下与之后的伤害记录 | `History.DamageReceived` 在 `IsEnding` 时不记，致死那一下本身也不记 | 无条件记进 `damage_history` | 不一致 | 战斗内伤害历史（不在摘要、也不在导出状态里：`snapshot.rs` 只导入不导出） | 不带 | 两处 push 前加 `!is_ending_checked`（注意要在扣血之后判断，才能把致死那一下也排除）；读者只有 GangUp、Regent 的熔铸计数、EmotionChip、Ironclad 的两个计数，都在致死之前或回合开始读，所以优先级最低 | 规则读码确认；「不可观察」推断 |
