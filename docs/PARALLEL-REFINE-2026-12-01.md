@@ -265,4 +265,4 @@ python3 -I tools/batch_bench.py run --host-roots target/v3/nd-debug --out-dir ta
 ① ② 用 `REFERENCE-V3` 已有的 `clone1-r0` / `clone1-r3`（主线 `c53f5e4` 之后搜索行为没变，第 3.2 节逐根核对过主求解）。
 遗憾按各语料参照表的 `best.adjustedFinalHpV2` 逐根算（只计正部分），与 `reference_report.py` 同一口径（`clone1-r0` / `clone1-r3` 复算出 420.40 / 183.75，与 `REFERENCE-V3` 第 5.1 节一致）。
 
-测试：`cargo test --workspace --release -j 4`（412 条，主线 404 条 + 本次 8 条）。
+测试：`cargo test --workspace --release -j 4`（413 条，主线 404 条 + 本次 9 条）。
