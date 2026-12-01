@@ -2696,6 +2696,16 @@ impl RootEvalBaseline {
         if best == i32::MAX { 0 } else { best }
     }
 
+    /// 节点分 / 遗物目标里按房间类型折算用的首领档：定价 `internalBossHeuristics` 关掉时一律按普通战。
+    #[inline]
+    pub fn heuristic_boss_relief(&self) -> BossHpRelief {
+        if self.pricing.boss_heuristics {
+            self.boss_hp_relief
+        } else {
+            BossHpRelief::None
+        }
+    }
+
     #[inline]
     pub fn growth_target_satisfied(&self, rewards: &GrowthCounters) -> bool {
         self.can_stop_at_hp_target
@@ -3046,7 +3056,7 @@ pub fn evaluate_fast(
             &root.active_relic_targets,
             won,
             root.post_combat_relic_heal,
-            root.boss_hp_relief,
+            root.heuristic_boss_relief(),
         )
     };
     let strategy_goal_hp_credit = growth_hp_credit.saturating_add(relic_eval.hp_credit);
@@ -4623,7 +4633,7 @@ fn beam_rank_score_impl(
     let mid_relief = if root.boss_mid_combat_full_hp {
         BossHpRelief::None
     } else {
-        root.boss_hp_relief
+        root.heuristic_boss_relief()
     };
     let offense_boss_discount = root.boss_mid_combat_full_hp
         && eval_mode == EvalMode::Offense
@@ -5853,6 +5863,25 @@ mod pricing_tests {
         assert_eq!((r.gold_credit_hp(10), r.gold_residual_centi(10)), (2, -50));
         assert_eq!((r.gold_credit_hp(-10), r.gold_residual_centi(-10)), (-2, 50));
         assert_eq!(r.gold_residual_centi(7), 5);
+    }
+
+    /// 首领折算启发式开关：缺省跟随（开），关掉内部折算或给了整表时跟着关，显式给值时以它为准；
+    /// 关掉后节点分里最终首领的非致死来伤不再 /4。
+    #[test]
+    fn boss_heuristics_switch_follows_external_pricing() {
+        assert!(ResourcePricing::default().boss_heuristics_enabled());
+        assert!(!ResourcePricing { internal_boss_adjustments: false, ..Default::default() }.boss_heuristics_enabled());
+        assert!(!ResourcePricing { hp_value_table_centi: Some(vec![0, 1]), ..Default::default() }.boss_heuristics_enabled());
+        assert!(ResourcePricing { internal_boss_adjustments: false, internal_boss_heuristics: Some(true), ..Default::default() }
+            .boss_heuristics_enabled());
+        let on = root_with(&ResourcePricing::default(), BossHpRelief::RunEnding);
+        let off = root_with(&ResourcePricing { internal_boss_heuristics: Some(false), ..Default::default() }, BossHpRelief::RunEnding);
+        assert_eq!(on.heuristic_boss_relief(), BossHpRelief::RunEnding);
+        assert_eq!(off.heuristic_boss_relief(), BossHpRelief::None);
+        let fast = FastEvalSummary { player_hp: 40, player_max_hp: 80, projected_player_hp: 40, enemy_hp: 100, alive_enemy_count: 1, ..Default::default() };
+        let full = FullEvalDetails { unblocked_incoming: 8, incoming_damage: 8, ..Default::default() };
+        let s = |r: &RootEvalBaseline| compute_beam_rank_score_with_centi(&fast, &full, r, false, false, None, EvalMode::Balanced, 0, 0);
+        assert!(s(&on) > s(&off), "折算关掉后来伤按全额扣");
     }
 
     #[test]

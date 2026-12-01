@@ -145,6 +145,12 @@ pub struct ResourcePricing {
     /// 最终首领战付费药只按 `runEndingPotionCenti` 计、最终首领战不计最大生命增减。外部定价已经含了首领与幕末回血时
     /// 关掉：三档生命权重都取 `normal`（或 `hpCentiPerPointOverride`），药水与最大生命照常计价。
     pub internal_boss_adjustments: bool,
+    /// 节点分与遗物目标里按房间类型的首领折算启发式（缺省 `null` = 跟随：`internalBossAdjustments` 开且没给
+    /// `hpValueTableCenti` 时开，即缺省定价下开 = 原行为）。关掉时这些地方一律按普通战（`BossHpRelief::None`）算：
+    /// 节点分里未挡来伤的首领折算（最终首领 /4、幕末首领 /5，致死仍按全额）与中途生命项取的那一档、
+    /// 肉骨头阈值回血的长期价值（幕末 ÷5、最终首领 0）。首领战的节奏启发式（Offense 模式 55%、
+    /// 首领 28 回合截断、首领节奏搜索）不属于定价口径，不受影响。
+    pub internal_boss_heuristics: Option<bool>,
     /// 战斗中生成、终局仍在栏里的药水是否计价值（缺省 false = 计 0，原行为）。打开时按种类计价
     /// （`potionHpThresholdOverrides` → `potionTierCost`），最多计开战时空栏数那么多瓶（取价值最高的）。
     pub generated_potion_credit: bool,
@@ -175,6 +181,7 @@ impl Default for ResourcePricing {
             hp_value_table_centi: None,
             defeat_value_centi: None,
             internal_boss_adjustments: true,
+            internal_boss_heuristics: None,
             generated_potion_credit: false,
             growth_centi_per_card_instance: BTreeMap::new(),
         }
@@ -207,6 +214,13 @@ impl ResourcePricing {
         self.potion_slot_cost_centi.iter().any(Option::is_some)
     }
 
+    /// 按房间类型的首领折算启发式是否打开（见 `internalBossHeuristics`）。
+    #[inline]
+    pub fn boss_heuristics_enabled(&self) -> bool {
+        self.internal_boss_heuristics
+            .unwrap_or(self.internal_boss_adjustments && self.hp_value_table_centi.is_none())
+    }
+
     /// 在根上按本场的首领折算规则解出数值。`relief` 是解完 `MinimizeHpLoss` 之后的规则。
     pub fn resolve(&self, relief: BossHpRelief) -> ResolvedPricing {
         let mut hp = self.hp_centi_per_point;
@@ -230,6 +244,7 @@ impl ResourcePricing {
             hp_table: self.hp_value_table_centi.as_ref().map(|t| Arc::from(t.as_slice())),
             defeat_value_centi: self.defeat_value_centi,
             run_ending_potion_special: self.internal_boss_adjustments,
+            boss_heuristics: self.boss_heuristics_enabled(),
             generated_potion: None,
             max_hp_gain_centi: self.max_hp_gain_centi,
             max_hp_loss_centi: self.max_hp_loss_centi,
@@ -356,6 +371,8 @@ pub struct ResolvedPricing {
     pub defeat_value_centi: Option<i32>,
     /// 最终首领战付费药按 `run_ending_potion_centi` 计（= `internalBossAdjustments`）。
     pub run_ending_potion_special: bool,
+    /// 节点分 / 遗物目标里按房间类型的首领折算启发式（`internalBossHeuristics` 解出）。
+    pub boss_heuristics: bool,
     /// 生成药水留到终局的计价（`generatedPotionCredit` 打开时由根基线填）。
     pub generated_potion: Option<Arc<GeneratedPotionCredit>>,
     pub max_hp_gain_centi: i32,
@@ -497,6 +514,7 @@ mod tests {
         assert_eq!(p.death_save_premium_percent, 900);
         assert!(p.hp_value_table_centi.is_none() && p.defeat_value_centi.is_none());
         assert!(p.internal_boss_adjustments && !p.generated_potion_credit);
+        assert!(p.internal_boss_heuristics.is_none() && p.boss_heuristics_enabled());
         assert!(p.growth_centi_per_card_instance.is_empty());
         let r = ResolvedPricing::default();
         assert_eq!(r.hp_scale(BossHpRelief::None), 100);
