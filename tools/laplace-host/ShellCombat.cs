@@ -33,6 +33,44 @@ internal sealed class SolveOptions
     public JsonObject? CachedRoute;
     /// <summary>战斗日志里带回可回放的路线（route：策略指纹 + 每段的根指纹与动作序列）。</summary>
     public bool ReturnRoute;
+    /// <summary>
+    /// 回放时路线里的选择怎么交给真游戏："pause"（缺省）= 本地选牌器（CardSelectorStack.UseLocalSelector，暂时摘掉外壳的测试选牌器），
+    /// 选牌命令走正式游戏界面选择的分支：先 ReserveChoiceId + SignalPlayerChoiceBegun（暂停），回合开始的选择因此排在同回合
+    /// AfterSideTurnStart 之后（与正式游戏、内核同一次序，fork-fixes-round9 第 3 节）；"push" = 旧做法（PushSelector，选牌器同步返回、不暂停）。
+    /// 缺省值可用环境变量 LAPLACE_SHELL_SELECT_MODE 改。
+    /// </summary>
+    public string SelectMode = DefaultSelectMode;
+    public static readonly string DefaultSelectMode = Environment.GetEnvironmentVariable("LAPLACE_SHELL_SELECT_MODE") is "push" ? "push" : "pause";
+}
+
+/// <summary>
+/// 回放用的「本地选牌器」作用域：摘掉静态测试选牌器（外壳的 ShellCardSelector），装上 RouteCardSelector 作为 LocalSelector。
+/// 这样 GetSelector 为空，CardSelectCmd.FromXxx 走正式分支（预留选择编号、发暂停信号），最后在 ShouldSelectLocalCard 分支里
+/// 由本地选牌器给出路线里的选择（不经界面、不同步给别的玩家）。
+/// </summary>
+internal sealed class ShellOnDispose(Action a) : IDisposable
+{
+    public void Dispose() => a();
+}
+
+internal sealed class ShellPauseSelectScope : IDisposable
+{
+    readonly IDisposable? _suspend;
+    readonly IDisposable _local;
+
+    public ShellPauseSelectScope(MegaCrit.Sts2.Core.TestSupport.ICardSelector selector)
+    {
+        _suspend = MegaCrit.Sts2.Core.CardSelection.CardSelectorStack._testSelector != null
+            ? MegaCrit.Sts2.Core.CardSelection.CardSelectorStack.SuspendTestSelector() : null;
+        try { _local = RunManager.Instance.CardSelectorStack.UseLocalSelector(selector); }
+        catch { _suspend?.Dispose(); throw; }
+    }
+
+    public void Dispose()
+    {
+        _local.Dispose();
+        _suspend?.Dispose();
+    }
 }
 
 internal sealed partial class ShellDriver
@@ -156,6 +194,7 @@ internal static partial class RustLockstepFuzzer
         string policyText = policy.ToJsonString();
         string policySha = ShellUtil.Sha(policyText);
         log["preset"] = preset;
+        log["select_mode"] = opt.SelectMode;
         log["policy_sha"] = policySha;
         JsonArray? routeSegs = opt.ReturnRoute ? [] : null;
         if (routeSegs != null) log["route"] = new JsonObject { ["policySha"] = policySha, ["segments"] = routeSegs };
@@ -296,7 +335,7 @@ internal static partial class RustLockstepFuzzer
             string status = "completed";
             bool combatGone = false;
             string? stop = null;
-            int executed = 0;
+            int executed = 0, liveWindows = 0;
             Stopwatch replaySw = Stopwatch.StartNew();
             double liveMs = 0, stepParse = 0;
             for (int k = 0; k < actions.Count; k++)
@@ -312,7 +351,8 @@ internal static partial class RustLockstepFuzzer
                 Stopwatch lsw = Stopwatch.StartNew();
                 try
                 {
-                    using (RunManager.Instance.CardSelectorStack.PushSelector(player, selector))
+                    using var countWindows = new ShellOnDispose(() => liveWindows += selector.LiveWindows.Count);
+                    using (opt.SelectMode == "push" ? RunManager.Instance.CardSelectorStack.PushSelector(player, selector) : new ShellPauseSelectScope(selector))
                         live = RealCombatDriver.RunRealCombatAction(d.Loop, combat, la.Value, externalErrorProbe: () => selector.LastError);
                 }
                 catch (Exception ex)
@@ -359,6 +399,7 @@ internal static partial class RustLockstepFuzzer
             if (status == "completed" && live == HotCombatOutcome.Ongoing && !combatGone) status = rustEnded ? "rust_ended_live_ongoing" : "route_unfinished";
             seg["replay"] = status;
             seg["executed"] = executed;
+            seg["choiceWindows"] = liveWindows;
             seg["replayMs"] = Math.Round(replaySw.Elapsed.TotalMilliseconds, 3);
             if (stop != null) seg["stop"] = Trim(stop, 400);
 

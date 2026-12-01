@@ -159,6 +159,11 @@ internal sealed class ShellServer
         resp["legal_actions"] = _lastLegal;
         resp["screen"] = _d.Screen();
         resp["obsMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+        if (_d.AbortReason != null)
+        {
+            resp["aborted"] = _d.AbortReason;
+            resp["abort_category"] = _d.AbortCategory;
+        }
         return resp;
     }
 
@@ -247,6 +252,9 @@ internal sealed class ShellServer
                         _ => throw new ShellError("bad_request", "cached_route 要是对象（上一次 return_route 返回的 combat_log.route）"),
                     },
                     ReturnRoute = req["return_route"]?.GetValue<bool>() ?? false,
+                    SelectMode = req["select_mode"]?.GetValue<string>() is { } sm
+                        ? (sm is "pause" or "push" ? sm : throw new ShellError("bad_request", $"select_mode 只支持 pause / push（{sm}）"))
+                        : SolveOptions.DefaultSelectMode,
                 };
                 JsonObject? obs = _lastObs;
                 JsonArray? legal = _lastLegal;
@@ -329,7 +337,7 @@ internal sealed class ShellServer
                 JsonObject r = _d.Peek(q);
                 r["peekMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
                 _peeksSinceStep.Add(new JsonObject { ["queries"] = q.DeepClone(), ["result"] = r.DeepClone() });
-                if (_d.AbortReason != null) r["aborted"] = _d.AbortReason;
+                if (_d.AbortReason != null) { r["aborted"] = _d.AbortReason; r["abort_category"] = _d.AbortCategory; }
                 return r;
             }
             case "resolve_combat_skip":
@@ -356,7 +364,7 @@ internal sealed class ShellServer
                     ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits, ["abandonedDecisions"] = ShellDriver.AbandonedDecisions,
                 };
             }
-            case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_gold" or "debug_offer_rewards":
+            case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_gold" or "debug_offer_rewards" or "debug_stall_turn_loop":
             {
                 // 只用于测试的调试命令（ShellDebug.cs）：不在正常流程里使用，用过之后尾记 debug_used 为真
                 RequireRun();

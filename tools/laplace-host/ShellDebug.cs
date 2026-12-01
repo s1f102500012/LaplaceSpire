@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
@@ -81,6 +82,14 @@ internal sealed partial class ShellDriver
                 if (list.Count == 0) throw new ShellError("bad_request", "rewards 不能为空");
                 // 与事件 / 遗物发奖励同一条路：RewardsSet.WithCustomRewards(...).Offer()（挂起在奖励界面，任务等调用方领完才完成）
                 Time("调试", () => Pump(RewardsCmd.OfferCustom(Me, list), "debug_offer_rewards"));
+                break;
+            }
+            case "debug_stall_turn_loop":
+            {
+                // 回归自检用：模拟「上一场战斗的回合循环永远不结束」（event-sweep 第 3.3 节的机理）——把战斗管理器记的回合循环任务
+                // 换成一个永远不完成的任务。之后进战斗房应中止为 combat_not_started，恢复快照 / reset 应中止为 stale_turn_loop。
+                CombatManager.Instance._turnLoopTask = new TaskCompletionSource().Task;
+                r["stalled"] = true;
                 break;
             }
             default:

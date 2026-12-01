@@ -51,7 +51,7 @@
 |---|---|---|
 | `reset` | `character`（6 个：IRONCLAD SILENT DEFECT REGENT NECROBINDER FOOL）、`seed`、`ascension`（缺省 10）、`game_mode`（Standard / Dread）、`run_id`?、`log_dir`?、`include_save`（缺省 true，观测里带整份官方存档）、`pricing_tag`?（只记进尾记） | `run_id`、`observation`、`legal_actions`、`screen`、`obsMs` |
 | `step` | `action`（语义键）或 `index`（上一次合法动作列表的下标）、`extra`?（原样记进轨迹） | 新的 `observation` / `legal_actions` / `screen`、`stepMs`、`aborted`? |
-| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`victory_pool`?（缺省 false，第 7 节）、`victory_pool_limit`?（缺省用句柄的 32）、`return_route`?（缺省 false，第 7.1 节）、`cached_route`?（第 7.1 节）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
+| `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`victory_pool`?（缺省 false，第 7 节）、`victory_pool_limit`?（缺省用句柄的 32）、`return_route`?（缺省 false，第 7.1 节）、`cached_route`?（第 7.1 节）、`select_mode`?（`pause` 缺省 / `push`，第 7.2 节）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
 | `snapshot` | `slot`?、`export`?（true 时把快照序列化成 `data` 返回） | `slot`、`bytes`、`snapshotMs`、`data`? |
 | `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`?、`include_save`?（同 reset；不给就沿用，没 reset 过的进程缺省 true） | 新的观测与合法动作、`restoreMs` |
 | `drop` | `slot` | `slot` |
@@ -61,8 +61,10 @@
 | `catalog` | `out` | 输出路径 |
 | `stats` | `gc`? | 常驻集、托管堆、句柄信息、分项计时、[ERROR] / [WARN] 行数、写盘拦截次数 |
 | `resolve_combat_skip` | — | 错误 `not_implemented`（预留） |
-| `debug_enter_event` / `debug_enter_room` / `debug_grant_relic` / `debug_grant_gold` / `debug_offer_rewards` | 见第 8.1 节（**只用于测试**） | 新的观测与合法动作、`debug`、`debugMs` |
+| `debug_enter_event` / `debug_enter_room` / `debug_grant_relic` / `debug_grant_gold` / `debug_offer_rewards` / `debug_stall_turn_loop` | 见第 8.1 节（**只用于测试**） | 新的观测与合法动作、`debug`、`debugMs` |
 | `quit` | — | 退出 |
+
+响应里有 `aborted`（中止原因）时同时带 `abort_category`（中止类别，同尾记 `abort_category`、观测 `end.abortCategory`；2026-12-02 起 reset / restore / step / solve_combat / 调试命令 / peek 的响应都带）。中止类别：`game_error`、`combat`、`internal_error`、`peek_restore_failed`、`peek_restore_mismatch`，以及 2026-12-02 新增的 `combat_not_started`、`stale_turn_loop`（第 6.1 节）。
 
 错误码：`bad_json`、`bad_request`、`unknown_command`、`no_run`、`illegal_action`、`wrong_screen`、`pending_combat`（待解战斗时用了 `step`）、`game_over`、`run_aborted`、`illegal_snapshot_point`、`no_such_slot`、`peek_unsupported`、`not_implemented`、`stuck`（60 秒内没到决策点）、`internal_error`（同时把这一局标为中止）。
 
@@ -94,7 +96,7 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 | `treasure` | 遗物 | 先 `treasure:open`（发金币与额外奖励）；再 `treasure:pick:<下标>:<遗物>` 或 `treasure:skip`（没有遗物时是 `treasure:leave`） |
 | `rewards` | 奖励组（栈顶）各项、是否终结组、是否不许跳过 | `reward:take:<下标>:<种类>`（关联奖励组的子项 `reward:take:<下标>.<子下标>:<种类>`）；药水栏满且有药水奖励时 `potion:discard:<栏>:<药水>`；`reward:proceed` |
 | `card_reward` | 牌、备选项 | `card_reward:pick:<下标>:<牌>`、`card_reward:alt:<选项ID>`（Skip、REROLL、遗物加的选项） |
-| `card_select` | 候选牌、最少 / 最多、上下文（来源方法、可取消、能否跳过）、已选 | 最多 1 张：`card_select:pick:<下标>:<牌>`，允许空选时 `card_select:none` / `card_select:cancel`；多张：`card_select:add:<下标>:<牌>` 逐张加，再 `card_select:confirm` |
+| `card_select` | 候选牌、最少 / 最多、上下文（来源方法 `kind`、发起选择的模型 `source`（2026-12-02 补：`FromXxx` 的 `source` 参数，或选择上下文里最近涉及的模型 / 钩子来源，如遗物、能力、牌；拿不到为 null）、可取消、能否跳过）、已选 | 最多 1 张：`card_select:pick:<下标>:<牌>`，允许空选时 `card_select:none` / `card_select:cancel`；多张：`card_select:add:<下标>:<牌>` 逐张加，再 `card_select:confirm` |
 | `choose_bundle` | 各卡包的牌 | `bundle:pick:<下标>`，能跳过时 `bundle:skip` |
 | `crystal_sphere` | 剩余占卜次数、当前工具、雾格 | `crystal:tool:big|small`、`crystal:click:<x>,<y>`（只对仍被雾遮住的格子） |
 | `combat` | 遭遇、是否可操作 | 无 `step` 动作；合法动作列表里放一个提示项 `combat:solve`（用 `solve_combat`） |
@@ -150,15 +152,22 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 **恢复时收尾挂起的决策点**（2026-12-01 修，分支 `python/macro-beam`）：恢复快照前，把还挂着的选牌 / 卡牌奖励 / 卡包 / 奖励组以「不选」收尾（让等着它们的旧任务在旧局面上走完），而不是只把引用置空。原来的做法下，`peek nodes` 进战斗房时开战回合开始的遗物（`TOASTY_MITTENS` 回合开始从手牌选一张消耗）挂起的选牌会让旧任务一直挂着，之后同一进程里恢复别的快照、走进战斗房时房间不开战、直接被当成走完（界面回到地图）。束搜索试跑在第二幕全部战斗房上撞到（`docs/plan/macro-beam-v0-results.md` 第 3 节）。回归自检 `python3 -m laplace.checks.stale_decision`；`stats` 的 `abandonedDecisions` 记收尾次数。`reset`（`CleanUpRun`）开头同样先收尾，不让挂起的旧任务（含战斗回合循环）跨局泄漏。与 `docs/host/event-sweep.md` 第 3.3 节（`peek` 进「开战弹选牌」的战斗后不再打战斗、跨 reset 泄漏，CHOICES_PARADOX）是同一机理：用该文档的 `event_sweep.py --scenarios-only` 指向本分支构建复验，「peek nodes + CHOICES_PARADOX」为 ok（之后照常开战并打完）。
 
+### 6.1 进了战斗房却没开战、旧回合循环没结束：明确中止（2026-12-02）
+
+- **进了战斗房却没开战**（类别 `combat_not_started`）：当前房间是没有预先结束的 `CombatRoom`，却既不在战斗中、也没开过战（外壳订阅 `CombatManager.CombatBegan` / `CombatEnded` 记下开过战的战斗状态），也没有挂起的决策点、整局也没结束。每个动作之后（`AfterAction`）检查；泵在这种局面最多多等 2 s（正常开战在同一次泵里就到了，不等满上一场回合循环的 10 s 超时）。原来这种局面被界面判断当成 `map`，房间被当成处理完离开、没有任何报错（`event-sweep.md` 第 3.3 节的「试走后不再打战斗」就是这样悄悄污染结果的）。
+- **旧回合循环没结束**（类别 `stale_turn_loop`）：恢复快照（含 `peek` 内部的恢复）与 `reset` 拆掉旧局面之后，检查 `CombatManager` 记的回合循环任务已结束（最多再泵 1 s 让被取消的循环退出），没结束就中止。
+- 两类都是整局级的「致命」中止：`restore` 不解除（恢复照常做完，响应 `screen: aborted`），直到下一次 `reset`（`reset` 会重新检查回合循环；回合循环是进程级的，没结束时新局开局即中止，换进程才能恢复）。`peek` 试走里撞到时，先恢复回 `peek` 之前，再返回错误 `run_aborted` 并中止这一局。
+- 回归自检 `python3 -m laplace.checks.combat_not_started --out DIR`：用调试命令 `debug_stall_turn_loop`（把回合循环任务换成永不完成的任务，模拟老问题的机理）造出局面，一个进程一个场景——对照（不模拟，走进战斗格应开战）、走进战斗格（`combat_not_started`）、恢复快照（`stale_turn_loop`，之后 `step` 报 `run_aborted`）、`peek nodes`（`run_aborted`，这一局中止）、同进程 `reset`（`stale_turn_loop`）。实测 5/5 通过。
+
 **进房快照**：每次投票进新格时，在官方自动存档点（`SaveManager.SaveRun(null)`，旧房已退、新房未建、未掷房型）取一份；恢复后 `LoadIntoLatestMapCoord(null)` 重进那一格。外壳同时记本房间里做过的动作，`peek` 在房间里时「恢复进房快照 + 重放房内动作」回到当前状态。本房间里打过战斗时不支持（重放要重新求解）。
 
 **`peek` 查询**（一次请求可以多个，在同一次保存 / 试走 / 恢复里取完；结束时外壳自己核对整份存档与 peek 前逐字相同，不同就中止这一局）：
 
 | kind | 在哪 | 返回 |
 |---|---|---|
-| `nodes`（`coords`? 缺省全部可走点，`combat_rewards` 缺省 true） | 地图 | 每格进房后的房型、遭遇、事件与选项、商店货架、宝箱遗物、休息处选项；战斗房再用「杀光敌人 + 判胜」结束，读战后奖励组 |
+| `nodes`（`coords`? 缺省全部可走点，`combat_rewards` 缺省 true） | 地图 | 每格进房后的房型、遭遇、事件与选项、商店货架、宝箱遗物、休息处选项；进房就停在决策点（如开战弹选牌）时另带 `pending` / `pendingLegal`（2026-12-02 补，写法同上）；战斗房再用「杀光敌人 + 判胜」结束，读战后奖励组 |
 | `path`（`coords`） | 地图 | 沿路线逐格进房（内容强制跳过），每格房型等；问号房房型准确，其余只对第一格准确 |
-| `event_options` | 事件 | 每个可选项试选后的生命 / 金币 / 牌组 / 遗物 / 药水与界面 |
+| `event_options` | 事件 | 每个可选项试选后的生命 / 金币 / 牌组 / 遗物 / 药水与界面；停在决策点（选牌、卡牌奖励、奖励组、卡包、Crystal Sphere）时另带 `pendingLegal`（合法动作键）与 **`pending`**（2026-12-02 补：该界面的内容，与观测 `screen` 同一写法；选牌即来源 `context.kind` / `context.source` / `context.prompt`、候选牌 `options`、`min` / `max`、`inCombat`） |
 | `combat_rewards` | 待解战斗 | 杀光敌人后的奖励组 |
 
 强制结束战斗读奖励的已知差别：逃跑的敌人（金币比例）、偷钱 / 偷牌的敌人、看战斗过程的遗物会让它与实打不同。
@@ -174,7 +183,16 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 - 顶层 `dominion`：开战时当前生效的领域（同 `observation.run.dominion`，首领战里为空、标准模式为 null）；`act_dominion`：本幕的领域（同 `observation.omniscient.acts[i].dominion`，首领战里也有）。
 - `start.relics`：原来是 ID 字符串数组，改成与观测 `player.relics` 同一种对象 `{id, stack, counter, counters}`。`counters` 是官方存档里这件遗物的全部整数存档字段（名字 → 值，如 `PEN_NIB` 的 `AttacksPlayed`），没有为 null；`counter` 是只有一个整数存档字段时它的值，否则 null。布尔、ID、牌这类存档字段不进（仍在 `player.saved` 里）。读旧日志时字符串条目按 `{id, stack:1, counter:null}` 处理。
 - `start.deck[i].growth`（观测里的牌条目同样有）：牌的永久成长值，取官方存档里这张牌名为 `Increased*` 的整数存档字段之和（v0.114.0 只有 `GENETIC_ALGORITHM` 的 `IncreasedBlock`、`THE_SCYTHE` 的 `IncreasedDamage`、`SHOW_OFF` 的 `IncreasedAim`）；没有为 null。计数类存档字段（`DOWSING.RoomsEntered`、`GUILTY.CombatsSeen` 等）不算成长，不进这个字段。
+- `select_mode` 与 `segments[i].choiceWindows`（2026-12-02 补，第 7.2 节）。
 - `policy_sha`：这一场实际用的整份策略的指纹（`cached_route` 的校验用）；`route` / `cached_route` / `cached_route_segments`：见第 7.1 节。
+
+### 7.2 回放时选择的交法 `select_mode`（2026-12-02）
+
+- `pause`（缺省）：回放路线时，路线里的选择交给真游戏的方式改成「本地选牌器」：暂时摘掉外壳的静态测试选牌器、用 `CardSelectorStack.UseLocalSelector` 装上路线选牌器。选牌命令（`CardSelectCmd.FromHand` 等）因此走正式游戏界面选择的分支：先 `ReserveChoiceId` + `SignalPlayerChoiceBegun`（暂停），最后在 `ShouldSelectLocalCard` 分支里由本地选牌器给出选择。回合开始的选择（`AfterPlayerTurnStart` 里的 TyrannyPower、EntropyPower 等）因此排在同回合 `AfterSideTurnStart`（FurnacePower、Crossbow 等）之后，与正式游戏、内核同一次序（`docs/fidelity/fork-fixes-round9.md` 第 3 节、`fork-fixes-round8.md` 第 4 节）。
+- `push`：旧做法（`PushSelector` 压路线选牌器，选牌器同步返回、不发暂停信号），留作 A/B 与复现旧数据。缺省值可用环境变量 `LAPLACE_SHELL_SELECT_MODE=push` 改。
+- 战斗日志加 `select_mode`；每段加 `choiceWindows`（这一段回放中真游戏向路线选牌器要选择的次数）。
+- 正式游戏的暂停分支还会预留选择编号、生成 hook 动作，所以 `pause` 下一场有选择的战斗之后，快照里的同步编号（`choiceIds`、`nextHookId`）与 `push` 不同（同一构建、同一模式内照常可复现）。
+- 实测见第 15 节。
 
 ### 7.1 `return_route` 与 `cached_route`（2026-12-01 补）
 
@@ -183,7 +201,9 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 - 保证（实测，`docs/plan/macro-beam-v0-results.md` 第 1 节）：同根命中时结局、`at_combat_end`、`afterPostCombat`、终局摘要、自称、药水使用与正常求解逐项相同；传别的战斗的路线被拒绝、结果与不传相同。依据：求解在并行度 1、不限时下对同一个根是确定的，所以缓存只省时间、不改结果。
 - 局限：根指纹只覆盖抓到的战斗状态（加幕号与地图坐标）。若真游戏里有根不包含、却影响回放的状态，回放会按发散处理（照常重解剩余部分），不会把错误的路线硬放进去。
 
-**局外轨迹** `<run_id>.macro.jsonl`：首条 `start`（含 reset 请求原文）；每步一条 `step`：`step`、`screen`、`act`、`floor`、`observation`（动作之前的）、`legal_actions`、`action`、`extra`（调用方原样，如策略名、对数概率）、`peek_used` / `peek`（这一步之前调过的 peek 及结果）、`combat_log_id`、`ms`；恢复快照记一条 `restore`；尾记 `end`：胜负、中止与原因、死亡的幕 / 层 / 遭遇 / 事件、终局生命、战斗数、是否有重解、对不上场次、游戏模式、策略标签（从 `extra.policy` 收集）、定价标签（reset 的 `pricing_tag`）。
+**局外轨迹** `<run_id>.macro.jsonl`：首条 `start`（含 reset 请求原文）；每步一条 `step`：`step`、`screen`、`act`、`floor`、`observation`（动作之前的）、`legal_actions`、`action`、`extra`（调用方原样，如策略名、对数概率）、`peek_used` / `peek`（这一步之前调过的 peek 及结果）、`combat_log_id`、`ms`；恢复快照记一条 `restore`；尾记 `end`：胜负、中止与原因、死亡的幕 / 层 / 遭遇 / 事件、终局生命（通关时见下）、战斗数、是否有重解、对不上场次、游戏模式、策略标签（从 `extra.policy` 收集）、定价标签（reset 的 `pricing_tag`）。
+
+**通关时的生命**（2026-12-02 起）：`RunManager.WinRun` 先 `OnEnded(true)`、再 `GuaranteeKillAllPlayers`（剧情上把玩家全部杀死），所以通关后活的生命恒为 0（原来尾记 `final_hp`、`end.hp` 与观测 `player.hp` 都是 0）。外壳在 `GuaranteeKillAllPlayers` 入口记下这一刻之前的生命 / 最大生命：通关局的 `end.hp` / `end.maxHp`、尾记 `final_hp` / `final_max_hp`、观测 `player.hp` / `player.maxHp` 都改成这个值，原值另记 `end.hpAfterWinRun`、`player.hpAfterWinRun`（= 0），`end.hpSource` = `before_win_run_kill`。官方存档（观测 `save`）里仍是 0。实测（`IRONCLAD:PLT1000001` GreedyElite 通关）：`final_hp` 19，与最后一场 TEST_SUBJECT_BOSS 的 `afterPostCombat.hp` 19 相同。
 
 **胜利终局池**（2026-12-01 补）：`solve_combat` 带 `victory_pool: true` 时，求解请求加 `returnVictoryPool`（与 `victory_pool_limit` → `victoryPoolLimit`，见 `reference/ffi-resident-handle.md`「胜利终局池」），战斗日志多一个 `victory_pool`（第 0 段的池；每段另记在 `segments[i].victoryPool`）：池的计数 `victoriesSeen` / `collected` / `replayedWon` / `nonDominated` / `limit` / `note`?，与 `entries`：每条的资源向量（`finalHp`、`potionSlotsUsed`、`maxHpDelta`、`goldDelta`、`growthDelta`、`runRngCounters`）、目标值 `objectiveCenti`、动作步数 `actionCount`——**去掉了动作序列**以控制体积。缺省关；打开与否不改变求解的主结果（句柄侧的保证）。实测（`IRONCLAD:VP1` 一局 26 场）：每场的池约 0.1~1.3 KB，整局战斗日志约 170 KB；败局（没见过胜利终局）时 `entries` 为空。并行度大于 1 时句柄只收集调用线程的部分（`note` 写明）。
 
@@ -197,6 +217,7 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 |---|---|
 | 协议健壮性 `protocol_robustness` | 26 项全部返回预期的结构化错误码（坏 JSON、非对象、缺字段、不认识的命令、reset 前操作、没有的角色、恐惧模式非 10 级、不支持的模式、非法动作、在事件 / 战斗界面取快照、没有的槽位、预留命令、非战斗界面 solve_combat、坏 peek、坏快照数据…），进程始终存活 |
 | 快照一致性 `snapshot_consistency --boundaries 20` | 6 角色共 **20 个房间边界**：「快照 → 走原路 A（12 步）→ 恢复 → 走分支 B → 恢复 → 照 A 的动作走 A'」每一步之后整份存档指纹 **20/20 逐字相同**；恢复后与快照时逐字相同 20/20；**跨进程**（进程 1 导出 → 进程 2 载入 → 照 A 走）**20/20 逐字相同**。A 里含战斗（同进程同句柄求解可复现）。有几个边界只有一格可走，分支 B 与 A 相同（`branch_diverged: false`） |
+| 进了战斗房却没开战 `combat_not_started` | 5 个场景（第 6.1 节）全部按预期中止 / 不误报（2026-12-02） |
 | peek 一致性 `peek_consistency --max-peeks 60` | 60 次 peek：地图 `nodes` 44 次，实走进房的房型 / 遭遇 / 事件 / 货架 / 宝箱遗物 **44/44 相同**；战斗奖励比较 20 场 **20/20 相同**（另 2 场实打时死亡、没有奖励可比）；事件 `event_options` 16 次，实选后的生命 / 金币 / 牌组 / 遗物 / 药水与界面 **16/16 相同**；60 次 peek 之后整份存档 **60/60 与 peek 前逐字相同**（修了地图生成次数之后） |
 
 每次运行前后都做了存档目录、mods 目录、模组用户目录比对：**全部无差异**（第 12 节）。
@@ -215,6 +236,7 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 | `debug_enter_room` | `room_type`（Monster / Elite / Boss / Shop / Treasure / RestSite）、`encounter`? | 同上，进指定房型（战斗房可指定遭遇） |
 | `debug_grant_relic` | `relic` | `RelicCmd.Obtain`（会走遗物的 `AfterObtained`，可能弹出选牌 / 卡包等决策点） |
 | `debug_grant_gold` | `amount` | `PlayerCmd.GainGold` |
+| `debug_stall_turn_loop` | — | 把 `CombatManager` 记的回合循环任务换成永不完成的任务（模拟「上一场回合循环没结束」），只给 `combat_not_started` 自检用（第 6.1 节） |
 | `debug_offer_rewards` | `rewards`：数组，每项 `{"kind":"card","count"?}`、`{"kind":"gold","amount"}`、`{"kind":"potion","id"?}`、`{"kind":"relic","id"?}`、`{"kind":"linked","of":[…]}` | `RewardsCmd.OfferCustom`（与事件 / 遗物发奖励同一条路；`ModifyRewards` 等钩子照常） |
 
 读码确认这几条新走到的路径不写盘、不联网：`EnterRoomDebug` 与正常进房同样的离房 / 建房 / 进房，不调 `SaveRun`，`CombatReplayWriter.RecordInitialState` 只记内存；`RelicCmd.Obtain` 的 `MarkRelicAsSeen` 只改内存进度；`OfferCustom` 是正常发奖励的路径。第一次运行后存档比对无差异；写盘拦截 2 次，都是开头那场正常战斗胜利后 `CombatManager` 调的 `SaveProgressFile`（原有入口，被拦下；每场胜利一次，正常跑局里一直如此）。
@@ -309,3 +331,33 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 - 按小样 24 局的轨迹统计（实测）：CRYSTAL_SPHERE 走过 2 次（6 次点格）、TRIAL 7 步、WATERFALL_OF_OBVIOUS_SECRETS 2 步、PUNCH_OFF 1 步，都没有触发 [ERROR] 中止；奖励界面丢药水 41 次、宝箱开 / 拿 43 次。**没有走到**：AMALGAMATOR、三选一卡包、假商人、关联奖励组、卡牌奖励重抽、多张选牌的逐张加入——这些只确认了编译、补丁安装与转写清单。（2026-12-01 起用调试命令各走过一次，见第 8.1 节；关联奖励组正常跑局里不会出现。）
 - 120 局、100 局以上内存曲线、空闲机器耗时。
 - 恐惧模式的规则差别（按约定不在本任务）。
+
+## 15. 第二轮外壳修整（2026-12-02，分支 `fix/shell-round2`）
+
+同机另有一整夜的验收批次（5~6 个外壳进程）和别的子代理在跑，下面的耗时只当量级；本轮同一时间只跑 1 个外壳进程。全部是离线宿主里的结果，没有实机或联机验证。
+
+| 条 | 状态 | 做法与依据 |
+|---|---|---|
+| 进了战斗房却没开战 / 旧回合循环 | 已修 | 第 6.1 节；回归自检 `combat_not_started` 5/5（实测） |
+| `PLT1000001` 地图界面没有合法动作 | 查清，`main` 上已不复现 | 不是换幕路径没处理，是试点用的旧构建（早于 d4272f7）里 `peek event_options` 试走进了带开战选牌（TOOLBOX）的事件战，之后所有战斗房被悄悄跳过，走到第二只首领格后没有可走点（`cloud-collect.md` 第 8.2 节）。现在的外壳在这种局面会按第 6.1 节中止 |
+| 回合开始的选牌次序 | 已修 | 第 7.2 节 `select_mode: pause`（缺省） |
+| `peek` 停在选牌界面带上选牌内容 | 已修 | 第 6 节表格 `pending`；选牌上下文新增 `source` |
+| 通关时生命是 0 | 已修 | 第 7 节「通关时的生命」 |
+| `unsupported_outer_unwind_frame` | 查了，外壳不能绕过 | 内核搜索里的情形，见 `cloud-collect.md` 第 8.2 节；不改 Rust |
+
+**回合开始选牌次序的实测**（同机有重负载）：
+
+- `REGENT:ACCEPT-15`（简单策略，与验收批次同设定）：`push` 下第 19 场 AXEBOTS_NORMAL 照旧「真游戏已结束而内核未结束」（真游戏执行 56 步就胜、内核没结束）；`pause` 下 59 步走完、内核 `CombatEnded`、终局摘要一致。整局其余部分两种模式相同（第 40 层死亡、21 场）。
+- A/B 小批（6 角色 × 种子 `SR2-01` / `SR2-02`，加 `REGENT:SMOKE-REGENT-07`，共 13 局、各 257 场，其中 116 场回放中真游戏向路线要过选择）：`push` 1 场对不上（`SMOKE-REGENT-07` 第 11 场 `回放:live_map_fail`：君王之剑已被回合开始的选择消耗，同一类次序问题），`pause` **0 场**。除这一局第 11 场及其之后（分叉后路线不同）的 15 场外，其余 242 场两种模式的根指纹、真游戏结局、`at_combat_end` 逐场相同；13 局的胜负、死亡层数、战斗数相同。
+- 没有逐个核对 Entropy + Crossbow 那一场（第八轮甲 4 的原始局是摸底冒烟用的旧外壳跑的，种子与路线在现在的外壳里复现不出同一场）。
+
+**对已有数据可比性的影响**：
+
+- `select_mode` 缺省从旧做法换成 `pause`：带回合开始选择、且同回合 `AfterSideTurnStart` 会看见或改变选择结果的战斗，真游戏一侧结果会变（向正式游戏靠拢）；而且有选择的战斗之后快照里的同步编号（`choiceIds`、`nextHookId`）与旧构建不同，所以**新旧构建的整份存档指纹不能直接比**（同一构建内照常逐字可复现）。需要对照旧数据时用 `LAPLACE_SHELL_SELECT_MODE=push`。
+- 新增中止类别 `combat_not_started`、`stale_turn_loop`：以前这类局会「正常」走下去但不打战斗，现在中止。
+- 通关局的尾记 `final_hp`、`end.hp`、观测 `player.hp` 从 0 变成真实值（多了 `hpAfterWinRun`、`hpSource`）。
+- 战斗日志多 `select_mode`、`segments[i].choiceWindows`；`peek` 结果多 `pending`（`nodes` 里另有 `pendingLegal`）；选牌上下文多 `source`；响应多 `abort_category`。原有字段不变。
+
+**自检（本分支最后构建，同机有重负载）**：`event_sweep` 全量 62 个事件、152/152 ok（145 条路径 + 场景，155 s、69 个进程）；`stale_decision` 通过；`protocol_robustness` 26/26；`snapshot_consistency --boundaries 20` 进程内与跨进程都 20/20 逐字相同；`peek_consistency` 40 次：地图 30/30、战斗奖励 15/15（1 场实打死亡跳过）、事件 10/10、peek 后存档 40/40 逐字相同；`combat_not_started` 5/5；`python/tests` 96 项通过（27 项因缺 torch 跳过）。
+
+**存档比对**：本轮所有外壳运行都经保护层，前后存档目录 5308 项、mods 目录 503 项、模组用户目录 75 项。只有一次有差异：`push` 模式 A/B 小批运行期间，**另一个任务**从离线拷贝的游戏程序起了无界面的 `Slay the Spire 2` 进程（不是本任务起的，没有碰它），保护层报存档目录 `logs/` 下 godot 日志轮转（新增 2 个、删除 2 个日志文件，时间与那个进程启动一致），运行结束时也检测到游戏进程在跑；随后的 `pause` 批被保护层拒绝启动。没有还原任何文件；等那个进程退出后重跑 `pause` 批与全部自检，比对均无差异。

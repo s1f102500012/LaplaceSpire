@@ -192,6 +192,11 @@ data 管线直接吃结果根目录：`python/laplace/data/combat_dataset.py` �
 | 合并校验 | `verify`：0 错误；提醒 1 局失败、1 局中止 |
 | data 管线 | `expand_log_paths` 在结果根目录找到 11 份战斗日志（失败局在 `poisoned/` 里被跳过），无同名重复 |
 
+**两局失败 / 中止的原因（2026-12-02 查清，分支 `fix/shell-round2`；外壳 `docs/host/protocol.md` 第 6.1 节、第 15 节）**：
+
+- **PLT1000001（IRONCLAD / GreedyElite，`no_legal_actions`，第 218 步）**：试点用的提交 943378b 早于 d4272f7（恢复快照前收尾挂起的决策点）。第 205 步在 BATTLEWORN_DUMMY 事件界面先 `peek event_options`：试走 SETTING_1 进了事件战，开战弹出选牌（遗物 TOOLBOX 开战三选一，第 187、194 步也出现过），恢复快照后挂起的选牌让旧回合循环一直挂着（`event-sweep.md` 第 3.3 节同一机理）。之后选 SETTING_1 不再打事件战，第 3 幕后面的 2 个精英房、1 个普通战房、两只首领房全部「走进去就回到地图」、没有任何报错；走到第二只首领格（地图最后一行）后没有可走点，于是地图界面没有合法动作。不是「到了该换幕 / 结束的位置没处理」。实测（d655560 的外壳，同机有重负载）：照记录重走到第 204 步、`peek event_options` 后选 SETTING_1 → 开战选牌 → 事件战照常打完，之后的精英战照常开打；同种子整局重跑 GreedyElite **通关**（245 步、24 场战斗），Balanced 死在第 48 层 QUEEN_BOSS（226 步、23 场）。另：失败局的策略是 GreedyElite，不是 Balanced。现在的外壳在这种局面会中止为 `stale_turn_loop` / `combat_not_started`，不会再悄悄跳过战斗。
+- **PLT1000005（DEFECT / GreedyElite，第 3 幕第 35 层 TURRET_OPERATOR_WEAK，`unsupported_outer_unwind_frame`）**：内核在搜索里展开到某个局面时，出牌 / 用药水之后的收尾（`sts2-kernel/src/engine.rs` 里逐层展开外层续延帧）遇到不支持的外层帧（只支持 `BeforeHandDrawResume`、`AfterPlayerTurnStartResume`、`EndTurnResume`、`CardPlayResume`、`AfterCardPlayedResume`、收尾阶段的 `PotionUseResume` 等，其余一律报这个错），整次求解直接失败。复现（实测）：复现材料的 `root.json` 交给 `sts2 solve`，`fast-normal` 与 `prod` 两档都失败；`--beam 4` 时节点上限 78 能解完、79 就报错。根的局面：第 1 回合、WHISPERING_EARRING 已经自动打完 6 张牌（手牌空、能量 2），玩家带 STRATAGEM_POWER（洗牌时选牌）与 GREMLIN_HORN、MUMMIFIED_HAND 等，敌人 LIVING_SHIELD（RAMPART）+ TURRET_OPERATOR。沿搜索给出的路线逐个前缀穷举下一步（出牌、全部目标、药水、选择的各种组合）与随机续走，共约 1.7 万次 `step-host` 单步都没有触发——所以触发点在只有搜索走的路径上（搜索的选择重放 / 置换等，`stats.choiceReplayAttempts` 64），没能定位到具体是哪一步、哪一种外层帧。外壳侧不能安全绕过：根是真游戏开战后的状态，抓根时点改不了；换档位或换求解参数会改变结果、也不保证避开。按约定不改 Rust；这一类仍按「求解失败」中止这一局（战斗日志 `abort`，复现材料 `repro/<场>-seg0-solve-error/`），留给内核修。
+
 注意：被中断的那次调用来不及写 `manifest.json`，下一次调用会补上；在这之前 `verify` 会把那些日志报成「清单没记的日志」（这是对的：结果还不完整）。
 
 ## 9. 资源估算
