@@ -5,6 +5,7 @@
   python3 -I tools/lockstep_coverage.py report target/coverage/merged.json -o target/coverage/report.json [--md target/coverage/report.md]
   python3 -I tools/lockstep_coverage.py targets target/coverage/merged.json -o target/coverage/targets.json
   python3 -I tools/lockstep_coverage.py diverge -o target/coverage/divergences.json target/lockstep/cov-*/
+  python3 -I tools/lockstep_coverage.py triggers --catalog docs/RELIC-CATALOG-2026-12-01.json -o target/coverage/triggers.json 'target/lockstep/rc-*/'
 
 全集取自 sts2-types/src/generated_ids.rs（内核 ID 枚举）；怪物招式的全集取自反编译源码
 .local/decompiled/MegaCrit.Sts2.Core.Models.Monsters/<怪物类>.cs 里的 `new MoveState("<ID>"`（没有反编译源码时跳过）。
@@ -20,8 +21,10 @@ from collections import Counter, defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IDS = os.path.join(ROOT, "sts2-types", "src", "generated_ids.rs")
-DECOMP_MON = os.path.join(ROOT, ".local", "decompiled", "MegaCrit.Sts2.Core.Models.Monsters")
-DECOMP_CARDS = os.path.join(ROOT, ".local", "decompiled", "MegaCrit.Sts2.Core.Models.Cards")
+# 反编译源码根目录：默认工作副本的 .local/decompiled，可用环境变量 STS2_DECOMPILED 指到别处（只读）
+DECOMP = os.environ.get("STS2_DECOMPILED") or os.path.join(ROOT, ".local", "decompiled")
+DECOMP_MON = os.path.join(DECOMP, "MegaCrit.Sts2.Core.Models.Monsters")
+DECOMP_CARDS = os.path.join(DECOMP, "MegaCrit.Sts2.Core.Models.Cards")
 # 上游 HotCoverageAuditor.MultiplayerOnlyPowers（多人专属能力）
 MP_ONLY_POWERS = {"BEACON_OF_HOPE_POWER", "COVERED_POWER", "COVERING_FIRE_POWER", "ENSEMBLE_POWER", "FADE_POWER",
                   "GUARDED_POWER", "IMITATION_LEARNING_POWER", "INTERCEPT_POWER", "KNOCKDOWN_POWER", "LEADERSHIP_POWER",
@@ -133,6 +136,9 @@ ROWS = [
     ("能力（闪过，近似「触发过」）", ["power_flash"], "power", None),
     ("遗物（在场）", ["relic"], "relic", None),
     ("遗物（闪过，近似「触发过」）", ["relic_flash"], "relic", None),
+    ("遗物（效果发生：闪过/修正生效/事件钩子改变战斗状态，不含开战期间）", ["relic_flash", "relic_mod", "relic_effect"], "relic", None),
+    ("遗物（效果或计数/私有字段变化，不含开战期间）", ["relic_flash", "relic_mod", "relic_effect", "relic_counter", "relic_field", "relic_status"], "relic", None),
+    ("遗物（开战期间有效果，锁步第 0 步之前）", ["relic_flash_setup", "relic_mod_setup", "relic_effect_setup"], "relic", None),
     ("附魔（在场）", ["enchant"], "enchant", None),
     ("附魔（所在牌被打出）", ["enchant_played"], "enchant", None),
     ("苦痛（在场）", ["affliction"], "affliction", None),
@@ -283,6 +289,244 @@ def diverge(dirs):
             "otherClassSteps": dict(other.most_common())}
 
 
+# ---------------- 遗物触发（每步连接 triggers.jsonl 与 steps.jsonl） ----------------
+
+EFFECT_CATS = ("relic_flash", "relic_mod", "relic_effect")
+STATE_CATS = ("relic_counter", "relic_field", "relic_status")
+
+
+def step_rows(d):
+    """(fight, step) → steps.jsonl 行。"""
+    rows = {}
+    p = os.path.join(d, "steps.jsonl")
+    if os.path.exists(p):
+        for line in open(p, encoding="utf-8"):
+            r = json.loads(line)
+            rows[(r["Fight"], r["Step"])] = r
+    return rows
+
+
+def triggers(dirs, catalog_path=None):
+    """每件遗物 / 每个招式 / 每个能力：触发步数、其中做了状态比较的步数、比较一致的步数、有实质差异的步数。
+    遗物「效果确实发生」= relic_flash ∪ relic_mod ∪ relic_effect（非 _setup）；计数变化 = relic_counter ∪ relic_field ∪ relic_status；
+    开战期间（锁步第 0 步之前）的触发带 _setup 后缀，单列。"""
+    rel = defaultdict(lambda: {"effect": 0, "effectCompared": 0, "effectOk": 0, "effectDiv": 0, "state": 0, "stateCompared": 0,
+                               "stateOk": 0, "setup": 0, "hookSetup": 0, "signals": Counter(), "divSamples": [], "okSamples": []})
+    mv = defaultdict(lambda: {"exec": 0, "compared": 0, "ok": 0, "div": 0, "divSamples": []})
+    pw = defaultdict(lambda: {"exec": 0, "compared": 0, "ok": 0, "div": 0})
+    nsteps = 0
+    present = set()
+    for d in dirs:
+        cp = os.path.join(d, "coverage.json")
+        if os.path.exists(cp):
+            present |= set(load(cp)["categories"].get("relic", {}))
+        tp = os.path.join(d, "triggers.jsonl")
+        if not os.path.exists(tp):
+            continue
+        tag = os.path.basename(os.path.normpath(d))
+        rows = step_rows(d)
+        for line in open(tp, encoding="utf-8"):
+            t = json.loads(line)
+            nsteps += 1
+            r = rows.get((t["fight"], t["step"]))
+            cmp = bool(r) and r.get("Status") in ("compared", "outcomeOnly")
+            div = cmp and bool(r.get("SubstClasses"))
+            where = f"{tag}/f{t['fight']:02d}-s{t['step']:03d}"
+            eff, st, seen_mv, seen_pw = set(), set(), set(), set()
+            for k in t["keys"]:
+                c, key = k.split(":", 1)
+                if c.endswith("_setup"):
+                    rel[key]["setup" if c[:-6] in EFFECT_CATS else "hookSetup"] += 1
+                    rel[key]["signals"][c] += 1
+                elif c in EFFECT_CATS:
+                    eff.add(key); rel[key]["signals"][c] += 1
+                elif c in STATE_CATS:
+                    st.add(key); rel[key]["signals"][c] += 1
+                elif c == "move":
+                    seen_mv.add(key)
+                elif c == "power":
+                    seen_pw.add(key)
+            for key in eff:
+                x = rel[key]; x["effect"] += 1
+                if cmp:
+                    x["effectCompared"] += 1
+                    if div:
+                        x["effectDiv"] += 1
+                        if len(x["divSamples"]) < 5:
+                            x["divSamples"].append({"at": where, "subst": r.get("SubstClasses")[:4], "entity": r.get("Entity")})
+                    else:
+                        x["effectOk"] += 1
+                        if len(x["okSamples"]) < 2:
+                            x["okSamples"].append(where)
+            for key in st - eff:
+                x = rel[key]; x["state"] += 1
+                if cmp:
+                    x["stateCompared"] += 1
+                    if not div:
+                        x["stateOk"] += 1
+            for key in seen_mv:
+                x = mv[key]; x["exec"] += 1
+                if cmp:
+                    x["compared"] += 1
+                    if div:
+                        x["div"] += 1
+                        if len(x["divSamples"]) < 3:
+                            x["divSamples"].append({"at": where, "subst": r.get("SubstClasses")[:4]})
+                    else:
+                        x["ok"] += 1
+            for key in seen_pw:
+                x = pw[key]; x["exec"] += 1
+                if cmp:
+                    x["compared"] += 1
+                    x["div" if div else "ok"] += 1
+    out = {"triggerSteps": nsteps,
+           "relics": {k: {**v, "signals": dict(v["signals"])} for k, v in sorted(rel.items())},
+           "moves": dict(sorted(mv.items())), "powers": dict(sorted(pw.items()))}
+    if catalog_path:
+        cat = load(catalog_path)
+        status = {}
+        for r in cat["relics"]:
+            x = out["relics"].get(r["id"])
+            if not r["combat"]:
+                s = "战斗外"
+            elif x and x["effectOk"] > 0 and x["effectDiv"] == 0:
+                s = "触发且比较一致"
+            elif x and x["effectOk"] > 0:
+                s = "触发、部分步有差异"
+            elif x and x["effectCompared"] > 0:
+                s = "触发、比较步全有差异"
+            elif x and x["effect"] > 0:
+                s = "触发但没比较"
+            elif x and x["stateOk"] > 0:
+                s = "只有计数变化（比较一致）"
+            elif x and (x["setup"] > 0 or x["hookSetup"] > 0) and r.get("preS0Only"):
+                s = "只在开战期间触发（锁步比不到）"
+            elif x and x["setup"] > 0:
+                s = "只在开战期间触发、战斗中未触发"
+            elif r["id"] not in present:
+                s = "未在场"
+            else:
+                s = "未触发"
+            status[r["id"]] = s
+        out["status"] = status
+        out["statusCounts"] = dict(Counter(status.values()).most_common())
+        u = universe()
+        out["moveUncovered"] = sorted(set(u["move"]) - {k for k, v in mv.items() if v["compared"] > 0})
+        pws = set(u["power_sp"])
+        out["powerUncovered"] = sorted(pws - set(pw))
+    return out
+
+
+# ---------------- 遗物定向触发场景 ----------------
+
+BOSSES = ["CEREMONIAL_BEAST_BOSS", "THE_KIN_BOSS", "VANTOM_BOSS", "WATERFALL_GIANT_BOSS", "KAISER_CRAB_BOSS",
+          "SOUL_FYSH_BOSS", "LAGAVULIN_MATRIARCH_BOSS", "KNOWLEDGE_DEMON_BOSS", "TEST_SUBJECT_BOSS", "QUEEN_BOSS",
+          "THE_INSATIABLE_BOSS", "AEONGLASS_BOSS"]
+GROUPS = ["SLIMES_NORMAL", "CULTISTS_NORMAL", "NIBBITS_NORMAL", "INKLETS_NORMAL", "BOWLBUGS_NORMAL", "MYTES_NORMAL",
+          "TWO_TAILED_RATS_NORMAL", "CORPSE_SLUGS_NORMAL", "RUBY_RAIDERS_NORMAL", "EXOSKELETONS_NORMAL"]
+POOL_CHAR = {"Ironclad": "IRONCLAD", "Silent": "SILENT", "Defect": "DEFECT", "Regent": "REGENT",
+             "Necrobinder": "NECROBINDER", "Fool": "FOOL"}
+# 关键词 → 角色（共享遗物按机制挑角色）
+KW_CHAR = [(r"\bOrb|Channel|Evoke", "DEFECT"), (r"Osty|Summon|Doom", "NECROBINDER"), (r"Stars?\b|Forge|Sovereign", "REGENT"),
+           (r"Shiv|Poison|Discard|Sly", "SILENT"), (r"Arrow", "FOOL")]
+
+
+def snake(cls):
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", cls).upper()
+
+
+def relic_pools():
+    d = os.path.join(DECOMP, "MegaCrit.Sts2.Core.Models.RelicPools")
+    out = {}
+    if os.path.isdir(d):
+        for f in os.listdir(d):
+            pool = f.replace("RelicPool.cs", "")
+            for c in re.findall(r"ModelDb\.Relic<(\w+)>", open(os.path.join(d, f), encoding="utf-8").read()):
+                out.setdefault(c, pool)
+    return out
+
+
+def card_pick(u, pool, pred, n, salt):
+    ci = u["card_info"]
+    xs = sorted(e for e, i in ci.items() if i["pool"] == pool and not i["multiplayerOnly"] and pred(e, i))
+    if not xs:
+        return []
+    k = salt % len(xs)
+    return [xs[(k + j) % len(xs)] for j in range(min(n, len(xs)))]
+
+
+def relic_targets(catalog, trig, overrides, only=None, variants=2, include_extra=True):
+    u = universe()
+    pools = relic_pools()
+    rdir = os.path.join(DECOMP, "MegaCrit.Sts2.Core.Models.Relics")
+    status = trig.get("status", {}) if trig else {}
+    ov = overrides.get("relics", {}) if overrides else {}
+    scen = []
+    todo = []
+    for r in catalog["relics"]:
+        if not r["combat"]:
+            continue
+        st = status.get(r["id"], "未触发")
+        if only is not None:
+            if r["id"] not in only:
+                continue
+        elif st in ("触发且比较一致", "触发、部分步有差异", "触发、比较步全有差异") or r.get("preS0Only"):
+            continue  # 已覆盖；只在开战期间生效的走 tools/start_combat_diff.py
+        todo.append(r)
+    potions = sorted(u["potion"])
+    for n_, r in enumerate(todo):
+        src_p = os.path.join(rdir, r["class"] + ".cs")
+        src = open(src_p, encoding="utf-8", errors="replace").read() if os.path.exists(src_p) else ""
+        pool = pools.get(r["class"], "Shared")
+        ch = POOL_CHAR.get(pool)
+        if ch is None:
+            ch = next((c for pat, c in KW_CHAR if re.search(pat, src)), ["IRONCLAD", "SILENT", "DEFECT", "REGENT", "NECROBINDER"][n_ % 5])
+        cpool = ch.lower()
+        cards = []
+        def add(ids, up=0, copies=2):
+            for e in ids:
+                cards.append({"id": e, "upgrade": up, "copies": copies})
+        if re.search(r"CardType\.Power", src):
+            add(card_pick(u, cpool, lambda e, i: i["type"] == "Power" and not i["unplayable"], 3, n_))
+        if re.search(r"CardType\.Attack", src):
+            add(card_pick(u, cpool, lambda e, i: i["type"] == "Attack" and not i["unplayable"], 2, n_))
+        if re.search(r"CardType\.Skill", src):
+            add(card_pick(u, cpool, lambda e, i: i["type"] == "Skill" and not i["unplayable"], 2, n_))
+        if re.search(r"Exhaust", src):
+            add(card_pick(u, cpool, lambda e, i: False, 0, n_))  # 占位：下面按关键词名挑
+            add([e for e in ("TRUE_GRIT", "BURNING_PACT", "SEVER_SOUL", "PURITY", "CALCULATED_GAMBLE") if e in u["card_info"]][:3])
+        if re.search(r"CardType\.(Curse|Status)|IsCurse|Status\b", src):
+            add([e for e in ("WOUND", "DAZED", "SLIMED", "BURN") if e in u["card_info"]][:2])
+            add([e for e, i in sorted(u["card_info"].items()) if i["type"] == "Curse" and i["pool"] == "curse" and not i["multiplayerOnly"]][:2], copies=1)
+        if re.search(r"Ethereal", src):
+            add([e for e, i in sorted(u["card_info"].items()) if i["pool"] == cpool and "Ethereal" in str(i)][:2])
+        if re.search(r"CostsX|XValue", src):
+            add(card_pick(u, cpool, lambda e, i: False, 0, n_))
+        if re.search(r"Upgrade", src):
+            add(card_pick(u, cpool, lambda e, i: i["type"] in ("Attack", "Skill") and i["maxUpgrade"] > 0 and not i["unplayable"], 2, n_), up=0)
+        pots = []
+        if re.search(r"Potion", src):
+            pots = [potions[(n_ * 3 + j) % len(potions)] for j in range(3)]
+        low = bool(re.search(r"CurrentHp|MaxHp|IsBloodied|HpLost|Bloodied", src))
+        base = {"relics": [r["id"]], "char": ch, "cards": cards, "keepStarter": True, "potions": pots}
+        variants_l = [
+            {**base, "tag": f"{r['id']}_a", "encounter": BOSSES[n_ % len(BOSSES)], "hp": 200, "maxHp": 200, "act": n_ % 3},
+            {**base, "tag": f"{r['id']}_b", "encounter": GROUPS[n_ % len(GROUPS)], "hp": 45 if low else 120, "maxHp": 120,
+             "act": (n_ + 1) % 3, "extraEnergy": 1},
+        ][:variants]
+        o = ov.get(r["id"])
+        if o:
+            # 手写覆盖：整体替换（list）或合并进每个变体（dict）
+            if isinstance(o, list):
+                variants_l = [{**base, "tag": f"{r['id']}_m{j}", **x} for j, x in enumerate(o)]
+            else:
+                variants_l = [{**v, **o} for v in variants_l]
+        scen += variants_l
+    if overrides and include_extra:
+        scen += overrides.get("extra", [])
+    return {"scenarios": scen}
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -291,6 +535,11 @@ def main():
     r.add_argument("--uncovered-dir")
     t = sub.add_parser("targets"); t.add_argument("merged"); t.add_argument("-o", required=True)
     d = sub.add_parser("diverge"); d.add_argument("-o", required=True); d.add_argument("dirs", nargs="+")
+    rt = sub.add_parser("relic-targets"); rt.add_argument("--catalog", required=True); rt.add_argument("--triggers")
+    rt.add_argument("--overrides"); rt.add_argument("--only", help="逗号分隔的遗物 ID（只为它们生成）"); rt.add_argument("--variants", type=int, default=2)
+    rt.add_argument("--no-extra", action="store_true", help="不附加 overrides 里的 extra 场景")
+    rt.add_argument("-o", required=True)
+    g = sub.add_parser("triggers"); g.add_argument("-o", required=True); g.add_argument("--catalog"); g.add_argument("dirs", nargs="+")
     a = ap.parse_args()
     if a.cmd == "merge":
         files = []
@@ -313,6 +562,19 @@ def main():
         tg = targets(load(a.merged), universe())
         json.dump(tg, open(a.o, "w"), ensure_ascii=False, indent=1)
         print({k: len(v) for k, v in tg.items()})
+    elif a.cmd == "relic-targets":
+        res = relic_targets(load(a.catalog), load(a.triggers) if a.triggers else None,
+                            load(a.overrides) if a.overrides else None,
+                            set(a.only.split(",")) if a.only else None, a.variants, not a.no_extra)
+        json.dump(res, open(a.o, "w"), ensure_ascii=False, indent=1)
+        print(f"scenarios={len(res['scenarios'])}")
+    elif a.cmd == "triggers":
+        dirs = []
+        for f in a.dirs:
+            dirs += sorted(glob.glob(f)) if any(ch in f for ch in "*?[") else [f]
+        res = triggers(dirs, a.catalog)
+        json.dump(res, open(a.o, "w"), ensure_ascii=False, indent=1)
+        print(json.dumps(res.get("statusCounts", {}), ensure_ascii=False), "triggerSteps=", res["triggerSteps"])
     elif a.cmd == "diverge":
         res = diverge(a.dirs)
         json.dump(res, open(a.o, "w"), ensure_ascii=False, indent=1)

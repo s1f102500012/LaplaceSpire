@@ -39,6 +39,13 @@ internal sealed class LockstepCoverage
     private readonly HashSet<RelicModel> _relicSubs = [];
     private readonly HashSet<PowerModel> _powerSubs = [];
     private readonly HashSet<CardModel> _generated = new(ReferenceEqualityComparer.Instance);
+    // 遗物触发判定（见 RelicTriggerProbe）：计数器/状态事件、私有字段逐步比对、每步触发键
+    private readonly Dictionary<RelicModel, (Action Counter, Action Status)> _relicEvt = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<RelicModel, string> _relicFields = new(ReferenceEqualityComparer.Instance);
+    private static readonly Dictionary<Type, System.Reflection.FieldInfo[]> RelicFieldCache = [];
+    private readonly List<JsonObject> _stepRows = [];
+    private int _fightIdx = -1;
+    private int _stepIdx;
     public int StepsCommitted;
     public int StepsCompared;
 
@@ -49,12 +56,24 @@ internal sealed class LockstepCoverage
         _history = CombatManager.Instance.History;
         _historySeen = _history.Entries.Count();
         _history.Changed += OnHistoryChanged;
+        // LOCKSTEP_NO_RELIC_PROBE=1 关掉遗物触发探针（A/B 核对探针不改变真游戏行为用）
+        if (Environment.GetEnvironmentVariable("LOCKSTEP_NO_RELIC_PROBE") != "1")
+        {
+            RelicTriggerProbe.Install();
+            RelicTriggerProbe.Sink = Add;
+        }
     }
+
+    /// <summary>宿主执行动作的窗口（真游戏 RunRealCombatAction 前后），遗物修正/效果只在窗口内与开战期间记。</summary>
+    public void BeginAction() => RelicTriggerProbe.InAction = true;
+
+    public void EndAction() => RelicTriggerProbe.InAction = false;
 
     public void Detach()
     {
         if (_history != null)
             _history.Changed -= OnHistoryChanged;
+        RelicTriggerProbe.Sink = null;
         UnsubscribeModels();
     }
 
@@ -129,6 +148,9 @@ internal sealed class LockstepCoverage
     private void UnsubscribeModels()
     {
         foreach (RelicModel r in _relicSubs) r.Flashed -= OnRelicFlashed;
+        foreach ((RelicModel r, (Action c, Action st)) in _relicEvt) { r.DisplayAmountChanged -= c; r.StatusChanged -= st; }
+        _relicEvt.Clear();
+        _relicFields.Clear();
         foreach (PowerModel p in _powerSubs) p.Flashed -= OnPowerFlashed;
         _relicSubs.Clear();
         _powerSubs.Clear();
@@ -142,13 +164,19 @@ internal sealed class LockstepCoverage
         _fightKeys = new HashSet<string>(StringComparer.Ordinal);
         _fightRow = new JsonObject { ["fight"] = fight, ["tag"] = tag, ["phase"] = phase, ["seed"] = seed };
         _step.Clear();
+        _fightIdx = fight;
+        _stepIdx = 0;
+        RelicTriggerProbe.InSetup = true;
+        RelicTriggerProbe.InAction = false;
         if (_history != null)
             _historySeen = _history.Entries.Count();
     }
 
     public void EndFight(int steps)
     {
-        Commit(false);
+        RelicTriggerProbe.InSetup = false;
+        RelicTriggerProbe.InAction = false;
+        Commit(false, final: true);
         UnsubscribeModels();
         if (_fightRow != null && _fightKeys != null)
         {
@@ -161,10 +189,19 @@ internal sealed class LockstepCoverage
     }
 
     /// <summary>把本步缓冲的键计入总数。compared = 本步 Rust 旁路做了比较。</summary>
-    public void Commit(bool compared)
+    public void Commit(bool compared, bool final = false)
     {
+        int stepIdx = final ? -1 : _stepIdx++;
         if (_step.Count == 0)
             return;
+        // 每步的触发键（遗物触发、招式、能力），供 lockstep_coverage.py 与 steps.jsonl 按 (fight, step) 连接
+        JsonArray trig = [];
+        foreach ((string cat, string key) in _step)
+            if ((cat.StartsWith("relic_", StringComparison.Ordinal) && cat != "relic_hook" && cat != "relic_hook_setup")
+                || cat is "move" or "power" or "power_flash")
+                trig.Add($"{cat}:{key}");
+        if (trig.Count > 0)
+            _stepRows.Add(new JsonObject { ["fight"] = _fightIdx, ["step"] = stepIdx, ["compared"] = compared, ["keys"] = trig });
         StepsCommitted++;
         if (compared) StepsCompared++;
         foreach ((string cat, string key) in _step)
@@ -196,6 +233,19 @@ internal sealed class LockstepCoverage
                 Add("relic", r.Id.Entry);
                 if (_relicSubs.Add(r))
                     r.Flashed += OnRelicFlashed;
+                if (!_relicEvt.ContainsKey(r))
+                {
+                    RelicModel rr = r;
+                    Action c = () => Add(RelicTriggerProbe.InSetup ? "relic_counter_setup" : "relic_counter", rr.Id.Entry);
+                    Action st = () => Add(RelicTriggerProbe.InSetup ? "relic_status_setup" : "relic_status", rr.Id.Entry);
+                    r.DisplayAmountChanged += c;
+                    r.StatusChanged += st;
+                    _relicEvt[r] = (c, st);
+                }
+                string fv = RelicFieldValues(r);
+                if (_relicFields.TryGetValue(r, out string? prev) && prev != fv)
+                    Add(RelicTriggerProbe.InSetup ? "relic_field_setup" : "relic_field", r.Id.Entry);
+                _relicFields[r] = fv;
             }
             if (combat.RunState.Dominion is { } dom)
                 Add("dominion", dom.Id.Entry);
@@ -223,6 +273,29 @@ internal sealed class LockstepCoverage
         {
             // 战斗结束后部分状态不可读，跳过
         }
+        finally
+        {
+            RelicTriggerProbe.InSetup = false;
+        }
+    }
+
+    /// <summary>遗物类自己声明的标量私有字段（计数器、标志）的值串。</summary>
+    private static string RelicFieldValues(RelicModel r)
+    {
+        Type t = r.GetType();
+        if (!RelicFieldCache.TryGetValue(t, out var fs))
+        {
+            fs = t.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly)
+                .Where(static f => f.FieldType.IsPrimitive || f.FieldType.IsEnum || f.FieldType == typeof(decimal)
+                    || Nullable.GetUnderlyingType(f.FieldType) is { } u && (u.IsPrimitive || u.IsEnum))
+                .ToArray();
+            RelicFieldCache[t] = fs;
+        }
+        if (fs.Length == 0)
+            return "";
+        try { return string.Join("|", fs.Select(f => f.GetValue(r)?.ToString() ?? "null")); }
+        catch { return "?"; }
     }
 
     /// <summary>步前快照（边界情形用）。</summary>
@@ -301,5 +374,7 @@ internal sealed class LockstepCoverage
             ["fights"] = new JsonArray(_fights.Select(static f => (JsonNode?)f).ToArray()),
         };
         File.WriteAllText(path, root.ToJsonString(new JsonSerializerOptions { WriteIndented = false }));
+        string trigPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", "triggers.jsonl");
+        File.WriteAllLines(trigPath, _stepRows.Select(static r => r.ToJsonString()));
     }
 }
