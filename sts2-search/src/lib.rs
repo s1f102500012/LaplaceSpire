@@ -17,6 +17,7 @@ pub mod tt;
 
 use boss_tempo::BossTempoSearchOptions;
 use coordinator::CombatSearchCoordinator;
+pub use coordinator::{SolverResources, active_solver_resources, with_solver_resources};
 use eval::{
     BossHpStrategy, PotionSlotDirective, RelicCounterRule, SolverPotionPolicy, SolverTheftPolicy,
 };

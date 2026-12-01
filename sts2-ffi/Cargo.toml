@@ -8,6 +8,7 @@ name = "sts2_combat_rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+parking_lot.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 smallvec.workspace = true

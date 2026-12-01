@@ -678,6 +678,104 @@ impl PruneSource for WorkerCandidateSource<'_> {
 static SEARCH_THREAD_POOLS: [OnceLock<rayon::ThreadPool>; 17] = [const { OnceLock::new() }; 17];
 static PASS_RESOURCE_POOL: parking_lot::Mutex<Vec<PassResources>> =
     parking_lot::Mutex::new(Vec::new());
+/// 进程级资源池最多留几套（没有装 [`SolverResources`] 时用）。
+const GLOBAL_POOLED_PASS_RESOURCES: usize = 2;
+
+/// 一组可复用的求解资源：搜索用的大块缓冲（竞技场、置换表、探针 / 推演缓存……，即 `PassResources`）
+/// 的回收池，加按并行度懒建的 rayon 线程池。给 FFI 的常驻句柄用（`docs/FFI-RESIDENT-HANDLE-2026-12-01.md`）。
+///
+/// 用 [`with_solver_resources`] 装到当前线程后，这个线程上发起的求解从这里取、还资源，线程池也用这里的；
+/// 没装时照旧用进程级的 `PASS_RESOURCE_POOL` / `SEARCH_THREAD_POOLS`。取到哪套资源不影响结果
+/// （每次取出都 `reset_for_new_solve`，见 `docs/PARALLEL-REFINE-2026-12-01.md` §2.1）。
+pub struct SolverResources {
+    pass_pool: parking_lot::Mutex<Vec<PassResources>>,
+    max_pooled_sets: AtomicUsize,
+    thread_pools: [OnceLock<rayon::ThreadPool>; 17],
+}
+
+impl SolverResources {
+    /// `max_pooled_sets`：求解结束后最多留几套资源等下次复用（0 = 不留，每次求解都重新分配）。
+    pub fn new(max_pooled_sets: usize) -> Self {
+        Self {
+            pass_pool: parking_lot::Mutex::new(Vec::new()),
+            max_pooled_sets: AtomicUsize::new(max_pooled_sets),
+            thread_pools: [const { OnceLock::new() }; 17],
+        }
+    }
+
+    pub fn max_pooled_sets(&self) -> usize {
+        self.max_pooled_sets.load(Ordering::Relaxed)
+    }
+
+    /// 改上限；已经留着的多出来的几套立即释放。
+    pub fn set_max_pooled_sets(&self, n: usize) {
+        self.max_pooled_sets.store(n, Ordering::Relaxed);
+        let mut pool = self.pass_pool.lock();
+        pool.truncate(n);
+    }
+
+    /// 释放池里留着的全部资源，回到刚创建时的大小。返回释放了几套。线程池不动（线程数固定，不随求解增长）。
+    pub fn trim(&self) -> usize {
+        let drained: Vec<PassResources> = std::mem::take(&mut *self.pass_pool.lock());
+        let n = drained.len();
+        drop(drained);
+        n
+    }
+
+    /// 池里现在留着几套资源。
+    pub fn pooled_sets(&self) -> usize {
+        self.pass_pool.lock().len()
+    }
+
+    /// 已经建好的 rayon 线程池个数（每个并行度一个，并行度 1 不建）。
+    pub fn thread_pools_built(&self) -> usize {
+        self.thread_pools.iter().filter(|p| p.get().is_some()).count()
+    }
+
+    fn search_pool(&self, dop: usize) -> Option<&rayon::ThreadPool> {
+        if dop <= 1 {
+            return None;
+        }
+        let idx = dop.min(16);
+        Some(self.thread_pools[idx].get_or_init(|| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(idx)
+                .build()
+                .expect("failed to build search thread pool")
+        }))
+    }
+}
+
+impl Default for SolverResources {
+    fn default() -> Self {
+        Self::new(1)
+    }
+}
+
+thread_local! {
+    static ACTIVE_SOLVER_RESOURCES: std::cell::RefCell<Option<Arc<SolverResources>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 在当前线程上装好 `res` 再运行 `f`：`f` 里发起的求解用 `res` 的资源池与线程池。返回（含 panic 展开）时
+/// 恢复原来装的那一份。束宽组合的并行调度会把它带进自己开的工作线程。
+pub fn with_solver_resources<R>(res: &Arc<SolverResources>, f: impl FnOnce() -> R) -> R {
+    struct Restore(Option<Arc<SolverResources>>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            let prev = self.0.take();
+            ACTIVE_SOLVER_RESOURCES.with(|c| *c.borrow_mut() = prev);
+        }
+    }
+    let prev = ACTIVE_SOLVER_RESOURCES.with(|c| c.replace(Some(Arc::clone(res))));
+    let _restore = Restore(prev);
+    f()
+}
+
+/// 当前线程装着的 [`SolverResources`]（没有时 `None`）。
+pub fn active_solver_resources() -> Option<Arc<SolverResources>> {
+    ACTIVE_SOLVER_RESOURCES.with(|c| c.borrow().clone())
+}
 static EMPTY_STATIC_CTX: OnceLock<Arc<RootStaticContext>> = OnceLock::new();
 
 fn empty_static_ctx() -> &'static Arc<RootStaticContext> {
@@ -709,7 +807,8 @@ fn reset_scratch_battle_state(s: &mut BattleState, static_ctx: &Arc<RootStaticCo
     s.eot_card_cleanup_dirty = sts2_kernel::state::EotCleanupDirtyFlag(true);
 }
 
-struct PooledPassResources(Option<PassResources>);
+/// 借出的一套资源；第二项是借出它的池（`None` = 进程级池）。
+struct PooledPassResources(Option<PassResources>, Option<Arc<SolverResources>>);
 
 impl Deref for PooledPassResources {
     type Target = PassResources;
@@ -730,10 +829,25 @@ impl DerefMut for PooledPassResources {
 impl Drop for PooledPassResources {
     fn drop(&mut self) {
         if let Some(mut res) = self.0.take() {
+            if std::thread::panicking() {
+                // panic 展开中：这套资源可能停在半截状态，直接释放，不放回池里。
+                drop(res);
+                return;
+            }
             res.reset_for_new_solve(empty_static_ctx());
-            let mut pool = PASS_RESOURCE_POOL.lock();
-            if pool.len() < 2 {
-                pool.push(res);
+            match &self.1 {
+                Some(home) => {
+                    let mut pool = home.pass_pool.lock();
+                    if pool.len() < home.max_pooled_sets() {
+                        pool.push(res);
+                    }
+                }
+                None => {
+                    let mut pool = PASS_RESOURCE_POOL.lock();
+                    if pool.len() < GLOBAL_POOLED_PASS_RESOURCES {
+                        pool.push(res);
+                    }
+                }
             }
         }
     }
@@ -745,9 +859,10 @@ impl PassResources {
         worker_count: usize,
         transposition_entry_limit: usize,
     ) -> PooledPassResources {
-        let pooled = {
-            let mut pool = PASS_RESOURCE_POOL.lock();
-            pool.pop()
+        let home = active_solver_resources();
+        let pooled = match &home {
+            Some(h) => h.pass_pool.lock().pop(),
+            None => PASS_RESOURCE_POOL.lock().pop(),
         };
         let mut res = match pooled {
             Some(mut r) => {
@@ -773,7 +888,7 @@ impl PassResources {
             None => Self::new(static_ctx, worker_count, transposition_entry_limit),
         };
         let _ = &mut res;
-        PooledPassResources(Some(res))
+        PooledPassResources(Some(res), home)
     }
 
     fn reset_for_new_solve(&mut self, static_ctx: &Arc<RootStaticContext>) {
@@ -10599,7 +10714,11 @@ impl CombatSearchCoordinator {
         let dop = policy
             .max_degree_of_parallelism
             .clamp(1, crate::eval::weights::MAXIMUM_SEARCH_MAX_DEGREE_OF_PARALLELISM);
-        let pool_ref = shared_search_pool(dop);
+        let scoped_resources = active_solver_resources();
+        let pool_ref = match scoped_resources.as_deref() {
+            Some(r) => r.search_pool(dop),
+            None => shared_search_pool(dop),
+        };
         let worker_count = if dop > 1 && pool_ref.is_some() {
             dop
         } else {

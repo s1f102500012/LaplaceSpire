@@ -1,4 +1,5 @@
 pub mod host_wire;
+pub mod resident;
 
 use host_wire::{HostProgressDto, solve_in_combat_host_v1_json};
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ pub const ABI_VERSION: u32 = 1;
 #[serde(rename_all = "camelCase")]
 pub struct CapabilitiesJson {
     pub abi_version: u32,
+    /// 常驻句柄入口（`resident` 模块）的版本；新增字段，旧宿主忽略。
+    pub resident_abi_version: u32,
     pub engine_id: &'static str,
     pub supported_game_version: &'static str,
     pub starter_characters: Vec<&'static str>,
@@ -116,93 +119,77 @@ where
     Ok(outcome)
 }
 
-pub fn step_oracle_json(req_json: &[u8]) -> OracleStepResponse {
-    let req: OracleStepRequest = match serde_json::from_slice(req_json) {
-        Ok(r) => r,
-        Err(e) => return error_response("InvalidRequestJson", e.to_string()),
-    };
+fn kernel_error_response(e: &KernelError, generic_code: &str) -> OracleStepResponse {
+    match e.kind() {
+        KernelErrorKind::Unsupported { kind, id } => {
+            error_response("Unsupported", format!("unsupported {kind}: {id}"))
+        }
+        _ => error_response(generic_code, e.to_string()),
+    }
+}
 
-    let content = Sts2Content;
-    let mut state: BattleState = match import_live_state(&req.state, &content) {
-        Ok(s) => s,
-        Err(e) => match e.kind() {
-            KernelErrorKind::Unsupported { kind, id } => {
-                return error_response("Unsupported", format!("unsupported {kind}: {id}"));
-            }
-            _ => return error_response("SnapshotImport", e.to_string()),
-        },
-    };
-
-    let mut last_outcome = StepOutcome::Completed;
-    for action in req.actions {
-        let step_res = match action {
-            OracleActionJson::StartCombat => CombatEngine::start_combat(&mut state, &content),
-            OracleActionJson::PlayCard {
-                card_handle,
-                target_handle,
-                choices,
-            } => run_action_with_choices(&mut state, &content, choices, |s, q| {
-                CombatEngine::play_card(
-                    s,
-                    &content,
-                    CardHandle(card_handle as u32),
-                    target_handle.map(|h| CreatureHandle(h as u32)),
-                    q,
-                )
-            }),
-            OracleActionJson::UsePotion {
+/// 执行一个单步动作（`sts2_rs_step_oracle` 与常驻句柄的终局回放共用）。
+pub(crate) fn apply_oracle_action(
+    state: &mut BattleState,
+    content: &Sts2Content,
+    action: OracleActionJson,
+) -> Result<StepOutcome, KernelError> {
+    match action {
+        OracleActionJson::StartCombat => CombatEngine::start_combat(state, content),
+        OracleActionJson::PlayCard {
+            card_handle,
+            target_handle,
+            choices,
+        } => run_action_with_choices(state, content, choices, |s, q| {
+            CombatEngine::play_card(
+                s,
+                content,
+                CardHandle(card_handle as u32),
+                target_handle.map(|h| CreatureHandle(h as u32)),
+                q,
+            )
+        }),
+        OracleActionJson::UsePotion {
+            potion_slot,
+            target_handle,
+            choices,
+        } => run_action_with_choices(state, content, choices, |s, q| {
+            CombatEngine::use_potion(
+                s,
+                content,
                 potion_slot,
-                target_handle,
-                choices,
-            } => run_action_with_choices(&mut state, &content, choices, |s, q| {
-                CombatEngine::use_potion(
-                    s,
-                    &content,
-                    potion_slot,
-                    target_handle.map(|h| CreatureHandle(h as u32)),
-                    q,
-                )
-            }),
-            OracleActionJson::EndTurn { choices } => {
-                run_action_with_choices(&mut state, &content, choices, |s, _q| {
-                    CombatEngine::end_player_turn(s, &content)
-                })
-            }
-            OracleActionJson::ResumeChoice { selected_indices } => {
-                CombatEngine::resume_choice(&mut state, &content, &selected_indices)
-            }
-        };
-
-        match step_res {
-            Ok(outcome) => {
-                last_outcome = outcome;
-                if matches!(
-                    last_outcome,
-                    StepOutcome::NeedsChoice(_) | StepOutcome::CombatEnded { .. }
-                ) {
-                    break;
-                }
-            }
-            Err(e) => match e.kind() {
-                KernelErrorKind::Unsupported { kind, id } => {
-                    return error_response("Unsupported", format!("unsupported {kind}: {id}"));
-                }
-                _ => return error_response("ExecutionError", e.to_string()),
-            },
+                target_handle.map(|h| CreatureHandle(h as u32)),
+                q,
+            )
+        }),
+        OracleActionJson::EndTurn { choices } => {
+            run_action_with_choices(state, content, choices, |s, _q| {
+                CombatEngine::end_player_turn(s, content)
+            })
+        }
+        OracleActionJson::ResumeChoice { selected_indices } => {
+            CombatEngine::resume_choice(state, content, &selected_indices)
         }
     }
+}
 
-    let mut exported = match export_live_state(&state) {
+/// 把当前状态导出成 `sts2_rs_step_oracle` 的响应（完整状态、随机数流、有效能量上限）。
+pub(crate) fn export_oracle_response(
+    state: &mut BattleState,
+    content: &Sts2Content,
+    last_outcome: StepOutcome,
+) -> OracleStepResponse {
+    let mut exported = match export_live_state(state) {
         Ok(s) => s,
         Err(e) => return error_response("ExportError", e.to_string()),
     };
     let base_max = Dec::from_i32(state.player.max_energy);
-    if let Ok(eff) = hooks::modify_max_energy(&mut state, &content, base_max) {
+    if let Ok(eff) = hooks::modify_max_energy(state, content, base_max) {
         if let Ok(eff_i32) = eff.to_i32_trunc() {
             exported.player.effective_max_energy = Some(eff_i32);
         }
     }
-    let rng_streams = export_rng_streams(&state);
+    let rng_streams = export_rng_streams(state);
 
     match last_outcome {
         StepOutcome::Completed => OracleStepResponse {
@@ -238,6 +225,37 @@ pub fn step_oracle_json(req_json: &[u8]) -> OracleStepResponse {
     }
 }
 
+pub fn step_oracle_json(req_json: &[u8]) -> OracleStepResponse {
+    let req: OracleStepRequest = match serde_json::from_slice(req_json) {
+        Ok(r) => r,
+        Err(e) => return error_response("InvalidRequestJson", e.to_string()),
+    };
+
+    let content = Sts2Content;
+    let mut state: BattleState = match import_live_state(&req.state, &content) {
+        Ok(s) => s,
+        Err(e) => return kernel_error_response(&e, "SnapshotImport"),
+    };
+
+    let mut last_outcome = StepOutcome::Completed;
+    for action in req.actions {
+        match apply_oracle_action(&mut state, &content, action) {
+            Ok(outcome) => {
+                last_outcome = outcome;
+                if matches!(
+                    last_outcome,
+                    StepOutcome::NeedsChoice(_) | StepOutcome::CombatEnded { .. }
+                ) {
+                    break;
+                }
+            }
+            Err(e) => return kernel_error_response(&e, "ExecutionError"),
+        }
+    }
+
+    export_oracle_response(&mut state, &content, last_outcome)
+}
+
 /// # Safety
 /// If non-null, `out_ptr` and `out_len` must be valid, properly aligned, writable pointers.
 unsafe fn write_owned_bytes(bytes: Vec<u8>, out_ptr: *mut *mut u8, out_len: *mut usize) -> i32 {
@@ -257,7 +275,7 @@ unsafe fn write_owned_bytes(bytes: Vec<u8>, out_ptr: *mut *mut u8, out_len: *mut
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sts2_rs_abi_version() -> u32 {
-    ABI_VERSION
+    catch_unwind(|| ABI_VERSION).unwrap_or(0)
 }
 
 /// # Safety
@@ -268,6 +286,7 @@ pub unsafe extern "C" fn sts2_rs_capabilities(out_ptr: *mut *mut u8, out_len: *m
     let res = catch_unwind(AssertUnwindSafe(|| {
         let caps = CapabilitiesJson {
             abi_version: ABI_VERSION,
+            resident_abi_version: resident::RESIDENT_ABI_VERSION,
             engine_id: "sts2-combat-rs",
             supported_game_version: "v0.114.0",
             starter_characters: vec![
@@ -389,8 +408,11 @@ pub unsafe extern "C" fn sts2_rs_solve_in_combat(
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sts2_rs_cancel_token_create() -> *mut c_void {
-    let token = Arc::new(AtomicBool::new(false));
-    Arc::into_raw(token) as *mut c_void
+    catch_unwind(|| {
+        let token = Arc::new(AtomicBool::new(false));
+        Arc::into_raw(token) as *mut c_void
+    })
+    .unwrap_or(std::ptr::null_mut())
 }
 
 /// # Safety
@@ -626,8 +648,8 @@ pub unsafe extern "C" fn sts2_rs_free_buffer(ptr: *mut u8, len: usize) {
     if ptr.is_null() {
         return;
     }
-    unsafe {
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         let slice = slice::from_raw_parts_mut(ptr, len);
         let _ = Box::from_raw(slice as *mut [u8]);
-    }
+    }));
 }
