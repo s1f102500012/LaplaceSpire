@@ -90,6 +90,14 @@ pub struct ResidentSolveRequest {
     /// **未实现**：大于 1 时照常只返回最优一条，响应的 `routeAlternatives` 写明未实现。
     #[serde(default)]
     pub route_alternatives: Option<u32>,
+    /// 为真时响应带「胜利终局池」：这次搜索里见过的已获胜终局，按资源向量去掉被支配的，按本次请求的定价算目标值、
+    /// 从高到低留前 `victoryPoolLimit` 条（见 `docs/FFI-RESIDENT-HANDLE-2026-12-01.md`）。只读诊断，不改变主结果。
+    /// 只在并行度 1 时收集（收集挂在调用线程上）；并行度大于 1 时池为空并写明。
+    #[serde(default)]
+    pub return_victory_pool: bool,
+    /// 胜利终局池最多返回几条（缺省 32，夹在 1..=256）。
+    #[serde(default)]
+    pub victory_pool_limit: Option<usize>,
     /// 严格模式（缺省关）：战斗状态 `liveState` 里出现任何不认识的键（白名单之外）都返回 `InvalidRequest`
     /// （`errorCode = "unknown_key"`，错误信息写出路径与键名）。请求顶层、`policy`、`policy.pricing` 的不认识的键
     /// 不论这个开关都报错（顶层 `deny_unknown_fields`、策略按序列化后的键校验）。关着时不认识的键只进 `importWarnings`。
@@ -171,6 +179,9 @@ pub struct ResidentSolveResponse {
     pub final_state_check: Option<FinalStateCheck>,
     /// 请求了 `routeAlternatives > 1` 时写明未实现。
     pub route_alternatives: Option<RouteAlternativesNote>,
+    /// `returnVictoryPool` 为真时：胜利终局池（新增的可选字段）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub victory_pool: Option<VictoryPoolOut>,
     /// 导入告警：战斗状态里不认识的键（`kind = "unknownKey"`）。没有时不出现（新增的可选字段）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub import_warnings: Vec<crate::import_check::ImportWarningDto>,
@@ -199,6 +210,7 @@ impl ResidentSolveResponse {
             final_state: None,
             final_state_check: None,
             route_alternatives: None,
+            victory_pool: None,
             import_warnings: Vec::new(),
             elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
         }
@@ -537,6 +549,7 @@ fn solve_inner(req_json: &[u8], started: Instant) -> ResidentSolveResponse {
         }
     };
 
+    let pool_guard = req.return_victory_pool.then(PoolGuard::install);
     let cancel = AtomicBool::new(false);
     let panic_cb = |_: &SearchProgress| panic!("debugInjectPanic: injected panic inside search");
     let progress: Option<&(dyn Fn(&SearchProgress) + Sync)> =
@@ -556,6 +569,11 @@ fn solve_inner(req_json: &[u8], started: Instant) -> ResidentSolveResponse {
             };
         }
     };
+
+    let victory_pool = pool_guard.map(|g| {
+        let raw = g.take();
+        build_victory_pool(&root, &content, &policy, raw, req.victory_pool_limit)
+    });
 
     let timed_out = policy.time_budget_ms > 0
         && (sol.stats.termination.contains("TimeLimit")
@@ -620,9 +638,245 @@ fn solve_inner(req_json: &[u8], started: Instant) -> ResidentSolveResponse {
         final_state,
         final_state_check,
         route_alternatives,
+        victory_pool,
         import_warnings,
         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// 胜利终局池
+// ---------------------------------------------------------------------------------------------
+
+/// 收集开关：建时打开 `sts2_search::victory_pool`，取走或丢弃（含 panic 展开）时关掉，不留到下一次求解。
+struct PoolGuard(bool);
+
+impl PoolGuard {
+    fn install() -> Self {
+        sts2_search::victory_pool::install();
+        PoolGuard(true)
+    }
+    fn take(mut self) -> Option<(Vec<sts2_search::victory_pool::PoolEntry>, u64)> {
+        self.0 = false;
+        sts2_search::victory_pool::take()
+    }
+}
+
+impl Drop for PoolGuard {
+    fn drop(&mut self) {
+        if self.0 {
+            let _ = sts2_search::victory_pool::take();
+        }
+    }
+}
+
+const VICTORY_POOL_DEFAULT_LIMIT: usize = 32;
+const VICTORY_POOL_MAX_LIMIT: usize = 256;
+
+/// 胜利终局池里的一条。
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VictoryPoolEntry {
+    /// 终局生命。
+    pub final_hp: i32,
+    /// 开战时有药的栏位里，终局已不在原栏的（喝掉、自动触发，或栏位被战斗中生成的药占了），按栏位号升序。
+    pub potion_slots_used: Vec<usize>,
+    /// 最大生命变化（终局 − 开战）。
+    pub max_hp_delta: i32,
+    /// 金币变化（终局 − 开战）。
+    pub gold_delta: i32,
+    /// 内核追踪的各类成长计数的增量（终局 − 开战），同 `GrowthCounters` 的键。
+    pub growth_delta: sts2_kernel::state::GrowthCounters,
+    /// 各跑局级随机数流的终局计数（键 = 流名，如 `Shuffle`、`CombatCardGeneration`）。
+    pub run_rng_counters: std::collections::BTreeMap<String, i32>,
+    /// 按本次请求的定价算出的目标值 V（centi，同 `solution.stats.solverObjectiveCenti` 的口径）。
+    pub objective_centi: i64,
+    /// 动作序列（与 `solution.actions` 同一格式）。
+    pub actions: Vec<PlannedAction>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VictoryPoolOut {
+    /// 搜索里见到的胜利终局次数（含重复）。
+    pub victories_seen: u64,
+    /// 按搜索节点的资源键（终局生命、最大生命、用掉的药栏、复活次数）去重后的条数。
+    pub collected: usize,
+    /// 回放确认获胜的条数。
+    pub replayed_won: usize,
+    /// 去掉被支配的之后的条数。
+    pub non_dominated: usize,
+    /// 返回的条数上限。
+    pub limit: usize,
+    pub entries: Vec<VictoryPoolEntry>,
+    /// 说明（例如并行度大于 1 时没有收集）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// 一条胜利路线终局按本场定价的 V（centi），口径同终选 `FinalPlanTracker::evaluate_raw`。
+fn victory_objective_centi(
+    root: &BattleState,
+    end: &BattleState,
+    content: &Sts2Content,
+    base: &sts2_search::eval::RootEvalBaseline,
+) -> i64 {
+    use sts2_search::eval::{ActEndingBossPolicy, PotionUsePolicy, evaluate_fast};
+    let f = evaluate_fast(end, content, base, None);
+    let max_hp = if f.player_max_hp > 0 { f.player_max_hp } else { base.initial_player_max_hp.max(1) };
+    let heal = ActEndingBossPolicy::ranked_post_combat_relic_heal(base.post_combat_relic_heal, true, f.player_hp, max_hp);
+    let persistent = ActEndingBossPolicy::compute_net_persistent_hp_delta_centi(
+        f.player_hp,
+        heal,
+        base.initial_player_hp,
+        max_hp,
+        base.initial_player_max_hp,
+        f.death_save_hp_restored,
+        f.strategic_hp_credit,
+        base.boss_hp_relief,
+        base.ignore_long_term_rewards,
+        i32::from(f.feed_count) * base.feed_max_hp_per_kill,
+        &base.pricing,
+    )
+    .saturating_add(f.pricing_residual_centi);
+    let mut mask = 0u16;
+    let mut raw_hp = 0i32;
+    let mut count = 0i32;
+    for (slot, p) in root.player.potion_slots.iter().enumerate().take(16) {
+        let Some(pid) = *p else { continue };
+        let bit = 1u16 << slot;
+        let gone = end.player.combat_generated_potion_mask & bit != 0
+            || end.player.potion_slots.get(slot).copied().flatten() != Some(pid);
+        if gone && base.paid_optional_slot_mask & bit != 0 {
+            mask |= bit;
+            raw_hp += i32::from(base.root_slot_costs[slot].max(0));
+            count += 1;
+        }
+    }
+    let cost = PotionUsePolicy::compute_net_potion_opportunity_cost_from_raw_centi(
+        base.paid_raw_cost_centi(mask, raw_hp),
+        count,
+        i32::from(f.alchemize_count),
+        i32::from(f.empty_potion_slots),
+        base,
+    );
+    i64::from(persistent) - i64::from(cost)
+}
+
+struct PoolCand {
+    entry: VictoryPoolEntry,
+    present: Vec<bool>,
+}
+
+/// a 被 b 支配：生命、最大生命、金币、每类成长、每个开战药栏「还在」都不差于 b，且至少一项更好的是 b。
+fn pool_dominated(a: &PoolCand, b: &PoolCand) -> bool {
+    let ga = &a.entry.growth_delta;
+    let gb = &b.entry.growth_delta;
+    let mut pairs = vec![
+        (a.entry.final_hp, b.entry.final_hp),
+        (a.entry.max_hp_delta, b.entry.max_hp_delta),
+        (a.entry.gold_delta, b.entry.gold_delta),
+        (ga.hand_of_greed, gb.hand_of_greed),
+        (ga.the_hunt, gb.the_hunt),
+        (ga.feed, gb.feed),
+        (ga.royalties, gb.royalties),
+        (ga.alchemize, gb.alchemize),
+        (ga.genetic_algorithm, gb.genetic_algorithm),
+        (ga.the_scythe, gb.the_scythe),
+        (ga.goopy, gb.goopy),
+        (ga.forbidden_grimoire, gb.forbidden_grimoire),
+        (ga.mad_science, gb.mad_science),
+    ];
+    pairs.extend(a.present.iter().zip(&b.present).map(|(&x, &y)| (i32::from(x), i32::from(y))));
+    pairs.iter().all(|(x, y)| x <= y) && pairs.iter().any(|(x, y)| x < y)
+}
+
+fn growth_sub(a: sts2_kernel::state::GrowthCounters, b: sts2_kernel::state::GrowthCounters) -> sts2_kernel::state::GrowthCounters {
+    sts2_kernel::state::GrowthCounters {
+        hand_of_greed: a.hand_of_greed - b.hand_of_greed,
+        the_hunt: a.the_hunt - b.the_hunt,
+        feed: a.feed - b.feed,
+        royalties: a.royalties - b.royalties,
+        alchemize: a.alchemize - b.alchemize,
+        genetic_algorithm: a.genetic_algorithm - b.genetic_algorithm,
+        the_scythe: a.the_scythe - b.the_scythe,
+        goopy: a.goopy - b.goopy,
+        forbidden_grimoire: a.forbidden_grimoire - b.forbidden_grimoire,
+        mad_science: a.mad_science - b.mad_science,
+    }
+}
+
+fn build_victory_pool(
+    root: &BattleState,
+    content: &Sts2Content,
+    policy: &SearchPolicy,
+    raw: Option<(Vec<sts2_search::victory_pool::PoolEntry>, u64)>,
+    limit: Option<usize>,
+) -> VictoryPoolOut {
+    let limit = limit.unwrap_or(VICTORY_POOL_DEFAULT_LIMIT).clamp(1, VICTORY_POOL_MAX_LIMIT);
+    let (pool, seen) = raw.unwrap_or_default();
+    let note = (policy.max_degree_of_parallelism > 1).then(|| {
+        "victory pool is only collected at maxDegreeOfParallelism = 1; entries may be missing".to_owned()
+    });
+    let base = sts2_search::eval::RootEvalBaseline::from_state_with_policy(root, content, policy);
+    let collected = pool.len();
+    let mut cands: Vec<PoolCand> = Vec::new();
+    for e in pool {
+        let mut s = root.clone();
+        let mut won = false;
+        'acts: for a in &e.actions {
+            for step in to_oracle_actions(a) {
+                match apply_oracle_action(&mut s, content, step) {
+                    Ok(StepOutcome::CombatEnded { won: w }) => {
+                        won = w;
+                        break 'acts;
+                    }
+                    Ok(_) => {}
+                    Err(_) => break 'acts,
+                }
+            }
+        }
+        if !won {
+            continue;
+        }
+        let mut used = Vec::new();
+        let mut present = Vec::new();
+        for (slot, p) in root.player.potion_slots.iter().enumerate().take(16) {
+            let Some(pid) = *p else { continue };
+            let gone = s.player.combat_generated_potion_mask & (1u16 << slot) != 0
+                || s.player.potion_slots.get(slot).copied().flatten() != Some(pid);
+            present.push(!gone);
+            if gone {
+                used.push(slot);
+            }
+        }
+        let run_rng_counters = sts2_types::RunRngType::ALL
+            .iter()
+            .map(|&rt| (rt.as_pascal_str().to_owned(), s.run_rngs.get(rt).counter))
+            .collect();
+        let entry = VictoryPoolEntry {
+            final_hp: s.player.current_hp,
+            potion_slots_used: used,
+            max_hp_delta: s.player.max_hp - root.player.max_hp,
+            gold_delta: s.player.gold - root.player.gold,
+            growth_delta: growth_sub(s.semantic_history.growth_rewards, root.semantic_history.growth_rewards),
+            run_rng_counters,
+            objective_centi: victory_objective_centi(root, &s, content, &base),
+            actions: e.actions,
+        };
+        cands.push(PoolCand { entry, present });
+    }
+    let replayed_won = cands.len();
+    let keep: Vec<bool> = (0..cands.len())
+        .map(|i| !(0..cands.len()).any(|j| j != i && pool_dominated(&cands[i], &cands[j])))
+        .collect();
+    let mut entries: Vec<VictoryPoolEntry> =
+        cands.into_iter().zip(keep).filter(|(_, k)| *k).map(|(c, _)| c.entry).collect();
+    let non_dominated = entries.len();
+    // 目标值从高到低；打平时动作少的在前（再按原次序，排序稳定）
+    entries.sort_by(|a, b| b.objective_centi.cmp(&a.objective_centi).then(a.actions.len().cmp(&b.actions.len())));
+    entries.truncate(limit);
+    VictoryPoolOut { victories_seen: seen, collected, replayed_won, non_dominated, limit, entries, note }
 }
 
 /// 把规划动作转成单步动作序列（`TurnSetup` 的每个选择拆成一个 `ResumeChoice`）。

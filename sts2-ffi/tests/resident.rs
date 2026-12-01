@@ -333,3 +333,44 @@ fn corpus_roots_import_without_unknown_key_warnings() {
     }
     assert_eq!(sts2_rs_resident_destroy(h), 0);
 }
+
+/// 胜利终局池：打开不改变主结果；条目带资源向量、成长与随机数流计数、按请求定价的目标值；有上限；
+/// 池里最好的目标值不低于主结果的目标值（主结果本身就是一个胜利终局）。
+#[test]
+fn victory_pool_is_optional_and_does_not_change_main_result() {
+    let h = create(None);
+    let mut checked = 0;
+    for name in SMALL_NORMAL_ROOTS {
+        let mut base = small_request(name, 16, 4000);
+        base["policy"]["pricing"] = json!({"goldCentiPerPoint": 7});
+        let plain = solve(h, &base);
+        assert!(plain.get("victoryPool").is_none());
+        let mut req = base.clone();
+        req["returnVictoryPool"] = json!(true);
+        req["victoryPoolLimit"] = json!(5);
+        let r = solve(h, &req);
+        assert_eq!(r["solution"]["actions"], plain["solution"]["actions"], "{name}");
+        assert_eq!(r["solution"]["nodesExpanded"], plain["solution"]["nodesExpanded"], "{name}");
+        if plain["won"] != true {
+            continue;
+        }
+        let pool = &r["victoryPool"];
+        let entries = pool["entries"].as_array().unwrap();
+        assert!(!entries.is_empty(), "{name}: {pool}");
+        assert!(entries.len() <= 5);
+        assert_eq!(pool["limit"], 5);
+        let e = &entries[0];
+        for k in ["finalHp", "potionSlotsUsed", "maxHpDelta", "goldDelta", "growthDelta", "runRngCounters", "objectiveCenti", "actions"] {
+            assert!(e.get(k).is_some(), "{name}: missing {k}");
+        }
+        assert!(e["runRngCounters"]["Shuffle"].is_i64());
+        let objs: Vec<i64> = entries.iter().map(|e| e["objectiveCenti"].as_i64().unwrap()).collect();
+        assert!(objs.windows(2).all(|w| w[0] >= w[1]), "{name}: {objs:?}");
+        let main_v = plain["solution"]["stats"]["solverObjectiveCenti"].as_i64().unwrap();
+        assert!(objs[0] >= main_v, "{name}: pool best {} < main {main_v}", objs[0]);
+        eprintln!("{name}: seen {} collected {} nonDominated {} best {} main {main_v}", pool["victoriesSeen"], pool["collected"], pool["nonDominated"], objs[0]);
+        checked += 1;
+    }
+    assert!(checked >= 2, "too few won roots checked: {checked}");
+    assert_eq!(sts2_rs_resident_destroy(h), 0);
+}
