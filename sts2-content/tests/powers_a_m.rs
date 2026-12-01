@@ -1408,6 +1408,48 @@ fn dampen_downgrade_keeps_keywords_added_from_outside() {
     assert!(c.local_keywords.contains(CardKeywords::RETAIN));
 }
 
+// 第九轮：原版 DowngradeInternal 把费用重置回规范费用后还会 `Enchantment?.ModifyCard()` → `OnEnchant()`，
+// 余烬（TezcatarasEmber）因此把费用再归零。Rust 原来只重置不重放，DampenPower 降级再还原后
+// 带余烬的打击从 0 费变回 1 费（整局验收 NECROBINDER-ACCEPT-10 第 21 场，KNIGHTS_ELITE）。
+#[test]
+fn dampen_downgrade_reapplies_tezcataras_ember_cost() {
+    use sts2_kernel::EnchantmentInst;
+    use sts2_types::{EnchantmentId, EnchantmentStatus};
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 6];
+    let (mut state, pc, enemy) = build_test_battle(CharacterId::Ironclad, &deck, 200);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let ember = state.player.hand[0];
+    let plain = state.player.hand[1];
+    for h in [ember, plain] {
+        card::upgrade(&mut state, &content, h).unwrap();
+    }
+    state.card_ext_mut(ember).unwrap().enchantment = Some(EnchantmentInst {
+        id: EnchantmentId::TezcatarasEmber,
+        amount: 1,
+        status: EnchantmentStatus::Normal,
+        private_fields: Default::default(),
+    });
+    state.card_mut(ember).unwrap().base_energy_cost = 0;
+    power::apply(&mut state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(enemy), None)
+        .unwrap();
+    assert_eq!(state.card(ember).unwrap().upgrade_level, 0);
+    assert_eq!(state.card(ember).unwrap().base_energy_cost, 0);
+    assert_eq!(state.card(plain).unwrap().base_energy_cost, 1);
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    power::remove_by_handle(&mut state, &content, pc, dampen_h).unwrap();
+    assert_eq!(state.card(ember).unwrap().upgrade_level, 1);
+    assert_eq!(state.card(ember).unwrap().base_energy_cost, 0);
+    assert_eq!(ordering::resolve_energy_cost(&mut state, &content, ember).unwrap(), 0);
+}
+
 // 原版 MasterPlannerPower 用 CardCmd.ApplyKeyword 给打出的技能牌加奇巧：本地与「外加」都要记上，
 // 之后降级才不会丢。
 #[test]

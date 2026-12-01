@@ -109,7 +109,56 @@ pub fn downgrade_unchecked_not_ending(
         c.local_keywords = (meta.base_keywords | c.keywords_added_from_outside)
             & !c.keywords_removed_from_outside;
     }
+    reapply_enchantment_after_downgrade(state, card);
     Ok(())
+}
+
+/// 原版 `DowngradeInternal` 末尾的 `Enchantment?.ModifyCard()` → `OnEnchant()`：降级把费用重置回规范费用后，
+/// 附魔的 `OnEnchant` 再跑一遍。会改费用的只有 `TezcatarasEmber`（`EnergyCost.UpgradeBy(-GetWithModifiers(None))`，
+/// 即基础费用归零、绝对型本地修正夹到 0）。其余附魔的 `OnEnchant` 只加 / 减关键词，降级重建本地关键词时
+/// 已经靠「外加 / 外减」保留，不必重放；`Affliction?.AfterApplied()` 在原版里全是空实现（第九轮）。
+fn reapply_enchantment_after_downgrade(state: &mut BattleState, card: CardHandle) {
+    let is_ember = state
+        .card(card)
+        .and_then(|c| state.card_ext(c.ext_index))
+        .and_then(|e| e.enchantment.as_ref())
+        .is_some_and(|e| e.id == sts2_types::EnchantmentId::TezcatarasEmber);
+    if !is_ember {
+        return;
+    }
+    let Some(ci) = state.card(card).copied() else {
+        return;
+    };
+    // `UpgradeBy`：X 费或加数为 0 时不动；新基础费用 = max(base + addend, 0) = 0。
+    if ci.temp_flags.contains(CardTempFlags::COSTS_X_ENERGY) || ci.base_energy_cost == 0 {
+        return;
+    }
+    let old_base = ci.base_energy_cost;
+    if let Some(c) = state.card_mut(card) {
+        c.base_energy_cost = 0;
+        if old_base > 0 {
+            // 与 `upgrade_unchecked_not_ending` 降费时同一口径：绝对型修正（内核拆成三个覆盖字段 + 扩展里的
+            // 绝对型本地修正）大于新费用的夹到新费用。
+            for f in [
+                &mut c.temp_cost_override_this_turn,
+                &mut c.temp_cost_override_this_turn_or_until_played,
+                &mut c.temp_cost_override_this_combat,
+            ] {
+                if f.get().is_some_and(|v| v > 0) {
+                    *f = crate::state::OptI16::some(0);
+                }
+            }
+        }
+    }
+    if old_base > 0 && state.card(card).is_some_and(|c| c.ext_index.is_some()) {
+        if let Some(ext) = state.card_ext_mut(card) {
+            for m in &mut ext.local_energy_modifiers {
+                if m.kind.is_absolute() && m.amount > 0 {
+                    m.amount = 0;
+                }
+            }
+        }
+    }
 }
 
 /// 原版 `CardCmd.ApplyKeyword` → `CardModel.AddKeyword`（非升级途中）：加入本地关键词，
