@@ -10,6 +10,7 @@ python3 -m laplace.search.rollout_agree ../target/rollouts/v0-a ../target/rollou
 - 成对方向一致：共同选项两两成对，分差 dA、dB；
   · 并集口径：max(|dA|, |dB|) ≥ 阈值的对里，dA、dB 同号（都非零）的比例——一边分化、另一边持平或反向都算不一致；
   · 双边口径：|dA| ≥ 阈值且 |dB| ≥ 阈值的对里同号的比例。
+  并集口径另报反向（异号）与一边持平的对数，以及不计持平的一致率。
   阈值：v0 打分 75；v1 打分 6 与 12。
 - 束搜索原选是最优：各策略下束搜索实际选的选项在共同选项里是不是（并列）最高。
 等价选项照抄结果（两两分差为 0），不另去重。全部是纯函数，只读 decisions.raw.jsonl 与 catalog.json。
@@ -68,7 +69,7 @@ def compare_pair(A, B, score):
            "points_a": len(A["points"]), "points_b": len(B["points"]), "points_common": len(common)}
     top_n = top_agree = top_strict_n = top_strict_agree = 0
     beam_best = {"a": 0, "b": 0, "both": 0, "n": 0, "a_nontrivial": 0, "a_nontrivial_n": 0, "b_nontrivial": 0, "b_nontrivial_n": 0}
-    thr = {t: {"union_n": 0, "union_agree": 0, "both_n": 0, "both_agree": 0, "points_with_pair": 0} for t in THRESHOLDS[score]}
+    thr = {t: {"union_n": 0, "union_agree": 0, "union_reverse": 0, "union_tie": 0, "both_n": 0, "both_agree": 0, "points_with_pair": 0} for t in THRESHOLDS[score]}
     per_point = []
     for key in common:
         ra, rb = A["points"][key], B["points"][key]
@@ -105,6 +106,8 @@ def compare_pair(A, B, score):
                 if max(abs(da), abs(db)) >= t:
                     c["union_n"] += 1
                     c["union_agree"] += same
+                    c["union_reverse"] += _sign(da) * _sign(db) < 0
+                    c["union_tie"] += _sign(da) * _sign(db) == 0
                     had = True
                 if abs(da) >= t and abs(db) >= t:
                     c["both_n"] += 1
@@ -114,6 +117,8 @@ def compare_pair(A, B, score):
     for c in thr.values():
         c["union_rate"] = R._rate(c["union_agree"], c["union_n"])
         c["both_rate"] = R._rate(c["both_agree"], c["both_n"])
+        # 并集口径里不计「一边持平」的对：一致 / (一致 + 反向)
+        c["union_rate_excl_tie"] = R._rate(c["union_agree"], c["union_agree"] + c["union_reverse"])
     res.update({"points_compared": top_n, "top1_agree": top_agree, "top1_rate": R._rate(top_agree, top_n),
                 "top1_strict_n": top_strict_n, "top1_strict_agree": top_strict_agree,
                 "top1_strict_rate": R._rate(top_strict_agree, top_strict_n),
