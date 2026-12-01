@@ -85,7 +85,7 @@ def main():
                                 row["combat_rewards_skipped"] = "实打时死亡，没有奖励可比"
                             else:
                                 row["combat_rewards_equal"] = norm_rewards(pr) == norm_rewards(rew or [])
-                            if not row["combat_rewards_equal"]:
+                            if row.get("combat_rewards_equal") is False:
                                 row["combat_rewards"] = {"peek": pr, "actual": rew, "encounter": sc.get("encounter")}
                         rows.append(row)
                         print(json.dumps(row, ensure_ascii=False), flush=True)

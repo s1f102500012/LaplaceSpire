@@ -46,6 +46,7 @@
     <Compile Include="$(UpstreamHarnessDir)*.cs" Link="upstream/%(Filename)%(Extension)" />
     <Compile Include="$(LockstepDir)*.cs" Link="lockstep/%(Filename)%(Extension)" />
     <Compile Include="*.cs" />
+    <Compile Include="Core/*.cs" />
   </ItemGroup>
 
   <ItemGroup>

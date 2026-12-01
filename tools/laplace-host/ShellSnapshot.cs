@@ -84,6 +84,8 @@ internal sealed record RunSnapshot(
         rm.ActionQueueSynchronizer.FastForwardHookId(NextHookId);
         rm.PlayerChoiceSynchronizer.FastForwardChoiceIds(ChoiceIds.ToList());
         rm.RewardsSetSynchronizer.FastForwardRewardIds(RewardIds.ToList());
+        // 地图生成次数（只用于联机投票的新旧判断）：读档后从 1 数起，第二幕以后会与不经存取的局面不同；摸底的指纹包含它但恢复时没设回。
+        rm.MapSelectionSynchronizer.MapGenerationCount = MapGenerationCount;
         d.InProgress = true;
         if (reenterRoom)
         {
@@ -142,5 +144,31 @@ internal sealed record RunSnapshot(
 
 internal static class ShellUtil
 {
+    /// <summary>两份指纹逐键比较，返回不同的路径（最多 n 条）。拷自摸底 RunSnapshot.DiffFingerprints。</summary>
+    public static List<string> DiffJson(string a, string b, int n = 8)
+    {
+        List<string> o = [];
+        Walk(JsonNode.Parse(a), JsonNode.Parse(b), "$", o, n);
+        return o;
+    }
+
+    static void Walk(JsonNode? a, JsonNode? b, string path, List<string> o, int n)
+    {
+        if (o.Count >= n) return;
+        if (a is JsonObject oa && b is JsonObject ob)
+        {
+            foreach (string k in oa.Select(kv => kv.Key).Union(ob.Select(kv => kv.Key))) Walk(oa[k], ob[k], $"{path}.{k}", o, n);
+            return;
+        }
+        if (a is JsonArray aa && b is JsonArray ab)
+        {
+            if (aa.Count != ab.Count) { o.Add($"{path} 长度 {aa.Count} vs {ab.Count}"); return; }
+            for (int i = 0; i < aa.Count; i++) Walk(aa[i], ab[i], $"{path}[{i}]", o, n);
+            return;
+        }
+        string sa = a?.ToJsonString() ?? "null", sb = b?.ToJsonString() ?? "null";
+        if (sa != sb) o.Add($"{path}: {(sa.Length > 60 ? sa[..60] : sa)} vs {(sb.Length > 60 ? sb[..60] : sb)}");
+    }
+
     public static string Sha(string s) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(s)))[..16];
 }

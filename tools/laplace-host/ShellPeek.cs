@@ -138,7 +138,7 @@ internal sealed partial class ShellDriver
             StepNo = step0;
         }
         string fp1 = RunSnapshot.Fingerprint();
-        if (fp1 != fp0) Abort("peek_restore_mismatch", "peek 恢复后的整份存档与 peek 之前不一致");
+        if (fp1 != fp0) Abort("peek_restore_mismatch", $"peek 恢复后的整份存档与 peek 之前不一致：{string.Join("; ", ShellUtil.DiffJson(fp0, fp1))}");
         return new JsonObject { ["results"] = results, ["restoredIdentical"] = fp1 == fp0 };
     }
 
