@@ -770,7 +770,7 @@ fn turn_room_and_combat_relics_n_z() {
     );
     s.player.relics[4]
         .private_fields
-        .insert("PumpkinCandle.<KindleCount>k__BackingField".to_owned(), FieldValue::Int(2));
+        .insert("PumpkinCandle._kindleCount".to_owned(), FieldValue::Int(2));
     s.player.relics[5]
         .private_fields
         .insert("VenerableTeaSet._isArmed".to_owned(), FieldValue::Bool(true));
@@ -806,7 +806,7 @@ fn turn_room_and_combat_relics_n_z() {
     assert_eq!(
         s.player.relics[4]
             .private_fields
-            .get("PumpkinCandle.<KindleCount>k__BackingField"),
+            .get("PumpkinCandle._kindleCount"),
         Some(&FieldValue::Int(1))
     );
 
@@ -1692,4 +1692,28 @@ fn imported_null_card_handle_field_stays_null() {
     )
     .unwrap();
     assert_eq!(power_amt(&s, CreatureHandle(2), PowerId::VulnerablePower), 4);
+}
+
+// 原版 PumpkinCandle 的剩余场数是普通私有字段 _kindleCount（抓取器补抓时导出为 "PumpkinCandle._kindleCount"）；
+// 旧键名 "PumpkinCandle.<KindleCount>k__BackingField" 在原版里不存在，按旧键写入的值不该被读到。
+#[test]
+fn pumpkin_candle_reads_original_kindle_count_field() {
+    let mut s = make_state(vec![make_relic(RelicId::PumpkinCandle)], vec![]);
+    s.player.relics[0]
+        .private_fields
+        .insert("PumpkinCandle.<KindleCount>k__BackingField".to_owned(), FieldValue::Int(3));
+    let me = sts2_kernel::hooks::modify_max_energy(&mut s, &Sts2Content, Dec::from_i32(3)).unwrap();
+    assert_eq!(me, Dec::from_i32(3));
+
+    let mut s = make_state(vec![make_relic(RelicId::PumpkinCandle)], vec![]);
+    s.player.relics[0]
+        .private_fields
+        .insert("PumpkinCandle._kindleCount".to_owned(), FieldValue::Int(3));
+    let me = sts2_kernel::hooks::modify_max_energy(&mut s, &Sts2Content, Dec::from_i32(3)).unwrap();
+    assert_eq!(me, Dec::from_i32(4));
+    sts2_kernel::hooks::after_combat_end(&mut s, &Sts2Content).unwrap();
+    assert_eq!(
+        s.player.relics[0].private_fields.get("PumpkinCandle._kindleCount"),
+        Some(&FieldValue::Int(2))
+    );
 }

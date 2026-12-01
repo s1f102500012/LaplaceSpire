@@ -1937,7 +1937,7 @@ pub(crate) fn dispatch_hook_at(
         RelicId::PumpkinCandle => {
             match slot {
                 HookSlot::ModifyMaxEnergy => {
-                    if get_int(state, id, "PumpkinCandle.<KindleCount>k__BackingField", 0) > 0 {
+                    if get_int(state, id, "PumpkinCandle._kindleCount", 0) > 0 {
                         if let HookArgs::ModifyHandDraw { original_count } = args {
                             return Ok(HookResult {
                                 dec_val: Some(original_count.checked_add(Dec::ONE)?),
@@ -1947,12 +1947,12 @@ pub(crate) fn dispatch_hook_at(
                     }
                 }
                 HookSlot::AfterCombatEnd => {
-                    let cur = get_int(state, id, "PumpkinCandle.<KindleCount>k__BackingField", 0);
+                    let cur = get_int(state, id, "PumpkinCandle._kindleCount", 0);
                     if cur > 0 {
                         set_int(
                             state,
                             id,
-                            "PumpkinCandle.<KindleCount>k__BackingField",
+                            "PumpkinCandle._kindleCount",
                             cur - 1,
                         );
                     }
