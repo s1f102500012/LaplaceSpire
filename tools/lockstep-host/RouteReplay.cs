@@ -247,15 +247,23 @@ internal static partial class RustLockstepFuzzer
     {
         int recoverable = 0;
         int stolenBackRewards = 0;
+        // 小偷死亡还回的牌：原版 SwipePower.BeforeDeath 只把牌登记回跑局（RunState.AddCard，不进牌组），
+        // 另加一份 SpecialCardReward，奖励界面领取时才进牌组。这里记下房间额外奖励里这些牌的身份键。
+        var specialCards = new List<string>();
         if (room != null && room.ExtraRewards.TryGetValue(p, out List<Reward>? rewards))
         {
             FieldInfo? f = typeof(GoldReward).GetField("_wasGoldStolenBack", BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo? fc = typeof(SpecialCardReward).GetField("_card", BindingFlags.Instance | BindingFlags.NonPublic);
             foreach (Reward rw in rewards)
             {
                 if (rw is GoldReward g && f?.GetValue(g) is true)
                 {
                     recoverable += g.Amount;
                     stolenBackRewards++;
+                }
+                else if (rw is SpecialCardReward sr && fc?.GetValue(sr) is CardModel c)
+                {
+                    specialCards.Add(DeckKey(c.Id.ToString(), c.CurrentUpgradeLevel, c.Enchantment?.Id.ToString(), c.Enchantment?.Amount));
                 }
             }
         }
@@ -286,6 +294,7 @@ internal static partial class RustLockstepFuzzer
             ["potions"] = potions,
             ["recoverableGold"] = recoverable,
             ["stolenBackRewards"] = stolenBackRewards,
+            ["specialCardRewards"] = specialCards,
         };
     }
 
@@ -342,10 +351,11 @@ internal static partial class RustLockstepFuzzer
         }
         Put("rngPlayer", plDiffs);
 
-        // 牌组：Rust 终局牌组 + 小偷死亡还回的牌 vs 真游戏牌组（身份键：ID、升级、附魔与层数）。
+        // 牌组：Rust 终局牌组 vs 真游戏牌组（身份键：ID、升级、附魔与层数）。小偷死亡还回的牌在
+        // Hook.AfterCombatEnd 时还不在牌组里（领取 SpecialCardReward 时才加入），单列在 thiefReturnedCards 比。
         var liveDeck = (List<Dictionary<string, object?>>)live["deck"]!;
         List<string> lKeys = liveDeck.Select(d => DeckKey((string)d["id"]!, (int)d["upgrade"]!, (string?)d["ench"], (int?)d["enchAmount"])).ToList();
-        var rCards = ts["deck"]!["end"]!.AsArray().Concat(ts["deck"]!["returnedByThiefDeath"]!.AsArray()).Select(n => n!.AsObject()).ToList();
+        var rCards = ts["deck"]!["end"]!.AsArray().Select(n => n!.AsObject()).ToList();
         List<string> rKeys = rCards.Select(c => DeckKey(c["cardId"]!.GetValue<string>(), c["upgradeLevel"]!.GetValue<int>(),
             c["enchantmentId"]?.GetValue<string>(), c["enchantmentAmount"]?.GetValue<int>())).ToList();
         var deckDiffs = new List<string>();
@@ -439,6 +449,13 @@ internal static partial class RustLockstepFuzzer
         int lRec = (int)live["recoverableGold"]!;
         Put("recoverableGold", won && rRec != lRec ? [$"Rust {rRec} 真游戏 {lRec}"] : []);
         res["recoverableGoldValue"] = new[] { rRec, lRec };
+
+        // 小偷死亡还回的牌：Rust 记账 vs 真游戏房间里的 SpecialCardReward（与偷回的金币同类，只有胜局比）。
+        List<string> rRet = ts["deck"]!["returnedByThiefDeath"]!.AsArray().Select(n => n!.AsObject()).Select(c => DeckKey(c["cardId"]!.GetValue<string>(),
+            c["upgradeLevel"]!.GetValue<int>(), c["enchantmentId"]?.GetValue<string>(), c["enchantmentAmount"]?.GetValue<int>())).ToList();
+        List<string> lRet = live.GetValueOrDefault("specialCardRewards") as List<string> ?? [];
+        Put("thiefReturnedCards", won && !rRet.SequenceEqual(lRet) ? [$"Rust [{string.Join(",", rRet)}] 真游戏 [{string.Join(",", lRet)}]"] : []);
+        res["thiefReturnedCardsCount"] = new[] { rRet.Count, lRet.Count };
         return res;
     }
 

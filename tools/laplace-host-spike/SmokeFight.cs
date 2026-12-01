@@ -336,6 +336,7 @@ internal static partial class RustLockstepFuzzer
                             ["rngRunConsumed"] = ts["rng"]!["run"]!.AsArray().Sum(c => c!["consumed"]!.GetValue<int>()),
                             ["rngPlayerConsumed"] = ts["rng"]!["player"]!.AsArray().Sum(c => c!["consumed"]!.GetValue<int>()),
                             ["deck"] = ts["deck"]!["end"]!.AsArray().Count,
+                            ["thiefReturned"] = ts["deck"]!["returnedByThiefDeath"]!.AsArray().Count,
                             ["relicCounters"] = cmp.GetValueOrDefault("relicCountersCompared") is int rc0 ? rc0 : 0,
                             ["deckFields"] = cmp.GetValueOrDefault("deckFieldsCompared") is int df0 ? df0 : 0,
                             ["potionSlots"] = ts["potionSlots"]!.AsArray().Count,

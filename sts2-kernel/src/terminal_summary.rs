@@ -177,8 +177,11 @@ pub struct DeckSummary {
     /// 终局牌组（内核口径，不含「小偷死亡还回」的牌）。
     pub end: Vec<DeckCardBrief>,
     pub changes: Vec<DeckCardChange>,
-    /// 原版在 `SwipePower.BeforeDeath` 里立即加回牌组、内核没有加回的牌（按发生次序）。
-    /// 与真游戏比牌组时：内核终局牌组 + 这些牌 = 真游戏战斗结束时的牌组。
+    /// 持有 `SwipePower` 的盗贼死亡时原版要还回的牌（按发生次序）。**战斗结束那一刻不在牌组里**：
+    /// 原版 `SwipePower.BeforeDeath` 调的 `RunState.AddCard` 只把牌登记回跑局（不进牌组），
+    /// 同时加一份 `SpecialCardReward`，玩家在奖励界面领取时才经 `CardPileCmd.Add(…, Deck)` 加入牌组
+    /// （那时会触发「牌进牌组」的遗物连锁）。所以与真游戏战斗结束时的牌组比较只用 `end`；
+    /// 这些牌与房间额外奖励里的 `SpecialCardReward` 对照。
     pub returned_by_thief_death: Vec<DeckCardBrief>,
 }
 
@@ -727,7 +730,7 @@ fn post_combat_pending(end: &BattleState, won: bool) -> Vec<PostCombatEntry> {
         out.push(entry("Power", PowerId::HeistPower.model_id_str().to_owned(), "BeforeDeath(额外奖励)", &["gold", "reward"], &[], "HeistPower：持有者死亡时加一份偷回的金币奖励，数额见 gold.recoverableOnVictory", Some(true)));
     }
     if !end.semantic_history.thief_returned_deck_cards.is_empty() {
-        out.push(entry("Power", PowerId::SwipePower.model_id_str().to_owned(), "BeforeDeath(额外奖励)", &["deck", "reward"], &[], "SwipePower：持有者死亡时把牌加回牌组并加一份展示用的特殊卡牌奖励，牌见 deck.returnedByThiefDeath", Some(true)));
+        out.push(entry("Power", PowerId::SwipePower.model_id_str().to_owned(), "BeforeDeath(额外奖励)", &["deck", "reward"], &[], "SwipePower：持有者死亡时把牌登记回跑局并加一份特殊卡牌奖励，奖励界面领取时才进牌组（会触发 AfterCardChangedPiles 连锁），牌见 deck.returnedByThiefDeath", Some(true)));
     }
     out
 }

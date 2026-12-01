@@ -368,7 +368,13 @@ fn swipe_card_returned_on_thief_death() {
     assert_eq!(ret[0]["handle"], 5);
     assert_eq!(ret[0]["cardId"], "CARD.STRIKE_IRONCLAD");
     assert_eq!(resp["state"]["thiefReturnedDeckCards"], json!([5]));
-    assert!(s["postCombatPending"].as_array().unwrap().iter().any(|e| e["id"] == "POWER.SWIPE_POWER"));
+    // 原版 RunState.AddCard 不放进牌组，战斗结束那一刻真游戏牌组里没有这张牌（领取 SpecialCardReward 才加入）：
+    // 终局牌组 `end` 不含它，与真游戏 Hook.AfterCombatEnd 时的牌组逐张对应。
+    let end = s["deck"]["end"].as_array().unwrap();
+    assert!(end.iter().all(|c| c["handle"] != 5));
+    assert_eq!(end.len(), root_deck.len() - 1);
+    let pend = s["postCombatPending"].as_array().unwrap().iter().find(|e| e["id"] == "POWER.SWIPE_POWER").unwrap().clone();
+    assert!(pend["basis"].as_str().unwrap().contains("领取时才进牌组"), "{pend}");
 }
 
 #[test]

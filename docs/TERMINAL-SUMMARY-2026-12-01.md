@@ -39,9 +39,9 @@
 | `gold.goldWasStolen` | 地精佣兵偷过金币后被打死（原版 `GremlinMercNormal.MarkGoldStolen`，影响战后金币掉落比例） | `state.gold_was_stolen` | 已有 | —（战后段才用） |
 | `potionSlots[]` `{slot,start,end,status,generatedInCombat}` | 每栏终局：`empty` / `original` / `generated`，「战斗中生成」标记 | `player.potion_slots`；`player.combat_generated_potion_mask`（`try_to_procure` 置位，用掉 / 丢弃清位） | 已有（掩码原来导不出） | `potions`：每栏 ID + 生成标记（真游戏一侧由 `Player.AddPotionInternal` 只读后缀按实例记下这场战斗加进栏的药水） |
 | `growth` | 10 类成长计数（HandOfGreed、TheHunt、Feed、Royalties、Alchemize、GeneticAlgorithm、TheScythe、Goopy、ForbiddenGrimoire、MadScience） | `semantic_history.growth_rewards` | 已有（原来导不出） | 不直接比（原版没有这个概念）；效果分别落在牌组私有数值、最大生命、金币、药水栏上，那些都比了 |
-| `deck.end[]` | 终局牌组（内核口径），每张：柄号、ID、升级、附魔与层数、私有字段 | `player.deck` + 牌组版本的 `CardInst` / `CardExtension` | 已有 | `deck`：Rust `end + returnedByThiefDeath` 对真游戏 `player.Deck`（身份键 ID、升级、附魔与层数；先比次序，不同再比成员） |
+| `deck.end[]` | 终局牌组（内核口径），每张：柄号、ID、升级、附魔与层数、私有字段 | `player.deck` + 牌组版本的 `CardInst` / `CardExtension` | 已有 | `deck`：Rust `end` 对真游戏 `player.Deck`（身份键 ID、升级、附魔与层数；先比次序，不同再比成员）。第八轮前误把 `returnedByThiefDeath` 并进来比（见第 9 节第 3 条） |
 | `deck.changes[]` | 相对开战的永久变化：`removed`（附原因 `stolenBySwipe` / `other`）、`added`、`transformed`、`upgraded`、`enchantmentChanged`、`fieldsChanged`（逐键 `start` / `end` / `intDelta`） | 基线牌组对终局牌组，按柄号对应 | 派生 | `deckFields`：Rust 牌组牌的私有字段对真游戏同一张牌在具体类型上声明的同名 int / bool 字段（按位置或同键名次对应） |
-| `deck.returnedByThiefDeath[]` | 原版在 `SwipePower.BeforeDeath` 里立即加回牌组、内核没加回的牌 | `semantic_history.thief_returned_deck_cards`：持有 `SwipePower` 的敌人死亡时记下 `StolenCard` 的牌组柄 | **新记账** | 并入 `deck` 比较 |
+| `deck.returnedByThiefDeath[]` | 盗贼死亡时原版要还回的牌：战斗结束那一刻**不在牌组里**，战后奖励界面领取 `SpecialCardReward` 时才进牌组（第八轮更正） | `semantic_history.thief_returned_deck_cards`：持有 `SwipePower` 的敌人死亡时记下 `StolenCard` 的牌组柄 | **新记账** | `thiefReturnedCards`：对真游戏房间 `ExtraRewards` 里 `SpecialCardReward` 的牌（只在胜局比，与 `recoverableGold` 同类） |
 | `relics[]` `{index,relicId,stackCount,isWax,isMelted,presentAtStart,persistentFields[],changedPrivateFields[]}` | 每件遗物：原版跨战计数（`[SavedProperty]` 属性）的开战值、终局值、是否变了；全部私有字段里变了的键 | `player.relics[].private_fields`；属性名 → 内核键的表在 `relic_persistent_fields` | 已有 + 派生 | `relicCounters`：内核有值的跨战计数逐项对真游戏同名 `[SavedProperty]` 属性；内核没有那个键的列在 `relicCountersUntracked`（只记真游戏值） |
 | `rng.run[]` / `rng.player[]` `{stream,start,end,consumed}` | 12 条跑局级、4 条玩家级随机数流的计数 | `run_rngs` / `player_rngs` 的 `counter`；开战值取基线 | 已有（原来只有 10 条的字词） | `rngRun`：终局计数与消耗都比；`rngPlayer`：只比消耗（恢复不还原玩家级流的绝对计数） |
 | `postCombatPending[]` `{sourceKind,id,hook,affects,consumesRng,basis,conditionMet}` | 终局时场上「原版战后段会改变跨战状态」的遗物 / 能力 / 牌 / 遭遇，只列名字与依据 | 静态表 + 终局状态 | 派生 | 不逐项比；用真游戏战后的生命 / 最大生命 / 金币变化对照过（第 5 节） |
@@ -59,7 +59,7 @@ DTO 也补了 4 个可选字段（`growthRewards`、`combatGeneratedPotionMask`�
 | 金币（贪婪之手、遗物给的、偷窃扣的） | 带出 | `PlayerCmd.GainGold` / `LoseGold`。内核同；偷回的不在战斗内发（见下） |
 | 按牌实例的成长：遗传算法 GeneticAlgorithm（`_currentBlock` / `_increasedBlock`）、镰刀 TheScythe（`_increasedDamage`）、炫技 ShowOff（`_currentAim` / `_increasedAim`）、附魔 Goopy（层数） | 带出 | 原版同时改战斗副本与 `DeckVersion`；内核同时改战斗牌与牌组柄的私有字段 / 附魔层数，摘要按 `fieldsChanged` / `enchantmentChanged` 导出。原版里引用 `DeckVersion` 的战斗模型只有这几张加 SwipePower、ThievingHopper（读码，全目录检索）。**没有「仪式匕首」**：v0.114.0 没有这张牌 |
 | 被盗贼偷走的牌（ThievingHopper 的 Swipe） | 带出（从牌组移除） | `CardPileCmd.RemoveFromDeck`。内核同（`deck.changes` 记 `removed`、原因 `stolenBySwipe`） |
-| 盗贼死亡时还牌 | 带出（原版在战斗内立即加回牌组） | `SwipePower.BeforeDeath` → `RunState.AddCard`。**内核不加回**，只记账到 `returnedByThiefDeath` |
+| 盗贼死亡时还牌 | 带出，但在战后奖励界面才进牌组（第八轮更正：原来写成「战斗内立即加回」） | `SwipePower.BeforeDeath` → `RunState.AddCard`（只把牌登记回跑局的牌集合，不放进牌组）+ `AddExtraReward(SpecialCardReward)`；`SpecialCardReward.OnSelect` → `CardPileCmd.Add(…, Deck)`。内核不发，记 `returnedByThiefDeath` |
 | 偷走的金币被追回 | 带出，但在战后奖励界面才发 | `HeistPower.BeforeDeath` → `AddExtraReward(GoldReward(wasGoldStolenBack))`。内核不发，记 `recoverableOnVictory` |
 | 药水：用掉、战斗中生成（Alchemize、EntropicBrew 等）、自动触发（FairyInABottle） | 带出 | 药水栏是玩家的。内核同，另有生成掩码 |
 | 遗物跨战计数（`[SavedProperty]`：PenNib、Nunchaku、IronClub、TuningFork、GalacticDust、HappyFlower、Pendulum、LizardTail 等） | 带出 | 计数存在遗物对象上。内核同（私有字段） |
@@ -102,7 +102,7 @@ DTO 也补了 4 个可选字段（`growthRewards`、`combatGeneratedPotionMask`�
 | RoyaltiesPower | AfterCombatEnd | 金币额外奖励 | 层数 > 0 | — |
 | Guilty（牌） | AfterCombatEnd | 在牌组里时计数加 1，满 5 场移除 | 原版判断 | — |
 | 遭遇（偷过金币的地精佣兵） | CombatRoom.OnCombatEnded | 战后金币掉落比例 | `goldWasStolen` | — |
-| HeistPower / SwipePower | BeforeDeath（额外奖励） | 偷回的金币 / 展示用的卡牌奖励 | 记账非零 | — |
+| HeistPower / SwipePower | BeforeDeath（额外奖励） | 偷回的金币 / 还回的牌（领取 `SpecialCardReward` 时才进牌组，连锁触发下面的「牌进牌组」遗物） | 记账非零 | — |
 | LuckyFysh、BingBong、BookOfFiveRings、DarkstonePeriapt（连锁） | AfterCardChangedPiles | 战后段加牌进牌组时：金币 / 再加一张 / 计数与回血 / 诅咒加最大生命 | 原版判断 | — |
 | DragonFruit（连锁） | AfterGoldGained | LuckyFysh 的金币触发加最大生命 | 原版判断 | — |
 
@@ -167,7 +167,7 @@ DTO 也补了 4 个可选字段（`growthRewards`、`combatGeneratedPotionMask`�
 
 1. **「开战」口径是导入那一刻。** 外壳从开战第 1 回合抓状态、交给内核，就是开战口径。如果从战斗中途导入（房间中途分叉、在线重解剩余部分），`delta` / `changes` / `consumed` 都只含导入之后；要整场的变化，自己拿开战时的值相减。成长计数同理（除非导入的状态带了 `growthRewards`，Rust 自己导出的会带）。
 2. **取值时刻对应 `Hook.AfterCombatEnd` 入口，不是战斗结束后的 `RunState`。** 回放校验时要在同一时刻取真游戏的值。之后原版还会：回血（燃烧之血等）、加最大生命（ChosenCheese）、改遗物计数（PumpkinCandle 减 1 等）、升级牌组牌、加额外奖励，**并消耗随机数流**（ImprovementPower 用跑局级 CombatCardSelection；FishingRod / WarHammer 用玩家级 NonCombatGeneration；PaelsTooth 用玩家级 Rewards）。在战后再比流计数会对不上。
-3. **偷回的金币与还回的牌不在内核状态里。** `gold.end` 不含 `recoverableOnVictory`（原版要到奖励界面领取才加）；`deck.end` 不含 `returnedByThiefDeath`（原版在战斗内就加回了）。比牌组用 `deck.end + returnedByThiefDeath`。还牌在原版里经 `RunState.AddCard`，会不会触发 LuckyFysh 这类「牌进牌组」的遗物没有核实（推断：`AddCard` 是跑局层的直接加入，不走 `CardPileCmd.Add` 的钩子，大概率不触发）；若触发，内核这场的金币会比真游戏少 15。
+3. **偷回的金币与还回的牌都是战后奖励。** `gold.end` 不含 `recoverableOnVictory`，`deck.end` 不含 `returnedByThiefDeath`，两者在原版里都要到奖励界面领取才加（读码：`HeistPower.BeforeDeath` 加 `GoldReward(wasGoldStolenBack)`；`SwipePower.BeforeDeath` 的 `RunState.AddCard` 只登记回跑局、不进牌组，同时加 `SpecialCardReward`，领取时 `CardPileCmd.Add(…, Deck)`）。所以与 `Hook.AfterCombatEnd` 时的真游戏牌组比只用 `deck.end`（第八轮前误用 `deck.end + returnedByThiefDeath`，整局冒烟 19 场因此误报）。领取那一步走 `CardPileCmd.Add`，**会**触发「牌进牌组」的遗物（LuckyFysh 等，`AfterCardChangedPiles` 是跑局级钩子）——但那是战后段，不在内核口径里，见第 5 节清单的连锁行。
 4. **盗贼逃走时那张牌就丢了**（两边一致）。`removed` 的原因 `stolenBySwipe` 是按「场上出现过盗贼跳蚤、这张牌组牌离开牌组且不在任何牌堆」判断的。
 5. **遗物跨战计数有未追踪的。** 内核状态里没有那个键时，`persistentFields[].end` 是 null。本轮 21 条里遇到的：LastingCandy.CombatRewardsSeen、WingedBoots.TimesUsed、PaelsWing.RewardsSacrificed、SilverCrucible 两项、Byrdpip.Skin（都是战斗外或外观用的），以及 TeaOfDiscourtesy.CombatsLeft（旧的宿主请求在补充抓取之前生成，没带这个键）。外壳不要拿 null 当 0。
 6. **几件遗物的内核键名与原版字段名不同**（按上游抓取器的映射）：HappyFlower / Pendulum 的 `_turnCounter`（原版 `TurnsSeen`）、PollinousCore 的 `_handsSeen`（原版 `TurnsSeen`）、SwordOfStone 的 `_eliteVictories`（原版 `ElitesDefeated`）、两种茶具的 `_isArmed`（原版 `GainEnergyInNextCombat`）、WongosMysteryTicket 的 `_gaveRelics`（原版 `GaveRelic`）、FishingRod / ToyBox 的 `<CombatsSeen>k__BackingField`、PaelsTooth 的 `_removedCards`（原版 `SerializableCards`，形状也不同）。摘要的 `property` 写原版名、`kernelKey` 写内核键。

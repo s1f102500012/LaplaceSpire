@@ -143,7 +143,7 @@ def cmd_report(a):
         # 终局摘要的新字段（RouteReplay.cs 的 summaryCmp）：每项一致的条数 / 比较了的条数。
         sc = [r["summaryCmp"] for r in rs if isinstance(r.get("summaryCmp"), dict) and "error" not in r["summaryCmp"]]
         if sc:
-            keys = ["rngRun", "rngPlayer", "deck", "deckFields", "relicCounters", "potions", "recoverableGold"]
+            keys = ["rngRun", "rngPlayer", "deck", "deckFields", "relicCounters", "potions", "recoverableGold", "thiefReturnedCards"]
             agg = {k: sum(1 for s in sc if s.get(k, {}).get("ok")) for k in keys}
             out[src]["terminalSummary"] = {"compared": len(sc), "ok": agg}
             print("   终局摘要 " + "，".join(f"{k} {agg[k]}/{len(sc)}" for k in keys))
