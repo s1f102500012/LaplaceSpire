@@ -1,0 +1,352 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace OfflineSearchHarness;
+
+/// <summary>
+/// 整局外壳的入口（协议见 docs/LAPLACE-HOST-2026-12-01.md）。
+///   serve --lib PATH --repo DIR [--logs DIR]   长驻：标准输入逐行 JSON 命令，标准输出逐行 JSON 响应；日志全部走标准错误
+///   catalog --out PATH [--repo DIR]            离线导出静态目录后退出（不开局、不执行战斗）
+/// 必须经 Python 驱动（tools/laplace-host/py/laplace_shell.py，含存档目录比对与游戏进程检查）或 tools/laplace-host/run.sh 运行。
+/// </summary>
+internal static class ShellProgram
+{
+    static readonly JsonSerializerOptions Line = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    public static int Main(string[] args)
+    {
+        string mode = args.Length > 0 ? args[0] : "";
+        string lib = "", repo = "", outPath = "", logsDir = Path.Combine(Path.GetTempPath(), "laplace-shell-logs");
+        for (int i = 1; i < args.Length; i++)
+        {
+            string k = args[i];
+            string Next() => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{k} 缺少参数");
+            switch (k)
+            {
+                case "--lib": lib = Path.GetFullPath(Next()); break;
+                case "--repo": repo = Path.GetFullPath(Next()); break;
+                case "--out": outPath = Path.GetFullPath(Next()); break;
+                case "--logs": logsDir = Path.GetFullPath(Next()); break;
+                default: throw new ArgumentException($"未知参数 {k}");
+            }
+        }
+        // 标准输出只留给协议：把 Console.Out 换成标准错误，协议自己持有真正的标准输出
+        Stream stdout = Console.OpenStandardOutput();
+        StreamWriter proto = new(stdout, new UTF8Encoding(false)) { AutoFlush = false, NewLine = "\n" };
+        ErrorCounter err = new(Console.Error);
+        Console.SetError(err);
+        Console.SetOut(err);
+        Stopwatch boot = Stopwatch.StartNew();
+        ShellHost host = new(err) { Repo = repo };
+        host.InstallPatches(logsDir);
+        Console.Error.WriteLine($"[boot] {boot.ElapsedMilliseconds} ms；补丁：{string.Join(",", ShellFidelityPatches.Patched)}；界面：{string.Join(",", ShellScreens.Installed)}");
+        Console.Error.WriteLine($"[boot] 事件界面置空：{string.Join("; ", EventUiStub.Stubbed)}");
+        if (mode == "catalog")
+        {
+            int rc = ShellCatalog.Export(outPath);
+            return rc;
+        }
+        if (mode != "serve") throw new ArgumentException("用法：serve --lib PATH --repo DIR | catalog --out PATH");
+        if (!File.Exists(lib)) throw new ArgumentException($"找不到动态库 {lib}（--lib）");
+        host.Bridge = new RustKernelBridge(lib, null);
+        Console.Error.WriteLine($"[kernel] 已加载 {host.Bridge.LibraryPath}（{host.Bridge.LibraryStamp()}）ABI={host.Bridge.AbiVersion} residentAbi={host.Bridge.ResidentAbiVersion} routeTrace={host.Bridge.RouteTraceVersion}");
+        ShellServer server = new(host, proto, boot.Elapsed.TotalMilliseconds);
+        return server.Run(Console.OpenStandardInput());
+    }
+}
+
+/// <summary>协议循环：一问一答，带请求编号；每个命令的错误都变成结构化错误响应，进程不崩。</summary>
+internal sealed class ShellServer
+{
+    static readonly JsonSerializerOptions Line = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    readonly ShellHost _host;
+    readonly StreamWriter _out;
+    readonly ShellDriver _d;
+    readonly double _bootMs;
+    readonly Dictionary<string, RunSnapshot> _slots = new(StringComparer.Ordinal);
+    readonly Dictionary<string, JsonObject?> _policies = new(StringComparer.Ordinal);
+    bool _includeSave = true;
+    ShellLogs? _logs;
+    JsonObject? _lastObs;
+    JsonArray? _lastLegal;
+    JsonArray _peeksSinceStep = [];
+    int _runs;
+
+    public ShellServer(ShellHost host, StreamWriter output, double bootMs)
+    {
+        _host = host;
+        _out = output;
+        _bootMs = bootMs;
+        _d = new ShellDriver(host.Loop, host);
+        ShellEntryCapture.Driver = _d;
+    }
+
+    public int Run(Stream input)
+    {
+        using StreamReader r = new(input, new UTF8Encoding(false));
+        Write(new JsonObject { ["id"] = null, ["ok"] = true, ["event"] = "ready", ["bootMs"] = Math.Round(_bootMs) });
+        string? line;
+        while ((line = r.ReadLine()) != null)
+        {
+            if (line.Trim().Length == 0) continue;
+            JsonNode? id = null;
+            JsonObject resp;
+            Stopwatch sw = Stopwatch.StartNew();
+            try
+            {
+                JsonObject req = JsonNode.Parse(line) as JsonObject ?? throw new ShellError("bad_request", "请求必须是 JSON 对象");
+                id = req["id"]?.DeepClone();
+                string cmd = req["cmd"]?.GetValue<string>() ?? throw new ShellError("bad_request", "缺少 cmd");
+                if (cmd == "quit") { Write(new JsonObject { ["id"] = id, ["ok"] = true }); break; }
+                resp = Handle(cmd, req);
+                resp["ok"] = true;
+            }
+            catch (JsonException ex) { resp = Err("bad_json", ex.Message); }
+            catch (ShellError ex) { resp = Err(ex.Code, ex.Message); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("JSON", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("node", StringComparison.OrdinalIgnoreCase))
+            {
+                resp = Err("bad_request", ex.Message);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[shell] 内部错误：{ex}");
+                resp = Err("internal_error", $"{ex.GetType().Name}: {ex.Message}");
+                if (_d.InProgress && _d.AbortReason == null) _d.Abort("internal_error", $"{ex.GetType().Name}: {ex.Message}");
+            }
+            resp["id"] = id;
+            resp["ms"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+            Write(resp);
+        }
+        _logs?.Close(_d);
+        _d.CleanUpRun();
+        _host.Bridge?.Dispose();
+        return 0;
+    }
+
+    static JsonObject Err(string code, string msg) => new() { ["ok"] = false, ["error"] = new JsonObject { ["code"] = code, ["message"] = msg } };
+
+    void Write(JsonObject o)
+    {
+        _out.Write(o.ToJsonString(Line));
+        _out.Write('\n');
+        _out.Flush();
+    }
+
+    JsonObject? LoadPolicy(string name)
+    {
+        if (_policies.TryGetValue(name, out JsonObject? p)) return (JsonObject?)p?.DeepClone();
+        if (name.Contains('/') || name.Contains('\\') || name.Contains("..")) return null;
+        string path = Path.Combine(_host.Repo, "tools/policy-lab/policies", name + ".json");
+        JsonObject? o = File.Exists(path) ? JsonNode.Parse(File.ReadAllText(path)) as JsonObject : null;
+        _policies[name] = o;
+        return (JsonObject?)o?.DeepClone();
+    }
+
+    void RequireRun()
+    {
+        if (!_d.InProgress) throw new ShellError("no_run", "还没有 reset");
+    }
+
+    JsonObject State(JsonObject resp)
+    {
+        Stopwatch sw = Stopwatch.StartNew();
+        _lastObs = ShellObservation.Build(_d, _includeSave);
+        _lastLegal = LegalJson();
+        resp["observation"] = _lastObs;
+        resp["legal_actions"] = _lastLegal;
+        resp["screen"] = _d.Screen();
+        resp["obsMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+        return resp;
+    }
+
+    JsonArray LegalJson()
+    {
+        JsonArray a = [];
+        foreach (ShellAction x in _d.LegalActions())
+        {
+            JsonObject o = (JsonObject)x.Info.DeepClone();
+            o["key"] = x.Key;
+            o["kind"] = x.Kind;
+            a.Add(o);
+        }
+        if (_d.Screen() == "combat") a.Add(new JsonObject { ["key"] = "combat:solve", ["kind"] = "combat", ["cmd"] = "solve_combat" });
+        return a;
+    }
+
+    JsonObject Handle(string cmd, JsonObject req)
+    {
+        switch (cmd)
+        {
+            case "reset":
+            {
+                _logs?.Close(_d);
+                _logs = null;
+                string ch = (req["character"]?.GetValue<string>() ?? throw new ShellError("bad_request", "reset 要给 character")).ToUpperInvariant();
+                string seed = req["seed"]?.GetValue<string>() ?? throw new ShellError("bad_request", "reset 要给 seed");
+                int asc = req["ascension"]?.GetValue<int>() ?? 10;
+                string modeName = req["game_mode"]?.GetValue<string>() ?? "Standard";
+                if (!Enum.TryParse(modeName, ignoreCase: true, out GameMode mode) || mode is not (GameMode.Standard or GameMode.Dread))
+                    throw new ShellError("bad_request", $"game_mode 只支持 Standard / Dread（{modeName}）");
+                // 恐惧模式进阶固定 10、无修饰（游戏代码不拦，约束只在开局界面上：StartRunLobby.SetGameMode）
+                if (mode == GameMode.Dread && asc != 10) throw new ShellError("bad_request", $"恐惧模式的进阶固定为 10（给了 {asc}）");
+                _includeSave = req["include_save"]?.GetValue<bool>() ?? true;
+                string runId = req["run_id"]?.GetValue<string>() ?? $"{ch}-{seed}-{mode}-A{asc}";
+                _slots.Clear();
+                _peeksSinceStep = [];
+                _d.Reset(ch, seed, asc, mode, runId);
+                _runs++;
+                if (req["log_dir"]?.GetValue<string>() is { Length: > 0 } dir) _logs = new ShellLogs(Path.GetFullPath(dir), runId);
+                _logs?.Start(_d, req);
+                return State(new JsonObject { ["run_id"] = runId, ["runsInProcess"] = _runs });
+            }
+            case "observe":
+                RequireRun();
+                return new JsonObject { ["observation"] = _lastObs = ShellObservation.Build(_d, _includeSave), ["screen"] = _d.Screen() };
+            case "legal_actions":
+                RequireRun();
+                return new JsonObject { ["legal_actions"] = _lastLegal = LegalJson(), ["screen"] = _d.Screen() };
+            case "step":
+            {
+                RequireRun();
+                string key = req["action"]?.GetValue<string>() ?? (req["index"] is JsonNode ix && _lastLegal != null && ix.GetValue<int>() >= 0 && ix.GetValue<int>() < _lastLegal.Count
+                    ? _lastLegal[ix.GetValue<int>()]!["key"]!.GetValue<string>() : throw new ShellError("bad_request", "step 要给 action（语义键）或 index"));
+                JsonObject? obs = _lastObs;
+                JsonArray? legal = _lastLegal;
+                string screen = _d.Screen();
+                Stopwatch sw = Stopwatch.StartNew();
+                _d.Step(key);
+                _d.StepNo++;
+                double ms = sw.Elapsed.TotalMilliseconds;
+                _logs?.Step(_d, screen, obs, legal, key, req["extra"], _peeksSinceStep, null, ms);
+                _peeksSinceStep = [];
+                JsonObject resp = State(new JsonObject { ["stepMs"] = Math.Round(ms, 3) });
+                if (_d.AbortReason != null) resp["aborted"] = _d.AbortReason;
+                _logs?.MaybeTail(_d);
+                return resp;
+            }
+            case "solve_combat":
+            {
+                RequireRun();
+                SolveOptions opt = new()
+                {
+                    Preset = req["preset"]?.GetValue<string>() ?? "auto",
+                    Policy = req["policy"] as JsonObject,
+                    Pricing = req["pricing"] as JsonObject,
+                    Dop = req["dop"]?.GetValue<int>() ?? 1,
+                    MaxResolves = req["max_resolves"]?.GetValue<int>() ?? 3,
+                    ReproDir = _logs?.ReproDir ?? (req["repro_dir"]?.GetValue<string>() is { } rd ? Path.GetFullPath(rd) : null),
+                };
+                JsonObject? obs = _lastObs;
+                JsonArray? legal = _lastLegal;
+                Stopwatch sw = Stopwatch.StartNew();
+                JsonObject log = _d.SolveCombat(opt, LoadPolicy);
+                double ms = sw.Elapsed.TotalMilliseconds;
+                log["t"]!["total"] = Math.Round(ms, 3);
+                _d.StepNo++;
+                _logs?.Combat(log);
+                _logs?.Step(_d, "combat", obs, legal, "combat:solve", req["extra"], _peeksSinceStep, log["combat_id"]?.GetValue<string>(), ms);
+                _peeksSinceStep = [];
+                JsonObject resp = State(new JsonObject { ["combat_log"] = log });
+                if (_d.AbortReason != null) resp["aborted"] = _d.AbortReason;
+                _logs?.MaybeTail(_d);
+                return resp;
+            }
+            case "snapshot":
+            {
+                RequireRun();
+                string slot = req["slot"]?.GetValue<string>() ?? $"s{_slots.Count}";
+                Stopwatch sw = Stopwatch.StartNew();
+                _slots[slot] = RunSnapshot.Take(_d);
+                JsonObject sr = new() { ["slot"] = slot, ["snapshotMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3), ["bytes"] = _slots[slot].SaveJson.Length };
+                if (req["export"]?.GetValue<bool>() == true) sr["data"] = _slots[slot].ToData();
+                return sr;
+            }
+            case "restore":
+            {
+                if (req["data"] == null) RequireRun();
+                RunSnapshot? snap;
+                string slot;
+                if (req["data"] is JsonObject data)
+                {
+                    // 跨进程恢复：数据来自另一个外壳进程的 snapshot(export)。要求本进程已经 reset 过同一局（角色、种子、模式由存档决定，这里只核对存档里的种子）
+                    snap = RunSnapshot.FromData(data);
+                    slot = req["slot"]?.GetValue<string>() ?? "imported";
+                    _slots[slot] = snap;
+                }
+                else
+                {
+                    slot = req["slot"]?.GetValue<string>() ?? throw new ShellError("bad_request", "restore 要给 slot 或 data");
+                    if (!_slots.TryGetValue(slot, out snap)) throw new ShellError("no_such_slot", $"没有快照槽位 {slot}");
+                }
+                Stopwatch sw = Stopwatch.StartNew();
+                if (!_d.InProgress) ShellHost.RestoreBootProgress();
+                snap.Restore(_d, reenterRoom: false);
+                if (req["data"] != null)
+                {
+                    RunState rs = ShellDriver.S;
+                    _d.Character = rs.Players[0].Character.Id.Entry;
+                    _d.Seed = rs.Rng.StringSeed;
+                    _d.Mode = rs.GameMode;
+                    _d.Ascension = rs.AscensionLevel;
+                    if (req["run_id"]?.GetValue<string>() is { } rid) _d.RunId = rid;
+                    else if (_d.RunId.Length == 0) _d.RunId = $"{_d.Character}-{_d.Seed}-{_d.Mode}-A{_d.Ascension}";
+                }
+                _d.AbortReason = null;
+                _d.AbortCategory = null;
+                _d.EndInfo = null;
+                _d.AfterAction();
+                _logs?.Event(_d, "restore", new JsonObject { ["slot"] = slot });
+                return State(new JsonObject { ["slot"] = slot, ["restoreMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3) });
+            }
+            case "drop":
+            {
+                string slot = req["slot"]?.GetValue<string>() ?? throw new ShellError("bad_request", "drop 要给 slot");
+                if (!_slots.Remove(slot)) throw new ShellError("no_such_slot", $"没有快照槽位 {slot}");
+                return new JsonObject { ["slot"] = slot };
+            }
+            case "fingerprint":
+                RequireRun();
+                return new JsonObject { ["fingerprint"] = RunSnapshot.Fingerprint() };
+            case "peek":
+            {
+                RequireRun();
+                JsonArray q = req["queries"] as JsonArray ?? throw new ShellError("bad_request", "peek 要给 queries 数组");
+                Stopwatch sw = Stopwatch.StartNew();
+                JsonObject r = _d.Peek(q);
+                r["peekMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+                _peeksSinceStep.Add(new JsonObject { ["queries"] = q.DeepClone(), ["result"] = r.DeepClone() });
+                if (_d.AbortReason != null) r["aborted"] = _d.AbortReason;
+                return r;
+            }
+            case "resolve_combat_skip":
+                throw new ShellError("not_implemented", "resolve_combat_skip 是预留命令，Step 1 不实现");
+            case "catalog":
+            {
+                string path = req["out"]?.GetValue<string>() ?? throw new ShellError("bad_request", "catalog 要给 out（输出路径）");
+                if (ShellCatalog.Export(Path.GetFullPath(path)) != 0) throw new ShellError("internal_error", "目录导出失败");
+                return new JsonObject { ["out"] = Path.GetFullPath(path) };
+            }
+            case "stats":
+            {
+                Process p = Process.GetCurrentProcess();
+                p.Refresh();
+                bool gc = req["gc"]?.GetValue<bool>() ?? false;
+                JsonObject timings = new();
+                foreach ((string k, List<double> v) in _d.Timings)
+                    timings[k] = new JsonObject { ["n"] = v.Count, ["total"] = Math.Round(v.Sum(), 3) };
+                return new JsonObject
+                {
+                    ["rssMB"] = Math.Round(p.WorkingSet64 / 1048576.0, 1),
+                    ["managedMB"] = Math.Round(GC.GetTotalMemory(gc) / 1048576.0, 1),
+                    ["runsInProcess"] = _runs, ["handle"] = _host.Bridge?.Info(), ["timings"] = timings,
+                    ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits,
+                };
+            }
+            default:
+                throw new ShellError("unknown_command", $"不认识的命令 {cmd}");
+        }
+    }
+}

@@ -42,7 +42,9 @@ At the time the permission above was granted, the Random Foreseer repository did
 
 `tools/laplace-host-spike/BorrowedAlphaDefect.cs` 改编自 AlphaDefect 的若干片段（测试模式分支的修正、原生调用陷阱与 `StringName` / `NodePath` 构造置空、发战斗奖励与宝箱遗物的流程、可走地图点的计算）。该文件头保留了原许可声明全文。
 
-`tools/laplace-host-spike/BorrowedAlphaDefect.cs` adapts portions of AlphaDefect. The original permission notice is retained in full in that file's header.
+正式外壳里的两份：`tools/laplace-host/Core/BorrowedAlphaDefect.cs`（由上面的摸底版拷来，另加开局选幕与首领替换的正式分支、战斗奖励推迟发放）、`tools/laplace-host/Core/ShellScreens.cs`（卡牌奖励、三选一卡包、Crystal Sphere 的假界面接管方式改编自 AlphaDefect 的 `FakeScreens.cs`）。前者文件头保留原许可声明全文，后者文件头注明出处并指向前者。
+
+`tools/laplace-host-spike/BorrowedAlphaDefect.cs` adapts portions of AlphaDefect. The original permission notice is retained in full in that file's header. `tools/laplace-host/Core/BorrowedAlphaDefect.cs` and `tools/laplace-host/Core/ShellScreens.cs` (adapted from AlphaDefect's `FakeScreens.cs`) also adapt portions of AlphaDefect.
 
 - Project: AlphaDefect
 - Author and copyright holder: Qiyue Chen
