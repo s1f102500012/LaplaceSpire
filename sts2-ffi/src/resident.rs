@@ -23,7 +23,7 @@ use sts2_search::{
 
 /// 常驻句柄这组入口自己的版本号。与 `ABI_VERSION` 分开：`ABI_VERSION` 被游戏内 C# 宿主逐字比对
 /// （`sts2_rs_abi_version()`、能力 JSON、宿主响应三处都要等于 1），升它会让已有宿主拒绝加载，
-/// 而这次只是新增导出函数、已有三个入口一字不改。
+/// 而这次只是新增导出函数、已有入口的请求与响应不变（能力 JSON 只多一个字段）。
 pub const RESIDENT_ABI_VERSION: u32 = 1;
 
 /// 束宽组合并行度上限（与 `sts2_search::eval::weights::MAXIMUM_SEARCH_MAX_DEGREE_OF_PARALLELISM` 相同）。

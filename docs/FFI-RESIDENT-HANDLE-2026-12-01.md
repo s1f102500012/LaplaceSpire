@@ -1,6 +1,6 @@
 # 常驻句柄入口（`sts2-ffi`）调用说明（2026-12-01）
 
-分支 `ffi/resident-handle`。按 `docs/LAPLACE-INTERFACE-DECISIONS-2026-12-01.md` 第 1 节：C# 外壳进程经 P/Invoke 常驻调用 `sts2-ffi`，建一次句柄、连续求解数万场。代码在 `sts2-ffi/src/resident.rs`（请求 / 响应类型、句柄表、C ABI）与 `sts2-search/src/coordinator.rs` 的 `SolverResources`（资源池与线程池可由调用方持有）。已有的四个求解 / 单步入口一字不改；`host_wire.rs` 只读不改。
+分支 `ffi/resident-handle`。按 `docs/LAPLACE-INTERFACE-DECISIONS-2026-12-01.md` 第 1 节：C# 外壳进程经 P/Invoke 常驻调用 `sts2-ffi`，建一次句柄、连续求解数万场。代码在 `sts2-ffi/src/resident.rs`（请求 / 响应类型、句柄表、C ABI）与 `sts2-search/src/coordinator.rs` 的 `SolverResources`（资源池与线程池可由调用方持有）。已有入口（单步、通用求解两个、宿主求解）的请求、响应与行为不变：`sts2_rs_step_oracle` 只是把单步执行与导出拆成共用函数（逻辑逐行照搬），能力 JSON 多一个 `residentAbiVersion` 字段，几个原来没包的小导出（`sts2_rs_abi_version`、取消令牌创建、`sts2_rs_free_buffer`）补了 `catch_unwind`；`host_wire.rs` 没有改。
 
 ## 1. 版本
 
