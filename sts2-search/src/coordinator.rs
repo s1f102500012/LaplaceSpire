@@ -7632,6 +7632,16 @@ fn run_beam_pass_with_resources_inner(
             );
         }
 
+        // 多开局候选的只读导出（关着时只读一次原子数；不改任何搜索状态）
+        if turn_layer == 0 && fixed_prefix.is_none() && crate::opening_export::enabled() {
+            let a: &NodeArena = &*arena;
+            crate::opening_export::record_pass(current_turn_frontier.iter().filter_map(|&nid| {
+                let n = a.get(nid);
+                (!n.is_terminal() && !n.fast_eval.player_dead())
+                    .then(|| (a.reconstruct_actions(nid), n.effective_turn_boundary_score()))
+            }));
+        }
+
         let mut layer_progressed = false;
         let mut enemy_hp_decreased = false;
         for &nid in &current_turn_frontier {

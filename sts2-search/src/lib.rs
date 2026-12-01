@@ -5,6 +5,7 @@ pub mod early_turn;
 pub mod eval;
 pub mod hash;
 pub mod novelty;
+pub mod opening_export;
 pub mod packer;
 pub mod por;
 pub mod portfolio;

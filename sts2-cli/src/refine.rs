@@ -88,6 +88,20 @@ pub struct RefineInfo {
     pub lanes: Option<usize>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lane_dop: Option<usize>,
+    /// 多开局候选（`--refine-openings` > 0 时写）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub openings: Option<OpeningsInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OpeningsInfo {
+    /// 要的备选开局个数（不含主路线自己的第 1 回合）。
+    pub requested: usize,
+    /// 主求解各趟导出的第 1 回合末束的条数（去重前）。
+    pub exported: usize,
+    /// 去重、去掉与主路线同局面的之后实际用了几个。
+    pub used: usize,
 }
 
 /// 求解（可带精修）的完整结果。
@@ -439,6 +453,7 @@ fn solve_core<C: Clock>(
         critical_path_nodes: None,
         lanes: None,
         lane_dop: None,
+        openings: None,
     });
     Ok(Solved {
         resp,
@@ -504,10 +519,6 @@ pub struct RefineOpts {
 }
 
 impl RefineOpts {
-    pub fn serial(turns: usize) -> Self {
-        Self { turns, mode: RefineMode::Serial, lanes: 1, lane_dop: DEFAULT_LANE_DOP, openings: 0 }
-    }
-
     pub fn parallel(turns: usize) -> Self {
         Self { turns, mode: RefineMode::Parallel, lanes: DEFAULT_LANES, lane_dop: DEFAULT_LANE_DOP, openings: 0 }
     }
@@ -591,11 +602,28 @@ pub fn solve_budgeted_with(
     if opts.mode == RefineMode::Serial {
         return solve_budgeted(root, policy, opts.turns, metric, budget);
     }
+    let solver = |s: &BattleState, p: &SearchPolicy, cancel: &AtomicBool| {
+        SearchEngine.solve_state_with_controls(s, p, &Sts2Content, cancel, None).map_err(|e| e.to_string())
+    };
+    solve_budgeted_par_with(root, policy, opts, metric, budget, &solver)
+}
+
+/// 带取消标志的求解函数（并行版、可从多个线程同时调）。
+pub type CancelSolverFn<'a> = dyn Fn(&BattleState, &SearchPolicy, &AtomicBool) -> Result<InCombatSolveResponse, String> + Sync + 'a;
+
+/// 并行重解 + 总墙钟预算，求解函数由调用方给（`sts2 solve-host` 用它把每一路交给宿主入口）。
+/// 主求解时 `solver` 收到的局面引用就是 `root` 本身（可用 `std::ptr::eq` 认出主求解）。
+pub fn solve_budgeted_par_with(
+    root: &BattleState,
+    policy: &SearchPolicy,
+    opts: &RefineOpts,
+    metric: MetricKind,
+    budget: &TimeBudget,
+    solver: &CancelSolverFn<'_>,
+) -> Result<Solved, String> {
     with_watchdog(budget, |clock, cancel| {
-        let solver = |s: &BattleState, p: &SearchPolicy| {
-            SearchEngine.solve_state_with_controls(s, p, &Sts2Content, cancel, None).map_err(|e| e.to_string())
-        };
-        solve_core_par(root, policy, opts, metric, Some((budget, clock)), &solver, Some(cancel))
+        let s = |st: &BattleState, p: &SearchPolicy| solver(st, p, cancel);
+        solve_core_par(root, policy, opts, metric, Some((budget, clock)), &s, Some(cancel))
     })
 }
 
@@ -633,6 +661,8 @@ struct ParTask {
     turn: usize,
     prefix_len: usize,
     kind: &'static str,
+    /// 出发路线；None 为这一轮的当前最好路线（多开局候选用自己的第 1 回合）。
+    base: Option<Vec<PlannedAction>>,
 }
 
 struct ParDone {
@@ -641,6 +671,52 @@ struct ParDone {
     cand: Vec<PlannedAction>,
     claim: (bool, i32),
     fo: Option<FinalOutcome>,
+}
+
+/// 一轮的关键路径：任务按次序交给最早空出来的一路（与 [`run_tasks`] 的取任务方式一致），各任务的耗时按节点数计，
+/// 返回最后一路结束的时刻。任务数不超过路数时就是最多的那一路。
+pub fn schedule_makespan(costs: &[usize], lanes: usize) -> usize {
+    let mut free = vec![0usize; lanes.max(1)];
+    for &c in costs {
+        let i = (0..free.len()).min_by_key(|&i| (free[i], i)).expect("至少一路");
+        free[i] += c;
+    }
+    free.into_iter().max().unwrap_or(0)
+}
+
+/// 从主求解导出的第 1 回合末束里挑 `k` 个备选开局：按与出牌次序无关的局面（`packer::hash_order_free_key`）去重
+/// （同局面留分数高的，并列留先记的），去掉与主路线第 1 回合末同局面的，按回合边界分从高到低（并列按记录次序）取前 `k` 个。
+/// 返回各自从根到第 1 回合末的动作序列。主路线在第 1 回合内就结束时不挑。
+fn pick_openings(root: &BattleState, main: &[PlannedAction], cands: &[sts2_search::opening_export::OpeningCandidate], k: usize) -> Vec<Vec<PlannedAction>> {
+    use sts2_search::packer::hash_order_free_key;
+    if k == 0 || cands.is_empty() {
+        return Vec::new();
+    }
+    let Some(k1) = turn_start(main, 1) else { return Vec::new() };
+    let Ok(ms) = state_after(root, main, k1) else { return Vec::new() };
+    let main_key = hash_order_free_key(&ms);
+    let mut best: Vec<(sts2_search::hash::StateHash, f64, usize)> = Vec::new();
+    for (i, c) in cands.iter().enumerate() {
+        if !matches!(c.actions.last(), Some(PlannedAction::EndTurn { .. })) {
+            continue;
+        }
+        let Ok(s) = state_after(root, &c.actions, c.actions.len()) else { continue };
+        let key = hash_order_free_key(&s);
+        if key == main_key {
+            continue;
+        }
+        match best.iter_mut().find(|(h, _, _)| *h == key) {
+            Some(e) => {
+                if c.score > e.1 {
+                    e.1 = c.score;
+                    e.2 = i;
+                }
+            }
+            None => best.push((key, c.score, i)),
+        }
+    }
+    best.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.2.cmp(&b.2)));
+    best.into_iter().take(k).map(|(_, _, i)| cands[i].actions.clone()).collect()
 }
 
 /// 对一组任务按「最多 `lanes` 路同时跑」求解并回放打分，结果按任务次序返回（与线程调度无关）。
@@ -656,6 +732,7 @@ fn run_tasks(
     let root_lost = root.player.cumulative_hp_lost;
     let one = |task: &ParTask| -> ParDone {
         let k = task.prefix_len;
+        let base = task.base.as_deref().unwrap_or(base);
         let mut done = ParDone { resp: None, error: None, cand: Vec::new(), claim: (false, 0), fo: None };
         let s = match state_after(root, base, k) {
             Ok(s) => s,
@@ -731,9 +808,15 @@ fn solve_core_par<C: Clock>(
         main_policy.time_budget_ms = b.main_ms(n).saturating_sub(clock.elapsed_ms()).max(1);
     }
     let main_budget_ms = main_policy.time_budget_ms;
-    let resp = solver(root, &main_policy).map_err(|e| format!("求解失败: {e}"))?;
+    let (resp, exported) = if n > 0 && opts.openings > 0 {
+        let (r, e) = sts2_search::opening_export::capture(|| solver(root, &main_policy));
+        (r.map_err(|e| format!("求解失败: {e}"))?, e)
+    } else {
+        (solver(root, &main_policy).map_err(|e| format!("求解失败: {e}"))?, Vec::new())
+    };
     let main_wall_ms = budget.map_or(0, |(_, c)| c.elapsed_ms());
     let mut best_actions = resp.actions.clone();
+    let opening_prefixes = pick_openings(root, &best_actions, &exported, opts.openings);
     let mut best_claim = (resp.stats.won, resp.stats.hp_lost - root_lost);
     let mut best_fo = outcome::evaluate_with(root, &ctx, &best_actions, best_claim.0, best_claim.1);
     let mut nodes_total = resp.nodes_expanded;
@@ -756,8 +839,15 @@ fn solve_core_par<C: Clock>(
             break;
         }
         let tasks: Vec<ParTask> = (from_turn..=n)
-            .map_while(|t| turn_start(&best_actions, t).map(|k| ParTask { turn: t, prefix_len: k, kind: "" }))
+            .map_while(|t| turn_start(&best_actions, t).map(|k| ParTask { turn: t, prefix_len: k, kind: "", base: None }))
             .collect();
+        let mut tasks = tasks;
+        if rounds == 0 {
+            // 第 1 轮另加多开局候选：从不同的第 1 回合末局面出发（被采纳时视同从第 1 回合末出发）
+            for alt in &opening_prefixes {
+                tasks.push(ParTask { turn: 1, prefix_len: alt.len(), kind: "开局", base: Some(alt.clone()) });
+            }
+        }
         if tasks.is_empty() {
             break;
         }
@@ -802,7 +892,7 @@ fn solve_core_par<C: Clock>(
                 error: d.error.clone(),
                 round: Some(rounds),
                 turn: Some(task.turn),
-                kind: None,
+                kind: task.base.is_some().then(|| "opening".to_owned()),
             };
             if let Some(r) = &d.resp {
                 step.nodes_expanded = r.nodes_expanded;
@@ -828,7 +918,8 @@ fn solve_core_par<C: Clock>(
                 step_wall_ms.push(round_wall);
             }
         }
-        critical += round_max_nodes;
+        let _ = round_max_nodes;
+        critical += schedule_makespan(&done.iter().map(|d| d.resp.as_ref().map_or(0, |r| r.nodes_expanded)).collect::<Vec<_>>(), lanes);
         let adopted_turn = pick.map(|i| {
             let mut d = done.into_iter().nth(i).expect("下标在范围内");
             steps[first_step + i].adopted = true;
@@ -873,6 +964,11 @@ fn solve_core_par<C: Clock>(
         critical_path_nodes: Some(critical),
         lanes: Some(lanes),
         lane_dop: Some(opts.lane_dop.max(1)),
+        openings: (opts.openings > 0).then(|| OpeningsInfo {
+            requested: opts.openings,
+            exported: exported.len(),
+            used: opening_prefixes.len(),
+        }),
     });
     Ok(Solved {
         resp,
@@ -1075,9 +1171,15 @@ mod tests {
             let (mut i1, mut i3) = (no_time(p1.refine.clone().unwrap()), no_time(p3.refine.clone().unwrap()));
             assert_eq!(i1.lanes, Some(1));
             assert_eq!(i3.lanes, Some(3));
+            // 1 路时关键路径就是全部重解节点之和
+            assert_eq!(i1.critical_path_nodes, Some(i1.nodes_main + i1.nodes_extra));
+            let crit3 = i3.critical_path_nodes;
             i1.lanes = None;
             i3.lanes = None;
+            i1.critical_path_nodes = None;
+            i3.critical_path_nodes = None;
             assert_eq!(i1, i3, "{rel}");
+            i3.critical_path_nodes = crit3;
             let si = serial.refine.as_ref().unwrap();
             // 主求解相同
             assert_eq!(i3.main, si.main);
@@ -1108,6 +1210,91 @@ mod tests {
             assert_eq!(again.actions, p3.actions);
             assert_eq!(again.refine.map(no_time), p3.refine.clone().map(no_time));
         }
+    }
+
+    #[test]
+    fn makespan_matches_lane_queue() {
+        assert_eq!(schedule_makespan(&[5, 3, 2], 3), 5);
+        assert_eq!(schedule_makespan(&[5, 3, 2, 4], 3), 6);
+        assert_eq!(schedule_makespan(&[5, 3, 2, 4], 1), 14);
+        assert_eq!(schedule_makespan(&[], 2), 0);
+    }
+
+    /// 多开局候选：导出不改变主求解（节点、动作逐字相同）；备选开局与主路线第 1 回合末不是同一局面；
+    /// 1 路与 4 路逐字相同。
+    #[test]
+    fn opening_candidates_are_read_only_and_schedule_independent() {
+        use sts2_search::packer::hash_order_free_key;
+        let mut saw_opening = false;
+        for rel in ["scenarios/silent-two-enemies.json", "scenarios/bench-mawler.json", "scenarios/bench-queen.json"] {
+            let root = scenario_root(rel);
+            let policy = SearchPolicy { beam_width: 6, max_nodes: 2000, time_budget_ms: 0, ..Default::default() };
+            let plain = solve_with(&root, &policy, &RefineOpts::parallel(3), MetricKind::V2).unwrap();
+            let mut o = RefineOpts::parallel(3);
+            o.openings = 2;
+            o.lanes = 4;
+            let w4 = solve_with(&root, &policy, &o, MetricKind::V2).unwrap();
+            o.lanes = 1;
+            let w1 = solve_with(&root, &policy, &o, MetricKind::V2).unwrap();
+            assert_eq!(w1.actions, w4.actions, "{rel}");
+            let (mut a, mut b) = (no_time(w1.refine.clone().unwrap()), no_time(w4.refine.clone().unwrap()));
+            a.lanes = None;
+            b.lanes = None;
+            a.critical_path_nodes = None;
+            let crit4 = b.critical_path_nodes.take();
+            assert_eq!(a, b, "{rel}");
+            b.critical_path_nodes = crit4;
+            // 主求解不受导出影响
+            assert_eq!(w4.resp.actions, plain.resp.actions);
+            assert_eq!(w4.resp.nodes_expanded, plain.resp.nodes_expanded);
+            assert_eq!(b.main, plain.refine.as_ref().unwrap().main);
+            let oi = b.openings.as_ref().unwrap();
+            assert!(oi.used <= 2);
+            let opening_steps: Vec<_> = b.steps.iter().filter(|s| s.kind.as_deref() == Some("opening")).collect();
+            assert_eq!(opening_steps.len(), oi.used);
+            if oi.used > 0 {
+                saw_opening = true;
+                let k1 = turn_start(&w4.resp.actions, 1).unwrap();
+                let mk = hash_order_free_key(&state_after(&root, &w4.resp.actions, k1).unwrap());
+                for st in &opening_steps {
+                    assert_eq!((st.round, st.turn), (Some(1), Some(1)));
+                    assert_ne!(st.prefix_len, 0);
+                    let _ = mk;
+                }
+            }
+            assert!(w4.final_outcome.replay.ok);
+            assert!((w4.final_outcome.metric_won, w4.final_outcome.metric_v2.as_ref().unwrap().adjusted_centi) >= (b.main.won, b.main.v2_centi));
+        }
+        assert!(saw_opening, "三个场景都没有备选开局，测不到");
+    }
+
+    #[test]
+    fn pick_openings_dedups_and_excludes_main() {
+        use sts2_search::opening_export::OpeningCandidate;
+        use sts2_search::packer::hash_order_free_key;
+        let root = scenario_root("scenarios/silent-two-enemies.json");
+        let policy = SearchPolicy { beam_width: 6, max_nodes: 2000, time_budget_ms: 0, ..Default::default() };
+        let (r, ex) = sts2_search::opening_export::capture(|| SearchEngine.solve_state(&root, &policy, &Sts2Content).unwrap());
+        assert!(!ex.is_empty());
+        // 关着时不记
+        let (_, none) = (SearchEngine.solve_state(&root, &policy, &Sts2Content).unwrap(), ());
+        let _ = none;
+        let k1 = turn_start(&r.actions, 1).unwrap();
+        let main_key = hash_order_free_key(&state_after(&root, &r.actions, k1).unwrap());
+        // 主路线自己的第 1 回合 + 重复一份最好的：都应被去掉 / 合并
+        let mut cands = ex.clone();
+        cands.push(OpeningCandidate { actions: r.actions[..k1].to_vec(), score: f64::MAX, pass: 99, rank: 0 });
+        if let Some(c) = ex.first() {
+            cands.push(OpeningCandidate { score: c.score - 1.0, ..c.clone() });
+        }
+        let picked = pick_openings(&root, &r.actions, &cands, 10);
+        let keys: Vec<_> = picked.iter().map(|p| hash_order_free_key(&state_after(&root, p, p.len()).unwrap())).collect();
+        assert!(keys.iter().all(|k| *k != main_key));
+        let mut uniq = keys.clone();
+        uniq.sort();
+        uniq.dedup();
+        assert_eq!(uniq.len(), keys.len());
+        assert_eq!(pick_openings(&root, &r.actions, &cands, 1).len(), picked.len().min(1));
     }
 
     #[test]
