@@ -1,0 +1,479 @@
+using System.Diagnostics;
+using System.Reflection;
+using System.Text;
+using System.Text.Json.Nodes;
+using CombatSolver;
+using CombatSolver.HotKernel;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace OfflineSearchHarness;
+
+/// <summary>solve_combat 的参数。</summary>
+internal sealed class SolveOptions
+{
+    /// <summary>"auto"（普通战 fast-normal、精英 prod、首领 prod-boss）、某个策略文件名（不带 .json），或 "custom"（用 Policy）。</summary>
+    public string Preset = "auto";
+    public JsonObject? Policy;
+    public JsonObject? Pricing;
+    public int Dop = 1;
+    public int MaxResolves = 3;
+    public string? ReproDir;
+}
+
+internal sealed partial class ShellDriver
+{
+    public PendingRewards? TopRewardsPublic => TopRewards;
+    public int RewardsDepth => _rewards.Count;
+
+    /// <summary>solve_combat：进程内求解 → 回放 → 原版战后结算。返回这一场的战斗日志条目。</summary>
+    public JsonObject SolveCombat(SolveOptions opt, Func<string, JsonObject?> policyLoader)
+    {
+        if (!InProgress) throw new ShellError("no_run", "还没有 reset");
+        if (AbortReason != null) throw new ShellError("run_aborted", $"这一局已中止：{AbortReason}");
+        if (Screen() != "combat") throw new ShellError("wrong_screen", $"当前不是待解战斗（{Screen()}）");
+        CombatRoom room = (CombatRoom)S.CurrentRoom!;
+        int errBefore = Host.Errors.ErrorLines;
+        RoomHadCombat = true;
+        JsonObject log = RustLockstepFuzzer.ShellFight(this, room, opt, policyLoader);
+        Stopwatch sw = Stopwatch.StartNew();
+        Pump(null, "战斗之后");
+        // 原版走完战后段（战后回血等、奖励已生成）之后的实际数值
+        Player me = Me;
+        log["afterPostCombat"] = new JsonObject { ["hp"] = me.Creature.CurrentHp, ["maxHp"] = me.Creature.MaxHp, ["gold"] = me.Gold, ["screen"] = Screen() };
+        if (log["t"] is JsonObject t) t["postCombatPump"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+        if (log["abort"] is JsonNode ab) Abort("combat", ab.GetValue<string>());
+        CheckGameErrors(errBefore, "solve_combat");
+        AfterAction();
+        return log;
+    }
+
+    /// <summary>下一层可达的房间类型（从当前格的子节点看）。</summary>
+    public static JsonArray NextRoomTypes()
+    {
+        RunState st = S;
+        MapPoint? cur = st.CurrentMapPoint;
+        IEnumerable<MapPoint> next = cur?.Children ?? (IEnumerable<MapPoint>)[];
+        return new JsonArray(next.Select(p => p.PointType.ToString()).Distinct().OrderBy(x => x).Select(x => (JsonNode)x).ToArray());
+    }
+}
+
+/// <summary>
+/// 一场战斗的闭环（拷自第一块 LaplaceCombat 与摸底冒烟 SmokeFight 合并成正式版本）：等到可操作 → 抓根 → 常驻句柄求解
+/// → sts2_rs_route_trace 取逐步信息 → 逐步放回真游戏（对拍器 RouteReplay 的映射）→ 在 Hook.AfterCombatEnd 入口取真游戏的值，
+/// 与内核终局摘要比较。回放中途与内核发散（映射失败、真游戏拒绝、内核路线走不下去、路线放完战斗没结束）：存复现材料，
+/// 从真游戏当前状态重新抓根、重解剩余部分接着打（最多 MaxResolves 次），日志打标记；重解也接不回就中止这一局。
+/// </summary>
+internal static partial class RustLockstepFuzzer
+{
+    internal static void ShellInitModLogger(string dir) => InitReplayModLogger(dir);
+    internal static void ShellInstallEndPatch() => PatchCombatEnd();
+
+    static double Ms(Stopwatch sw) => Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+
+    static JsonObject DeckSummary(Player p) => new()
+    {
+        ["hp"] = p.Creature.CurrentHp, ["maxHp"] = p.Creature.MaxHp, ["gold"] = p.Gold,
+        ["deck"] = new JsonArray(p.Deck.Cards.Select(c => (JsonNode)ShellObservation.CardJson(c)).ToArray()),
+        ["relics"] = new JsonArray(p.Relics.Select(r => (JsonNode)r.Id.Entry).ToArray()),
+        ["potionSlots"] = new JsonArray(p.PotionSlots.Select(x => (JsonNode?)x?.Id.Entry).ToArray()),
+    };
+
+    internal static JsonObject ShellFight(ShellDriver d, CombatRoom room, SolveOptions opt, Func<string, JsonObject?> policyLoader)
+    {
+        RunState rs = ShellDriver.S;
+        CombatState combat = room.CombatState;
+        Player player = LocalContext.GetMe(combat)!;
+        int combatNo = d.CombatNo++;
+        string combatId = $"{d.RunId}/c{combatNo:D3}";
+        string encClass = room.RoomType switch { RoomType.Boss => "boss", RoomType.Elite => "elite", _ => room.Encounter.IsWeak ? "weak" : "normal" };
+        JsonObject log = new()
+        {
+            ["kind"] = "combat", ["combat_id"] = combatId, ["run_id"] = d.RunId, ["macro_step"] = d.StepNo,
+            ["seed"] = d.Seed, ["character"] = d.Character, ["ascension"] = rs.AscensionLevel, ["game_mode"] = rs.GameMode.ToString(),
+            ["act"] = rs.CurrentActIndex + 1, ["floor"] = rs.TotalFloor, ["act_floor"] = rs.ActFloor,
+            ["room_type"] = room.RoomType.ToString(), ["encounter"] = room.Encounter.Id.Entry, ["encounter_class"] = encClass,
+            ["parent_room"] = rs.CurrentRoomCount > 1 ? rs.BaseRoom?.GetType().Name : null,
+            ["next_room_types"] = ShellDriver.NextRoomTypes(),
+            ["start"] = DeckSummary(player),
+        };
+        JsonObject t = new();
+        log["t"] = t;
+        JsonArray segs = [];
+        log["segments"] = segs;
+        List<string> mismatch = [];
+        try
+        {
+            FightSegments(d, room, combat, player, opt, policyLoader, log, t, segs, mismatch, combatId);
+        }
+        catch (ShellError) { throw; }
+        catch (Exception ex)
+        {
+            Exception e = ex;
+            while (e is TargetInvocationException or AggregateException && e.InnerException != null) e = e.InnerException;
+            log["abort"] = $"战斗闭环出错：{e.GetType().Name}: {Trim(e.Message, 300)}";
+        }
+        finally
+        {
+            _endWatchPlayer = null;
+            log["mismatch"] = new JsonArray(mismatch.Distinct().Select(m => (JsonNode)m).ToArray());
+            log["divergence"] = (log["resolves"]?.GetValue<int>() ?? 0) > 0 || log["abort"] != null;
+        }
+        return log;
+    }
+
+    static void FightSegments(ShellDriver d, CombatRoom room, CombatState combat, Player player, SolveOptions opt, Func<string, JsonObject?> policyLoader,
+        JsonObject log, JsonObject t, JsonArray segs, List<string> mismatch, string combatId)
+    {
+        InCombatRustHostMetadata meta0 = InCombatLiveStateCapturer.CaptureHostMetadata(combat);
+        int imc = meta0.InitialEncounterMonsterCount;
+        // 策略：档位 + 定价覆盖
+        string preset = opt.Preset == "auto"
+            ? room.RoomType switch { RoomType.Boss => "prod-boss", RoomType.Elite => "prod", _ => "fast-normal" }
+            : opt.Preset;
+        JsonObject policy = opt.Preset == "custom" ? (JsonObject)(opt.Policy ?? throw new ShellError("bad_request", "preset=custom 要给 policy")).DeepClone()
+            : policyLoader(preset) ?? throw new ShellError("bad_request", $"没有策略文件 {preset}.json");
+        if (opt.Policy != null && opt.Preset != "custom") foreach (var kv in opt.Policy) policy[kv.Key] = kv.Value?.DeepClone();
+        if (opt.Pricing != null) policy["pricing"] = opt.Pricing.DeepClone();
+        string policyText = policy.ToJsonString();
+        log["preset"] = preset;
+        log["policy"] = policy.DeepClone();
+        log["pricing"] = opt.Pricing?.DeepClone();
+        log["start_potion_slots"] = new JsonArray(player.PotionSlots.Select(x => (JsonNode?)x?.Id.Entry).ToArray());
+
+        HotCombatOutcome live = HotCombatOutcome.Ongoing;
+        int resolves = 0, lostContinuations = 0;
+        double solveTotal = 0, replayTotal = 0, liveTotal = 0, kernelTotal = 0, captureTotal = 0;
+        for (int segNo = 0; ; segNo++)
+        {
+            JsonObject seg = new() { ["seg"] = segNo, ["kind"] = segNo == 0 ? "开战" : "重解" };
+            segs.Add(seg);
+            // ---- 抓根 ----
+            Stopwatch sw = Stopwatch.StartNew();
+            Stats stats = new();
+            JsonObject? root = TryCaptureJson(combat, imc, stats, out string? capFail);
+            if (root == null)
+            {
+                seg["error"] = $"抓取失败：{capFail}";
+                log["abort"] = $"抓根失败：{capFail}";
+                return;
+            }
+            root["actIndex"] = meta0.ActIndex;
+            root["mapCol"] = meta0.MapCol;
+            root["mapRow"] = meta0.MapRow;
+            string rootText = root.ToJsonString();
+            captureTotal += sw.Elapsed.TotalMilliseconds;
+            seg["rootSha"] = ShellUtil.Sha(rootText);
+
+            // ---- 求解 ----
+            sw.Restart();
+            byte[] req = BuildShellRequest($"{combatId}/s{segNo}", rootText, policyText, opt.Dop);
+            KernelSolveResult r = d.Host.Bridge!.Solve(req);
+            double solveMs = sw.Elapsed.TotalMilliseconds;
+            solveTotal += solveMs;
+            seg["solveMs"] = Math.Round(solveMs, 3);
+            seg["status"] = r.Status.ToString();
+            if (r.ErrorCode != null) seg["errorCode"] = r.ErrorCode;
+            if (r.Error != null) seg["error"] = Trim(r.Error, 300);
+            if (r.Status is not (KernelSolveStatus.Won or KernelSolveStatus.Lost) || r.Actions == null)
+            {
+                SaveShellRepro(opt, combatId, segNo, "solve-error", rootText, null, seg);
+                log["abort"] = $"求解失败：{r.Status} {r.ErrorCode} {Trim(r.Error ?? "", 200)}";
+                return;
+            }
+            JsonArray actions = r.Actions;
+            JsonObject sol = r.Response!["solution"]!.AsObject();
+            seg["claim"] = r.Status == KernelSolveStatus.Won ? "won" : "lost";
+            seg["claimHpLost"] = r.Response["hpLost"]?.GetValue<int>();
+            seg["nodes"] = sol["nodesExpanded"]?.GetValue<long>();
+            seg["termination"] = (sol["termination"] ?? sol["stats"]?["termination"] ?? r.Response["termination"] ?? r.Response["status"])?.ToJsonString();
+            seg["rustElapsedMs"] = Math.Round(r.RustElapsedMs, 3);
+            seg["routeSteps"] = actions.Count;
+            if (segNo == 0)
+            {
+                log["solver_claim"] = seg["claim"]!.DeepClone();
+                log["solver_hp_lost"] = seg["claimHpLost"]?.DeepClone();
+                log["solver_nodes"] = seg["nodes"]?.DeepClone();
+                log["solver_termination"] = seg["termination"]?.DeepClone();
+                log["solver_ms"] = Math.Round(solveMs, 3);
+            }
+            string actionsText = actions.ToJsonString();
+
+            // ---- 逐步信息 ----
+            sw.Restart();
+            RouteTraceResult tr = d.Host.Bridge.RouteTrace(Encoding.UTF8.GetBytes($"{{\"state\":{rootText},\"actions\":{actionsText},\"compact\":true}}"));
+            kernelTotal += sw.Elapsed.TotalMilliseconds;
+            if (tr.Response == null || tr.Response["outcome"]?.GetValue<string>() != "Ok" || tr.Response["initial"]?["state"] is not JsonObject rk0)
+            {
+                seg["error"] = tr.Error ?? $"{tr.Response?["errorCode"]} {tr.Response?["error"]}";
+                SaveShellRepro(opt, combatId, segNo, "trace-error", rootText, actionsText, seg);
+                log["abort"] = $"路线逐步信息失败：{seg["error"]}";
+                return;
+            }
+            JsonArray traceSteps = tr.Response["steps"]!.AsArray();
+
+            // ---- 回放 ----
+            _endWatchPlayer = player;
+            _endSnapshot = null;
+            _endExtra = null;
+            if (segNo == 0) _genPotions.Clear();
+            Dictionary<string, int> liveStartRun = RunRngCounters(player), liveStartPlayer = PlayerRngCounters(player);
+            JsonObject rustCur = rk0;
+            JsonObject? rustLast = null;
+            string status = "completed";
+            bool combatGone = false;
+            string? stop = null;
+            int executed = 0;
+            Stopwatch replaySw = Stopwatch.StartNew();
+            double liveMs = 0, stepParse = 0;
+            for (int k = 0; k < actions.Count; k++)
+            {
+                JsonObject act = actions[k]!.AsObject();
+                Stopwatch ks = Stopwatch.StartNew();
+                JsonObject? rustResp = ShellRouteStepFromTrace(traceSteps, k, act, out List<RustWindow> windows, out string? rustErr);
+                stepParse += ks.Elapsed.TotalMilliseconds;
+                if (rustResp == null) { status = "rust_route_broken"; stop = $"s{k} {rustErr}"; break; }
+                RealCombatAction? la = MapRouteAction(combat, player, rustCur, act, out string? why, out _);
+                if (la == null) { status = "live_map_fail"; stop = $"s{k} {why}"; break; }
+                RouteCardSelector selector = new(windows, player);
+                Stopwatch lsw = Stopwatch.StartNew();
+                try
+                {
+                    using (RunManager.Instance.CardSelectorStack.PushSelector(player, selector))
+                        live = RealCombatDriver.RunRealCombatAction(d.Loop, combat, la.Value, externalErrorProbe: () => selector.LastError);
+                }
+                catch (Exception ex)
+                {
+                    Exception e = ex;
+                    while (e is TargetInvocationException or AggregateException && e.InnerException != null) e = e.InnerException;
+                    if (selector.LastError == null && (!CombatManager.Instance.IsInProgress || !ReferenceEquals(CombatManager.Instance.DebugOnlyGetState(), combat)))
+                    {
+                        combatGone = true;
+                        seg["goneBeforeStep"] = k;
+                        break;
+                    }
+                    status = selector.LastError != null ? "pick_map_fail" : "live_rejected";
+                    stop = $"s{k} {selector.LastError?.Message ?? $"{e.GetType().Name}: {Trim(e.Message, 300)}"}";
+                    break;
+                }
+                liveMs += lsw.Elapsed.TotalMilliseconds;
+                executed++;
+                rustLast = rustResp;
+                if (rustResp["state"] is JsonObject rk1) rustCur = rk1;
+                // 事件战等以逃跑方式结束时 GetLiveOutcome 仍报 Ongoing，但 CombatManager 已不在这场战斗中（冒烟文档外壳问题第 1 条）
+                if (live == HotCombatOutcome.Ongoing && (!CombatManager.Instance.IsInProgress || !ReferenceEquals(CombatManager.Instance.DebugOnlyGetState(), combat)))
+                {
+                    combatGone = true;
+                    seg["goneAfterStep"] = k;
+                    break;
+                }
+                if (live != HotCombatOutcome.Ongoing || rustResp["outcome"]?.GetValue<string>() == "CombatEnded") break;
+            }
+            replaySw.Stop();
+            replayTotal += replaySw.Elapsed.TotalMilliseconds;
+            liveTotal += liveMs;
+            string rustOutcome = rustLast?["outcome"]?.GetValue<string>() ?? "?";
+            bool rustEnded = rustOutcome == "CombatEnded";
+            if (status == "completed" && live == HotCombatOutcome.Ongoing && !combatGone) status = rustEnded ? "rust_ended_live_ongoing" : "route_unfinished";
+            seg["replay"] = status;
+            seg["executed"] = executed;
+            seg["replayMs"] = Math.Round(replaySw.Elapsed.TotalMilliseconds, 3);
+            if (stop != null) seg["stop"] = Trim(stop, 400);
+
+            if (live != HotCombatOutcome.Ongoing || combatGone)
+            {
+                bool dead = live is HotCombatOutcome.Defeat or HotCombatOutcome.EventDefeat || player.Creature.CurrentHp <= 0;
+                bool liveWon = (live == HotCombatOutcome.Victory || combatGone) && !dead;
+                bool rustWon = rustEnded && rustLast?["won"]?.GetValue<bool>() == true;
+                log["live_outcome"] = combatGone ? "EndedWithoutOutcome" : live.ToString();
+                log["live_won"] = liveWon;
+                log["kernel_outcome"] = rustOutcome;
+                Dictionary<string, object?> liveExtra = _endExtra ?? LiveTerminalExtra(player, null);
+                Dictionary<string, object?>? atEnd = _endSnapshot;
+                // 「战斗结束那一刻」：真游戏 Hook.AfterCombatEnd 入口
+                log["at_combat_end"] = atEnd == null ? null : new JsonObject { ["hp"] = (int)atEnd["hp"]!, ["maxHp"] = (int)atEnd["maxHp"]!, ["gold"] = (int)atEnd["gold"]! };
+                log["end_potion_slots"] = new JsonArray(player.PotionSlots.Select(x => (JsonNode?)x?.Id.Entry).ToArray());
+                log["potions_used"] = PotionsUsed(log["start_potion_slots"]!.AsArray(), log["end_potion_slots"]!.AsArray());
+                List<string> segMismatch = [];
+                if (!rustEnded) segMismatch.Add("结局:真游戏已结束而内核未结束");
+                else if (rustWon != liveWon) segMismatch.Add(rustWon ? "结局:内核胜真游戏负" : "结局:内核负真游戏胜");
+                if (segNo == 0 && (log["solver_claim"]?.GetValue<string>() == "won") != liveWon)
+                    segMismatch.Add(liveWon ? "结局:求解器自称负真游戏胜" : "结局:求解器自称胜真游戏负");
+                JsonObject cmpOut = new();
+                bool summaryOk = false;
+                if (rustLast?["terminalSummary"] is JsonObject ts)
+                {
+                    log["kernel_terminal"] = new JsonObject
+                    {
+                        ["won"] = ts["won"]?.DeepClone(), ["hp"] = ts["hp"]?["end"]?.DeepClone(), ["maxHp"] = ts["maxHp"]?["end"]?.DeepClone(), ["gold"] = ts["gold"]?["end"]?.DeepClone(),
+                    };
+                    if (atEnd != null)
+                        foreach ((string key, string jkey) in new[] { ("hp", "hp"), ("maxHp", "maxHp"), ("gold", "gold") })
+                        {
+                            int? rEnd = ts[jkey]?["end"]?.GetValue<int>();
+                            int lEnd = (int)atEnd[key]!;
+                            if (rEnd != lEnd) { segMismatch.Add($"终局:{key}"); cmpOut[key] = $"内核 {rEnd} 真游戏 {lEnd}"; }
+                        }
+                    try
+                    {
+                        Dictionary<string, object?> cmp = CompareTerminalSummary(ts, liveExtra, liveStartRun, liveStartPlayer, liveWon);
+                        foreach ((string k, object? v) in cmp)
+                            if (v is Dictionary<string, object?> dd && dd.TryGetValue("ok", out object? ok) && ok is false)
+                            {
+                                segMismatch.Add($"终局:{k}");
+                                cmpOut[k] = System.Text.Json.JsonSerializer.SerializeToNode(dd["diffs"]);
+                            }
+                    }
+                    catch (Exception ex)
+                    {
+                        segMismatch.Add("终局:比较出错");
+                        cmpOut["error"] = $"{ex.GetType().Name}: {Trim(ex.Message, 200)}";
+                    }
+                    summaryOk = segMismatch.Count == 0;
+                }
+                else segMismatch.Add("终局:内核没有导出终局摘要");
+                log["terminal_summary_ok"] = summaryOk;
+                if (cmpOut.Count > 0) log["terminal_diffs"] = cmpOut;
+                if (segMismatch.Count > 0)
+                {
+                    mismatch.AddRange(segMismatch);
+                    seg["mismatch"] = new JsonArray(segMismatch.Select(m => (JsonNode)m).ToArray());
+                    SaveShellRepro(opt, combatId, segNo, "terminal", rootText, actionsText, new JsonObject
+                    {
+                        ["classes"] = new JsonArray(segMismatch.Select(m => (JsonNode)m).ToArray()), ["diffs"] = cmpOut.DeepClone(),
+                        ["live"] = live.ToString(), ["rustOutcome"] = rustOutcome, ["executed"] = executed,
+                    }, rustLast);
+                }
+                log["resolves"] = resolves;
+                log["lost_continuations"] = lostContinuations;
+                break;
+            }
+
+            // 求解器自称败局时给的最好路线可能在战斗结束前就停了（败局里只给到比较点）：不是发散，从当前状态接着解（不计重解次数）
+            if (status == "route_unfinished" && !rustEnded && r.Status == KernelSolveStatus.Lost)
+            {
+                seg["continuation"] = "败局路线放完、战斗未结束，接着解";
+                if (++lostContinuations > 60) { log["abort"] = "败局接续超过 60 段"; break; }
+                try { WaitCombatPlayable(d); } catch (Exception ex) { log["abort"] = $"等不到可操作：{Trim(ex.Message, 200)}"; break; }
+                if (!CombatManager.Instance.IsInProgress) { log["live_outcome"] = "EndedAfterContinuation"; break; }
+                continue;
+            }
+            // ---- 发散：存复现材料，从真游戏当前状态重新抓根重解 ----
+            resolves++;
+            mismatch.Add($"回放:{status}");
+            SaveShellRepro(opt, combatId, segNo, status, rootText, actionsText, new JsonObject { ["status"] = status, ["stop"] = stop, ["executed"] = executed, ["rustOutcome"] = rustOutcome }, rustLast);
+            if (resolves > opt.MaxResolves)
+            {
+                log["abort"] = $"重解 {opt.MaxResolves} 次后仍接不回：{status} {Trim(stop ?? "", 200)}";
+                log["resolves"] = resolves;
+                break;
+            }
+            try { WaitCombatPlayable(d); }
+            catch (Exception ex)
+            {
+                log["abort"] = $"发散后等不到可操作：{Trim(ex.Message, 200)}";
+                break;
+            }
+            if (!CombatManager.Instance.IsInProgress) { log["live_outcome"] = "EndedAfterDivergence"; log["resolves"] = resolves; break; }
+        }
+        t["capture"] = Math.Round(captureTotal, 3);
+        t["solve"] = Math.Round(solveTotal, 3);
+        t["replay"] = Math.Round(replayTotal, 3);
+        t["replayLive"] = Math.Round(liveTotal, 3);
+        t["replayKernel"] = Math.Round(kernelTotal, 3);
+    }
+
+    static JsonArray PotionsUsed(JsonArray start, JsonArray end)
+    {
+        JsonArray a = [];
+        for (int i = 0; i < start.Count; i++)
+        {
+            string? s = start[i]?.GetValue<string>();
+            string? e = i < end.Count ? end[i]?.GetValue<string>() : null;
+            a.Add(s == null ? null : (JsonNode)(e != s));
+        }
+        return a;
+    }
+
+    static void WaitCombatPlayable(ShellDriver d)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+        while (CombatManager.Instance.IsInProgress && !ShellDriver.CombatPlayable())
+        {
+            if (d.Loop.DrainPending() == 0)
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException($"30s 内没有到可操作：{d.Describe()}");
+                d.Loop.PumpOnce(1);
+            }
+        }
+    }
+
+    static byte[] BuildShellRequest(string requestId, string rootText, string policyText, int dop)
+    {
+        StringBuilder sb = new(rootText.Length + policyText.Length + 256);
+        sb.Append("{\"requestId\":").Append(System.Text.Json.JsonSerializer.Serialize(requestId))
+          .Append(",\"liveState\":").Append(rootText)
+          .Append(",\"policy\":").Append(policyText)
+          .Append(",\"maxDegreeOfParallelism\":").Append(dop)
+          .Append(",\"returnFinalState\":true}");
+        return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    static void SaveShellRepro(SolveOptions opt, string combatId, int segNo, string cls, string rootText, string? actionsText, JsonObject info, JsonObject? rustLast = null)
+    {
+        if (opt.ReproDir == null) return;
+        string dir = Path.Combine(opt.ReproDir, combatId.Replace('/', '_') + $"-seg{segNo}-{cls}");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "root.json"), rootText);
+        if (actionsText != null) File.WriteAllText(Path.Combine(dir, "route.json"), $"{{\"actions\":{actionsText}}}");
+        File.WriteAllText(Path.Combine(dir, "info.json"), info.ToJsonString());
+        if (rustLast != null) File.WriteAllText(Path.Combine(dir, "rust-last.json"), rustLast.ToJsonString());
+    }
+
+    /// <summary>与对拍器 RunRustRouteStep 逐行同一逻辑，每个窗口的 Rust 响应取自 sts2_rs_route_trace 的第 k 步（拷自第一块 LaplaceCombat）。</summary>
+    static JsonObject? ShellRouteStepFromTrace(JsonArray steps, int k, JsonObject act, out List<RustWindow> windows, out string? err)
+    {
+        windows = [];
+        err = null;
+        JsonObject? entry = k < steps.Count ? steps[k] as JsonObject : null;
+        JsonArray? probes = entry?["probes"] as JsonArray;
+        JsonArray? choices = act["choices"] as JsonArray;
+        int n = choices?.Count ?? 0;
+        for (int w = 0; w <= n; w++)
+        {
+            JsonObject? resp = w < n ? (probes != null && w < probes.Count ? probes[w] as JsonObject : null) : entry?["response"] as JsonObject;
+            string outcome = resp?["outcome"]?.GetValue<string>() ?? "NoResponse";
+            if (outcome is "Error" or "Unsupported" or "NoResponse")
+            {
+                err = $"Rust {outcome} {resp?["errorCode"]?.GetValue<string>()}: {Trim(resp?["error"]?.GetValue<string>() ?? "", 200)}";
+                return null;
+            }
+            if (w == n)
+            {
+                if (outcome == "NeedsChoice") { err = $"Rust 还要第 {n + 1} 个选择，路线只给了 {n} 个"; return null; }
+                return resp;
+            }
+            if (outcome != "NeedsChoice") { err = $"路线给了 {n} 个选择，当前内核只问了 {w} 个"; return null; }
+            JsonObject pc = resp!["pendingChoice"]!.AsObject();
+            JsonArray cands = pc["candidates"]!.AsArray();
+            Dictionary<int, RustCardIdentity> ids = IndexRustCards(resp["state"]!.AsObject(), resp["derived"]?["costs"] as JsonObject);
+            List<RustPick> picks = [];
+            foreach (JsonNode? ix in choices![w]!.AsArray())
+            {
+                int ci = ix!.GetValue<int>();
+                if (ci < 0 || ci >= cands.Count) { err = $"选择下标 {ci} 超出候选数 {cands.Count}"; return null; }
+                int h = cands[ci]!.GetValue<int>();
+                if (!ids.TryGetValue(h, out RustCardIdentity? id)) { err = $"Rust 候选牌柄 {h} 不在状态里"; return null; }
+                picks.Add(new RustPick(id.Pile, id.Rank, id.Key, ci));
+            }
+            windows.Add(new RustWindow(pc["minCount"]!.GetValue<int>(), pc["maxCount"]!.GetValue<int>(), cands.Count,
+                pc["canSkip"]?.GetValue<bool>() ?? false, $"{pc["sourceId"]?.GetValue<string>() ?? "?"}@{pc["sourcePile"]?.GetValue<string>() ?? "?"}", picks));
+        }
+        return null;
+    }
+}

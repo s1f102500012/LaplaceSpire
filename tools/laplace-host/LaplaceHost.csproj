@@ -1,13 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    整局外壳（LaplaceSpire）正式工程的第一块：C# 进程内经 P/Invoke 调 Rust 常驻句柄求解，并把路线放回真游戏回放。
-    复用方式（只读引用，不改那两个目录的任何文件）：链接上游离线宿主 OfflineSearchHarness 的全部源文件、
-    tools/lockstep-host/ 的全部源文件、tools/laplace-host-spike/ 的全部源文件（局外流程照摸底现在的做法），
-    本目录的 *.cs 以 partial 方式扩展 RustLockstepFuzzer。摸底的战斗入口 RustLockstepFuzzer.SpikeFight 由本目录
-    用 Harmony 前缀改道到 LaplaceCombat（见 LaplaceCombat.cs）。入口用 StartupObject 指到本目录的 LaplaceHostProgram。
-    程序集名必须叫 OfflineSearchHarness：CombatSolver.dll 只对这个名字开放 internal 成员。
-    本机路径：先导入本目录被忽略的 local.props（如有），再依次导入摸底目录、tools/lockstep-host/、上游的 local.props，
-    最后按 macOS 默认路径兜底（与 LockstepHost.csproj 相同）。
+    整局外壳（LaplaceSpire Step 1 正式外壳）：长驻 C# 进程，离线加载真游戏 sts2.dll，局外流程由真游戏代码执行，
+    战斗交给进程内的 Rust 常驻句柄求解并放回真游戏回放；对外是逐行 JSON 协议（见 docs/LAPLACE-HOST-2026-12-01.md）。
+    复用方式（只读引用，不改那两处的任何文件）：链接上游离线宿主 OfflineSearchHarness 的全部源文件、tools/lockstep-host/
+    的全部源文件（抓状态、路线映射、选牌窗口、终局摘要比较等私有工具，本目录以 partial class RustLockstepFuzzer 扩展）。
+    摸底目录 tools/laplace-host-spike/ 不再链接：需要的部分已拷进本目录成为正式版本（见文档「代码来源」一节）。
+    入口用 StartupObject 指到本目录的 ShellProgram。程序集名必须叫 OfflineSearchHarness：CombatSolver.dll 只对这个名字开放 internal 成员。
+    本机路径：先导入本目录被忽略的 local.props（如有），再依次导入 tools/lockstep-host/、上游的 local.props，最后按 macOS 默认路径兜底。
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -18,17 +17,15 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>OfflineSearchHarness</AssemblyName>
     <RootNamespace>OfflineSearchHarness</RootNamespace>
-    <StartupObject>OfflineSearchHarness.LaplaceHostProgram</StartupObject>
+    <StartupObject>OfflineSearchHarness.ShellProgram</StartupObject>
     <NoWarn>$(NoWarn);CS0436;CS7022</NoWarn>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <UpstreamRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../../upstream/CombatSolver'))</UpstreamRoot>
     <UpstreamHarnessDir>$(UpstreamRoot)tools/search/OfflineSearchHarness/</UpstreamHarnessDir>
     <LockstepDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../lockstep-host'))</LockstepDir>
-    <SpikeDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../laplace-host-spike'))</SpikeDir>
   </PropertyGroup>
 
   <Import Project="$(MSBuildThisFileDirectory)local.props" Condition="Exists('$(MSBuildThisFileDirectory)local.props')" />
-  <Import Project="$(SpikeDir)local.props" Condition="Exists('$(SpikeDir)local.props')" />
   <Import Project="$(LockstepDir)local.props" Condition="Exists('$(LockstepDir)local.props')" />
   <Import Project="$(UpstreamRoot)local.props" Condition="Exists('$(UpstreamRoot)local.props')" />
 
@@ -48,7 +45,6 @@
   <ItemGroup>
     <Compile Include="$(UpstreamHarnessDir)*.cs" Link="upstream/%(Filename)%(Extension)" />
     <Compile Include="$(LockstepDir)*.cs" Link="lockstep/%(Filename)%(Extension)" />
-    <Compile Include="$(SpikeDir)*.cs" Link="spike/%(Filename)%(Extension)" />
     <Compile Include="*.cs" />
   </ItemGroup>
 
@@ -77,7 +73,6 @@
   <Target Name="ValidateHostInputs" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(UpstreamHarnessDir)CombatDiffFuzzer.cs')" Text="找不到上游宿主源码 $(UpstreamHarnessDir)。" />
     <Error Condition="!Exists('$(LockstepDir)RouteReplay.cs')" Text="找不到 tools/lockstep-host/RouteReplay.cs。" />
-    <Error Condition="!Exists('$(SpikeDir)SpikeCombat.cs')" Text="找不到 tools/laplace-host-spike/SpikeCombat.cs。" />
     <Error Condition="!Exists('$(Sts2DataDir)/sts2.dll')" Text="找不到 $(Sts2DataDir)/sts2.dll。检查 local.props。" />
     <Error Condition="!Exists('$(CombatSolverDll)')" Text="找不到 $(CombatSolverDll)。先按 docs/UPSTREAM-HOST-ON-MAC.md 构建上游模组（CopyModOnBuild=false）。" />
   </Target>
