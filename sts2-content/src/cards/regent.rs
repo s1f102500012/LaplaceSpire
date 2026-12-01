@@ -1864,12 +1864,15 @@ pub fn dispatch_hook(
                         if state.card(ctx.card).is_some()
                             && content.card_resolved_type(state, ctx.card)? == CardType::Skill
                         {
-                            card_pile::add_sync(
+                            // 原版 `CardPileCmd.Add(this, Hand)`：战斗正在结束时不移动（第 3 / 6 / 9 张
+                            // 技能打死最后一个敌人时 MakeItSo 留在原牌堆）。
+                            card_pile::add_and_notify(
                                 state,
-                                card,
+                                content,
+                                &[card],
                                 PileType::Hand,
                                 CardPilePosition::Bottom,
-                            );
+                            )?;
                         }
                     }
                 }

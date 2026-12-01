@@ -1972,3 +1972,64 @@ fn killing_blow_leaves_card_in_play_and_right_hand_hand_in_discard() {
     assert!(state.player.play.contains(&bash_h), "击杀的牌应留在打出区");
     assert!(!state.player.discard.contains(&bash_h));
 }
+
+/// 原版 `MakeItSo.AfterCardPlayedLate` 用 `CardPileCmd.Add(this, Hand)`，战斗正在结束时失败（不移动）。
+/// 第 3 张技能触发 LetterOpener（AfterCardPlayed）打死最后一个敌人后，MakeItSo 应留在弃牌堆。
+/// 审计 COMBAT-ENDING-AUDIT 第 4 节 #2：原来用 `add_sync` 照样回手。
+#[test]
+fn make_it_so_stays_put_when_third_skill_ends_combat() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Regent,
+        &[CardId::DefendRegent, CardId::DefendRegent, CardId::DefendRegent],
+        &[CardId::StrikeRegent, CardId::StrikeRegent],
+        &[CardId::MakeItSo],
+        &[RelicId::LetterOpener],
+        1,
+        5,
+    );
+    let mis_h = state.player.discard[0];
+    let defends: Vec<CardHandle> = state.player.hand.clone();
+    state.player.energy = 3;
+    let mut choices = SmallVec::new();
+    let mut out = StepOutcome::Completed;
+    for h in defends {
+        out = CombatEngine::play_card(&mut state, &content, h, None, &mut choices).unwrap();
+    }
+    assert!(matches!(out, StepOutcome::CombatEnded { .. }), "{out:?}");
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert!(state.player.discard.contains(&mis_h), "MakeItSo 不应在战斗结束中回手");
+    assert!(!state.player.hand.contains(&mis_h));
+}
+
+/// 同上，走直接调 `hooks::after_card_played`（非暂停版，测试与工具用）的位图快路径。
+#[test]
+fn make_it_so_and_right_hand_hand_fast_path_respect_combat_ending() {
+    let content = Sts2Content;
+    for (character, listener_card, skill) in [
+        (CharacterId::Regent, CardId::MakeItSo, CardId::DefendRegent),
+        (CharacterId::Necrobinder, CardId::RightHandHand, CardId::DefendNecrobinder),
+    ] {
+        let (mut state, enemies) = build_battle(character, &[skill], &[], &[listener_card], &[], 1, 5);
+        let lh = state.player.discard[0];
+        let skill_h = state.player.hand[0];
+        state.player.counters.skill_cards_played_this_turn = 3;
+        state.creature_mut(enemies[0]).unwrap().current_hp = 0;
+        let cp = sts2_kernel::content_dispatch::CardPlayContext {
+            card: skill_h,
+            target: None,
+            result_pile: PileType::Discard,
+            is_auto_play: false,
+            play_index: 0,
+            play_count: 1,
+            play_ordinal: 3,
+            energy_spent: 2,
+            energy_value: 2,
+            stars_spent: 0,
+            star_value: 0,
+        };
+        sts2_kernel::hooks::after_card_played(&mut state, &content, &cp).unwrap();
+        assert!(state.player.discard.contains(&lh), "{listener_card:?} 不应在战斗正在结束时回手");
+        assert!(!state.player.hand.contains(&lh));
+    }
+}

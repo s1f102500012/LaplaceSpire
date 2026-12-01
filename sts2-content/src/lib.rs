@@ -1057,43 +1057,10 @@ impl Sts2Content {
         played_card_type: Option<CardType>,
         args: &HookArgs<'_>,
     ) -> Result<(), KernelError> {
-        if let CachedHookListener::Card(card_h) = listener {
-            if let Some(ci) = state.card(card_h) {
-                match ci.id {
-                    CardId::MakeItSo => {
-                        let count = state.player.counters.skill_cards_played_this_turn;
-                        if count > 0
-                            && count % 3 == 0
-                            && played_card_type == Some(CardType::Skill)
-                            && matches!(
-                                ci.pile,
-                                PileType::Draw | PileType::Discard | PileType::Exhaust
-                            )
-                        {
-                            card_pile::add_sync(
-                                state,
-                                card_h,
-                                PileType::Hand,
-                                CardPilePosition::Bottom,
-                            );
-                        }
-                        return Ok(());
-                    }
-                    CardId::RightHandHand => {
-                        if cp.energy_value >= 2 && ci.pile == PileType::Discard {
-                            card_pile::add_sync(
-                                state,
-                                card_h,
-                                PileType::Hand,
-                                CardPilePosition::Bottom,
-                            );
-                        }
-                        return Ok(());
-                    }
-                    _ => {}
-                }
-            }
-        }
+        // MakeItSo / RightHandHand 原来在这里有一份用 `add_sync` 的快路径（正在结束时也移牌，与原版
+        // `CardPileCmd.Add` 不符）；引擎走 `after_card_played_pausable` 逐监听者分发，到不了这里，
+        // 只有直接调 `hooks::after_card_played` 的测试会走到。删掉后回落到逐牌分发（用 `add_and_notify`）。
+        let _ = (cp, played_card_type);
         let _ = self.dispatch_cached_listener_monomorphic(
             state,
             listener,
