@@ -41,6 +41,10 @@ def cmd_run(a):
         pool = ShellPool(a.workers, out)
         try:
             for ch, seed in runs:
+                if os.path.exists(os.path.join(out, "STOP")):
+                    # 在 OUT 下建一个 STOP 文件就在下一颗种子之前停（存档比对照常做）
+                    print("STOP 文件：停止", flush=True)
+                    break
                 try:
                     s = run_seed(pool, cat, ch, seed, a.mode, a.ascension, cfg, out)
                 except Exception as e:

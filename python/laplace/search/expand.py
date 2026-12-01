@@ -210,6 +210,17 @@ def strategy_action(resp, br, peek):
 
 # ---------------------------------------------------------------- 一个任务
 
+def merge_entry(ent, route, root0, cid):
+    """把一条新解出的路线并进缓存条目（不改原条目）：segments 按根指纹去重追加，cids 记每个开战根对应的战斗编号。"""
+    if ent is None:
+        return {"route": {"policySha": route.get("policySha"), "segments": list(route.get("segments") or [])}, "cids": {root0: cid}}
+    have = {sg.get("rootSha") for sg in ent["route"]["segments"]}
+    segs = list(ent["route"]["segments"]) + [sg for sg in route.get("segments") or [] if sg.get("rootSha") not in have]
+    cids = dict(ent["cids"])
+    cids.setdefault(root0, cid)
+    return {"route": {"policySha": ent["route"].get("policySha"), "segments": segs}, "cids": cids}
+
+
 def expand_task(sh, task, cache_ro, cat, hcat, cfg):
     """task：{idx, depth, kind: root|room, reset? | data?, map_key?, run_id, seed}。cache_ro：层初的同战缓存（只读）。
     返回 {idx, leaves:[…], new_cache:{键: {route, cid}}, solves, hits, rejected}。"""
@@ -242,6 +253,7 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
         br = Branch(hcat, task["seed"])
         actions, combats = [], []
         fork_no = 0
+        taken = list(choices)      # 本分支在每个分叉序号上实际取的候选下标（压兄弟分支时用）
         leaf = {"leaf": leaf_no, "choices": list(choices), "actions": actions, "combats": combats}
         try:
             resp = start()
@@ -290,14 +302,16 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                     used = log.get("cached_route") == "used"
                     if ent and not used:
                         rejected += 1
+                    root0 = ((log.get("segments") or [{}])[0]).get("rootSha")
                     if used:
                         hits += 1
-                        cid = ent["cid"]
+                        cid = ent["cids"].get(root0) or sorted(ent["cids"].values())[0]
                     else:
                         solves += 1
                         cid = f"{depth}-{idx}-{leaf_no}/c{len(combats)}"
-                        if key not in local and log.get("route"):
-                            local[key] = {"route": log["route"], "cid": cid}
+                        if log.get("route"):
+                            # 同一个观测键下可以有多个根（观测里看不到的开战状态不同，例如开战选牌）：段合并，外壳按根指纹挑
+                            local[key] = merge_entry(local.get(key) or cache_ro.get(key), log["route"], root0, cid)
                     route = log.pop("route", None)
                     combats.append({"cid": cid, "key": key, "true_solve": not used, "route": route or (ent or {}).get("route"),
                                     "log": None if used else log,
@@ -321,7 +335,8 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                         for j in range(1, len(cands)):
                             if len(leaves) + len(queue) + 1 >= cap:
                                 break
-                            queue.append(tuple(choices) + (j,))
+                            queue.append(tuple(taken) + (j,))
+                        taken.append(0)
                         fork_no += 1
                 if pick is not None:
                     br.fork_log.append({"screen": screen, "cands": [c[0] + ":" + c[1] for c in cands], "pick": pick[1]})
