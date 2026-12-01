@@ -1,24 +1,31 @@
 {
- "_说明": "tools/laplace-host 的 catalog 命令产物的字段说明与条目数样例（v0.114.0，全量产物不入库）。",
- "formatVersion": 1,
+ "_说明": "tools/laplace-host 的 catalog 命令产物的字段说明与条目数样例（v0.114.0，全量产物不入库）。数值来自动态变量（DynamicVars）；升级后的值由可变拷贝 UpgradeInternal 得到。见 docs/host/protocol.md 第 9 节。",
+ "formatVersion": 2,
  "gameVersion": "0.114.0",
  "counts": {
   "cards": 718,
   "relics": 316,
   "potions": 69,
   "encounters": 85,
-  "events": 62
+  "events": 62,
+  "cardsWithVars": 621,
+  "relicsWithVars": 233,
+  "potionsWithVars": 50,
+  "cardUpgradeErrors": 0
  },
  "fields": {
   "cards": [
    "id",
    "type",
    "rarity",
-   "cost",
+   "cost（能量费，X 费为 \"X\"）",
+   "starCost（星费，没有为 null）",
    "pool",
-   "keywords",
+   "keywords（逗号分隔、排序）",
    "maxUpgrades",
-   "vars（暂为空，见文档第 6 条）"
+   "vars：变量名 → {v 基础值, t 变量类型, s 字符串变量的值?}",
+   "upgrades：逐级 {level, cost, costChanged, starCost, keywords, vars（完整）, changedVars}；maxUpgrades > 5 时只导到 5 级并追加 {truncated, maxUpgrades}",
+   "upgradeError?"
   ],
   "relics": [
    "id",
@@ -47,21 +54,248 @@
    "type": "Attack",
    "rarity": "Basic",
    "cost": "2",
+   "starCost": null,
    "pool": "IRONCLAD_CARD_POOL",
    "keywords": "",
    "maxUpgrades": "1",
-   "vars": {}
+   "vars": {
+    "Damage": {
+     "v": 8,
+     "t": "DamageVar"
+    },
+    "VulnerablePower": {
+     "v": 2,
+     "t": "PowerVar:VulnerablePower"
+    }
+   },
+   "upgrades": [
+    {
+     "level": 1,
+     "cost": "2",
+     "costChanged": false,
+     "starCost": null,
+     "keywords": "",
+     "vars": {
+      "Damage": {
+       "v": 10,
+       "t": "DamageVar"
+      },
+      "VulnerablePower": {
+       "v": 3,
+       "t": "PowerVar:VulnerablePower"
+      }
+     },
+     "changedVars": [
+      "Damage",
+      "VulnerablePower"
+     ]
+    }
+   ]
+  },
+  "card_cost_upgrade": {
+   "id": "BODY_SLAM",
+   "type": "Attack",
+   "rarity": "Common",
+   "cost": "1",
+   "starCost": null,
+   "pool": "IRONCLAD_CARD_POOL",
+   "keywords": "",
+   "maxUpgrades": "1",
+   "vars": {
+    "CalculatedDamage": {
+     "v": 0,
+     "t": "CalculatedDamageVar"
+    },
+    "CalculationBase": {
+     "v": 0,
+     "t": "CalculationBaseVar"
+    },
+    "ExtraDamage": {
+     "v": 1,
+     "t": "ExtraDamageVar"
+    }
+   },
+   "upgrades": [
+    {
+     "level": 1,
+     "cost": "0",
+     "costChanged": true,
+     "starCost": null,
+     "keywords": "",
+     "vars": {
+      "CalculatedDamage": {
+       "v": 0,
+       "t": "CalculatedDamageVar"
+      },
+      "CalculationBase": {
+       "v": 0,
+       "t": "CalculationBaseVar"
+      },
+      "ExtraDamage": {
+       "v": 1,
+       "t": "ExtraDamageVar"
+      }
+     },
+     "changedVars": []
+    }
+   ]
   },
   "relic": {
-   "id": "AKABEKO",
-   "rarity": "Uncommon",
+   "id": "VAJRA",
+   "rarity": "Common",
    "pool": "SHARED_RELIC_POOL",
-   "vars": {}
+   "vars": {
+    "StrengthPower": {
+     "v": 1,
+     "t": "PowerVar:StrengthPower"
+    }
+   }
+  },
+  "potion": {
+   "id": "FIRE_POTION",
+   "rarity": "Common",
+   "vars": {
+    "Damage": {
+     "v": 20,
+     "t": "DamageVar"
+    }
+   }
   },
   "encounter": {
    "id": "BYGONE_EFFIGY_ELITE",
    "roomType": "Elite",
    "isWeak": false
   }
- }
+ },
+ "upgradeOnlyInCodeBranches": [
+  "ARMAMENTS",
+  "CASCADE",
+  "PRIMAL_FORCE",
+  "STOKE",
+  "HIDDEN_DAGGERS",
+  "KNIFE_TRAP",
+  "MALAISE",
+  "STORM_OF_STEEL",
+  "BEGONE",
+  "CHARGE",
+  "GUARDS",
+  "LARGESSE",
+  "QUASAR",
+  "DARKNESS",
+  "MULTI_CAST",
+  "SPINNER",
+  "TEMPEST",
+  "FLORESCENCE",
+  "SPLASH",
+  "ENLIGHTENMENT",
+  "THE_DEVIL",
+  "THE_LOVERS",
+  "THE_MOON"
+ ],
+ "relicsWithoutVars": [
+  "BATH_ROBES",
+  "BELLOWS",
+  "BING_BONG",
+  "BIZARRE_LAMP",
+  "BLACK_STAR",
+  "BOOKMARK",
+  "BURNING_STICKS",
+  "BYRDINE",
+  "CIRCLET",
+  "CONDUCTORS_BATON",
+  "CROSSBOW",
+  "DELICATE_FROND",
+  "DEMON_TONGUE",
+  "DEPRECATED_RELIC",
+  "DINGY_RUG",
+  "DOLLYS_MIRROR",
+  "DOWSING_ROD",
+  "DREAM_CATCHER",
+  "DRIFTWOOD",
+  "ELECTRIC_SHRYMP",
+  "EMOTION_CHIP",
+  "FAKE_MERCHANTS_RUG",
+  "FAKE_SNECKO_EYE",
+  "FROZEN_EGG",
+  "GAMBLING_CHIP",
+  "GHOST_SEED",
+  "GIRYA",
+  "GLASS_EYE",
+  "GLITTER",
+  "GOLDEN_COMPASS",
+  "GOLD_PLATED_CABLES",
+  "HISTORY_COURSE",
+  "ICE_CREAM",
+  "JEWELED_MASK",
+  "JEWELRY_BOX",
+  "JUZU_BRACELET",
+  "LASTING_CANDY",
+  "LAVA_LAMP",
+  "LEAD_PAPERWEIGHT",
+  "LORDS_PARASOL",
+  "LOST_COFFER",
+  "MASSIVE_SCROLL",
+  "MEAT_CLEAVER",
+  "MINIATURE_TENT",
+  "MOLTEN_EGG",
+  "MR_STRUGGLES",
+  "MUMMIFIED_HAND",
+  "MUSIC_BOX",
+  "NEOWS_SACRIFICE",
+  "NEOWS_TALISMAN",
+  "NEOWS_TORMENT",
+  "NUTRITIOUS_SOUP",
+  "OCARINA",
+  "PAELS_EYE",
+  "PAELS_HORN",
+  "PANDORAS_BOX",
+  "PAPER_KRANE",
+  "PAPER_PHROG",
+  "PEN_NIB",
+  "PETRIFIED_TOAD",
+  "PRAYER_WHEEL",
+  "RAZOR_TOOTH",
+  "RINGING_TRIANGLE",
+  "RUINED_HELMET",
+  "RUNIC_PYRAMID",
+  "SCROLL_BOXES",
+  "SHOVEL",
+  "SILKEN_TRESS",
+  "SMALL_CAPSULE",
+  "STORYBOOK",
+  "TANXS_WHISTLE",
+  "THROWING_AXE",
+  "THUMBSCREW",
+  "TINY_MAILBOX",
+  "TOXIC_EGG",
+  "UNCEASING_TOP",
+  "UNSETTLING_LAMP",
+  "VAMBRACE",
+  "VEXING_PUZZLEBOX",
+  "VITRUVIAN_MINION",
+  "WHITE_BEAST_STATUE",
+  "WHITE_STAR",
+  "WONGO_CUSTOMER_APPRECIATION_BADGE"
+ ],
+ "potionsWithoutVars": [
+  "ASHWATER",
+  "ATTACK_POTION",
+  "BLESSING_OF_THE_FORGE",
+  "BOTTLED_SONG",
+  "COLORLESS_POTION",
+  "DEPRECATED_POTION",
+  "DROPLET_OF_PRECOGNITION",
+  "DUPLICATOR",
+  "ENTROPIC_BREW",
+  "ESSENCE_OF_DARKNESS",
+  "FAIRY_IN_A_BOTTLE",
+  "FORTIFIER",
+  "GAMBLERS_BREW",
+  "LIQUID_MEMORIES",
+  "OROBIC_ACID",
+  "POWER_POTION",
+  "SKILL_POTION",
+  "SOLDIERS_STEW",
+  "TOUCH_OF_INSANITY"
+ ]
 }
