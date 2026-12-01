@@ -62,6 +62,7 @@
 | [`host/dread-mode-audit.md`](host/dread-mode-audit.md) | 恐惧模式（Dread）只读审计 |
 | [`host/event-sweep.md`](host/event-sweep.md) | 事件逐项走查：全部事件每个选项各走一遍，找抛错、卡住、坏状态与跨 `reset` 泄漏 |
 | [`host/cloud-collect.md`](host/cloud-collect.md) | 搬到租用的 Linux 机器上批量采数据：可行性、最小文件清单、打包、上机自检、分片驱动与吞吐估算 |
+| [`host/shell-silent-exit.md`](host/shell-silent-exit.md) | 整局外壳「静默退出」排查：内核死循环吃光内存被系统杀掉、批跑不再因外壳死掉丢局（2026-12-02） |
 
 ## `fidelity/` 规则保真
 
