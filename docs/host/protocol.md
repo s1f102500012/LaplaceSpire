@@ -123,7 +123,7 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 | WATERFALL_OF_OBVIOUS_SECRETS | `NEventRoom.Instance.SetPortrait` | 同上 |
 | PUNCH_OFF | `Nab` 里 `NGame.Instance.ScreenShakeTrauma`；`PunchEachOther` 里取生物节点做动画 | 同上 |
 
-置空的调用清单在启动日志 `[boot] 事件界面置空：…` 里逐条列出（本轮实测 29 处，都是表现）。另外加了一道兜底：**任何一步执行期间游戏日志出现 `[ERROR]`（多半是任务抛异常被吞、效果被截断），这一局立即标为中止**（`run_aborted`），不让它带着被截断的状态继续。本轮小样 24 局里没有触发。
+置空的调用清单在启动日志 `[boot] 事件界面置空：…` 里逐条列出（本轮实测 29 处，都是表现）。2026-12-01（分支 `python/macro-beam`）按 `docs/host/event-sweep.md` 第 3.1 / 3.2 节补了 DENSE_VEGETATION、JUNGLE_MAZE_ADVENTURE 两个事件类型，并把 `MegaCrit.Sts2.Core.Audio` 命名空间（`NDebugAudioManager` 等）算作界面层。另外加了一道兜底：**任何一步执行期间游戏日志出现 `[ERROR]`（多半是任务抛异常被吞、效果被截断），这一局立即标为中止**（`run_aborted`），不让它带着被截断的状态继续。本轮小样 24 局里没有触发。
 
 FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merchant` 界面（买、离开）；扔污秽药水开战不支持。（2026-12-01 修：之前这个界面因为事件开场就被标成 `IsFinished` 而从不出现，见第 8.1 节。）
 
@@ -148,7 +148,7 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 **做法**：官方存档（`ToSave`）+ 三处补丁（`CanBeModified` 为假的点、四个同步编号、进度状态）+ **地图生成次数**（本轮 `peek` 自检查出：读档后地图生成次数从 1 数起，第二幕以后与不经存取的局面不同；摸底的指纹含它，但恢复时没设回。只用于联机投票的新旧判断，已在恢复时设回）。`snapshot export:true` 把这些序列化成 `data`（`formatVersion`、`save`、编号、`cantModify`、`progress`，约 50 KB），另一个外壳进程 `restore data:…` 就能恢复出同一局（不需要先 reset）。
 
-**恢复时收尾挂起的决策点**（2026-12-01 修，分支 `python/macro-beam`）：恢复快照前，把还挂着的选牌 / 卡牌奖励 / 卡包 / 奖励组以「不选」收尾（让等着它们的旧任务在旧局面上走完），而不是只把引用置空。原来的做法下，`peek nodes` 进战斗房时开战回合开始的遗物（`TOASTY_MITTENS` 回合开始从手牌选一张消耗）挂起的选牌会让旧任务一直挂着，之后同一进程里恢复别的快照、走进战斗房时房间不开战、直接被当成走完（界面回到地图）。束搜索试跑在第二幕全部战斗房上撞到（`docs/plan/macro-beam-v0-results.md` 第 3 节）。回归自检 `python3 -m laplace.checks.stale_decision`；`stats` 的 `abandonedDecisions` 记收尾次数。
+**恢复时收尾挂起的决策点**（2026-12-01 修，分支 `python/macro-beam`）：恢复快照前，把还挂着的选牌 / 卡牌奖励 / 卡包 / 奖励组以「不选」收尾（让等着它们的旧任务在旧局面上走完），而不是只把引用置空。原来的做法下，`peek nodes` 进战斗房时开战回合开始的遗物（`TOASTY_MITTENS` 回合开始从手牌选一张消耗）挂起的选牌会让旧任务一直挂着，之后同一进程里恢复别的快照、走进战斗房时房间不开战、直接被当成走完（界面回到地图）。束搜索试跑在第二幕全部战斗房上撞到（`docs/plan/macro-beam-v0-results.md` 第 3 节）。回归自检 `python3 -m laplace.checks.stale_decision`；`stats` 的 `abandonedDecisions` 记收尾次数。`reset`（`CleanUpRun`）开头同样先收尾，不让挂起的旧任务（含战斗回合循环）跨局泄漏。与 `docs/host/event-sweep.md` 第 3.3 节（`peek` 进「开战弹选牌」的战斗后不再打战斗、跨 reset 泄漏，CHOICES_PARADOX）是同一机理：用该文档的 `event_sweep.py --scenarios-only` 指向本分支构建复验，「peek nodes + CHOICES_PARADOX」为 ok（之后照常开战并打完）。
 
 **进房快照**：每次投票进新格时，在官方自动存档点（`SaveManager.SaveRun(null)`，旧房已退、新房未建、未掷房型）取一份；恢复后 `LoadIntoLatestMapCoord(null)` 重进那一格。外壳同时记本房间里做过的动作，`peek` 在房间里时「恢复进房快照 + 重放房内动作」回到当前状态。本房间里打过战斗时不支持（重放要重新求解）。
 
