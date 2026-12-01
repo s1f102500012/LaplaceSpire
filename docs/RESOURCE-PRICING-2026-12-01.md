@@ -155,6 +155,10 @@
 - 15 / 15 次求解器报告的 V 与评测口径回放重算的 V 相同。
 - 非缺省字段的单元测试：`eval::pricing_tests::hp_table_drives_final_selection`（同一对候选，线性选 45 血 + 1 瓶药、整表在 35 血封顶时选 35 血不喝药）、`non_monotone_hp_table_is_rejected`（单独的定价与整份策略都拒绝）、`internal_boss_adjustments_switch`（最终首领：生命 20%→100%、两瓶药 0.5×2→18 点、最大生命改为计入）、`defeat_value_replaces_non_victory_settlement`、`generated_potion_credit_is_capped_by_empty_root_slots`；评测口径 `outcome::tests::v2_follows_resource_pricing`（槽位、按档、本场权重、最大生命、金币各一条）。
 
+### 8.3 全量单元测试
+
+`cargo test --workspace --release -j 4`：433 通过、0 失败、0 忽略（实测）。宿主请求例子另实测一次：并进 `pricing-host-policy.json` 的请求 `solve-host --no-refine` 成功；把整表改成 `[5,4]` 时宿主入口返回 `Failed`、错误信息指出不单调的位置。
+
 ## 9. 局限
 
 - 金币偷窃不能追回（第 6 节），金币当量是整点精度。
