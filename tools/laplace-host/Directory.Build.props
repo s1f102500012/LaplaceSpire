@@ -1,0 +1,8 @@
+<Project>
+  <!-- 构建产物与中间文件放进仓库的 target/laplace-host/build（被 .gitignore 的 target/ 忽略），与对拍器、摸底工具的构建目录分开。 -->
+  <PropertyGroup>
+    <HostRepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)../..'))</HostRepoRoot>
+    <BaseOutputPath>$(HostRepoRoot)target/laplace-host/build/bin/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(HostRepoRoot)target/laplace-host/build/obj/</BaseIntermediateOutputPath>
+  </PropertyGroup>
+</Project>
