@@ -59,6 +59,7 @@
 | [`host/run-smoke.md`](host/run-smoke.md) | 整局冒烟：外壳跑完整一局、内核对拍与战斗语料 |
 | [`host/offline-run-fidelity-audit.md`](host/offline-run-fidelity-audit.md) | 离线整局与正式游戏的保真度审计（v0.114.0，2026-12-01） |
 | [`host/dread-mode-audit.md`](host/dread-mode-audit.md) | 恐惧模式（Dread）只读审计 |
+| [`host/event-sweep.md`](host/event-sweep.md) | 事件逐项走查：全部事件每个选项各走一遍，找抛错、卡住、坏状态与跨 `reset` 泄漏 |
 
 ## `fidelity/` 规则保真
 
