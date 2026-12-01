@@ -2429,6 +2429,46 @@ fn can_any_paid_potion_improve_on_sound_bounds() {
     );
 }
 
+/// 金币计价下现任解上界仍然剪：没有加金币来源时松弛为 0，与缺省定价剪同样的节点；
+/// 有来源（贪婪之手）时松弛 = 单价 × 增量上限，原本会剪的节点不再剪；地精佣兵记为「金币会变」。
+#[test]
+fn frozen_incumbent_bound_under_gold_pricing_uses_static_gold_slack() {
+    use sts2_search::pricing::{GoldBound, ResourcePricing};
+    use sts2_search::pruning::{ClosureCertificate, FrozenIncumbentBound};
+
+    let deck = vec![CardId::StrikeIronclad, CardId::DefendIronclad];
+    let mut root = build_combat(CharacterId::Ironclad, &deck, &[], &[], &[(MonsterId::Nibbit, 15)], RoomType::Monster, "GOLD_BOUND_TEST");
+    root.player.current_hp = 70;
+    root.player.max_hp = 80;
+    root.creatures[0].current_hp = 70;
+    root.creatures[0].max_hp = 80;
+    root.player.gold = 100;
+    let policy = SearchPolicy {
+        pricing: ResourcePricing { gold_centi_per_point: 50, ..Default::default() },
+        ..SearchPolicy::default()
+    };
+    let rb = RootEvalBaseline::from_state_with_policy(&root, &Sts2Content, &policy);
+    assert_eq!(rb.gold_bound, GoldBound { gain_cap: 0, may_decrease: false });
+    assert!(rb.pricing.incumbent_bound_sound());
+    let cert = ClosureCertificate { healing_certified: true, max_in_combat_heal: 0, growth_certified_zero: true, ..Default::default() };
+    let mut inc = FrozenIncumbentBound::default();
+    assert!(inc.tighten(&rb, true, 0, -1000, 0, 0, 0, 3, 0, false, false));
+    assert!(inc.is_pruned(&cert, &rb, 59, 80, 0, 0, 0, false, false, 2, 0, 0, 0, false, 100));
+    assert!(!inc.is_pruned(&cert, &rb, 61, 80, 0, 0, 0, false, false, 2, 0, 0, 0, false, 100));
+
+    let mut greedy = rb.clone();
+    greedy.gold_bound = GoldBound::from_sources(&[], &[CardId::HandOfGreed], false);
+    // 750 金币 × 0.5 = 375 点松弛：59 血不再被剪
+    assert_eq!(greedy.pricing_credit_upper_bound_hp(100), 375);
+    assert!(!inc.is_pruned(&cert, &greedy, 59, 80, 0, 0, 0, false, false, 2, 0, 0, 0, false, 100));
+
+    let merc = build_combat(CharacterId::Ironclad, &deck, &[], &[], &[(MonsterId::GremlinMerc, 50)], RoomType::Monster, "GOLD_BOUND_MERC");
+    let g = GoldBound::from_state(&merc);
+    assert!(g.may_decrease && g.gain_cap == 0);
+    let greed_deck = build_combat(CharacterId::Ironclad, &[CardId::HandOfGreed], &[RelicId::BowlerHat], &[], &[(MonsterId::Nibbit, 15)], RoomType::Monster, "GOLD_BOUND_GREED");
+    assert_eq!(GoldBound::from_state(&greed_deck).gain_cap, (750 * 5 + 3) / 4);
+}
+
 #[test]
 fn frozen_incumbent_bound_prunes_strictly_worse_and_preserves_v_tie_higher_hp() {
     use sts2_search::pruning::{ClosureCertificate, FrozenIncumbentBound};
@@ -2460,10 +2500,10 @@ fn frozen_incumbent_bound_prunes_strictly_worse_and_preserves_v_tie_higher_hp() 
     assert!(inc.tighten(&rb, true, 0, -1000, 0, 0, 0, 3, 0, false, false));
 
     // Strictly worse V (-1100 centi-HP at turn 2) must be pruned.
-    assert!(inc.is_pruned(&cert, &rb, 59, 80, 0, 0, 0, false, false, 2, 0, 0, 0, false));
+    assert!(inc.is_pruned(&cert, &rb, 59, 80, 0, 0, 0, false, false, 2, 0, 0, 0, false, root.player.gold));
 
     // Tying V = -1000 centi-HP with HIGHER ending HP (-100 HP delta - 900 potion cost = -1000, -100 > -1000) must NOT be pruned.
-    assert!(!inc.is_pruned(&cert, &rb, 69, 80, 0, 0, 0, false, false, 4, 1, 1, 900, false));
+    assert!(!inc.is_pruned(&cert, &rb, 69, 80, 0, 0, 0, false, false, 4, 1, 1, 900, false, root.player.gold));
 
     // v0.114 / hot search parity checks: persistent_hp_scale (35/20), BloodPotion root cost, Feed exclusion, no-op potions.
     let default_pricing = sts2_search::pricing::ResolvedPricing::default();

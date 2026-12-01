@@ -888,6 +888,7 @@ impl FrozenIncumbentBound {
         explicit_potion_count: usize,
         net_potion_cost_centi: i32,
         theft_preserve_resources: bool,
+        player_gold: i32,
     ) -> bool {
         if !cert.healing_certified
             || !cert.growth_certified_zero
@@ -912,7 +913,8 @@ impl FrozenIncumbentBound {
             player_max_hp,
             root.initial_player_max_hp,
             death_save_hp_restored,
-            0,
+            // 门槛内成长 / 遗物目标加分为 0；金币与生成药水留存的松弛（缺省定价下 0）
+            root.pricing_credit_upper_bound_hp(player_gold),
             root.boss_hp_relief,
             root.ignore_long_term_rewards,
             i32::from(feed_count) * root.feed_max_hp_per_kill,
@@ -983,7 +985,7 @@ pub fn is_pruned_by_certified_incumbent(
 ) -> bool {
     if !cert.healing_certified
         || !cert.growth_certified_zero
-        || !root.pricing.incumbent_bound_sound()
+        || !root.pricing.incumbent_bound_sound_without_credit_slack()
         || death_save_use_count > 0
         || root.all_forced_potion_mask != 0
         || root.effective_has_growth_targets

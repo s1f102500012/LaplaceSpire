@@ -2075,6 +2075,7 @@ fn prepare_staged_candidate(
             explicit_potion_count as usize,
             net_potion_cost_centi,
             policy.theft_policy == SolverTheftPolicy::PreserveResources,
+            scratch.state.player.gold,
         )
     {
         scratch.incumbent_pruned += 1;
@@ -5198,6 +5199,9 @@ fn record_victory_and_tighten_precomputed(
             || !cert.healing_certified
             || fast_eval.death_save_use_count > 0
             || (check_theft && (fast_eval.outstanding_stolen > 0 || fast_eval.forfeits_gold()))
+            // 金币会变且计价、或生成药水留存可能加分时，零掉血零用药也不是 V 的上限
+            || (root_baseline.pricing.gold_centi_per_point != 0 && !root_baseline.gold_bound.is_constant())
+            || root_baseline.generated_potion_slack_hp > 0
             || (allow_paid_optional_potions
                 && (root_baseline.paid_heal_potion_slot_mask != 0
                     || root_baseline.paid_fruit_juice_slot_mask != 0

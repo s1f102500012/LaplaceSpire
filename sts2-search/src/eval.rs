@@ -1064,11 +1064,20 @@ impl PotionUsePolicy {
         if root.effective_has_growth_targets || !root.active_relic_targets.is_empty() {
             return true;
         }
-        // 金币计价时，付费药可能换来金币（早杀小偷、多打几下贪婪之手）；生成药水计价时可能换来留到终局的药；
-        // 下面的生命上界都管不到。
-        if root.pricing.gold_centi_per_point != 0 || root.pricing.generated_potion.is_some() {
+        // 金币计价时，付费药可能换来金币（早杀小偷、多打几下贪婪之手）；生成药水计价时可能换来留到终局的药。
+        // 两者在下面的生命上界之外各加一项松弛（整点生命）：
+        // - 金币：整场金币不会变 → 0；只有加没有减（每条路线终局金币 ∈ [开战, 开战 + 增量上限]）且单价 > 0 →
+        //   折算后的「增量上限」+ 1（两条路线的取整差最多多 1 点）；有减金币来源（偷窃、金印、债务）或单价 < 0 → 不设界，恒为真。
+        // - 生成药水：另一条路线的留存加分 ≤ 开战空栏数 × 最高单瓶价值，这一条 ≥ 0。
+        let gold_slack_hp = if root.pricing.gold_centi_per_point == 0 || root.gold_bound.is_constant() {
+            0
+        } else if root.pricing.gold_centi_per_point > 0 && !root.gold_bound.may_decrease {
+            root.pricing.gold_credit_hp(root.gold_bound.gain_cap).saturating_add(1)
+        } else {
             return true;
-        }
+        };
+        let pricing_slack_centi = i64::from(gold_slack_hp.saturating_add(root.generated_potion_slack_hp))
+            * i64::from(weights::HP_FIXED_SCALE);
 
         let hp_scale = root.pricing.hp_scale(root.boss_hp_relief);
         let counts_max_hp = root.pricing.counts_max_hp(root.boss_hp_relief);
@@ -1116,7 +1125,7 @@ impl PotionUsePolicy {
                 end_post_heal_hp,
                 root.boss_hp_relief,
             )),
-        };
+        } + pricing_slack_centi;
 
         let max_hp_loss = (root.initial_player_max_hp - end_max_hp).max(0);
         if max_hp_loss > 0 && counts_max_hp {
@@ -2034,6 +2043,10 @@ pub struct RootEvalBaseline {
     pub pricing: ResolvedPricing,
     /// 开战时的金币（金币计价用）。
     pub initial_gold: i32,
+    /// 战斗中金币变化的根上静态界（金币计价下的上界松弛与两道提前收手的门）。
+    pub gold_bound: crate::pricing::GoldBound,
+    /// 生成药水留存计价的上界松弛（整点生命；`generatedPotionCredit` 关着时 0）。
+    pub generated_potion_slack_hp: i32,
 }
 
 impl Default for RootEvalBaseline {
@@ -2102,6 +2115,8 @@ impl Default for RootEvalBaseline {
             revive_probe_hp: 0,
             pricing: ResolvedPricing::default(),
             initial_gold: 0,
+            gold_bound: crate::pricing::GoldBound::default(),
+            generated_potion_slack_hp: 0,
         }
     }
 }
@@ -2423,11 +2438,15 @@ impl RootEvalBaseline {
                 cap: usize::from(empty_root_potion_slots),
             }));
         }
-        // 金币计价 / 生成药水计价时「零掉血」不等于整场最好（还能多赚金币、多留药），与无界的成长目标同样不提前停。
+        let gold_bound = crate::pricing::GoldBound::from_state(state);
+        let generated_potion_slack_hp =
+            pricing.generated_potion.as_deref().map_or(0, crate::pricing::generated_potion_slack_hp);
+        // 金币计价 / 生成药水计价时「零掉血」一般不等于整场最好（还能多赚 / 少丢金币、多留药），与无界的成长目标同样不提前停；
+        // 例外：整场金币不会变（没有加也没有减的来源，各路线金币项相同），生成药水的封顶为 0（开战没有空栏，留存加分恒为 0）。
         let can_stop_at_hp_target = policy.stop_at_acceptable_battle_hp_loss
             && (!effective_has_growth_targets || growth_opportunity_targets.is_bounded)
-            && pricing.gold_centi_per_point == 0
-            && pricing.generated_potion.is_none();
+            && (pricing.gold_centi_per_point == 0 || gold_bound.is_constant())
+            && generated_potion_slack_hp == 0;
         let feed_max_hp_per_kill = if state
             .cards
             .iter()
@@ -2558,6 +2577,8 @@ impl RootEvalBaseline {
             },
             pricing,
             initial_gold: state.player.gold,
+            gold_bound,
+            generated_potion_slack_hp,
         };
         let fast = evaluate_fast(state, content, &baseline, None);
         let full = evaluate_full(state, content, &fast, &baseline);
@@ -2573,6 +2594,21 @@ impl RootEvalBaseline {
         self.all_forced_potion_mask != 0
             || (self.effective_potion_policy == SolverPotionPolicy::RequireAtLeastOne
                 && self.minimum_required_potion_uses > 0)
+    }
+
+    /// 现任解上界里定价外加项（金币、生成药水留存）的上界（整点生命），并进上界的「成长 / 目标加分」一项。
+    /// 金币：单价 > 0 时 = 折算(当前金币 − 开战金币 + 根上静态增量上限)，单价 0 时 0（单价 < 0 时剪枝已关）；
+    /// 折算对金币单调不减（四舍五入远离零），而终局金币 ≤ 当前金币 + 之后的增量 ≤ 当前金币 + 增量上限。
+    /// 生成药水：终局留存加分 ≤ 开战空栏数 × 最高单瓶价值。缺省定价下恒为 0。
+    #[inline]
+    pub fn pricing_credit_upper_bound_hp(&self, player_gold: i32) -> i32 {
+        let gold = if self.pricing.gold_centi_per_point > 0 {
+            self.pricing
+                .gold_credit_hp((player_gold - self.initial_gold).saturating_add(self.gold_bound.gain_cap))
+        } else {
+            0
+        };
+        gold.saturating_add(self.generated_potion_slack_hp)
     }
 
     #[inline]
@@ -5753,6 +5789,44 @@ mod pricing_tests {
         // 迅捷 18 + 一瓶普通 9（第三瓶超出 2 个空栏不计）；没生成的栏不计
         assert_eq!(generated_potion_credit_hp(&slots, mask, &r), 27);
         assert_eq!(generated_potion_credit_hp(&slots, 0b010, &r), 9);
-        assert!(!r.incumbent_bound_sound());
+        // 生成药水计价不再关上界剪枝，改为并进松弛：2 个空栏 × 最高单瓶（龙涎香 ⌈80 × 40%⌉ = 32）= 64 ≥ 任何留存加分
+        assert!(r.incumbent_bound_sound());
+        assert!(!r.incumbent_bound_sound_without_credit_slack());
+        let slack = crate::pricing::generated_potion_slack_hp(r.generated_potion.as_deref().unwrap());
+        assert_eq!(slack, 64);
+        assert!(slack >= generated_potion_credit_hp(&slots, mask, &r));
+        let mut root = root_with(&ResourcePricing::default(), BossHpRelief::None);
+        root.pricing = r.clone();
+        root.generated_potion_slack_hp = slack;
+        assert_eq!(root.pricing_credit_upper_bound_hp(0), 64);
+        // 开战没有空栏：封顶 0
+        let mut g0 = (**r.generated_potion.as_ref().unwrap()).clone();
+        g0.cap = 0;
+        assert_eq!(crate::pricing::generated_potion_slack_hp(&g0), 0);
+        // 按种类覆盖更高时取覆盖（夹到 100）
+        let mut g1 = g0.clone();
+        g1.cap = 3;
+        g1.overrides.insert(PotionId::FirePotion, 250);
+        assert_eq!(crate::pricing::generated_potion_slack_hp(&g1), 300);
+    }
+
+    /// 金币计价下现任解上界的金币松弛：没有加金币的来源时 = 当前已有的金币项（不会再涨，松弛为 0）；
+    /// 有来源时按「当前 + 增量上限」折算，为正。缺省定价（单价 0）恒为 0。
+    #[test]
+    fn gold_slack_zero_without_sources_positive_with_sources() {
+        let p = ResourcePricing { gold_centi_per_point: 100, ..Default::default() };
+        let mut root = root_with(&p, BossHpRelief::None);
+        root.initial_gold = 50;
+        assert_eq!(root.gold_bound.gain_cap, 0);
+        assert_eq!(root.pricing_credit_upper_bound_hp(50), 0);
+        // 被偷掉 20：上界随当前金币一起降
+        assert_eq!(root.pricing_credit_upper_bound_hp(30), -20);
+        root.gold_bound = crate::pricing::GoldBound { gain_cap: 15, may_decrease: false };
+        assert_eq!(root.pricing_credit_upper_bound_hp(50), 15);
+        assert_eq!(root.pricing_credit_upper_bound_hp(60), 25);
+        // 缺省单价 0：任何情况都是 0
+        let mut d = root_with(&ResourcePricing::default(), BossHpRelief::None);
+        d.gold_bound = crate::pricing::GoldBound { gain_cap: 999, may_decrease: true };
+        assert_eq!(d.pricing_credit_upper_bound_hp(10), 0);
     }
 }

@@ -230,6 +230,97 @@ pub struct GeneratedPotionCredit {
     pub cap: usize,
 }
 
+/// 战斗中金币变化的根上静态界（金币计价下保住现任解上界剪枝用）。
+///
+/// 内核里改金币的只有 `gold::gain_gold` 与 `gold::lose_gold`（读码确认，`sts2-kernel/src/commands/gold.rs`）。
+/// 战斗中的调用者：
+/// - 加：贪婪之手致命击杀非随从敌人（20 / 升级 25）、幸运鱼（每有一张牌进牌组 15）、巨口储蓄罐
+///   （进房间 12）。加的数额先过 `ModifyGoldGained`：圆顶礼帽 ×1.25（每件一次）、外质 → 0。
+///   贪婪之手没有 `CanBeGeneratedInCombat` 标记，战斗中的随机生成不会产生它；复制类效果只能复制场上已有的。
+/// - 减：窃贼能力（地精佣兵开战时给自己上）、金印（回合开始付 3 金币换 1 能量）、诅咒「债务」（回合末在手 −10）。
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct GoldBound {
+    /// 整场金币增量之和的上限（金币）。0 = 没有任何加金币的来源。
+    pub gain_cap: i32,
+    /// 是否有减金币的来源（偷窃、金印、债务）。
+    pub may_decrease: bool,
+}
+
+impl GoldBound {
+    /// 贪婪之手可计的致命击杀次数上限。敌人可能被召唤或分裂出来，击杀次数没有能静态算出的界，
+    /// 取一个明显够大的值（单场正常不超过十个非随从敌人）。贪婪之手在场时成长证明本来就不成立，现任解剪枝已经关掉，
+    /// 这个值实际上只用在「付费药能否改进」判据的松弛里（金币单价 > 0 且没有减金币来源时）。
+    pub const HAND_OF_GREED_KILL_CAP: i64 = 30;
+    /// 幸运鱼可计的「牌进牌组」次数上限（同样取明显够大的值；幸运鱼带成长标记，在场时剪枝本来就关）。
+    pub const LUCKY_FYSH_CARD_CAP: i64 = 20;
+
+    pub fn from_state(state: &sts2_kernel::state::BattleState) -> Self {
+        use sts2_types::{MonsterId, PowerId};
+        let relics: Vec<sts2_types::RelicId> =
+            state.player.relics.iter().filter(|r| !r.is_melted).map(|r| r.id).collect();
+        let cards: Vec<sts2_types::CardId> =
+            state.cards.iter().filter(|c| !c.removed_from_state).map(|c| c.id).collect();
+        let thief = state.creatures.iter().any(|cr| {
+            cr.powers.iter().any(|p| p.id == PowerId::ThieveryPower)
+                || (cr.monster_id == Some(MonsterId::GremlinMerc) && cr.is_alive())
+        });
+        Self::from_sources(&relics, &cards, thief)
+    }
+
+    /// `relics` = 未熔化的遗物，`cards` = 所有没移出局面的牌（含消耗堆，保守），`thief` = 有窃贼能力或活着的地精佣兵。
+    pub fn from_sources(relics: &[sts2_types::RelicId], cards: &[sts2_types::CardId], thief: bool) -> Self {
+        use sts2_types::{CardId, RelicId};
+        let mut base: i64 = 0;
+        let mut bowler = 0u32;
+        let mut ectoplasm = false;
+        let mut may_decrease = thief;
+        for &r in relics {
+            match r {
+                RelicId::LuckyFysh => base += 15 * Self::LUCKY_FYSH_CARD_CAP,
+                RelicId::MawBank => base += 12,
+                RelicId::BowlerHat => bowler += 1,
+                RelicId::Ectoplasm => ectoplasm = true,
+                RelicId::SealOfGold => may_decrease = true,
+                _ => {}
+            }
+        }
+        if cards.contains(&CardId::HandOfGreed) {
+            base += 25 * Self::HAND_OF_GREED_KILL_CAP;
+        }
+        if cards.contains(&CardId::Debt) {
+            may_decrease = true;
+        }
+        let gain_cap = if ectoplasm || base == 0 {
+            0
+        } else {
+            // 每件圆顶礼帽 ×1.25，内核按截断取整，向上取整的连乘是上界。
+            let mut g = base;
+            for _ in 0..bowler.min(16) {
+                g = (g * 5 + 3) / 4;
+            }
+            g.min(i64::from(i32::MAX / 4)) as i32
+        };
+        Self { gain_cap, may_decrease }
+    }
+
+    /// 整场金币不会变（没有加也没有减的来源）。
+    #[inline]
+    pub const fn is_constant(&self) -> bool {
+        self.gain_cap == 0 && !self.may_decrease
+    }
+}
+
+/// 生成药水留存计价的上界松弛（整点生命）：开战时空栏数 × 任何药水可能的最高单瓶价值（≥ 0）。
+/// 单瓶价值按 [`GeneratedPotionCredit`] 的计价规则：按种类覆盖（夹 0..=100）→ 三档 → 龙涎香 / 血药的特殊规则。
+pub fn generated_potion_slack_hp(g: &GeneratedPotionCredit) -> i32 {
+    let max_hp = g.initial_player_max_hp;
+    let ambergris = g.tiers.high.max((max_hp.max(1) * 4 + 9) / 10);
+    let blood = if max_hp <= 0 { g.tiers.normal } else { g.tiers.normal.max(max_hp * 20 / 100 + 1) };
+    let overrides = g.overrides.values().map(|&c| c.clamp(0, 100)).max().unwrap_or(0);
+    let best = g.tiers.normal.max(g.tiers.elevated).max(g.tiers.high).max(ambergris).max(blood).max(overrides).max(0);
+    (best as i64 * g.cap as i64).min(i64::from(i32::MAX / 4)) as i32
+}
+
 /// 在根上解好的定价（`RootEvalBaseline::pricing`）。求解器的结算、节点分、上界、推演药价都从这里取。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedPricing {
@@ -318,12 +409,14 @@ impl ResolvedPricing {
 
     /// 现任解上界剪枝（`FrozenIncumbentBound`）在这套定价下是否仍然无损。
     ///
-    /// 上界 =「从现在起不再掉血、不再回血、不再喝付费药」的 V，无损要求终局 V 对这几件事单调：
+    /// 上界 =「从现在起不再掉血、不再回血、不再喝付费药」的 V，加上金币与生成药水留存两项的松弛
+    /// （`RootEvalBaseline::pricing_credit_upper_bound_hp`），无损要求终局 V 对这几件事单调：
     /// 生命权重 ≥ 0（生命只降）、最大生命减少的代价 ≥ 0（最大生命只降）、药水的各项代价 ≥ 0
-    /// （多喝一瓶机会成本不减），以及金币不计价（战斗中金币可增可减，上界里没有它的界）。
+    /// （多喝一瓶机会成本不减），金币单价 ≥ 0（金币项的上界按「当前金币 + 根上静态增量上限」取，
+    /// 单价为负时减金币反而加分，偷窃的数额没有静态界，保守关掉）。
     /// 最大生命增益的单价不影响：剪枝门槛（回血 / 成长证明）之内最大生命不会增加。
-    /// 终局生命整表单调不减时，「之后不再掉血」仍给出上界（表[当前生命] ≥ 表[任何更低的终局生命]），可以照常剪；
-    /// 生成药水计价打开时之后还可能多出加分，上界不成立。
+    /// 终局生命整表单调不减时，「之后不再掉血」仍给出上界（表[当前生命] ≥ 表[任何更低的终局生命]），可以照常剪。
+    /// 生成药水留存的加分被「开战空栏数 × 最高单瓶价值」封顶，作为松弛并进上界，不再关剪枝。
     /// 不满足时剪枝整个关掉（不留会错剪的界）。
     #[inline]
     pub fn incumbent_bound_sound(&self) -> bool {
@@ -334,8 +427,13 @@ impl ResolvedPricing {
             && self.max_hp_loss_centi >= 0
             && self.run_ending_potion_centi >= 0
             && self.replaced_potion_floor_centi >= 0
-            && self.gold_centi_per_point == 0
-            && self.generated_potion.is_none()
+            && self.gold_centi_per_point >= 0
+    }
+
+    /// 不带金币 / 生成药水松弛的旧判据（`is_pruned_by_certified_incumbent` 用：它比的是整点亏空，没有松弛项）。
+    #[inline]
+    pub fn incumbent_bound_sound_without_credit_slack(&self) -> bool {
+        self.incumbent_bound_sound() && self.gold_centi_per_point == 0 && self.generated_potion.is_none()
     }
 }
 
@@ -397,11 +495,36 @@ mod tests {
         assert_eq!(r.gold_credit_hp(15), 2);
         assert_eq!(r.gold_credit_hp(10), 2); // 1.5 → 2（远离零）
         assert_eq!(r.gold_credit_hp(-10), -2);
-        assert!(!r.incumbent_bound_sound());
+        // 金币单价 ≥ 0 时上界剪枝不再关（金币项另加松弛）；单价 < 0 仍关
+        assert!(r.incumbent_bound_sound());
+        assert!(!r.incumbent_bound_sound_without_credit_slack());
+        let neg_gold = ResourcePricing { gold_centi_per_point: -5, ..Default::default() }.resolve(BossHpRelief::None);
+        assert!(!neg_gold.incumbent_bound_sound());
         let neg = ResourcePricing { max_hp_loss_centi: -1, ..Default::default() }.resolve(BossHpRelief::None);
         assert!(!neg.incumbent_bound_sound());
         let big = ResourcePricing { max_hp_gain_centi: 5000, hp_centi_per_point_override: Some(400), ..Default::default() }
             .resolve(BossHpRelief::None);
         assert!(big.incumbent_bound_sound());
+    }
+
+    /// 金币增量上限：没有加金币的来源时 0（金币只会减或不变，松弛为 0）；有来源时为正，圆顶礼帽放大、外质清零。
+    #[test]
+    fn gold_bound_zero_without_sources_positive_with_sources() {
+        use sts2_types::{CardId, RelicId};
+        let none = GoldBound::from_sources(&[RelicId::BurningBlood], &[CardId::StrikeIronclad], false);
+        assert_eq!(none, GoldBound { gain_cap: 0, may_decrease: false });
+        assert!(none.is_constant());
+        // 只有偷窃：增量上限仍为 0，但金币会变
+        let thief = GoldBound::from_sources(&[], &[CardId::StrikeIronclad], true);
+        assert_eq!((thief.gain_cap, thief.may_decrease, thief.is_constant()), (0, true, false));
+        let seal = GoldBound::from_sources(&[RelicId::SealOfGold], &[], false);
+        assert!(seal.may_decrease && seal.gain_cap == 0);
+        let greed = GoldBound::from_sources(&[], &[CardId::HandOfGreed], false);
+        assert_eq!(greed.gain_cap, 25 * 30);
+        assert!(!greed.may_decrease);
+        let maw = GoldBound::from_sources(&[RelicId::MawBank, RelicId::BowlerHat], &[], false);
+        assert_eq!(maw.gain_cap, 15); // ⌈12 × 1.25⌉
+        let ecto = GoldBound::from_sources(&[RelicId::MawBank, RelicId::Ectoplasm], &[CardId::HandOfGreed], false);
+        assert_eq!(ecto.gain_cap, 0);
     }
 }
