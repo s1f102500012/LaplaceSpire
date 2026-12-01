@@ -2182,7 +2182,15 @@ pub fn dispatch_hook(
             if slot == HookSlot::AfterCardPlayedLate {
                 if let HookArgs::CardPlay(ctx) = args {
                     if ctx.energy_value >= 2 && ci.pile == PileType::Discard {
-                        card_pile::add_sync(state, card, PileType::Hand, CardPilePosition::Bottom);
+                        // 原版 CardPileCmd.Add：战斗正在结束时不移动（AfterCardPlayed 不受跳过门控，照样会走到这里），
+                        // 移动成功时触发 AfterCardChangedPiles。
+                        card_pile::add_and_notify(
+                            state,
+                            content,
+                            &[card],
+                            PileType::Hand,
+                            CardPilePosition::Bottom,
+                        )?;
                     }
                 }
             }

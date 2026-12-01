@@ -344,7 +344,11 @@ fn play_cards_core(
                 _ => {}
             }
             let chosen = if let Some(ft) = fixed_target {
-                if candidates.contains(&ft) {
+                // 原版 CardCmd.AutoPlay：AnyEnemy / AnyAlly 的目标非空就照用，不检查死活、不重抽
+                // （例如 KnifeTrap 的目标被前几把小刀打死后，剩下的小刀仍以它为目标，不造成伤害）。
+                if candidates.contains(&ft)
+                    || matches!(target_type, TargetType::AnyEnemy | TargetType::AnyAlly)
+                {
                     Some(ft)
                 } else {
                     state

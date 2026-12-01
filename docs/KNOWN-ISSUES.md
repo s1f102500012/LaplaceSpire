@@ -138,6 +138,14 @@
 
 ---
 
+### HotKernel 回放校验在击杀 / 蜈蚣同时死时误拒 Rust 路线（上游裁判，不修）
+
+- **Rust 位置**：不是 Rust 的问题；上游 `upstream/CombatSolver/src/HotKernel/`：`Sim/HotCombatEngine.Damage.cs` `GainStars`（约 1327–1343 行）与 `GainEnergy`（约 1311–1318 行）不查正在结束，`Sim/Content/HotRelics.cs` GremlinHorn（约 1879–1881 行）击杀后照样加能量、抽牌；蜈蚣三段在同一动作里全死时只记 1 段死亡、战斗不结束（推断与 `Sim/Content/HotMonsters.cs` `HasPendingDeathContinuationPower` / `AreAllOtherReattachSegmentsDead` 逐段判断有关）
+- **Rust 值**：与真游戏一致（真游戏回放核实）
+- **原版值**：`PlayerCmd.GainStars` / `GainEnergy` 正在结束时不加；`CardPileCmd.Draw` 正在结束时不抽；蜈蚣三段都死时战斗结束
+- **影响判断**：大概率无影响于 Rust 结果，但 `--versus` 与游戏内 Materializer 会因此拒绝正确的 Rust 路线（`Stars mismatch`、`Energy mismatch`、`HandCount mismatch`、`killed enemy count mismatch`）。整局系统用真游戏回放，不受影响
+- **来源**：求解器对比拒绝的定位（`docs/VERSUS-REJECTS-2026-12-01.md` 2.3、2.4 节），2026-12-01
+
 ## 抓取器与内核的接口约定问题
 
 两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。（第六轮后本节暂无条目：停在待选项上的状态已可导出，移到已修复。）
@@ -173,7 +181,34 @@
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/FORK-FIXES-ROUND7-2026-12-01.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。最前面 3 条在 `fix/versus-rejects` 分支（求解器对比拒绝的定位，`docs/VERSUS-REJECTS-2026-12-01.md`）。
+
+### 击杀最后一个敌人的牌送回弃牌堆、RightHandHand 回手 engine.rs conclude_card_play（机制）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` `conclude_card_play` 用 `card_pile::add_sync` 把打出的牌送回结算牌堆；`sts2-content/src/cards/necrobinder.rs` RightHandHand 的 `AfterCardPlayedLate` 用 `add_sync` 回手
+- **Rust 值**：都不查「战斗正在结束」：击杀最后一个敌人的牌进弃牌堆；弃牌堆里的 RightHandHand 回手
+- **原版值**：`OnPlayWrapper` 收尾与 RightHandHand 都走 `CardPileCmd.Add`，`CombatManager.IsEnding` 时不移动：牌留在打出区，RightHandHand 留在弃牌堆（`Hook.AfterCardPlayed` 不受 `ShouldSkipCombatEffect` 门控，钩子照样触发，只是移动失败）
+- **影响判断**：大概率无影响（只改终局牌堆），但会让 HotKernel 回放校验拒绝 Rust 路线（`HandCount mismatch`）
+- **来源**：求解器对比 `s9101` 第 4 场被拒，真游戏回放核实（终局手牌 4、`BASH+1` 在打出区）
+- **修复**：83e17e3；测试 `cards_regent_necro::killing_blow_leaves_card_in_play_and_right_hand_hand_in_discard`；重跑后被采纳
+
+### 地精号角（官方中文名未核对） GremlinHorn 在战斗正在结束时加能量（遗物）
+
+- **Rust 位置**：`sts2-content/src/relics/batch_a_m.rs` `RelicId::GremlinHorn`（私有 `gain_energy_direct`）
+- **Rust 值**：直接加能量，不查正在结束，也不过能量增益修正
+- **原版值**：`PlayerCmd.GainEnergy`：`IsEnding` 时不加；否则过 `Hook.ModifyEnergyGain`
+- **影响判断**：会改变战斗结果（有能量增益修正时战斗中途也不同，如 NoEnergyGain 类效果）；击杀最后一个敌人时只改终局能量
+- **来源**：求解器对比 `s9102` 第 5 场、`BIG-REGENT-ELITE-00`，真游戏终局能量 0、Rust 1
+- **修复**：83e17e3，改用 `gold::gain_energy`；测试 `relics_a_m::gremlin_horn_no_energy_when_last_enemy_dies`
+
+### 自动打出的牌在固定目标死后随机改打别人 autoplay.rs play_cards_core（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/autoplay.rs` `play_cards_core`
+- **Rust 值**：`AnyEnemy` / `AnyAlly` 的固定目标不在活着的候选里时用 `CombatTargets` 随机重抽
+- **原版值**：`CardCmd.AutoPlay` 只在目标为空时随机选；非空照用，不查死活（KnifeTrap 的目标被打死后，剩下的小刀仍打它、不造成伤害）
+- **影响判断**：会改变战斗结果：`BIG-SILENT-BOSS-07` Rust 路线因此自称胜 57，真游戏战败
+- **来源**：求解器对比 `BIG-SILENT-BOSS-07` 被拒，真游戏回放第 12 步 `KNIFE_TRAP` 起分歧
+- **修复**：8d38239；测试 `cards_silent::knife_trap_keeps_dead_target_for_remaining_shivs`；重跑后被采纳，新路线真游戏胜 50 与自称一致
 
 ### 纸蛙（官方中文名未核对） PaperPhrog 对宠物（Osty）的攻击也加易伤倍率 hooks.rs modify_vulnerable_multiplier（遗物）
 

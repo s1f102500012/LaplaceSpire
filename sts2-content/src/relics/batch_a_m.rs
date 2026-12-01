@@ -775,12 +775,6 @@ pub fn hand_drill_on_block_broken(
     Ok(())
 }
 
-fn gain_energy_direct(state: &mut BattleState, amount: i32) {
-    if amount > 0 {
-        state.player.energy = (state.player.energy.saturating_add(amount)).clamp(0, 999_999_999);
-    }
-}
-
 fn reconcile_belt_buckle(
     content: &dyn ContentDispatcher,
     state: &mut BattleState,
@@ -2565,7 +2559,8 @@ pub(crate) fn dispatch_hook_at(
                         .creature(*target)
                         .is_some_and(|c| c.side != CombatSide::Player)
                     {
-                        gain_energy_direct(state, 1);
+                        // 原版 PlayerCmd.GainEnergy：战斗正在结束时不加，且过能量增益修正。
+                        gold::gain_energy(state, content, Dec::ONE)?;
                         let _ = card_pile::draw(state, content, 1, false)?;
                     }
                 }

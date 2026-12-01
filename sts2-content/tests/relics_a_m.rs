@@ -1890,3 +1890,30 @@ fn ghost_seed_room_entered_records_ethereal_as_added_keyword() {
         assert_eq!(c.keywords_added_from_outside.contains(CardKeywords::ETHEREAL), basic, "{:?}", c.id);
     }
 }
+
+/// 原版 GremlinHorn.AfterDeath 走 `PlayerCmd.GainEnergy`，它在 `CombatManager.IsEnding` 时不加能量（也要过能量增益修正）。
+/// 击杀最后一个敌人时战斗正在结束：能量不变，也不抽牌。
+/// 版本对比 s9102 第 5 场（sweep_005_fool_dread_soul_nexus_elite）真游戏终局能量 0、Rust 1，见 docs/VERSUS-REJECTS-2026-12-01.md。
+#[test]
+fn gremlin_horn_no_energy_when_last_enemy_dies() {
+    let content = Sts2Content;
+    let deck = [
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::StrikeIronclad,
+        CardId::DefendIronclad,
+        CardId::DefendIronclad,
+    ];
+    let (mut state, _pc, enemy) = build_test_battle(CharacterId::Ironclad, &deck, &[RelicId::GremlinHorn], 5);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    state.player.energy = 3;
+    let hand_before = state.player.hand.len();
+    let s = find_hand_card(&state, CardId::StrikeIronclad);
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, s, Some(enemy), &mut choices).unwrap();
+    assert!(state.creature(enemy).unwrap().current_hp <= 0);
+    assert_eq!(state.player.energy, 2, "战斗正在结束时 GremlinHorn 不应加能量");
+    assert_eq!(state.player.hand.len(), hand_before - 1, "也不应抽牌");
+}

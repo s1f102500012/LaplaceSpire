@@ -1903,3 +1903,31 @@ fn jackpot_kill_still_generates_three_cards_while_ending() {
     assert!(state.player.hand.is_empty(), "正在结束时生成的牌不进手牌");
     assert!(!state.is_in_progress);
 }
+
+/// 原版 CardModel.OnPlayWrapper：打出的牌在 AfterCardPlayed 之后才回结算牌堆，`CardPileCmd.Add` 在
+/// `CombatManager.IsEnding`（最后一个主要敌人已死）时一律不移动。所以击杀最后一个敌人的 2 费牌：
+/// 自己留在打出区（不进弃牌堆）；弃牌堆里的 RightHandHand 的 AfterCardPlayedLate 照样触发，但回手失败，留在弃牌堆。
+/// 版本对比 s9101 第 4 场（sweep_004_necrobinder_blitz_slithering_strangler_normal）的终局手牌数分歧即此，
+/// 真游戏裁决见 docs/VERSUS-REJECTS-2026-12-01.md。
+#[test]
+fn killing_blow_leaves_card_in_play_and_right_hand_hand_in_discard() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Necrobinder,
+        &[CardId::Bash],
+        &[CardId::StrikeNecrobinder, CardId::StrikeNecrobinder],
+        &[CardId::RightHandHand],
+        &[],
+        1,
+        5,
+    );
+    let bash_h = state.player.hand[0];
+    let rhh_h = state.player.discard[0];
+    let mut choices = SmallVec::new();
+    let out = CombatEngine::play_card(&mut state, &content, bash_h, Some(enemies[0]), &mut choices).unwrap();
+    assert!(matches!(out, StepOutcome::CombatEnded { .. }), "{out:?}");
+    assert!(state.player.discard.contains(&rhh_h), "RightHandHand 不应在战斗结束中回手");
+    assert!(!state.player.hand.contains(&rhh_h));
+    assert!(state.player.play.contains(&bash_h), "击杀的牌应留在打出区");
+    assert!(!state.player.discard.contains(&bash_h));
+}

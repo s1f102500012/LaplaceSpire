@@ -49,7 +49,14 @@ internal static class VersusRunner
         /// <summary>给出时改用恢复出的原局（目录下每个子目录是一个已解开的对局包），不再随机生成场景。</summary>
         public string? BundlesDir;
         public HashSet<string>? OnlyTags;
+        /// <summary>给出时改用上游「生成场景规格」文件建局（同 <c>--bench-corpora</c>），不再随机生成场景。</summary>
+        public string? Specs;
+        /// <summary>偷窃遭遇也构造 Rust 请求（绕过上游「TheftPolicy 一律交给 HotKernel」的准入规则，见 <see cref="BuildTheftRequest"/>）。</summary>
+        public bool ForceTheft;
     }
+
+    /// <summary><c>--specs</c> 最多场数。</summary>
+    private const int MaxSpecFights = 200;
 
     private static readonly JsonSerializerOptions LineJson = new() { WriteIndented = false };
 
@@ -75,6 +82,8 @@ internal static class VersusRunner
                 case "--configs": o.Configs = Next(); break;
                 case "--only-fight": o.OnlyFight = int.Parse(Next()); break;
                 case "--bundles": o.BundlesDir = Path.GetFullPath(Next()); break;
+                case "--specs": o.Specs = Next(); break;
+                case "--force-theft": o.ForceTheft = true; break;
                 case "--only": o.OnlyTags = Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(); break;
                 default: throw new ArgumentException($"--versus 未知选项：{key}");
             }
@@ -94,7 +103,7 @@ internal static class VersusRunner
         string work = Path.Combine(o.OutDir, "work");
         Directory.CreateDirectory(work);
 
-        Console.WriteLine($"=== --versus (budget={o.BudgetSeconds}s, dop={o.Dop}, fights={o.Fights}, seed={o.Seed}, phase={o.Phase}, configs={o.Configs}, best=beam{o.BestBeam}/nodes{o.BestNodes}, bundles={o.BundlesDir ?? "-"}) ===");
+        Console.WriteLine($"=== --versus (budget={o.BudgetSeconds}s, dop={o.Dop}, fights={o.Fights}, seed={o.Seed}, phase={o.Phase}, configs={o.Configs}, best=beam{o.BestBeam}/nodes{o.BestNodes}, bundles={o.BundlesDir ?? "-"}, specs={o.Specs ?? "-"}, forceTheft={o.ForceTheft}) ===");
         Console.WriteLine($"sts2={o.Sts2} out={o.OutDir}");
 
         HarnessLog.TraceInit = false;
@@ -116,7 +125,9 @@ internal static class VersusRunner
         SolverSettingsSnapshot s0 = SolverSettings.Capture();
         Console.WriteLine($"settings: profile={s0.Profile} potion={s0.PotionPolicy} maxSolveS={s0.MaxCombatSolveSeconds} dop={s0.SearchMaxDegreeOfParallelism} adaptive={s0.AdaptiveEscalationEnabled} rust={s0.UseRustCombatKernel} acceptableLoss={s0.AcceptableBattleHpLoss} stopAtAcceptable={s0.StopAtAcceptableBattleHpLoss} fixedBudget={UnattendedTestRunner.FixedSearchBudget} budgetOverride={UnattendedTestRunner.SearchBudgetOverrideMilliseconds?.ToString() ?? "-"}");
 
-        List<FightSource> sources = o.BundlesDir != null ? BundleSources(o) : ScenarioSources(o);
+        if (o.BundlesDir != null && o.Specs != null)
+            throw new ArgumentException("--bundles 与 --specs 不能同时给");
+        List<FightSource> sources = o.BundlesDir != null ? BundleSources(o) : o.Specs != null ? SpecSources(o) : ScenarioSources(o);
         Stopwatch total = Stopwatch.StartNew();
         using StreamWriter results = new(Path.Combine(o.OutDir, "results.jsonl"), append: false, new UTF8Encoding(false));
         try
@@ -209,6 +220,87 @@ internal static class VersusRunner
         return list;
     }
 
+    /// <summary>
+    /// <c>--specs</c>：逗号分隔的规格文件、目录（取其中 *.json，按文件名排序）或 .txt 清单（每行一个路径，# 开头为注释）。
+    /// 每个规格照上游 <c>QualityBenchRunner.RunSingleFight</c> 建局：包成只带 <c>generatedScenarioPath</c> 的
+    /// <c>UnattendedTestRequest</c>（同其 <c>WrapGeneratedSpec</c>），<c>GeneratedScenarioSetup.Prepare</c> →
+    /// <c>EnterCombatRoomAsync</c> → <c>WaitForPlayableCombat</c> → <c>CaptureOpening</c> → <c>InjectInitialStateAsync</c>，
+    /// 第一个玩家回合可操作时取根。只建局，不开无人测试会话（<c>Prepare</c> 不改全局的固定预算 / 预算覆盖，
+    /// 每场在结果行里记 <c>fixedBudget</c> / <c>budgetOverrideMs</c> 核对）。tag = 规格文件名（不含扩展名）。
+    /// </summary>
+    private static List<FightSource> SpecSources(Options o)
+    {
+        var files = new List<string>();
+        foreach (string item in o.Specs!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string full = Path.GetFullPath(item);
+            if (Directory.Exists(full))
+                files.AddRange(Directory.GetFiles(full, "*.json").OrderBy(static p => Path.GetFileName(p), StringComparer.Ordinal));
+            else if (full.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
+                files.AddRange(File.ReadAllLines(full).Select(static l => l.Trim()).Where(static l => l.Length > 0 && !l.StartsWith('#'))
+                    .Select(l => Path.GetFullPath(l, Path.GetDirectoryName(full)!)));
+            else
+                files.Add(full);
+        }
+        foreach (string f in files)
+        {
+            if (!File.Exists(f))
+                throw new FileNotFoundException($"找不到规格文件：{f}");
+        }
+        if (files.Count > MaxSpecFights)
+            throw new ArgumentException($"--specs 最多 {MaxSpecFights} 场，实际 {files.Count}");
+        return files.Select(path =>
+        {
+            string tag = Path.GetFileNameWithoutExtension(path);
+            return new FightSource(tag, "?", "?", (loop, row) => StartSpecCombat(loop, path, tag, Path.Combine(o.OutDir, "work", "evidence"), row));
+        }).ToList();
+    }
+
+    /// <summary>按上游 --bench-corpora 的方式用一个规格文件在真游戏里建局，返回第一个玩家回合可操作的战斗（--replay-scenario-routes 也用）。
+    /// 进房返回的选择作用域存在 <see cref="SpecChoiceScope"/>，收尾时先调 <see cref="DisposeSpecScope"/> 再 CleanupActiveRun。</summary>
+    internal static CombatState StartSpecCombat(MainLoopContext loop, string path, string tag, string evidenceRoot, Dictionary<string, object?> row)
+    {
+        RealCombatDriver.CleanupActiveRun();
+        BattleDamageTracker.Reset();
+        string evidence = Path.Combine(evidenceRoot, tag);
+        Directory.CreateDirectory(evidence);
+        UnattendedTestRequest req = JsonSerializer.Deserialize<UnattendedTestRequest>(
+            JsonSerializer.Serialize(new
+            {
+                schemaVersion = 1,
+                scenarioId = tag,
+                cards = Array.Empty<object>(),
+                generatedScenarioPath = path,
+            }),
+            UnattendedTestFiles.JsonOptions)!;
+        GeneratedScenarioSetup setup = GeneratedScenarioSetup.Prepare(req, evidence);
+        row["character"] = setup.Request.CharacterId;
+        row["encounter"] = setup.Request.EncounterId;
+        row["specPath"] = Path.GetFileName(path);
+        Task<IDisposable?> enter = setup.EnterCombatRoomAsync();
+        loop.RunUntilCompleted(enter, TimeSpan.FromSeconds(120), $"Versus Enter {tag}");
+        SpecChoiceScope = enter.GetAwaiter().GetResult();
+        CombatState combat = OfflineCombat.WaitForPlayableCombat(loop);
+        setup.CaptureOpening(combat);
+        if (!setup.Request.PreserveNativeCombatStateForTest)
+        {
+            loop.RunUntilCompleted(setup.Session.InjectInitialStateAsync(combat, LocalContext.GetMe(combat)!),
+                TimeSpan.FromSeconds(30), $"Versus Inject {tag}");
+        }
+        row["fixedBudget"] = UnattendedTestRunner.FixedSearchBudget;
+        row["budgetOverrideMs"] = UnattendedTestRunner.SearchBudgetOverrideMilliseconds;
+        return combat;
+    }
+
+    internal static void DisposeSpecScope()
+    {
+        SpecChoiceScope?.Dispose();
+        SpecChoiceScope = null;
+    }
+
+    /// <summary>规格建局时进房返回的选择作用域，整场期间不能释放；收尾时先于 CleanupActiveRun 释放（同上游）。</summary>
+    private static IDisposable? SpecChoiceScope;
+
     // ---------------- 单场 ----------------
 
     private static Dictionary<string, object?> RunFight(Options o, MainLoopContext loop, FightSource src, int fightIdx, string[] configs, string work)
@@ -255,6 +347,13 @@ internal static class VersusRunner
             Trace("eligibility");
             RustKernelRequestDto? reqProd = BuildProdRequest(combat, player, damage, settings, policy, root0,
                 $"versus-f{fightIdx:D2}-{Guid.NewGuid():N}", out int budgetMs, out string? unsupported);
+            if (reqProd is null && o.ForceTheft && theft is not null)
+            {
+                row["rustPolicyUnsupportedUpstream"] = unsupported;
+                reqProd = BuildTheftRequest(combat, player, damage, settings, policy, root0, theft.Value,
+                    $"versus-f{fightIdx:D2}-{Guid.NewGuid():N}", out budgetMs, out unsupported);
+                row["forcedTheft"] = reqProd is not null;
+            }
             if (reqProd is not null)
             {
                 row["rustBudgetMs"] = budgetMs;
@@ -298,6 +397,7 @@ internal static class VersusRunner
         }
         finally
         {
+            DisposeSpecScope();
             RealCombatDriver.CleanupActiveRun();
             BattleDamageTracker.Reset();
         }
@@ -347,6 +447,28 @@ internal static class VersusRunner
                 && root0.BossHpRelief == BossHpRelief.None,
             InitialBrightestFlameMaxHpSpent: root0.InitialBrightestFlameMaxHpSpent,
             HasMurderousModifier: meta.HasMurderousModifier);
+    }
+
+    /// <summary>
+    /// <c>--force-theft</c>：上游 <c>InCombatRustKernelEligibility.AssessSearchPolicy</c> 对任何非空 TheftPolicy 都判不支持
+    /// （<c>TryBuildPolicy</c> 因此返回 false）。这里用去掉 TheftPolicy 的策略快照调同一个 <c>TryBuildPolicy</c>，
+    /// 再把结果的 <c>TheftPolicy</c> 改回真实设置，<c>PotionPolicy</c> 按 <c>TryBuildPolicy</c> 自己的规则
+    /// （PreserveResources 时强制 Smart）改写；其余字段都只依赖 TheftPolicy 以外的输入，与上游构造的相同。
+    /// 求解、裁判（Materializer 用带 TheftPolicy 的真实策略回放）照旧。
+    /// </summary>
+    internal static RustKernelRequestDto? BuildTheftRequest(CombatState combat, Player player, BattleDamageSnapshot damage,
+        SolverSettingsSnapshot settings, SearchPolicySnapshot policy, CombatRootSnapshot root0, SolverTheftPolicy theft, string requestId,
+        out int budgetMs, out string? unsupported)
+    {
+        RustKernelRequestDto? req = BuildProdRequest(combat, player, damage, settings, policy with { TheftPolicy = null }, root0, requestId,
+            out budgetMs, out unsupported);
+        if (req is null)
+            return null;
+        RustKernelPolicyDto p = req.Policy with { TheftPolicy = theft.ToString() };
+        if (theft == SolverTheftPolicy.PreserveResources)
+            p = p with { PotionPolicy = SolverPotionPolicy.Smart.ToString() };
+        RustKernelWireValidator.ValidatePolicy(p);
+        return req with { Policy = p };
     }
 
     /// <summary>每个求解各自重新抓根（真游戏没动过，局面相同），避免求解器改动共享的根对象。</summary>
