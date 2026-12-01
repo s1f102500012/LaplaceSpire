@@ -60,6 +60,7 @@ internal sealed record RunSnapshot(
     public void Restore(ShellDriver d, bool reenterRoom)
     {
         RunManager rm = RunManager.Instance;
+        d.AbandonPendingDecisions();
         d.DetachRunHooks();
         if (rm.IsInProgress) rm.CleanUp(graceful: false);
         else if (CombatManager.Instance.IsInProgress) CombatManager.Instance.Reset(graceful: false);

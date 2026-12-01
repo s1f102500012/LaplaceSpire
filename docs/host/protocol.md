@@ -53,7 +53,7 @@
 | `step` | `action`（语义键）或 `index`（上一次合法动作列表的下标）、`extra`?（原样记进轨迹） | 新的 `observation` / `legal_actions` / `screen`、`stepMs`、`aborted`? |
 | `solve_combat` | `preset`（`auto` = 普通战 fast-normal、精英 prod、首领 prod-boss；或 `tools/policy-lab/policies/` 下的文件名；或 `custom`）、`policy`?（custom 时整份，否则按键覆盖）、`pricing`?（设成策略的 `pricing`）、`dop`（缺省 1）、`max_resolves`（缺省 3）、`victory_pool`?（缺省 false，第 7 节）、`victory_pool_limit`?（缺省用句柄的 32）、`return_route`?（缺省 false，第 7.1 节）、`cached_route`?（第 7.1 节）、`extra`? | `combat_log`（第 7 节）+ 新的观测与合法动作 |
 | `snapshot` | `slot`?、`export`?（true 时把快照序列化成 `data` 返回） | `slot`、`bytes`、`snapshotMs`、`data`? |
-| `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`? | 新的观测与合法动作、`restoreMs` |
+| `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`?、`include_save`?（同 reset；不给就沿用，没 reset 过的进程缺省 true） | 新的观测与合法动作、`restoreMs` |
 | `drop` | `slot` | `slot` |
 | `peek` | `queries`：数组，每项 `{"kind":…}`，见第 6 节 | `results`、`restoredIdentical`、`peekMs` |
 | `observe` / `legal_actions` | — | `observation` / `legal_actions`、`screen` |
@@ -147,6 +147,8 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 **合法时点**：地图界面。外壳在当前房间处理完、站到地图边界时，立刻按官方路径离开房间：`LoadIntoLatestMapCoord(new MapRoom())`（走 `EnterMapPointInternal`：`ExitCurrentRooms` 做未领奖励的 `OnSkipped` 与各房间 `Exit` 的副作用，然后站进一个不建新房的 MapRoom）。快照恢复走的是完全相同的调用，所以「存取」与「不存取」之后的局面逐字一致，地图界面始终是「离开房间之后」（约定第 3.3 节的坑）。其它界面取快照报 `illegal_snapshot_point`。与正式游戏的差别：离开房间提前到「处理完当前房间时」，中间只隔地图投票；正式流程离开前先把 `ActFloor` 设成下一格行号，这里离开时还是当前格（推断无影响，没核每个 `Exit` 钩子）；每次多进一个 MapRoom，`NextRoomId` 多加 1（只用于联机位置）。
 
 **做法**：官方存档（`ToSave`）+ 三处补丁（`CanBeModified` 为假的点、四个同步编号、进度状态）+ **地图生成次数**（本轮 `peek` 自检查出：读档后地图生成次数从 1 数起，第二幕以后与不经存取的局面不同；摸底的指纹含它，但恢复时没设回。只用于联机投票的新旧判断，已在恢复时设回）。`snapshot export:true` 把这些序列化成 `data`（`formatVersion`、`save`、编号、`cantModify`、`progress`，约 50 KB），另一个外壳进程 `restore data:…` 就能恢复出同一局（不需要先 reset）。
+
+**恢复时收尾挂起的决策点**（2026-12-01 修，分支 `python/macro-beam`）：恢复快照前，把还挂着的选牌 / 卡牌奖励 / 卡包 / 奖励组以「不选」收尾（让等着它们的旧任务在旧局面上走完），而不是只把引用置空。原来的做法下，`peek nodes` 进战斗房时开战回合开始的遗物（`TOASTY_MITTENS` 回合开始从手牌选一张消耗）挂起的选牌会让旧任务一直挂着，之后同一进程里恢复别的快照、走进战斗房时房间不开战、直接被当成走完（界面回到地图）。束搜索试跑在第二幕全部战斗房上撞到（`docs/plan/macro-beam-v0-results.md` 第 3 节）。回归自检 `python3 -m laplace.checks.stale_decision`；`stats` 的 `abandonedDecisions` 记收尾次数。
 
 **进房快照**：每次投票进新格时，在官方自动存档点（`SaveManager.SaveRun(null)`，旧房已退、新房未建、未掷房型）取一份；恢复后 `LoadIntoLatestMapCoord(null)` 重进那一格。外壳同时记本房间里做过的动作，`peek` 在房间里时「恢复进房快照 + 重放房内动作」回到当前状态。本房间里打过战斗时不支持（重放要重新求解）。
 

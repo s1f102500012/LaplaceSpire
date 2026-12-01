@@ -276,6 +276,8 @@ internal sealed class ShellServer
             case "restore":
             {
                 if (req["data"] == null) RequireRun();
+                // include_save：与 reset 同义（观测里带不带整份官方存档）；不给就沿用。没 reset 过的进程缺省是 true。
+                if (req["include_save"] is JsonNode inc) _includeSave = inc.GetValue<bool>();
                 RunSnapshot? snap;
                 string slot;
                 if (req["data"] is JsonObject data)
@@ -351,7 +353,7 @@ internal sealed class ShellServer
                     ["rssMB"] = Math.Round(p.WorkingSet64 / 1048576.0, 1),
                     ["managedMB"] = Math.Round(GC.GetTotalMemory(gc) / 1048576.0, 1),
                     ["runsInProcess"] = _runs, ["handle"] = _host.Bridge?.Info(), ["timings"] = timings,
-                    ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits,
+                    ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits, ["abandonedDecisions"] = ShellDriver.AbandonedDecisions,
                 };
             }
             case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_gold" or "debug_offer_rewards":
