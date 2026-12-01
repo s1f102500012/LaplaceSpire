@@ -745,8 +745,8 @@ impl ActEndingBossPolicy {
         let hp_scale = pricing.hp_scale(boss_hp_relief);
         let counts_max_hp = pricing.counts_max_hp(boss_hp_relief);
         let death_save_hp = death_save_hp_restored.max(0);
-        let raw_hp_delta =
-            (end_player_hp + post_combat_monotone_heal - death_save_hp) - initial_player_hp;
+        let end_effective_hp = end_player_hp + post_combat_monotone_heal - death_save_hp;
+        let raw_hp_delta = end_effective_hp - initial_player_hp;
         let max_hp_gain = (end_player_max_hp - initial_player_max_hp).max(0);
         let non_feed_max_hp_gain = (max_hp_gain - feed_max_hp_excluded.max(0)).max(0);
         let max_hp_loss = (initial_player_max_hp - end_player_max_hp).max(0);
@@ -764,8 +764,12 @@ impl ActEndingBossPolicy {
         let death_save_penalty_centi =
             pricing.death_save_premium(death_save_hp).saturating_mul(weights::HP_FIXED_SCALE);
 
-        raw_hp_delta
-            .saturating_mul(hp_scale)
+        let hp_term_centi = if pricing.hp_table.is_some() {
+            pricing.hp_delta_value_centi(end_effective_hp, initial_player_hp, boss_hp_relief)
+        } else {
+            raw_hp_delta.saturating_mul(hp_scale)
+        };
+        hp_term_centi
             .saturating_add(max_hp_gain_credit_centi)
             .saturating_sub(max_hp_loss_penalty_centi)
             .saturating_add(growth_hp_credit.saturating_mul(weights::HP_FIXED_SCALE))
@@ -959,6 +963,37 @@ impl PotionValuationRegistry {
     }
 }
 
+/// 战斗中生成、仍在栏里的药水的价值（整点生命；定价 `generatedPotionCredit` 关着时 0）：按种类计价，
+/// 最多计开战时空栏数那么多瓶（取价值最高的）。求解器（快评，并入长期生命差）与评测口径共用。
+pub fn generated_potion_credit_hp(
+    slots: &[Option<PotionId>],
+    generated_mask: u16,
+    pricing: &ResolvedPricing,
+) -> i32 {
+    let Some(g) = pricing.generated_potion.as_deref() else {
+        return 0;
+    };
+    if generated_mask == 0 || g.cap == 0 {
+        return 0;
+    }
+    let mut vals: SmallVec<[i32; 8]> = SmallVec::new();
+    for (slot, s) in slots.iter().enumerate().take(16) {
+        if let Some(pid) = *s {
+            if generated_mask & (1u16 << slot) != 0 {
+                vals.push(PotionValuationRegistry::strategic_hp_cost_for_root(
+                    pid,
+                    g.renewable_potion_shaped_rock,
+                    g.initial_player_max_hp,
+                    &g.overrides,
+                    &g.tiers,
+                ));
+            }
+        }
+    }
+    vals.sort_unstable_by(|a, b| b.cmp(a));
+    vals.iter().take(g.cap).sum()
+}
+
 pub struct PotionUsePolicy;
 
 impl PotionUsePolicy {
@@ -974,7 +1009,7 @@ impl PotionUsePolicy {
             return 0;
         }
         let pricing = &root.pricing;
-        if root.encounter_boss_hp_relief == BossHpRelief::RunEnding {
+        if root.encounter_boss_hp_relief == BossHpRelief::RunEnding && pricing.run_ending_potion_special {
             return optional_paid_count.saturating_mul(pricing.run_ending_potion_centi);
         }
         let raw_centi = optional_paid_raw_hp_cost.saturating_mul(weights::HP_FIXED_SCALE);
@@ -1029,8 +1064,9 @@ impl PotionUsePolicy {
         if root.effective_has_growth_targets || !root.active_relic_targets.is_empty() {
             return true;
         }
-        // 金币计价时，付费药可能换来金币（早杀小偷、多打几下贪婪之手），下面的生命上界管不到。
-        if root.pricing.gold_centi_per_point != 0 {
+        // 金币计价时，付费药可能换来金币（早杀小偷、多打几下贪婪之手）；生成药水计价时可能换来留到终局的药；
+        // 下面的生命上界都管不到。
+        if root.pricing.gold_centi_per_point != 0 || root.pricing.generated_potion.is_some() {
             return true;
         }
 
@@ -1073,7 +1109,14 @@ impl PotionUsePolicy {
                 (best_unhealed_end_hp - end_post_heal_hp).max(0)
             };
 
-        let mut max_possible_gain_centi = (max_raw_hp_gain as i64) * (hp_scale as i64);
+        let mut max_possible_gain_centi = match &root.pricing.hp_table {
+            None => (max_raw_hp_gain as i64) * (hp_scale as i64),
+            Some(_) => i64::from(root.pricing.hp_delta_value_centi(
+                end_post_heal_hp + max_raw_hp_gain,
+                end_post_heal_hp,
+                root.boss_hp_relief,
+            )),
+        };
 
         let max_hp_loss = (root.initial_player_max_hp - end_max_hp).max(0);
         if max_hp_loss > 0 && counts_max_hp {
@@ -1088,7 +1131,16 @@ impl PotionUsePolicy {
                 } else {
                     0
                 };
-            max_possible_gain_centi += 5 * (hp_scale as i64) + (max_hp_gain_bonus as i64);
+            let juice_hp_centi = match &root.pricing.hp_table {
+                None => 5 * (hp_scale as i64),
+                // 整表：再多 5 点生命（最大生命 +5）最多值多少，按表上从当前上界再往上 5 格取
+                Some(_) => i64::from(root.pricing.hp_delta_value_centi(
+                    end_post_heal_hp + max_raw_hp_gain + 5,
+                    end_post_heal_hp + max_raw_hp_gain,
+                    root.boss_hp_relief,
+                )),
+            };
+            max_possible_gain_centi += juice_hp_centi + (max_hp_gain_bonus as i64);
         }
 
         max_possible_gain_centi >= (min_net_cost_centi as i64)
@@ -2361,11 +2413,21 @@ impl RootEvalBaseline {
         } else {
             policy.growth_budgets
         };
-        let pricing = policy.pricing.resolve(boss_hp_relief);
-        // 金币计价时「零掉血」不等于整场最好（还能多赚 / 少丢金币），与无界的成长目标同样不提前停。
+        let mut pricing = policy.pricing.resolve(boss_hp_relief);
+        if policy.pricing.generated_potion_credit {
+            pricing.generated_potion = Some(std::sync::Arc::new(crate::pricing::GeneratedPotionCredit {
+                tiers: policy.pricing.potion_tier_cost,
+                overrides: policy.potion_hp_threshold_overrides.clone(),
+                renewable_potion_shaped_rock,
+                initial_player_max_hp,
+                cap: usize::from(empty_root_potion_slots),
+            }));
+        }
+        // 金币计价 / 生成药水计价时「零掉血」不等于整场最好（还能多赚金币、多留药），与无界的成长目标同样不提前停。
         let can_stop_at_hp_target = policy.stop_at_acceptable_battle_hp_loss
             && (!effective_has_growth_targets || growth_opportunity_targets.is_bounded)
-            && pricing.gold_centi_per_point == 0;
+            && pricing.gold_centi_per_point == 0
+            && pricing.generated_potion.is_none();
         let feed_max_hp_per_kill = if state
             .cards
             .iter()
@@ -2867,11 +2929,16 @@ pub fn evaluate_fast(
         )
     };
     let strategy_goal_hp_credit = growth_hp_credit.saturating_add(relic_eval.hp_credit);
-    // 金币计价（缺省 0）：整场金币净变化折成整点生命，与成长、遗物目标加分一起进长期生命差。
-    let gold_credit_hp = root.pricing.gold_credit_hp(state.player.gold - root.initial_gold);
+    // 金币计价（缺省 0）与生成药水留存计价（缺省关）：折成整点生命，与成长、遗物目标加分一起进长期生命差。
+    let pricing_extra_hp = root.pricing.gold_credit_hp(state.player.gold - root.initial_gold)
+        + generated_potion_credit_hp(
+            &state.player.potion_slots,
+            state.player.combat_generated_potion_mask,
+            &root.pricing,
+        );
     let strategic_hp_credit = strategy_goal_hp_credit
         .saturating_add(relic_eval.healing_hp_credit)
-        .saturating_add(gold_credit_hp);
+        .saturating_add(pricing_extra_hp);
     let strategy_goal_count = growth_reward_count.saturating_add(relic_eval.satisfied_priority);
     let brightest_flame_max_hp_spent = root.brightest_flame_spent(state);
     let feed_count = state
@@ -2881,6 +2948,7 @@ pub fn evaluate_fast(
         .clamp(0, u8::MAX as i32) as u8;
 
     let hp_scale = root.pricing.hp_scale(root.boss_hp_relief) as f64 / 100.0;
+    let hp_table = root.pricing.hp_table.is_some();
     let base_score = if player_dead || projected_player_hp <= 0 {
         weights::DEATH_PENALTY
             + state.player.turn_number as f64 * 100_000.0
@@ -2906,9 +2974,17 @@ pub fn evaluate_fast(
         } else {
             0.0
         };
-        let mut s = raw_hp_delta as f64 * hp_scale * weights::HP
+        // 给了终局生命整表时生命项按表（centi / 100 = 点）；缺省走原表达式。
+        let hp_term = if hp_table {
+            root.pricing.hp_delta_value_centi(projected_player_hp, root.initial_player_hp, root.boss_hp_relief) as f64
+                / 100.0
+                * weights::HP
+        } else {
+            raw_hp_delta as f64 * hp_scale * weights::HP
+        };
+        let mut s = hp_term
             + max_hp_term
-            + (growth_hp_credit + relic_eval.total_hp_credit() + gold_credit_hp) as f64 * weights::HP
+            + (growth_hp_credit + relic_eval.total_hp_credit() + pricing_extra_hp) as f64 * weights::HP
             + relic_eval.satisfied_priority as f64 * 0.1
             - relic_eval.distance as f64 * 0.001
             + enemy_hp as f64 * weights::ENEMY_HP;
@@ -4945,7 +5021,7 @@ impl FinalPlanTracker {
             i32::from(f.feed_count) * root.feed_max_hp_per_kill,
             &root.pricing,
         );
-        let net_potion_opportunity_cost_centi =
+        let mut net_potion_opportunity_cost_centi =
             PotionUsePolicy::compute_net_potion_opportunity_cost_centi(
                 optional_paid_potion_cost as i32,
                 optional_paid_potion_count,
@@ -4953,6 +5029,14 @@ impl FinalPlanTracker {
                 f.empty_potion_slots as i32,
                 root,
             );
+        // 未胜路线的固定价值（定价 defeatValueCenti）：顶掉按生命与药水的结算。
+        let mut net_persistent_hp_delta_centi = net_persistent_hp_delta_centi;
+        if !complete_victory {
+            if let Some(d) = root.pricing.defeat_value_centi {
+                net_persistent_hp_delta_centi = d;
+                net_potion_opportunity_cost_centi = 0;
+            }
+        }
         let strategic_hp_deficit =
             ActEndingBossPolicy::round_centi_to_hp(-net_persistent_hp_delta_centi);
         let optional_potion_strategic_cost = if net_potion_opportunity_cost_centi > 0 {
@@ -5526,5 +5610,149 @@ mod revive_effective_hp_tests {
         let with = s(&full);
         // 生命按 max(2, 40×50%) = 20 计：+18 点 × 3 万；不再致死：少扣 80 万；来伤仍按 5 点扣
         assert_eq!(with - none, 18.0 * 30_000.0 + 800_000.0);
+    }
+}
+
+#[cfg(test)]
+mod pricing_tests {
+    use super::*;
+    use crate::arena::SearchNode;
+    use crate::pricing::ResourcePricing;
+
+    fn root_with(pricing: &ResourcePricing, relief: BossHpRelief) -> RootEvalBaseline {
+        let mut root = RootEvalBaseline::default();
+        root.initial_player_hp = 50;
+        root.initial_player_max_hp = 80;
+        root.encounter_boss_hp_relief = relief;
+        root.boss_hp_relief = relief;
+        root.pricing = pricing.resolve(relief);
+        root
+    }
+
+    /// 终局胜利节点：生命 hp、付费药 paid 瓶（每瓶 cost 点）。
+    fn win_node(hp: i16, paid: u8, cost: i16, hash: u64) -> SearchNode {
+        let mut f = StoredFastEval::default();
+        f.player_hp = hp;
+        f.player_max_hp = 80;
+        f.projected_player_hp = hp;
+        f.cumulative_hp_lost = 50 - hp;
+        f.flags |= FAST_FLAG_WON | FAST_FLAG_ALL_ENEMIES_DEAD;
+        f.combat_ended_turn_encoded = 3;
+        f.empty_potion_slots = paid;
+        SearchNode {
+            state_hash: StateHash::from_parts(hash, hash.wrapping_mul(3)),
+            fast_eval: f,
+            turn: 3,
+            action_count: 5,
+            potion_count: paid,
+            explicit_potion_count: paid,
+            optional_paid_potion_count: paid,
+            optional_paid_potion_cost: cost * paid as i16,
+            node_flags: crate::arena::NODE_FLAG_IS_TERMINAL,
+            ..Default::default()
+        }
+    }
+
+    fn pick(root: &RootEvalBaseline, nodes: Vec<SearchNode>) -> FinalPlanSelection {
+        let mut arena = NodeArena::default();
+        let ids: Vec<NodeId> = nodes.into_iter().map(|n| arena.push_node(n)).collect();
+        select_final_plan(&arena, &ids, root, SolverPotionPolicy::Smart, None, 0, 0).unwrap()
+    }
+
+    /// 给了终局生命整表后终选按整表排序：A = 45 血 + 喝 1 瓶 9 点药，B = 35 血不喝药。
+    /// 线性（每点 100）：A = −500 − 900 = −1400 > B = −1500，选 A；
+    /// 整表（35 血以上不再加值）：A = 0 − 900 < B = 0，选 B。
+    #[test]
+    fn hp_table_drives_final_selection() {
+        let a = || win_node(45, 1, 9, 1);
+        let b = || win_node(35, 0, 0, 2);
+        let linear = root_with(&ResourcePricing::default(), BossHpRelief::None);
+        let sel = pick(&linear, vec![a(), b()]);
+        assert_eq!((sel.player_hp, sel.net_persistent_hp_delta_centi - sel.net_potion_opportunity_cost_centi), (45, -1400));
+
+        let table: Vec<i32> = (0..=80).map(|hp| hp.min(35) * 100).collect();
+        let p = ResourcePricing { hp_value_table_centi: Some(table), ..Default::default() };
+        let tabled = root_with(&p, BossHpRelief::None);
+        let sel = pick(&tabled, vec![a(), b()]);
+        assert_eq!((sel.player_hp, sel.net_persistent_hp_delta_centi), (35, 0));
+        assert_eq!(
+            ActEndingBossPolicy::compute_net_persistent_hp_delta_centi(45, 0, 50, 80, 80, 0, 0, BossHpRelief::None, false, 0, &tabled.pricing),
+            0
+        );
+        assert_eq!(
+            ActEndingBossPolicy::compute_net_persistent_hp_delta_centi(20, 0, 50, 80, 80, 0, 0, BossHpRelief::None, false, 0, &tabled.pricing),
+            2000 - 3500
+        );
+        // 单调不减的整表不关上界剪枝
+        assert!(tabled.pricing.incumbent_bound_sound());
+    }
+
+    #[test]
+    fn non_monotone_hp_table_is_rejected() {
+        let bad = r#"{"hpValueTableCenti":[0,100,90,200]}"#;
+        let err = serde_json::from_str::<ResourcePricing>(bad).unwrap_err().to_string();
+        assert!(err.contains("单调不减"), "{err}");
+        assert!(serde_json::from_str::<ResourcePricing>(r#"{"hpValueTableCenti":[]}"#).is_err());
+        // 在整份策略里同样被拒（策略文件、宿主请求、ffi 通用入口都走这条反序列化）
+        let pol = r#"{"beamWidth":8,"maxNodes":100,"timeBudgetMs":0,"allowPotions":true,"allowRandomCards":false,"pricing":{"hpValueTableCenti":[5,4]}}"#;
+        assert!(serde_json::from_str::<crate::SearchPolicy>(pol).is_err());
+        assert!(serde_json::from_str::<ResourcePricing>(r#"{"hpValueTableCenti":[0,0,100,100]}"#).is_ok());
+    }
+
+    /// 内部首领折算开关：关掉后幕末 / 最终首领的生命按普通权重、最终首领的付费药照常计价、最大生命照常计。
+    #[test]
+    fn internal_boss_adjustments_switch() {
+        let on = root_with(&ResourcePricing::default(), BossHpRelief::RunEnding);
+        let off_p = ResourcePricing { internal_boss_adjustments: false, ..Default::default() };
+        let off = root_with(&off_p, BossHpRelief::RunEnding);
+        // 生命 −10、最大生命 −2
+        let d_on = ActEndingBossPolicy::compute_net_persistent_hp_delta_centi(40, 0, 50, 78, 80, 0, 0, BossHpRelief::RunEnding, false, 0, &on.pricing);
+        let d_off = ActEndingBossPolicy::compute_net_persistent_hp_delta_centi(40, 0, 50, 78, 80, 0, 0, BossHpRelief::RunEnding, false, 0, &off.pricing);
+        assert_eq!(d_on, -10 * 20);
+        assert_eq!(d_off, -10 * 100 - 2 * 100);
+        // 两瓶 9 点付费药
+        assert_eq!(PotionUsePolicy::compute_net_potion_opportunity_cost_centi(18, 2, 0, 2, &on), 100);
+        assert_eq!(PotionUsePolicy::compute_net_potion_opportunity_cost_centi(18, 2, 0, 2, &off), 1800);
+        let act = off_p.resolve(BossHpRelief::ActClearHeal);
+        assert_eq!(act.hp_scale(BossHpRelief::ActClearHeal), 100);
+        // 关掉时这一场的直接权重对三档都生效
+        let ov = ResourcePricing { internal_boss_adjustments: false, hp_centi_per_point_override: Some(70), ..Default::default() }
+            .resolve(BossHpRelief::ActClearHeal);
+        assert_eq!((ov.hp.normal, ov.hp.act_clear, ov.hp.run_ending), (70, 70, 70));
+    }
+
+    /// 未胜的固定价值：两条败局的 V 都等于它（胜负仍在 V 之前比）。
+    #[test]
+    fn defeat_value_replaces_non_victory_settlement() {
+        let p = ResourcePricing { defeat_value_centi: Some(-12_345), ..Default::default() };
+        let root = root_with(&p, BossHpRelief::None);
+        let mut lose = win_node(0, 1, 9, 7);
+        lose.fast_eval.flags = FAST_FLAG_PLAYER_DEAD;
+        lose.fast_eval.projected_player_hp = 0;
+        let sel = pick(&root, vec![lose.clone()]);
+        assert_eq!((sel.won, sel.net_persistent_hp_delta_centi, sel.net_potion_opportunity_cost_centi), (false, -12_345, 0));
+        // 有胜路时仍选胜路
+        let sel = pick(&root, vec![lose, win_node(1, 0, 0, 8)]);
+        assert!(sel.won);
+    }
+
+    /// 生成药水留存计价：关着计 0；打开时按种类计价、按开战空栏数封顶（取价值最高的），并关掉上界剪枝。
+    #[test]
+    fn generated_potion_credit_is_capped_by_empty_root_slots() {
+        let slots = [Some(PotionId::SwiftPotion), Some(PotionId::FirePotion), Some(PotionId::BlockPotion)];
+        let mask = 0b111u16;
+        assert_eq!(generated_potion_credit_hp(&slots, mask, &ResolvedPricing::default()), 0);
+        let mut r = ResolvedPricing::default();
+        r.generated_potion = Some(std::sync::Arc::new(crate::pricing::GeneratedPotionCredit {
+            tiers: Default::default(),
+            overrides: Default::default(),
+            renewable_potion_shaped_rock: false,
+            initial_player_max_hp: 80,
+            cap: 2,
+        }));
+        // 迅捷 18 + 一瓶普通 9（第三瓶超出 2 个空栏不计）；没生成的栏不计
+        assert_eq!(generated_potion_credit_hp(&slots, mask, &r), 27);
+        assert_eq!(generated_potion_credit_hp(&slots, 0b010, &r), 9);
+        assert!(!r.incumbent_bound_sound());
     }
 }

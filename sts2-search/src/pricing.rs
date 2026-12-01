@@ -11,7 +11,36 @@
 //! 字段表、原来写在哪、上界剪枝在非缺省定价下怎样处理，见 `docs/RESOURCE-PRICING-2026-12-01.md`。
 
 use crate::eval::BossHpRelief;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use sts2_types::PotionId;
+
+/// 终局生命价值整表的反序列化：非空、每项 ≥ 前一项（单调不减），否则报错（导入时拒绝）。
+fn de_hp_table<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<i32>>, D::Error> {
+    let v: Option<Vec<i32>> = Option::deserialize(d)?;
+    if let Some(t) = &v {
+        validate_hp_table(t).map_err(serde::de::Error::custom)?;
+    }
+    Ok(v)
+}
+
+/// 终局生命价值整表的校验：非空、单调不减（上界剪枝的无损性依赖它）。
+pub fn validate_hp_table(t: &[i32]) -> Result<(), String> {
+    if t.is_empty() {
+        return Err("pricing.hpValueTableCenti 不能为空".to_owned());
+    }
+    if let Some(i) = t.windows(2).position(|w| w[1] < w[0]) {
+        return Err(format!(
+            "pricing.hpValueTableCenti 必须单调不减：下标 {} 的 {} 小于下标 {} 的 {}",
+            i + 1,
+            t[i + 1],
+            i,
+            t[i]
+        ));
+    }
+    Ok(())
+}
 
 /// 每点终局生命的权重（centi / 点），按这一场的首领折算规则取一档。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -100,6 +129,24 @@ pub struct ResourcePricing {
     pub potion_reward_elite_bonus: f32,
     /// 复活惩罚：被复活来源救回的生命按 (1 + 百分比 / 100) 倍扣掉。原 `DEATH_SAVE_PREMIUM_PERCENT` = 900。
     pub death_save_premium_percent: i32,
+    /// 终局生命的价值整表（centi），下标 = 终局生命（0 到最大生命，越界按两端取），必须单调不减（导入时校验，
+    /// 不单调报错）。给了就顶掉上面的线性权重（`hpCentiPerPoint` / `hpCentiPerPointOverride`）：
+    /// 长期生命差里的生命项 = 表[终局生命 + 战后遗物回血 − 复活回血] − 表[开战生命]。缺省不给 = 线性。
+    #[serde(deserialize_with = "de_hp_table")]
+    pub hp_value_table_centi: Option<Vec<i32>>,
+    /// 未胜（战败、或到回合上限仍没打完）时的整场价值 V（centi，相对开战）。给了就顶掉按终局生命与药水的结算；
+    /// 胜负仍在 V 之前按字典序比较，所以它只决定未胜路线之间与评测口径里的数。缺省不给 = 原行为。
+    pub defeat_value_centi: Option<i32>,
+    /// 内部的首领折算（缺省开 = 原行为）：幕末 / 最终首领的生命按 35% / 20% 计（`hpCentiPerPoint` 的两档）、
+    /// 最终首领战付费药只按 `runEndingPotionCenti` 计、最终首领战不计最大生命增减。外部定价已经含了首领与幕末回血时
+    /// 关掉：三档生命权重都取 `normal`（或 `hpCentiPerPointOverride`），药水与最大生命照常计价。
+    pub internal_boss_adjustments: bool,
+    /// 战斗中生成、终局仍在栏里的药水是否计价值（缺省 false = 计 0，原行为）。打开时按种类计价
+    /// （`potionHpThresholdOverrides` → `potionTierCost`），最多计开战时空栏数那么多瓶（取价值最高的）。
+    pub generated_potion_credit: bool,
+    /// 成长牌按牌实例的「每次成长」单价（centi；键 = 根状态里的牌柄）。**只留字段，求解器暂不读**：
+    /// 内核只按类别累计成长次数（`GrowthCounters`），不追踪每张牌实例各成长了几次；按类别的单价仍用顶层 `growthBudgets`。
+    pub growth_centi_per_card_instance: BTreeMap<u32, i32>,
 }
 
 impl Default for ResourcePricing {
@@ -120,6 +167,11 @@ impl Default for ResourcePricing {
             potion_reward_chance: 0.40,
             potion_reward_elite_bonus: 0.125,
             death_save_premium_percent: 900,
+            hp_value_table_centi: None,
+            defeat_value_centi: None,
+            internal_boss_adjustments: true,
+            generated_potion_credit: false,
+            growth_centi_per_card_instance: BTreeMap::new(),
         }
     }
 }
@@ -134,18 +186,30 @@ impl ResourcePricing {
     /// 在根上按本场的首领折算规则解出数值。`relief` 是解完 `MinimizeHpLoss` 之后的规则。
     pub fn resolve(&self, relief: BossHpRelief) -> ResolvedPricing {
         let mut hp = self.hp_centi_per_point;
-        if let Some(v) = self.hp_centi_per_point_override {
-            match relief {
-                BossHpRelief::None => hp.normal = v,
-                BossHpRelief::ActClearHeal => hp.act_clear = v,
-                BossHpRelief::RunEnding => hp.run_ending = v,
+        if self.internal_boss_adjustments {
+            if let Some(v) = self.hp_centi_per_point_override {
+                match relief {
+                    BossHpRelief::None => hp.normal = v,
+                    BossHpRelief::ActClearHeal => hp.act_clear = v,
+                    BossHpRelief::RunEnding => hp.run_ending = v,
+                }
             }
+        } else {
+            let v = self.hp_centi_per_point_override.unwrap_or(hp.normal);
+            hp = HpWeightTable { normal: v, act_clear: v, run_ending: v };
+        }
+        if let Some(t) = &self.hp_value_table_centi {
+            debug_assert!(validate_hp_table(t).is_ok());
         }
         ResolvedPricing {
             hp,
+            hp_table: self.hp_value_table_centi.as_ref().map(|t| Arc::from(t.as_slice())),
+            defeat_value_centi: self.defeat_value_centi,
+            run_ending_potion_special: self.internal_boss_adjustments,
+            generated_potion: None,
             max_hp_gain_centi: self.max_hp_gain_centi,
             max_hp_loss_centi: self.max_hp_loss_centi,
-            max_hp_counts_on_run_ending: self.max_hp_counts_on_run_ending,
+            max_hp_counts_on_run_ending: self.max_hp_counts_on_run_ending || !self.internal_boss_adjustments,
             gold_centi_per_point: self.gold_centi_per_point,
             run_ending_potion_centi: self.run_ending_potion_centi,
             replaced_potion_floor_centi: self.replaced_potion_floor_centi,
@@ -155,11 +219,30 @@ impl ResourcePricing {
     }
 }
 
+/// 战斗中生成又留到终局的药水的计价上下文（`generatedPotionCredit` 打开时在根上建）。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GeneratedPotionCredit {
+    pub tiers: PotionTierCost,
+    pub overrides: BTreeMap<PotionId, i32>,
+    pub renewable_potion_shaped_rock: bool,
+    pub initial_player_max_hp: i32,
+    /// 最多计几瓶 = 开战时空栏数。
+    pub cap: usize,
+}
+
 /// 在根上解好的定价（`RootEvalBaseline::pricing`）。求解器的结算、节点分、上界、推演药价都从这里取。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ResolvedPricing {
-    /// 三档生命权重；`hpCentiPerPointOverride` 已经写进本场那一档。
+    /// 三档生命权重；`hpCentiPerPointOverride` 已经写进本场那一档（内部首领折算关掉时三档相同）。
     pub hp: HpWeightTable,
+    /// 终局生命价值整表（给了就顶掉线性权重）。
+    pub hp_table: Option<Arc<[i32]>>,
+    /// 未胜路线的固定 V。
+    pub defeat_value_centi: Option<i32>,
+    /// 最终首领战付费药按 `run_ending_potion_centi` 计（= `internalBossAdjustments`）。
+    pub run_ending_potion_special: bool,
+    /// 生成药水留到终局的计价（`generatedPotionCredit` 打开时由根基线填）。
+    pub generated_potion: Option<Arc<GeneratedPotionCredit>>,
     pub max_hp_gain_centi: i32,
     pub max_hp_loss_centi: i32,
     pub max_hp_counts_on_run_ending: bool,
@@ -181,6 +264,31 @@ impl ResolvedPricing {
     #[inline]
     pub const fn hp_scale(&self, relief: BossHpRelief) -> i32 {
         self.hp.get(relief)
+    }
+
+    /// 整表在 `hp` 处的值（越界按两端取）。
+    #[inline]
+    fn table_at(t: &[i32], hp: i32) -> i32 {
+        t[(hp.max(0) as usize).min(t.len() - 1)]
+    }
+
+    /// 终局生命项（centi）：从 `initial_hp` 到 `end_hp` 的价值差。线性时 = (end − initial) × 权重
+    /// （与收拢前同一个表达式），给了整表时 = 表[end] − 表[initial]。
+    #[inline]
+    pub fn hp_delta_value_centi(&self, end_hp: i32, initial_hp: i32, relief: BossHpRelief) -> i32 {
+        match &self.hp_table {
+            None => (end_hp - initial_hp).saturating_mul(self.hp_scale(relief)),
+            Some(t) => Self::table_at(t, end_hp).saturating_sub(Self::table_at(t, initial_hp)),
+        }
+    }
+
+    /// 终局生命 `hp` 的绝对价值（centi），评测口径「终局一侧」用：线性 = hp × 权重，整表 = 表[hp]。
+    #[inline]
+    pub fn hp_value_centi(&self, hp: i32, relief: BossHpRelief) -> i32 {
+        match &self.hp_table {
+            None => hp.saturating_mul(self.hp_scale(relief)),
+            Some(t) => Self::table_at(t, hp),
+        }
     }
 
     /// 这一档规则下是否计最大生命的增减。
@@ -214,16 +322,20 @@ impl ResolvedPricing {
     /// 生命权重 ≥ 0（生命只降）、最大生命减少的代价 ≥ 0（最大生命只降）、药水的各项代价 ≥ 0
     /// （多喝一瓶机会成本不减），以及金币不计价（战斗中金币可增可减，上界里没有它的界）。
     /// 最大生命增益的单价不影响：剪枝门槛（回血 / 成长证明）之内最大生命不会增加。
+    /// 终局生命整表单调不减时，「之后不再掉血」仍给出上界（表[当前生命] ≥ 表[任何更低的终局生命]），可以照常剪；
+    /// 生成药水计价打开时之后还可能多出加分，上界不成立。
     /// 不满足时剪枝整个关掉（不留会错剪的界）。
     #[inline]
     pub fn incumbent_bound_sound(&self) -> bool {
         self.hp.normal >= 0
             && self.hp.act_clear >= 0
             && self.hp.run_ending >= 0
+            && self.hp_table.as_ref().is_none_or(|t| validate_hp_table(t).is_ok())
             && self.max_hp_loss_centi >= 0
             && self.run_ending_potion_centi >= 0
             && self.replaced_potion_floor_centi >= 0
             && self.gold_centi_per_point == 0
+            && self.generated_potion.is_none()
     }
 }
 
@@ -250,6 +362,9 @@ mod tests {
         assert_eq!(p.potion_reward_chance.to_bits(), 0.40f32.to_bits());
         assert_eq!(p.potion_reward_elite_bonus.to_bits(), 0.125f32.to_bits());
         assert_eq!(p.death_save_premium_percent, 900);
+        assert!(p.hp_value_table_centi.is_none() && p.defeat_value_centi.is_none());
+        assert!(p.internal_boss_adjustments && !p.generated_potion_credit);
+        assert!(p.growth_centi_per_card_instance.is_empty());
         let r = ResolvedPricing::default();
         assert_eq!(r.hp_scale(BossHpRelief::None), 100);
         assert_eq!(r.hp_scale(BossHpRelief::ActClearHeal), 35);
