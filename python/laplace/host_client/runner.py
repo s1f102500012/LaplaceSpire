@@ -52,7 +52,17 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None, pol
                 if log.get("divergence"):
                     divergent += 1
             else:
-                key = pol.act(resp, peek=peek) if isinstance(pol, HeuristicPolicy) else pol.act(resp)
+                if not resp.get("legal_actions"):
+                    # 外壳给了非战斗界面却没有合法动作（卡住）：记为中止，不让策略抛异常拖垮整个子进程
+                    err = f"no_legal_actions: 界面 {screen}、局外步 {resp.get('observation', {}).get('step')}"
+                    break
+                try:
+                    key = pol.act(resp, peek=peek) if isinstance(pol, HeuristicPolicy) else pol.act(resp)
+                except ShellError:
+                    raise
+                except Exception as e:
+                    err = f"policy_error: {e!r}"
+                    break
                 r = sh.call("step", action=key, extra={"policy": pname})
                 macro_ms += r.get("ms", 0)
         except ShellError as e:
@@ -107,6 +117,11 @@ def worker(args):
             print(json.dumps(r, ensure_ascii=False), flush=True)
             if r.get("crash"):
                 break
+            if r.get("error") or r.get("aborted"):
+                # 非正常结束的局之后换一个新的外壳进程：试跑里见过一局卡住之后，同一进程里后面每一局都不再打战斗
+                # （状态跨 reset 泄漏，见 docs/plan/step2-m0-heuristics.md 第 7 节），新进程不受影响
+                sh.close()
+                sh = Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
     finally:
         sh.close()
     return res
