@@ -23,6 +23,7 @@
 | [`plan/interface-decisions.md`](plan/interface-decisions.md) | 整局系统（LaplaceSpire）对内核接口的六项约定 |
 | [`plan/step1-plan.md`](plan/step1-plan.md) | Step 1（外壳与内核贯通）的约定 |
 | [`plan/step2-design.md`](plan/step2-design.md) | Step 2 设计方案（局外模型、战斗代理模型、动态定价） |
+| [`plan/step2-followup.md`](plan/step2-followup.md) | Step 2 方案的补充：恐惧模式下的调整、启发式规则、前瞻打分与规划器预算 |
 | [`plan/kernel-readiness-audit.md`](plan/kernel-readiness-audit.md) | 作为整局系统「战斗内脏」的就绪度审计 |
 | [`plan/external-review-round3.md`](plan/external-review-round3.md) | 第三轮外部评审与据此做的决定 |
 | [`plan/external-review-round4.md`](plan/external-review-round4.md) | 第四轮外部评审与据此做的决定 |
