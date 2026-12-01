@@ -1,5 +1,5 @@
 """战斗代理模型的分层评测报表（规格 6）：总表（raw / cluster_weighted）+ 按遭遇类别、模式、角色、幕四张分层表，
-校准曲线明细与达标 / 止损线判定，输出 `eval_report.json` + `eval_report.md`。
+校准曲线明细、达标 / 止损线判定与「数据量判据」（中途判据，按训练样本量分档），输出 `eval_report.json` + `eval_report.md`。
 
 单独运行（读训练目录里的 samples.pkl、vocab.json、member_*.pt、baseline.pt）：
 
@@ -20,6 +20,43 @@ GROUPINGS = [("encounter_class", ["weak", "normal", "elite", "boss"]),
              ("game_mode", ["Standard", "Dread"]),
              ("character", ["IRONCLAD", "SILENT", "DEFECT", "REGENT", "NECROBINDER", "FOOL"]),
              ("act", [1, 2, 3])]
+
+# 数据量判据（设计方给的中途判据，`docs/plan/route-followup-2.md`；门槛只在这里写一处）。
+# 指标：验证集 cluster_weighted 口径下胜场掉血 MAE 相对 GlobalOnly 基线的改善百分比（mae_gain%）。
+# 每档：[lo, hi) 是训练样本量（去重后）；checks 按顺序取第一条 mae_gain% ≥ 门槛的结论，都不满足取 below。
+DATA_VOLUME_TIERS = (
+    {"lo": 0, "hi": 10_000, "label": "< 1 万", "checks": (), "below": "只验管线，不下结论"},
+    {"lo": 10_000, "hi": 30_000, "label": "1 万 ~ 3 万", "checks": ((7.0, "正常"),), "below": "排查特征接线，不停采"},
+    {"lo": 30_000, "hi": 100_000, "label": "3 万 ~ 10 万", "checks": ((9.0, "正常"),), "below": "暂停扩采，先诊断"},
+    {"lo": 100_000, "hi": None, "label": "≥ 10 万", "checks": ((15.0, "达标"), (10.0, "未达标，继续排查")), "below": "触发止损"},
+)
+
+
+def _tier_rule(t: dict) -> str:
+    if not t["checks"]:
+        return t["below"]
+    parts = [f"≥ {g:g}% {v}" for g, v in t["checks"]]
+    return "；".join(parts) + f"；< {t['checks'][-1][0]:g}% {t['below']}"
+
+
+def data_volume_verdict(n_train: int | None, gain: float | None, split: str = "val") -> dict | None:
+    """按训练样本量（去重后）与 mae_gain% 给一行结论。n_train 为 None 时不出判据。"""
+    if n_train is None:
+        return None
+    tier = next(t for t in DATA_VOLUME_TIERS if n_train >= t["lo"] and (t["hi"] is None or n_train < t["hi"]))
+    if not tier["checks"]:
+        verdict = tier["below"]
+    elif gain is None or (isinstance(gain, float) and np.isnan(gain)):
+        verdict = "无法判定（缺基线或没有胜场）"
+    else:
+        verdict = next((v for g, v in tier["checks"] if gain >= g), tier["below"])
+    g_txt = "N/A" if gain is None else f"{gain:+.1f}%"
+    line = f"训练 {n_train} 场（{tier['label']}），{split} 集 cluster_weighted mae_gain% {g_txt} → {verdict}"
+    if split != "val":
+        line += "（判据以验证集为准，此处仅供参考）"
+    return {"n_train": int(n_train), "tier": tier["label"], "split": split, "mae_gain%": gain, "verdict": verdict,
+            "rule": _tier_rule(tier), "line": line}
+
 
 COLUMNS = ["分组", "n_samples", "n_clusters", "win_rate", "auroc_win", "brier_win", "ece_win", "hp_mae", "hp_p90_err",
            "pot_auroc", "pot_ece", "baseline_hp_mae", "mae_gain%"]
@@ -141,7 +178,9 @@ def judge(overall: dict, strata: dict) -> list[dict]:
     return out
 
 
-def build_report(samples: list[dict], pred: dict, base: dict | None, title: str = "", notes: list[str] | None = None) -> dict:
+def build_report(samples: list[dict], pred: dict, base: dict | None, title: str = "", notes: list[str] | None = None,
+                 n_train: int | None = None, split: str = "val") -> dict:
+    """n_train：训练样本量（去重、每簇上限之后），给了才出「数据量判据」。"""
     lab = labels_of(samples)
     n = len(samples)
     all_idx = np.arange(n)
@@ -165,6 +204,7 @@ def build_report(samples: list[dict], pred: dict, base: dict | None, title: str 
         "strata": strata,
         "calibration_win": {"ece": e, "bins": bins, "weight": "cluster_weighted"},
         "judgement": judge(overall["cluster_weighted"], strata),
+        "data_volume": data_volume_verdict(n_train, overall["cluster_weighted"].get("mae_gain%"), split),
         "notes": notes or [],
     }
     won = lab["y_win"] >= 0.5
@@ -218,6 +258,11 @@ def to_markdown(rep: dict) -> str:
         L.append(f"| [{b['lo']:.2f}, {b['hi']:.2f}]{' 细' if b['kind'] == 'fine' else ''} | {b['n']} | {_fmt(b['weight'])} | {_fmt(b['p_mean'])} | {_fmt(b['y_mean'])} |")
     if "aux" in rep:
         L += ["", "## 最大生命 / 金币（胜场，点数 MAE）", ""] + [f"- {k}: {_fmt(v)}" for k, v in rep["aux"].items()]
+    dv = rep.get("data_volume")
+    if dv:
+        L += ["", "## 数据量判据", "", f"- {dv['line']}", f"- 本档（{dv['tier']}）规则：{dv['rule']}", "",
+              "| 训练样本量（去重后） | 判据（验证集 cluster_weighted mae_gain%） |", "|---|---|"]
+        L += [f"| {t['label']} | {_tier_rule(t)} |" for t in DATA_VOLUME_TIERS]
     L += ["", "## 达标线 / 止损线（规格 6.3）", "", "| 线 | 类 | 值 | 通过 |", "|---|---|---|---|"]
     for j in rep["judgement"]:
         L.append(f"| {j['line']} | {j['kind']} | {_fmt(j['value'])} | {'N/A' if j['pass'] is None else ('是' if j['pass'] else '否')} |")
@@ -258,7 +303,8 @@ def main(argv=None):
     base = None
     if os.path.exists(os.path.join(a.run, "baseline.pt")):
         base = predict_arrays([load_member(os.path.join(a.run, "baseline.pt"), dev)[:2]], enc, dev)
-    rep = build_report(samples, pred, base, title=f"{os.path.basename(os.path.normpath(a.run))} / {a.split}")
+    rep = build_report(samples, pred, base, title=f"{os.path.basename(os.path.normpath(a.run))} / {a.split}",
+                       n_train=len(splits.get("train", [])), split=a.split)
     rep["oov"] = vocab.oov_report()
     write_report(rep, a.run, f"eval_report_{a.split}")
     print(to_markdown(rep))

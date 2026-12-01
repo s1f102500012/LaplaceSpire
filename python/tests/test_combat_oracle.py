@@ -191,8 +191,8 @@ class SplitTest(unittest.TestCase):
     def test_bucket_deterministic(self):
         from laplace.data.splits import group_bucket, split_of_bucket
 
-        b = group_bucket("Standard", "IRONCLAD", "S1")
-        self.assertEqual(b, group_bucket("Standard", "IRONCLAD", "S1"))
+        b = group_bucket("Standard", "S1")
+        self.assertEqual(b, group_bucket("Standard", "S1"))
         self.assertEqual([split_of_bucket(x) for x in (0, 84, 85, 94, 95, 99)], ["train", "train", "val", "val", "test", "test"])
 
     def test_dedup_cap_weight_and_leak(self):
@@ -217,6 +217,33 @@ class SplitTest(unittest.TestCase):
         assert_no_leak(sp)
         self.assertTrue(len(sp["val"]) + len(sp["test"]) > 0)
         bad = {"train": [{"group": "g", "seed": "x"}], "val": [{"group": "g", "seed": "x"}], "test": []}
+        with self.assertRaises(AssertionError):
+            assert_no_leak(bad)
+
+    def test_group_key_ignores_character(self):
+        """组键是（模式, 种子）：同名种子不论角色都落在同一侧、同一个组；簇仍按角色分开。"""
+        from laplace.data.splits import assert_no_leak, split_and_weight
+
+        chars = ["IRONCLAD", "SILENT", "DEFECT", "REGENT", "NECROBINDER"]
+        xs = [self._s(f"ACCEPT-{i:02d}", "E", f"{c}-{i}", char=c) for i in range(40) for c in chars]
+        sp = split_and_weight(xs, stats=Counter())
+        allk = [s for v in sp.values() for s in v]
+        self.assertEqual(len(allk), len(xs))
+        by_seed = {}
+        for s in allk:
+            by_seed.setdefault(s["seed"], set()).add((s["split"], s["group"]))
+        self.assertTrue(all(len(v) == 1 for v in by_seed.values()))
+        self.assertEqual(next(iter(by_seed["ACCEPT-00"]))[1], "Standard|ACCEPT-00")
+        self.assertEqual(len({s["cluster"] for s in allk if s["seed"] == "ACCEPT-00"}), len(chars))
+        leak = assert_no_leak(sp)
+        self.assertEqual(leak["seed_overlap_train_val"], 0)
+        self.assertGreater(len({s["split"] for s in allk}), 1)
+
+    def test_seed_overlap_asserted(self):
+        """组不同但种子名相同（如同名种子用在两种模式下）而跨集 → 断言失败。"""
+        from laplace.data.splits import assert_no_leak
+
+        bad = {"train": [{"group": "Standard|S", "seed": "S"}], "val": [], "test": [{"group": "Dread|S", "seed": "S"}]}
         with self.assertRaises(AssertionError):
             assert_no_leak(bad)
 
@@ -414,7 +441,40 @@ class CalibrationTest(unittest.TestCase):
         self.assertAlmostEqual(rep["overall"]["raw"]["hp_mae"], 0.02 * 80)
         self.assertAlmostEqual(rep["overall"]["raw"]["mae_gain%"], 0.0)
         self.assertIn("N/A", to_markdown(rep))
+        self.assertIsNone(rep["data_volume"])
         json.dumps(rep, default=float)
+
+    def test_data_volume_verdict(self):
+        from laplace.eval.eval_combat_oracle import data_volume_verdict as V
+
+        self.assertEqual(V(3518, 5.0)["verdict"], "只验管线，不下结论")
+        self.assertEqual(V(9999, 50.0)["verdict"], "只验管线，不下结论")
+        self.assertEqual(V(10_000, 6.9)["verdict"], "排查特征接线，不停采")
+        self.assertEqual(V(29_999, 7.0)["verdict"], "正常")
+        self.assertEqual(V(30_000, 8.9)["verdict"], "暂停扩采，先诊断")
+        self.assertEqual(V(99_999, 9.0)["verdict"], "正常")
+        self.assertEqual(V(100_000, 15.0)["verdict"], "达标")
+        self.assertEqual(V(250_000, 12.0)["verdict"], "未达标，继续排查")
+        self.assertEqual(V(100_000, 9.9)["verdict"], "触发止损")
+        self.assertIn("无法判定", V(50_000, None)["verdict"])
+        self.assertIsNone(V(None, 5.0))
+        self.assertIn("仅供参考", V(50_000, 12.0, split="test")["line"])
+
+    def test_report_data_volume_section(self):
+        from laplace.eval.eval_combat_oracle import build_report, to_markdown
+
+        samples = [{"y_win": float(i % 2), "y_hp": 0.1, "y_pot": [0] * 5, "m_pot": [0] * 5, "maxHp": 80, "w_cw": 1.0,
+                    "cluster": f"c{i}", "encounter_class": "weak", "game_mode": "Standard", "character": "IRONCLAD", "act": 1,
+                    "y_maxhp": 0.0, "y_gold": 0.0} for i in range(4)]
+        pred = {"p_win": np.full(4, 0.5), "hp_mean": np.full(4, 0.12), "p_pot": np.full((4, 5), 0.3),
+                "maxhp": np.zeros(4), "gold": np.zeros(4)}
+        base = dict(pred, hp_mean=np.full(4, 0.14))
+        rep = build_report(samples, pred, base, n_train=20_000)
+        self.assertAlmostEqual(rep["data_volume"]["mae_gain%"], 50.0)
+        self.assertEqual(rep["data_volume"]["verdict"], "正常")
+        md = to_markdown(rep)
+        self.assertIn("## 数据量判据", md)
+        self.assertIn("排查特征接线，不停采", md)
 
 
 if __name__ == "__main__":

@@ -18,14 +18,14 @@
 | `python/laplace/data/catalog.py` | 读静态目录（v1 / v2 都能读，v1 时数值特征按缺失），升级查表，遭遇类别，**各幕首领格层号表**（实测） |
 | `python/laplace/data/vocab.py` | 确定性词表（7 张小枚举表 + 共享实体表，`0=<PAD>`、`1=<UNK>`，词表外计数告警不报错）；关键词表与变量分组写进 `vocab.json` |
 | `python/laplace/data/combat_dataset.py` | 读日志（同名日志去重）、**从局外轨迹补缺字段**、过滤、归一化（与推理端同形的「开战局面」字典 + 标签）、张量映射、补齐到 8 的倍数、按长度分桶的批 |
-| `python/laplace/data/splits.py` | 按（模式, 角色, 种子）哈希切分、留出种子、簇内精确去重 / 每簇最多 4 条 / `1/sqrt(m)` 权重 / `cluster_weighted` 权重、泄漏断言 |
+| `python/laplace/data/splits.py` | 按（模式, 种子）哈希切分（第 9 节；v1 合入时带角色）、留出种子、簇内精确去重 / 每簇最多 4 条 / `1/sqrt(m)` 权重 / `cluster_weighted` 权重、泄漏断言 |
 | `python/laplace/models/combat_oracle.py` | `CombatOracleNet`（手写 Pre-LN 块 + SDPA、RMSNorm、SwiGLU、5 个头）、存取、`CombatOracleEnsemble`（`predict_batch` / `predict_states`）、`CombatPrediction` |
 | `python/laplace/models/combat_baseline.py` | `GlobalOnlyBaseline` |
 | `python/laplace/models/query.py` | `CombatQuery` 与「尚未发生的战斗」的字段补全（规格 7.2） |
 | `python/laplace/train/losses.py` | HL-Gauss 软交叉熵、掩码多任务损失、不可约下限、温度网格搜索 |
-| `python/laplace/train/train_combat_oracle.py` | 训练入口（`--smoke` 冒烟检查、成员训练、基线、重载核对、报表、推理试跑） |
+| `python/laplace/train/train_combat_oracle.py` | 训练入口（`--smoke` 冒烟检查、成员训练、基线、重载核对、报表、推理试跑；`--dropout` / `--weight-decay` 见第 9 节） |
 | `python/laplace/eval/calibration.py` | 加权 AUROC / ECE / Brier / 可靠性曲线 / 加权分位数（numpy float64） |
-| `python/laplace/eval/eval_combat_oracle.py` | 分层报表（json + md）、达标 / 止损线判定，可单独对已训练目录重出报表 |
+| `python/laplace/eval/eval_combat_oracle.py` | 分层报表（json + md）、达标 / 止损线判定、数据量判据（第 9 节），可单独对已训练目录重出报表 |
 | `python/tests/test_combat_oracle.py`、`python/tests/data/` | 单元测试与截取的真实日志样本（第 6 节） |
 
 ## 2. 怎么跑
@@ -43,7 +43,8 @@ python -m laplace.train.train_combat_oracle --smoke \
          ../target/m0/full/zpatch-dense-veg ../target/m0/dread/dread ../target/m0/base/pilot \
   --catalog <formatVersion 2 的 catalog.json> --out ../target/oracle/smoke
 
-# 正式配置（3 成员、最多 30 epoch、早停）：去掉 --smoke；可加 --holdout-seeds 文件、--max-minutes
+# 正式配置（3 成员、最多 30 epoch、早停）：去掉 --smoke；可加 --holdout-seeds 文件、--max-minutes、
+# --dropout（缺省 0.05）、--weight-decay（缺省 1e-2）
 # 对已训练目录重出报表
 python -m laplace.eval.eval_combat_oracle --run ../target/oracle/smoke --split test --catalog <catalog.json>
 ```
@@ -89,7 +90,7 @@ preds = ens.predict_batch([CombatQuery(obs=observation, encounter="NIBBITS_WEAK"
 3. **首领层号**：不是 `act × 17`，见第 3 节第 11 条，已换成实测表。
 4. **关键词与变量类型全集**：见第 3 节第 8、9 条。变量类型 Top-20（实测，全量目录 718 张牌）：DamageVar 219、CardsVar 114、BlockVar 89、DynamicVar 69、EnergyVar 59、CalculationBaseVar 50、CalculationExtraVar 29、HitCountVar 23、CalculatedDamageVar 21、ExtraDamageVar 21、PowerVar:VulnerablePower 19、PowerVar:WeakPower 17、PowerVar:StrengthPower 15、RepeatVar 15、CalculatedHitCountVar 14、HpLossVar 11、StarsVar 11、ForgeVar 10、SummonVar 10、OstyDamageVar 10。毒是 `PowerVar:PoisonPower`（7 张）、灾厄是 `PowerVar:DoomPower`（6 张），都归在 PowerVar 一组；没有充能球 / 箭矢专用的变量类。补了分组后没有任何类型落空（建词表时打印核对）。
 
-另外两条协调者要求的核对：验证集与训练集**组键零交集**（断言通过）；但按规格组键里带角色，同一个种子名在不同角色下是不同组——`accept-a10` 的 `ACCEPT-xx` 种子 6 个角色共用，**训练 / 验证之间有 9 个种子名重合**（角色不同）。同种子不同角色是否共享地图与遭遇顺序没有核对（推断共享），若要严格「同种子不跨集」，组键应去掉角色。
+另外两条协调者要求的核对：验证集与训练集**组键零交集**（断言通过）；但按规格组键里带角色（**已改，见第 9 节**），同一个种子名在不同角色下是不同组——`accept-a10` 的 `ACCEPT-xx` 种子 6 个角色共用，**训练 / 验证之间有 9 个种子名重合**（角色不同）。同种子不同角色是否共享地图与遭遇顺序没有核对（推断共享），若要严格「同种子不跨集」，组键应去掉角色。
 
 ## 5. 流程冒烟（实测，MPS，同机有负载）
 
@@ -156,4 +157,56 @@ preds = ens.predict_batch([CombatQuery(obs=observation, encounter="NIBBITS_WEAK"
 3. **`start.deck[i].growth`**（或直接带牌的私有整数字段）。
 4. **`affliction` 带层数**（现在恒为空，无从核对形态）。
 5. 静态目录：加**领域列表**（词表才能不依赖训练集）、各幕**首领格层号**；`target/m0/catalog.json` 换成 formatVersion 2 的导出。
-6. 若要严格「同种子不跨集」，请定一下组键是否要带角色（第 4 节末）。
+6. ~~若要严格「同种子不跨集」，请定一下组键是否要带角色（第 4 节末）~~：已定为不带角色，见第 9 节。
+
+## 9. 后续三处改动（2026-12-01，分支 `python/combat-oracle-tweaks`）
+
+出处是 `route-followup-2.md`「协调者的记录」的待办 1。
+
+### 9.1 切分组键去掉角色
+
+- 组键由（模式, 角色, 种子）改为 **（模式, 种子）**：`sha256("{game_mode}:{seed}")` 前 4 字节 % 100，区间不变。同名种子不论角色都在同一侧、同一个组；簇仍是（模式, 角色, 种子, 幕, 遭遇），去重 / 每簇上限 / 权重不变。样本的 `group` 字段变成 `模式|种子`。
+- 泄漏检查：组两两不相交之外，**种子名**在训练 / 验证、训练 / 测试、验证 / 测试之间的重合数都**断言为 0**（原来只记训练 / 验证一项）。组键带模式，所以同一个种子名若用在两种模式下仍可能跨集，此时断言会失败——采数据时种子名本就要求互不相同（待办 4）。
+- 旧检查点的推理不受影响；旧目录的 `samples.pkl` 是旧切分，重出报表时仍按旧切分。
+
+### 9.2 正则化可调
+
+`train_combat_oracle.py` 加 `--dropout`（缺省 0.05，即 `OracleConfig.dropout`）与 `--weight-decay`（缺省 1e-2），不传时与 v1 行为一致。成员与对照基线用同一组值；单批过拟合检查仍固定 dropout 0、weight_decay 0。取值写进 `train_meta.json`（`config.dropout`、`weight_decay`）和报表备注。
+
+**设计方建议：训练量在 3 万场以下时 dropout 取 0.10~0.15、weight_decay 取 3e-2。**
+
+### 9.3 数据量判据（中途判据）
+
+评测报表 json 加 `data_volume` 字段、md 加「数据量判据」一段：按训练样本量（去重、每簇上限之后的训练集场数）给一行结论。指标是**验证集 cluster_weighted 口径下胜场掉血 MAE 相对 GlobalOnly 基线的改善百分比**（`mae_gain%`）。门槛表只写在 `eval_combat_oracle.py` 的 `DATA_VOLUME_TIERS` 一处：
+
+| 训练样本量（去重后） | 判据 |
+|---|---|
+| < 1 万 | 只验管线，不下结论 |
+| 1 万 ≤ n < 3 万 | ≥ 7% 正常；< 7% 排查特征接线，不停采 |
+| 3 万 ≤ n < 10 万 | ≥ 9% 正常；< 9% 暂停扩采，先诊断 |
+| ≥ 10 万 | ≥ 15% 达标；10%~15% 未达标，继续排查；< 10% 触发止损 |
+
+单元测试由 23 项增到 27 项（组键不带角色、种子名跨集断言、各档判据各一例、报表判据段落），全部通过（实测约 1 s）。
+
+测试集报表也出这一段，但注明「判据以验证集为准，此处仅供参考」。缺基线或没有胜场时（1 万场以上各档）记「无法判定」。单独重出报表时训练量取 `samples.pkl` 里训练集的场数。
+
+### 9.4 用现成数据重跑（实测，MPS，同机有负载）
+
+数据、命令与第 2 节相同（正式配置），产物在 `target/oracle/full-cfg-groupkey2/`（缺省正则化）与 `target/oracle/full-cfg-groupkey2-reg/`（dropout 0.12、weight_decay 3e-2），各约 70~75 s。
+
+切分变化（组总数 174 → 74：`accept-a10` 的 `ACCEPT-xx` 种子 6 个角色并成一个组）：
+
+| 切分 | 旧组键 场数 / 败局 / 组 | 新组键 场数 / 败局 / 簇 / 组 |
+|---|---|---|
+| 训练 | 3518 / 205 / 142 | 4034 / 237 / 2836 / 69 |
+| 验证 | 438 / 22 / 14 | 105 / 2 / 42 / 2 |
+| 测试 | 385 / 24 / 18 | 202 / 12 / 82 / 3 |
+
+新切分下验证集只有 2 个组（标准 `M0-FOOL-06` 93 场、恐惧 `M0D-SILENT-03` 12 场）、2 场败局；测试集 3 个组、全是标准模式。种子名跨集重合 0（断言通过）。
+
+| 运行 | 验证 auroc（基线） | 验证 mae_gain% | 验证 ece | 测试 auroc（基线） | 测试 mae_gain% | 测试 ece |
+|---|---|---|---|---|---|---|
+| 缺省（dropout 0.05、wd 1e-2） | 0.923（0.887） | −12.3% | 0.051 | 0.904（0.834） | +7.6% | 0.036 |
+| dropout 0.12、wd 3e-2 | 0.923（0.887） | −10.6% | 0.040 | 0.914（0.836） | +7.6% | 0.038 |
+
+两次的数据量判据都输出「训练 4034 场（< 1 万）… → 只验管线，不下结论」，与预期一致。**这组数字不能拿来下性能结论**：验证集 2 个组、2 场败局，AUROC 与 mae_gain% 基本由这两个种子决定（验证 mae_gain% 为负、测试为正就是这个原因）；正则化两组之间的差别也在噪声里。新组键下每个组更大、组数更少，在 74 个组的数据上 85/10/5 的哈希切分波动很大，等每局种子名互不相同的新数据进来后才会稳定。

@@ -1,7 +1,8 @@
 """切分与同源相关样本的去重 / 降权（规格 3.5）。
 
-- 组键 `sha256("{game_mode}:{character}:{seed}")` 前 4 字节 % 100：0..84 训练、85..94 验证、95..99 测试。
-  同一颗种子（不论哪种局外策略、束搜索哪个分支）一定落在同一侧。
+- 组键 `sha256("{game_mode}:{seed}")` 前 4 字节 % 100：0..84 训练、85..94 验证、95..99 测试。
+  同一颗种子（不论哪个角色、哪种局外策略、束搜索哪个分支）一定落在同一侧。组键不带角色：同名种子
+  跨角色共享地图与部分局外结构（设计方意见，`docs/plan/route-followup-2.md`）。
 - 簇 `(game_mode, character, seed, act, encounter)`：精确去重 → 每簇最多 K_MAX 条 → 权重 1/sqrt(m_kept)；
   另给 `w_cw = 1/m_kept`（每簇总权 1），验证报表的 cluster_weighted 口径用它。
 """
@@ -16,11 +17,11 @@ SPLIT_NAMES = ("train", "val", "test")
 
 
 def group_of(s: dict) -> tuple:
-    return (s.get("game_mode"), s.get("character"), s.get("seed"))
+    return (s.get("game_mode"), s.get("seed"))
 
 
-def group_bucket(game_mode, character, seed) -> int:
-    h = hashlib.sha256(f"{game_mode}:{character}:{seed}".encode()).digest()
+def group_bucket(game_mode, seed) -> int:
+    h = hashlib.sha256(f"{game_mode}:{seed}".encode()).digest()
     return int.from_bytes(h[:4], "big") % 100
 
 
@@ -93,10 +94,11 @@ def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_ma
         kept = uniq if len(uniq) <= k_max else _pick_cluster(uniq, k_max)
         stats["cap_dropped"] += len(uniq) - len(kept)
         m = len(kept)
-        sp = split_of_bucket(group_bucket(ck[0], ck[1], ck[2]))
+        gk = (ck[0], ck[2])  # 簇 (模式, 角色, 种子, 幕, 遭遇) → 组 (模式, 种子)
+        sp = split_of_bucket(group_bucket(*gk))
         for s in kept:
             s["split"] = sp
-            s["group"] = "|".join(str(x) for x in ck[:3])
+            s["group"] = "|".join(str(x) for x in gk)
             s["cluster"] = "|".join(str(x) for x in ck)
             s["m_kept"] = m
             s["w"] = 1.0 / math.sqrt(m)
@@ -114,5 +116,8 @@ def assert_no_leak(splits: dict[str, list[dict]]):
     assert not (g["train"] & g["test"]), f"训练 / 测试有共同的组：{sorted(g['train'] & g['test'])[:5]}"
     assert not (g["val"] & g["test"]), f"验证 / 测试有共同的组：{sorted(g['val'] & g['test'])[:5]}"
     seeds = {k: {s["seed"] for s in v} for k, v in splits.items()}
-    # 同一颗种子名在不同角色 / 模式下是不同组；这里只报告，不断言
-    return {"seed_overlap_train_val": len(seeds["train"] & seeds["val"])}
+    ov = {f"seed_overlap_{a}_{b}": sorted(seeds[a] & seeds[b]) for a, b in (("train", "val"), ("train", "test"), ("val", "test"))}
+    # 组键已不带角色，同名种子不论角色都在同一侧。仍可能撞上的只有「同一种子名用在两种模式下」。
+    for k, v in ov.items():
+        assert not v, f"{k}：{len(v)} 个种子名跨集（同名种子用在了不同模式下？）：{v[:5]}"
+    return {k: len(v) for k, v in ov.items()}
