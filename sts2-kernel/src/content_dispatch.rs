@@ -160,7 +160,8 @@ impl Default for CardRolloutProfile {
 
 const _: () = assert!(std::mem::size_of::<CardRolloutProfile>() == 16);
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// 可序列化只为导出停在选择上的状态（`LiveStateJson.pendingContinuation`）；DetachedPower 带整份能力实例，不导出。
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum HookListener {
     Relic(usize),
     Potion(usize),
@@ -168,6 +169,7 @@ pub enum HookListener {
         creature: CreatureHandle,
         power_handle: u32,
     },
+    #[serde(skip)]
     DetachedPower {
         creature: CreatureHandle,
         power: PowerInst,
@@ -272,7 +274,7 @@ impl CachedHookListener {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CardPlayContext {
     pub card: CardHandle,
     pub target: Option<CreatureHandle>,

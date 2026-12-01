@@ -485,6 +485,7 @@ dependencies = [
 name = "sts2-content"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "smallvec",
  "sts2-kernel",
  "sts2-types",

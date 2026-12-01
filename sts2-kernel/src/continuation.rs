@@ -25,7 +25,7 @@ pub struct ChoiceRequest {
     pub can_skip: bool,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct CardPlayResources {
     pub energy_spent: i32,
     pub energy_value: i32,
@@ -35,7 +35,7 @@ pub struct CardPlayResources {
     pub captured_star_x: Option<i32>,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum CardSelectActionKind {
     DiscardSelected,
     ExhaustSelected,
@@ -45,7 +45,7 @@ pub enum CardSelectActionKind {
     },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum ContinuationFrame {
     CardPlayResume {
         card: CardHandle,
@@ -133,7 +133,7 @@ pub enum ContinuationFrame {
     },
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct PendingContinuation {
     pub request: ChoiceRequest,
     pub frames: SmallVec<[ContinuationFrame; 2]>,
