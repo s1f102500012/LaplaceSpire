@@ -61,6 +61,7 @@
 | `catalog` | `out` | 输出路径 |
 | `stats` | `gc`? | 常驻集、托管堆、句柄信息、分项计时、[ERROR] / [WARN] 行数、写盘拦截次数 |
 | `resolve_combat_skip` | — | 错误 `not_implemented`（预留） |
+| `debug_enter_event` / `debug_enter_room` / `debug_grant_relic` / `debug_grant_gold` / `debug_offer_rewards` | 见第 8.1 节（**只用于测试**） | 新的观测与合法动作、`debug`、`debugMs` |
 | `quit` | — | 退出 |
 
 错误码：`bad_json`、`bad_request`、`unknown_command`、`no_run`、`illegal_action`、`wrong_screen`、`pending_combat`（待解战斗时用了 `step`）、`game_over`、`run_aborted`、`illegal_snapshot_point`、`no_such_slot`、`peek_unsupported`、`not_implemented`、`stuck`（60 秒内没到决策点）、`internal_error`（同时把这一局标为中止）。
@@ -124,7 +125,7 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 
 置空的调用清单在启动日志 `[boot] 事件界面置空：…` 里逐条列出（本轮实测 29 处，都是表现）。另外加了一道兜底：**任何一步执行期间游戏日志出现 `[ERROR]`（多半是任务抛异常被吞、效果被截断），这一局立即标为中止**（`run_aborted`），不让它带着被截断的状态继续。本轮小样 24 局里没有触发。
 
-FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merchant` 界面（买、离开）；扔污秽药水开战不支持。
+FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merchant` 界面（买、离开）；扔污秽药水开战不支持。（2026-12-01 修：之前这个界面因为事件开场就被标成 `IsFinished` 而从不出现，见第 8.1 节。）
 
 ### 4.5 商店「残留货架」警告
 
@@ -184,6 +185,37 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 每次运行前后都做了存档目录、mods 目录、模组用户目录比对：**全部无差异**（第 12 节）。
 
+### 8.1 调试命令与「小样没走到的路径」自检（2026-12-01 补）
+
+**调试命令只用于测试，不在正常流程里使用**（`tools/laplace-host/ShellDebug.cs`）。只能在地图界面（当前房间已离开、至少走过一格）用，否则 `wrong_screen`；用过之后这一局尾记 `debug_used: true`，局外轨迹每次记一条 `kind: "debug"`（请求与结果原样）。
+
+| 命令 | 参数 | 做什么 |
+|---|---|---|
+| `debug_enter_event` | `event`（事件 ID） | `RunManager.EnterRoomDebug(Event, Unknown, 事件)`：离开当前房间、进指定事件 |
+| `debug_enter_room` | `room_type`（Monster / Elite / Boss / Shop / Treasure / RestSite）、`encounter`? | 同上，进指定房型（战斗房可指定遭遇） |
+| `debug_grant_relic` | `relic` | `RelicCmd.Obtain`（会走遗物的 `AfterObtained`，可能弹出选牌 / 卡包等决策点） |
+| `debug_grant_gold` | `amount` | `PlayerCmd.GainGold` |
+| `debug_offer_rewards` | `rewards`：数组，每项 `{"kind":"card","count"?}`、`{"kind":"gold","amount"}`、`{"kind":"potion","id"?}`、`{"kind":"relic","id"?}`、`{"kind":"linked","of":[…]}` | `RewardsCmd.OfferCustom`（与事件 / 遗物发奖励同一条路；`ModifyRewards` 等钩子照常） |
+
+读码确认这几条新走到的路径不写盘、不联网：`EnterRoomDebug` 与正常进房同样的离房 / 建房 / 进房，不调 `SaveRun`，`CombatReplayWriter.RecordInitialState` 只记内存；`RelicCmd.Obtain` 的 `MarkRelicAsSeen` 只改内存进度；`OfferCustom` 是正常发奖励的路径。第一次运行后存档比对无差异；写盘拦截 2 次，都是开头那场正常战斗胜利后 `CombatManager` 调的 `SaveProgressFile`（原有入口，被拦下；每场胜利一次，正常跑局里一直如此）。
+
+**自检** `python3 -m laplace.checks.debug_paths --out DIR [--run IRONCLAD:DBG1] [--only 子串]`：先照常走完第一个房间，然后每个场景「地图上快照 S0 与指纹 F0 → 发调试命令、按脚本走回地图（每步记界面与全部合法动作键）→ 指纹 F1、快照 S1 → 恢复 S0（= F0）→ 重发同样的命令、照记下的键重走（= F1，且每步合法动作列表相同）→ 恢复 S1（= F1）→ 地图上能再取快照」，并按场景检查枚举。实测 **7/7 通过**，0 行 [ERROR]、没有中止：
+
+| 场景 | 怎么造 | 走过的界面与动作 | 枚举检查 |
+|---|---|---|---|
+| AMALGAMATOR | `debug_enter_event AMALGAMATOR` | `event:0:…COMBINE_STRIKES` → `card_select:add` ×2 → `confirm`；牌组多了 ULTIMATE_STRIKE | 选够 2 张之前没有 `confirm`、选够之后没有 `add` |
+| 假商人 | `debug_grant_gold 400` + `debug_enter_event FAKE_MERCHANT` | `fake_merchant:buy:0:FAKE_MANGO` → `fake_merchant:leave` | 有 `buy` 与 `leave`；**修了一处外壳错误**：假商人没有事件选项，`SetEventState` 开场就把它标成 `IsFinished`，原来的界面判断因此把它直接当成「事件结束」、从不出现 `fake_merchant` 界面（正式外壳的跑局里假商人一直被跳过）；改为只看是否已离开 |
+| 三选一卡包 | `debug_grant_relic SCROLL_BOXES` | `choose_bundle` → `bundle:pick:0` | 至少两个卡包可选 |
+| 关联奖励组 | `debug_offer_rewards`（关联组 [金币, 遗物] + 金币） | `reward:take:1.0:gold`（关联组子项）→ `reward:take:0:gold` → `reward:proceed` | 子项键 `<组>.<子>`；领一项后其余子项消失 |
+| 卡牌奖励重抽 | `debug_grant_relic DRIFTWOOD` + `debug_offer_rewards [card]` | `reward:take:0:card` → `card_reward:alt:REROLL` → 新的三张 → `card_reward:pick:0` | 第一次有 `REROLL`（与 `Skip` 并列），重抽后 `REROLL` 消失、三张牌不同 |
+| 逐张多选（删 2） | `debug_grant_relic EMPTY_CAGE` | `card_select:add` ×2 → `confirm` | 同 AMALGAMATOR |
+| 逐张多选（变 3） | `debug_grant_relic ASTROLABE` | `card_select:add` ×3 → `confirm` | 同上（要 3 张） |
+
+说明与限制：
+- **关联奖励组在 v0.114.0 的游戏内容里没有任何地方构造**（读码：只有界面节点与类本身引用 `LinkedRewardSet`），正常跑局走不到，只能用调试命令造。领其中一项后外壳对关联组调 `OnSkipped`；组里只剩已关的关联组时同步器不认为「已领完」，外壳不自动关闭界面、要 `reward:proceed`（正式界面此时是否自动关闭没有核对）。
+- 这些都是离线宿主里的检查，正式游戏里的对应界面没有对照。
+- 本轮调试命令只覆盖上面这些界面；`debug_enter_room` 实现了但自检没用到。
+
 ## 9. 静态目录
 
 `catalog --out <路径>`（或协议命令 `catalog`）：从 `ModelDb` 只读导出（`formatVersion` 2）。实测条目数：卡牌 718、遗物 316、药水 69、遭遇 85、事件 62（含测试 / 废弃条目，未过滤）。字段：卡牌 ID / 类型 / 稀有度 / 能量费（X 费为 `"X"`）/ 星费 / 卡池 / 关键字 / 可升级次数 / **基础数值 `vars`** / **逐级升级后的 `upgrades`**（费用、星费、关键字、完整变量、相对上一级变了的变量名）；遗物 ID / 稀有度 / 卡池 / `vars`；药水 ID / 稀有度 / `vars`；遭遇 ID / 房型 / 是否弱遭遇；事件 ID / 类名。`counts` 另记有变量的条目数与升级出错数。字段说明与样例：`docs/reference/examples/laplace-catalog-sample.json`（全量产物不入库）。
@@ -200,7 +232,7 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 ## 10. 已知边界与不支持的内容
 
 - 合法动作「尽量不少」做不到的：局外使用药水（只支持在奖励界面药水栏满时丢药水）、扔污秽药水给商人 / 假商人、Trial 的「放弃本局」、任何界面上的「放弃本局」。
-- 关联奖励组（`LinkedRewardSet`）领其中一项后调 `OnSkipped` 关掉其余，**没有实测**（小样里没出现）。
+- 关联奖励组（`LinkedRewardSet`）：v0.114.0 的游戏内容不会产生；用调试命令造过一次（第 8.1 节），领其中一项后其余关闭；只剩关联组时要手动 `reward:proceed`。
 - 开局选幕 / 首领替换的正式分支与测试分支在全解锁下结果相同：推断，未核。
 - 地图边界提前离开房间与正式游戏的时序差别（第 6 节）。
 - `peek` 的强制结束战斗与实打的奖励差别（第 6 节）；房间里打过战斗后不能在房间里 peek。
@@ -245,6 +277,6 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 - 正式游戏（全部是离线宿主；没有任何实机或联机验证）。
 - 滚石的最小场景实测（第 5 节）。
-- 按小样 24 局的轨迹统计（实测）：CRYSTAL_SPHERE 走过 2 次（6 次点格）、TRIAL 7 步、WATERFALL_OF_OBVIOUS_SECRETS 2 步、PUNCH_OFF 1 步，都没有触发 [ERROR] 中止；奖励界面丢药水 41 次、宝箱开 / 拿 43 次。**没有走到**：AMALGAMATOR、三选一卡包、假商人、关联奖励组、卡牌奖励重抽、多张选牌的逐张加入——这些只确认了编译、补丁安装与转写清单。
+- 按小样 24 局的轨迹统计（实测）：CRYSTAL_SPHERE 走过 2 次（6 次点格）、TRIAL 7 步、WATERFALL_OF_OBVIOUS_SECRETS 2 步、PUNCH_OFF 1 步，都没有触发 [ERROR] 中止；奖励界面丢药水 41 次、宝箱开 / 拿 43 次。**没有走到**：AMALGAMATOR、三选一卡包、假商人、关联奖励组、卡牌奖励重抽、多张选牌的逐张加入——这些只确认了编译、补丁安装与转写清单。（2026-12-01 起用调试命令各走过一次，见第 8.1 节；关联奖励组正常跑局里不会出现。）
 - 120 局、100 局以上内存曲线、空闲机器耗时。
 - 恐惧模式的规则差别（按约定不在本任务）。

@@ -24,6 +24,8 @@ python3 -m laplace.host_client.runner --out ../target/laplace-host/demo --runs I
 python3 -m laplace.checks.protocol_robustness --out ../target/laplace-host/chk-proto
 python3 -m laplace.checks.snapshot_consistency --out ../target/laplace-host/chk-snap --boundaries 20
 python3 -m laplace.checks.peek_consistency --out ../target/laplace-host/chk-peek
+# 小样没走到的界面（用只供测试的 debug_* 命令造出来，见 protocol.md 第 8.1 节）
+python3 -m laplace.checks.debug_paths --out ../target/laplace-host/chk-debug
 ```
 
 协议客户端：`python/laplace/host_client/client.py`（`Shell` 类）；存档保护：`guard.py`；简单策略：`python/laplace/policies/simple.py`。

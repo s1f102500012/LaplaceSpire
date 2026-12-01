@@ -93,6 +93,7 @@ internal sealed class ShellLogs
             ["death_event"] = e["deathEvent"]?.DeepClone(), ["final_hp"] = e["hp"]?.DeepClone(), ["final_max_hp"] = e["maxHp"]?.DeepClone(),
             ["combats"] = _combats, ["has_combat_replan"] = _divergent > 0, ["combats_with_mismatch"] = _mismatch,
             ["combats_with_solver_error"] = _solverErr,
+            ["debug_used"] = d.DebugUsed,
             ["game_mode"] = d.Mode.ToString(), ["end"] = e.DeepClone(),
             ["policy_tags"] = new JsonArray(_tags.Select(x => JsonNode.Parse(x)).ToArray()),
             ["pricing_tag"] = _resetReq?["pricing_tag"]?.DeepClone(),
