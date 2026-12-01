@@ -1917,3 +1917,82 @@ fn gremlin_horn_no_energy_when_last_enemy_dies() {
     assert_eq!(state.player.energy, 2, "战斗正在结束时 GremlinHorn 不应加能量");
     assert_eq!(state.player.hand.len(), hand_before - 1, "也不应抽牌");
 }
+
+fn strength_of(state: &BattleState, h: CreatureHandle) -> i32 {
+    state
+        .creature(h)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::StrengthPower)
+        .map_or(0, |p| p.amount)
+}
+
+/// 原版败局的「正在结束」要等 `CreatureCmd.Kill` 处理完、`LoseCombat` 置了 PendingLoss 才成立；致死那一下的
+/// AfterCurrentHpChanged（跑局级）里 RedSkull 的 `PowerCmd.Apply<Strength>` 照常执行。LizardTail 救回到一半
+/// 生命后 RedSkull 不再重复给（已记 StrengthApplied），所以力量 3 留着。审计 COMBAT-ENDING-AUDIT 第 4 节 #8：
+/// 修复前内核在玩家生命归零时就算正在结束，力量被跳过但 RedSkull 已记「给过」，救回后力量为 0。
+#[test]
+fn lethal_hit_window_is_not_ending_before_kill_so_red_skull_strength_survives_lizard_tail() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 5];
+    let (mut state, pc, enemy) = build_test_battle(
+        CharacterId::Ironclad,
+        &deck,
+        &[RelicId::LizardTail, RelicId::RedSkull],
+        50,
+    );
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let max = state.creature(pc).unwrap().max_hp;
+    state.creature_mut(pc).unwrap().current_hp = max;
+    assert_eq!(strength_of(&state, pc), 0);
+    damage::damage_targets(
+        &mut state,
+        &content,
+        &[pc],
+        Dec::from_i32(500),
+        ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED,
+        Some(enemy),
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(state.creature(pc).unwrap().is_alive());
+    assert_eq!(state.creature(pc).unwrap().current_hp, max / 2);
+    assert_eq!(strength_of(&state, pc), 3, "致死那一下里 RedSkull 给的力量应保留");
+    assert!(!hooks::is_over_or_ending_checked(&mut state, &content).unwrap());
+}
+
+/// 正常死亡：生命归零到 Kill 处理完之间不算正在结束（命令照常执行）；Kill 处理完（死亡确认）之后才算，
+/// 动作边界判负。
+#[test]
+fn player_death_counts_as_ending_only_after_kill_resolves() {
+    let content = Sts2Content;
+    let deck = [CardId::StrikeIronclad; 5];
+    let (mut state, pc, _enemy) = build_test_battle(CharacterId::Ironclad, &deck, &[], 50);
+    CombatEngine::start_combat(&mut state, &content).unwrap();
+    let hp = state.creature(pc).unwrap().current_hp;
+    creature::lose_hp_internal(
+        &mut state,
+        pc,
+        Dec::from_i32(hp + 10),
+        ValueProp::UNBLOCKABLE | ValueProp::UNPOWERED,
+    )
+    .unwrap();
+    assert!(state.creature(pc).unwrap().is_dead());
+    // 窗口内：还不算正在结束，施加能力照常生效
+    assert!(!hooks::is_ending_checked(&mut state, &content).unwrap());
+    assert!(!hooks::is_over_or_ending_checked(&mut state, &content).unwrap());
+    power::apply(&mut state, &content, PowerId::StrengthPower, pc, Dec::from_i32(2), Some(pc), None).unwrap();
+    assert_eq!(strength_of(&state, pc), 2);
+    // Kill 处理完：正在结束；之后的施加能力被跳过，动作边界判负
+    creature::resolve_potential_death(&mut state, &content, pc, None).unwrap();
+    assert!(hooks::is_ending_checked(&mut state, &content).unwrap());
+    let st_before = strength_of(&state, pc);
+    power::apply(&mut state, &content, PowerId::DexterityPower, pc, Dec::from_i32(2), Some(pc), None).unwrap();
+    assert!(state.creature(pc).unwrap().powers.iter().all(|p| p.id != PowerId::DexterityPower));
+    assert_eq!(strength_of(&state, pc), st_before);
+    assert!(CombatEngine::check_win_condition(&mut state, &content).unwrap());
+    assert!(!state.is_in_progress);
+    assert!(!state.won);
+}
