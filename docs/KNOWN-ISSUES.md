@@ -37,48 +37,6 @@
 - **影响判断**：大概率无影响（不改结果），但会误导分析：社区 64 场里 11 场两证都成立，实际只有 6 场在剪（实测）
 - **来源**：现任解剪枝分析，2026-11-30
 
-### 出牌续行重建的出牌序号是最后开始的那张牌的 engine.rs CardPlayResume（机制）
-
-- **Rust 位置**：`sts2-kernel/src/engine.rs` 里各处从 `ContinuationFrame::CardPlayResume` 重建 `CardPlayContext` 的地方（`play_ordinal: state.player.counters.last_started_play_ordinal()`，约 5 处）
-- **Rust 值**：一张牌的效果里先自动打出别的牌、在那张牌的选择上停下，选完回到外层牌收尾时，外层牌 AfterCardPlayed 等钩子拿到的出牌序号是内层（最后开始的）牌的
-- **原版值**：钩子拿到的是同一个 CardPlay 对象
-- **影响判断**：不确定。第四轮实测的 StretchPower（合唱 + 哇奇，`cov-sweep-7002-a f58 s6`）已改为按牌句柄匹配（d9bb1bd）；其余按序号匹配的读取方（SongPath / Tune / ViolentChord 的「本回合首张」、Unmovable）在这个窗口里可能匹配错（读码推断，未构造实例）。根治要给 `CardPlayResume` 加出牌序号字段，搜索的打包器（`sts2-search/src/packer.rs`）逐字段编码这个帧，不在第四轮范围
-- **来源**：第四轮定位对拍未归因项，2026-11-30；见 `docs/FORK-FIXES-ROUND4-2026-11-30.md`
-
-### AfterCardPlayed 钩子里的选择在同一时机的其余监听者之后才问 engine.rs RESUME_AFTER_PLAYED_HOOKS（机制，近似）
-
-- **Rust 位置**：`sts2-kernel/src/engine.rs` `pause_after_played_hooks`（ef2d548）；`hooks::after_card_played` 的 `dispatch_void_combat_slot` 不在监听者之间检查待选项
-- **Rust 值**：某个 AfterCardPlayed 监听者（如 IronClub 抽牌 → 洗牌 → StratagemPower）留下待选项后，其余 AfterCardPlayed / AfterCardPlayedLate 监听者先跑完，再问选择、做剩余抽牌
-- **原版值**：钩子里的选择当场等待，后面的监听者在选择处理完之后才执行
-- **影响判断**：大概率无影响，只在同一次出牌有多个 AfterCardPlayed 监听者、且它们之间有先后依赖时不同。别的「不支持暂停」的钩子时机（回合结束、伤害后等）里留下的待选项是否同样被丢掉，没有逐个核对（读码推断）
-- **来源**：第四轮修 IronClub（对拍 `cov-sweep-7002-b f152 s10`），2026-11-30
-
-### 内核在出牌中途就把 is_in_progress 置假（机制）
-
-- **Rust 位置**：`sts2-kernel/src/engine.rs` `check_win_condition`；出牌收尾里 `card_or_potion_effect_depth > 0` 或处在回合开始 / 结束的自动出牌阶段时也调用它（约 1323–1331 行），所以嵌套自动打出的牌一收尾就可能把 `is_in_progress` 置假
-- **Rust 值**：最后一个敌人死后、外层牌（或回合开始的自动出牌阶段）的效果还没做完时，`is_in_progress` 已为假，之后生成牌按「战斗不在进行中」处理（5b80488 起什么也不做），依赖 `is_in_progress` 的遗物（如 MusicBox）也不再触发
-- **原版值**（第五轮读码核实）：`IsInProgress` 只在 `CheckWinCondition` 里变假，而它只在「安全点」调用：每个 GameAction（整次出牌、用药）执行完之后、每个敌人行动之后、回合开始的自动出牌阶段整体做完之后等；`CardCmd.AutoPlay` 嵌套打出的牌收尾时不调用。所以外层效果做完之前一直是「进行中但正在结束」（`IsEnding` 为真），生成牌照样记一笔生成、发生成钩子，只是不放进牌堆
-- **影响判断**：大概率无影响，差在 `cardsGeneratedThisCombat` 计数、生成钩子与少数看「进行中」的遗物（战斗已在结束）。改法是去掉嵌套收尾处的胜负判定、只在动作边界判定，但牵涉出牌、用药、敌方回合等多条续行路径的提前返回，第五轮没有改
-- **来源**：第四轮修转译审计第 3 条（Stoke），2026-11-30；第五轮核实原版时机，2026-12-01
-
-### Decimillipede 段死亡时切到 DEAD_MOVE 不检查当前招式能否切换（怪物）
-
-- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` `PowerId::ReattachPower` 的 AfterDeath 臂（`set_monster_move_immediate` 不看当前下一招的可切换标志）
-- **Rust 值**：段死亡时无条件把下一招改成 DEAD_MOVE
-- **原版值**：`MonsterModel.SetMoveImmediate` 只在当前下一招 `CanTransitionAway` 为真（或强制）时才换；段被眩晕（眩晕招式要求先执行一次）后再被打死时保留眩晕招式（读码）
-- **影响判断**：大概率无影响：只在同一回合先眩晕、再打死某一段时出现，之后原版那一段的行动顺序（眩晕 → 跟进招式）与 Rust（DEAD → REATTACH）不同；没有构造实例
-- **来源**：第五轮分诊 `nextMoveCanTransitionAway` 未分层差异时读码，2026-12-01
-
-### 实际费用先把本地修正截到 0、再加全局修正 ordering.rs resolve_local_energy_cost_card（机制）
-
-- **Rust 位置**：`sts2-kernel/src/ordering.rs` `resolve_local_energy_cost_card` 末尾 `cost.max(0)`，之后 `resolve_energy_cost` 才调 `hooks::modify_energy_cost_in_combat` 并再截一次
-- **Rust 值**：本地修正把费用压到 0 以下时先截成 0，再加全局修正。例：基础 3 费、4 条 `AddThisCombat −1`、有 `BorrowedTimePower`（+1）→ max(0, −1) + 1 = **1**
-- **原版值**：`CardEnergyCost.GetWithModifiers` 依次套本地修正（中间值可为负）、再套 `Hook.ModifyEnergyCostInCombat`，最后才 `Math.Max(0, …)` → max(0, −1 + 1) = **0**（读码）
-- **影响判断**：会改变战斗结果（这张牌在这一回合能不能打、打完剩多少能量）。方向是 Rust 把牌算贵，对玩家不利，搜索不会因此高估自己。只在「本地修正压到 0 以下 + 有加费的全局修正（如借来的时间 BorrowedTime 的 BorrowedTimePower）」时出现
-- **来源**：把 Rust 路线放回真游戏回放（`docs/REPLAY-IN-GAME-2026-12-01.md` 第 2.1 节），`q015-o069-necrobinder-soul-nexus-elite` 生产配置路线第 33 步打出升级的借来的时间后，抽牌堆里「忧郁」Melancholy（死过 4 个生物，4 条 −1）Rust 实际费用 1、真游戏 0（实测，复现包 `target/replay/all/routes/q015-o069-necrobinder-soul-nexus-elite--prod-r0/first-div-s033/`）；参照表路线第 44、45 步同样。两条路线都没在那一回合打这张牌，结局一致
-
----
-
 ### 永噬者的流沙估值与上游 C# 不同 sandpit_bonus（搜索）
 
 - **Rust 位置**：`sts2-search/src/eval.rs` 束排名分里的 `sandpit_bonus`（`compute_beam_rank_score_with_centi` 非终局分支）
@@ -134,28 +92,55 @@
 
 ### 置换表用的规范哈希疑似有几处真合并 hash_canonical_key（搜索，待核实）
 
+- **第六轮更新**：其中「`pending` 只进是否存在」已改（9d4d377）：停在选择上时待选项与续行帧的完整编码混进规范键与规范哈希（柄号不规范化，只会更细）。其余几项未动
+
 - **Rust 位置**：`sts2-search/src/packer.rs` `hash_canonical_key`
 - **Rust 值**（读码时顺带看到，没有展开核对）：前几回合 actor_events 只进总长不进种类，而有效果按种类统计整场；牌的 `clone_of_handle` 不进，原牌与它的克隆规范键相同，而有的钩子与「找原牌」逻辑会区分；能力的 `applier_handle` 不进，而有内容读它；`pending` 只进是否存在；玩家随机数流里的 Rewards 流不进
 - **原版值**：不是原版行为问题
 - **影响判断**：不确定。置换表是真合并（后到的同键局面被拒收），后果比克隆上限那一条重；各项在实际搜索里能否出现「只差这个字段」的局面对没有核对
 - **来源**：同上，2026-12-01
 
+### 推演快路径的实际费用仍先截本地再加全局 rollout.rs（搜索）
+
+- **Rust 位置**：`sts2-search/src/rollout.rs` 约 1840 行（`FastEnergyHook::BorrowedTime` 的 `(local_e + delta).max(0)`）与约 2306、2347 行（先取截到 0 的本地费用、再调全局修正钩子）
+- **Rust 值**：本地修正压到 0 以下且有加费全局修正时，推演认为牌更贵（如 1），内核规则（23a2d37 起）是 0
+- **原版值**：不是原版行为问题；规则真值见已修复「实际费用先把本地修正截到 0」
+- **影响判断**：大概率无影响：推演只会少打这张牌（高估费用，不会打出非法动作），不影响结算正确性；调试构建里的一致性断言用的是同一截断值，不会报错。按分工不改推演
+- **来源**：第六轮修实际费用时列调用方，2026-12-01
+
+### 钩子与牌效果里的抽牌洗牌选择不当场等待（机制，近似）
+
+- **Rust 位置**：`sts2-kernel/src/commands/card_pile.rs` 洗牌（`after_shuffle` 留下待选项后 `draw` 停下）；牌效果（`run_card_play_loop` 在 `card_on_play` 返回后才看 `state.pending`）；回合结束各步（`continue_end_player_turn` 里 BeforeSideTurnEnd、回合结束牌效果、Flush、AfterSideTurnEnd 之间不看 `state.pending`）
+- **Rust 值**：牌效果里抽牌触发洗牌、StratagemPower 要选牌时，同一牌效果在抽牌之后的部分先做完，再问选择；回合结束各步里若出现这种选择，没有续行点
+- **原版值**：抽牌里的洗牌选择当场等待，后面的效果在选完之后才执行
+- **影响判断**：大概率无影响：只在「抽牌堆空 + StratagemPower 之类的洗牌选择 + 同一效果抽牌后还有依赖手牌的步骤」时次序不同。第六轮用临时插桩的二进制（未提交）在社区 64 根、恢复 61 根生产配置求解里统计「动作边界上仍留着待选项」：0 次（只说明这些局面里没出现丢选择，不证明不会）。AfterCardPlayed 这一处已修（915c669）
+- **来源**：第六轮第 3 条顺带核对，2026-12-01
+
+### 星费全局修正不看牌是否在战斗牌堆 ordering.rs resolve_star_cost（机制）
+
+- **Rust 位置**：`sts2-kernel/src/ordering.rs` `resolve_star_cost`、引擎可打出判断
+- **Rust 值**：总是调星费修正钩子
+- **原版值**：`CardModel.GetStarCostWithModifiers` 只在牌位于战斗牌堆时调 `Hook.ModifyStarCost`，否则返回当前星费（读码）
+- **影响判断**：大概率无影响：查询星费的牌几乎都在战斗牌堆里（手牌、抽牌堆等），不在的（刚生成、还没入堆的牌）很少被问星费；没有构造实例
+- **来源**：第六轮核对费用函数族，2026-12-01
+
+### Decimillipede 被眩晕后打死的段会在死亡状态下执行跟进招式（怪物，待核实）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` ReattachPower AfterDeath（29a9860 起照原版不强制切换）
+- **Rust 值**：段被眩晕后同回合被打死，下回合执行眩晕招式，再转到眩晕前的招式（单元测试里是 WRITHE_MOVE），而不是 DEAD → REATTACH
+- **原版值**：读码同样如此（`SetMoveImmediate` 不换、敌方回合对仍在战斗里的生物照常 `TakeTurn`）；死亡的段执行攻击招式时原版的实际表现没有在真游戏里验证
+- **影响判断**：不确定，只在先眩晕、再打死某一段时出现
+- **来源**：第六轮第 5 条，2026-12-01
+
 ## 抓取器与内核的接口约定问题
 
-两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。
-
-### 开局停在待选项上的状态不能导出（`BattleState.pending`）
-
-- **现状**：`LiveStateJson` 没有待选项与续行帧，导入写死为空；导出这样的状态等于另一场战斗（`docs/SNAPSHOT-FIDELITY-2026-11-30.md` 现象 2）。上游只在出牌阶段、没有待选项时抓状态，所以按约定不做可导出的待选项
-- **防呆**：e834eb4，`sts2 new` 遇到开局待选项直接报错（写明来源与候选数，提示用场景文件求解）；`step-host` 停在选择上时在标准错误提示不要把响应里的 state 单独喂回。内核 `export_live_state` 与 `sts2 step` 的既有协议未改
-- **涉及**：社区语料 q001-q07（烤手套）、q003-o006（赌博筹码）只能以场景文件形式求解
-- **来源**：第二轮修复 C 组，2026-11-30
+两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。（第六轮后本节暂无条目：停在待选项上的状态已可导出，移到已修复。）
 
 ---
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），最后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/FORK-FIXES-2026-11-30.md`），之后的在 `fork/round2` 分支（第二轮，`docs/FORK-FIXES-ROUND2-2026-11-30.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/FORK-FIXES-ROUND3-2026-11-30.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/FORK-FIXES-ROUND4-2026-11-30.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/FORK-FIXES-ROUND5-2026-12-01.md`，含未分层私有字段分诊确认的 5 条），最后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）。
 
 ### 「达到可接受掉血就停」不检查战斗中回血 has_reached_acceptable_battle_hp_loss（搜索）
 
@@ -621,3 +606,58 @@
 - **影响判断**：大概率无影响（其余读取方都要求生命 > 0）
 - **来源**：第五轮未分层私有字段分诊（`nextMoveCanTransitionAway`），2026-12-01
 - **修复**：b2aa615
+
+### 出牌续行重建的出牌序号是最后开始的那张牌的 engine.rs CardPlayResume（机制）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` 里各处从 `ContinuationFrame::CardPlayResume` 重建 `CardPlayContext` 的地方（`play_ordinal: state.player.counters.last_started_play_ordinal()`，约 5 处）
+- **Rust 值**：一张牌的效果里先自动打出别的牌、在那张牌的选择上停下，选完回到外层牌收尾时，外层牌 AfterCardPlayed 等钩子拿到的出牌序号是内层（最后开始的）牌的
+- **原版值**：钩子拿到的是同一个 CardPlay 对象
+- **影响判断**：不确定。第四轮实测的 StretchPower（合唱 + 哇奇，`cov-sweep-7002-a f58 s6`）已改为按牌句柄匹配（d9bb1bd）；其余按序号匹配的读取方（SongPath / Tune / ViolentChord 的「本回合首张」、Unmovable）在这个窗口里可能匹配错（读码推断，未构造实例）。根治要给 `CardPlayResume` 加出牌序号字段，搜索的打包器（`sts2-search/src/packer.rs`）逐字段编码这个帧，不在第四轮范围
+- **来源**：第四轮定位对拍未归因项，2026-11-30；见 `docs/FORK-FIXES-ROUND4-2026-11-30.md`
+- **修复**：9d4d377（续行帧 CardPlayResume 带 play_ordinal；搜索打包器编码新字段、停在选择上时规范哈希混入整段续行帧）。StretchPower 按牌句柄匹配保留（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）
+
+### AfterCardPlayed 钩子里的选择在同一时机的其余监听者之后才问 engine.rs RESUME_AFTER_PLAYED_HOOKS（机制，近似）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` `pause_after_played_hooks`（ef2d548）；`hooks::after_card_played` 的 `dispatch_void_combat_slot` 不在监听者之间检查待选项
+- **Rust 值**：某个 AfterCardPlayed 监听者（如 IronClub 抽牌 → 洗牌 → StratagemPower）留下待选项后，其余 AfterCardPlayed / AfterCardPlayedLate 监听者先跑完，再问选择、做剩余抽牌
+- **原版值**：钩子里的选择当场等待，后面的监听者在选择处理完之后才执行
+- **影响判断**：大概率无影响，只在同一次出牌有多个 AfterCardPlayed 监听者、且它们之间有先后依赖时不同。别的「不支持暂停」的钩子时机（回合结束、伤害后等）里留下的待选项是否同样被丢掉，没有逐个核对（读码推断）
+- **来源**：第四轮修 IronClub（对拍 `cov-sweep-7002-b f152 s10`），2026-11-30
+- **修复**：915c669（逐个监听者跑，留下待选项就停；新续行帧 AfterCardPlayedResume 记剩余监听者）。其它时机见未修复「钩子与牌效果里的抽牌洗牌选择不当场等待」（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）
+
+### 内核在出牌中途就把 is_in_progress 置假（机制）
+
+- **Rust 位置**：`sts2-kernel/src/engine.rs` `check_win_condition`；出牌收尾里 `card_or_potion_effect_depth > 0` 或处在回合开始 / 结束的自动出牌阶段时也调用它（约 1323–1331 行），所以嵌套自动打出的牌一收尾就可能把 `is_in_progress` 置假
+- **Rust 值**：最后一个敌人死后、外层牌（或回合开始的自动出牌阶段）的效果还没做完时，`is_in_progress` 已为假，之后生成牌按「战斗不在进行中」处理（5b80488 起什么也不做），依赖 `is_in_progress` 的遗物（如 MusicBox）也不再触发
+- **原版值**（第五轮读码核实）：`IsInProgress` 只在 `CheckWinCondition` 里变假，而它只在「安全点」调用：每个 GameAction（整次出牌、用药）执行完之后、每个敌人行动之后、回合开始的自动出牌阶段整体做完之后等；`CardCmd.AutoPlay` 嵌套打出的牌收尾时不调用。所以外层效果做完之前一直是「进行中但正在结束」（`IsEnding` 为真），生成牌照样记一笔生成、发生成钩子，只是不放进牌堆
+- **影响判断**：大概率无影响，差在 `cardsGeneratedThisCombat` 计数、生成钩子与少数看「进行中」的遗物（战斗已在结束）。改法是去掉嵌套收尾处的胜负判定、只在动作边界判定，但牵涉出牌、用药、敌方回合等多条续行路径的提前返回，第五轮没有改
+- **来源**：第四轮修转译审计第 3 条（Stoke），2026-11-30；第五轮核实原版时机，2026-12-01
+- **修复**：3eb799c（嵌套收尾不判胜负，交给外层动作边界）（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）
+
+### Decimillipede 段死亡时切到 DEAD_MOVE 不检查当前招式能否切换（怪物）
+
+- **Rust 位置**：`sts2-content/src/powers/batch_n_z.rs` `PowerId::ReattachPower` 的 AfterDeath 臂（`set_monster_move_immediate` 不看当前下一招的可切换标志）
+- **Rust 值**：段死亡时无条件把下一招改成 DEAD_MOVE
+- **原版值**：`MonsterModel.SetMoveImmediate` 只在当前下一招 `CanTransitionAway` 为真（或强制）时才换；段被眩晕（眩晕招式要求先执行一次）后再被打死时保留眩晕招式（读码）
+- **影响判断**：大概率无影响：只在同一回合先眩晕、再打死某一段时出现，之后原版那一段的行动顺序（眩晕 → 跟进招式）与 Rust（DEAD → REATTACH）不同；没有构造实例
+- **来源**：第五轮分诊 `nextMoveCanTransitionAway` 未分层差异时读码，2026-12-01
+- **修复**：29a9860、03650ae（测试夹具）（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）
+
+### 实际费用先把本地修正截到 0、再加全局修正 ordering.rs resolve_local_energy_cost_card（机制）
+
+- **Rust 位置**：`sts2-kernel/src/ordering.rs` `resolve_local_energy_cost_card` 末尾 `cost.max(0)`，之后 `resolve_energy_cost` 才调 `hooks::modify_energy_cost_in_combat` 并再截一次
+- **Rust 值**：本地修正把费用压到 0 以下时先截成 0，再加全局修正。例：基础 3 费、4 条 `AddThisCombat −1`、有 `BorrowedTimePower`（+1）→ max(0, −1) + 1 = **1**
+- **原版值**：`CardEnergyCost.GetWithModifiers` 依次套本地修正（中间值可为负）、再套 `Hook.ModifyEnergyCostInCombat`，最后才 `Math.Max(0, …)` → max(0, −1 + 1) = **0**（读码）
+- **影响判断**：会改变战斗结果（这张牌在这一回合能不能打、打完剩多少能量）。方向是 Rust 把牌算贵，对玩家不利，搜索不会因此高估自己。只在「本地修正压到 0 以下 + 有加费的全局修正（如借来的时间 BorrowedTime 的 BorrowedTimePower）」时出现
+- **来源**：把 Rust 路线放回真游戏回放（`docs/REPLAY-IN-GAME-2026-12-01.md` 第 2.1 节），`q015-o069-necrobinder-soul-nexus-elite` 生产配置路线第 33 步打出升级的借来的时间后，抽牌堆里「忧郁」Melancholy（死过 4 个生物，4 条 −1）Rust 实际费用 1、真游戏 0（实测，复现包 `target/replay/all/routes/q015-o069-necrobinder-soul-nexus-elite--prod-r0/first-div-s033/`）；参照表路线第 44、45 步同样。两条路线都没在那一回合打这张牌，结局一致
+
+---
+- **修复**：23a2d37。补充：原版全局修正钩子对原费用 < 0 原样返回（不交给监听者），所以本地压到负数时加费修正根本不生效、结果为 0，上面「−1 + 1 = 0」的算式结果对、理由不准；搜索推演里的费用快路径没改，见未修复「推演快路径的实际费用仍先截本地再加全局」（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）
+
+### 开局停在待选项上的状态不能导出（`BattleState.pending`）
+
+- **现状**：`LiveStateJson` 没有待选项与续行帧，导入写死为空；导出这样的状态等于另一场战斗（`docs/SNAPSHOT-FIDELITY-2026-11-30.md` 现象 2）。上游只在出牌阶段、没有待选项时抓状态，所以按约定不做可导出的待选项
+- **防呆**：e834eb4，`sts2 new` 遇到开局待选项直接报错（写明来源与候选数，提示用场景文件求解）；`step-host` 停在选择上时在标准错误提示不要把响应里的 state 单独喂回。内核 `export_live_state` 与 `sts2 step` 的既有协议未改
+- **涉及**：社区语料 q001-q07（烤手套）、q003-o006（赌博筹码）只能以场景文件形式求解
+- **来源**：第二轮修复 C 组，2026-11-30
+- **修复**：d5e039c（LiveStateJson 可选字段 pendingContinuation：待选项、续行帧与动作中途的引擎字段；sts2 new 不再拒绝）（第六轮，`docs/FORK-FIXES-ROUND6-2026-12-01.md`）
