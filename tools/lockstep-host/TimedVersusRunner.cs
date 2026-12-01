@@ -44,6 +44,9 @@ internal static class TimedVersusRunner
         public string[] Configs = ["cs", "rust-single", "rust-refine"];
         public int RefineTurns = 3;
         public double MainShare = 0.7;
+        public int RefineLanes = 4;      // rust-prefine 的默认形态：第 1~3 回合末 + 1 路备选开局
+        public int RefineOpenings = 1;
+        public int HostRefineLanes = 3;  // rust-host：solve-host 只沿主路线（不支持开局候选）
         public int? GraceMs;
         public int Warmup = 2;
         public string PolicyDir = "";
@@ -51,7 +54,9 @@ internal static class TimedVersusRunner
     }
 
     private static readonly JsonSerializerOptions LineJson = new() { WriteIndented = false };
-    private static readonly string[] KnownConfigs = ["cs", "rust-single", "rust-refine", "rust-host"];
+    // rust-prefine：sts2 solve 并行重解（--refine-mode parallel，路数 --refine-lanes、开局候选 --refine-openings）；
+    // rust-host：sts2 solve-host（游戏内入口，现默认主求解 + 并行重解 3 回合）；rust-host-single：solve-host --no-refine（旧行为）。
+    private static readonly string[] KnownConfigs = ["cs", "rust-single", "rust-refine", "rust-prefine", "rust-host", "rust-host-single"];
 
     private sealed record Source(string Tag, Func<MainLoopContext, Dictionary<string, object?>, CombatState> Start);
 
@@ -75,6 +80,9 @@ internal static class TimedVersusRunner
                 case "--configs": o.Configs = Next().Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries); break;
                 case "--refine-turns": o.RefineTurns = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--main-share": o.MainShare = double.Parse(Next(), CultureInfo.InvariantCulture); break;
+                case "--refine-lanes": o.RefineLanes = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+                case "--refine-openings": o.RefineOpenings = int.Parse(Next(), CultureInfo.InvariantCulture); break;
+                case "--host-refine-lanes": o.HostRefineLanes = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--grace-ms": o.GraceMs = int.Parse(Next(), CultureInfo.InvariantCulture); break;
                 case "--warmup": o.Warmup = Math.Max(0, int.Parse(Next(), CultureInfo.InvariantCulture)); break;
                 case "--policy-dir": o.PolicyDir = Path.GetFullPath(Next()); break;
@@ -105,7 +113,7 @@ internal static class TimedVersusRunner
         string resultsPath = Path.Combine(o.OutDir, "results.jsonl");
         HashSet<string> done = LoadDone(resultsPath);
 
-        Console.WriteLine($"=== --timed-versus (budgets={string.Join(",", o.BudgetsMs)}ms, repeats={o.Repeats}, dop={o.Dop}, configs={string.Join(",", o.Configs)}, refineTurns={o.RefineTurns}, mainShare={o.MainShare.ToString(CultureInfo.InvariantCulture)}, grace={(o.GraceMs?.ToString(CultureInfo.InvariantCulture) ?? "max(50,B/10)")}, warmup={o.Warmup}, source={o.BundlesDir ?? o.GatekeeperList}) ===");
+        Console.WriteLine($"=== --timed-versus (budgets={string.Join(",", o.BudgetsMs)}ms, repeats={o.Repeats}, dop={o.Dop}, configs={string.Join(",", o.Configs)}, refineTurns={o.RefineTurns}, refineLanes={o.RefineLanes}, refineOpenings={o.RefineOpenings}, mainShare={o.MainShare.ToString(CultureInfo.InvariantCulture)}, grace={(o.GraceMs?.ToString(CultureInfo.InvariantCulture) ?? "max(50,B/10)")}, warmup={o.Warmup}, source={o.BundlesDir ?? o.GatekeeperList}) ===");
         Console.WriteLine($"sts2={o.Sts2} out={o.OutDir} policies={o.PolicyDir} 已有 {done.Count} 条");
 
         HarnessLog.TraceInit = false;
@@ -203,10 +211,10 @@ internal static class TimedVersusRunner
                                         SolveCs(o, combat, settings, theft, damage, budget, grace, reqPath, prodPolicy, runKey, row);
                                     else if (reqPath == null)
                                         row["status"] = "no_request";
-                                    else if (cfg == "rust-host")
-                                        SolveRustHost(o, req!, budget, grace, prodPolicy, runKey, row);
+                                    else if (cfg == "rust-host" || cfg == "rust-host-single")
+                                        SolveRustHost(o, req!, budget, grace, prodPolicy, runKey, cfg, row);
                                     else
-                                        SolveRustCli(o, reqPath, budget, grace, cfg == "rust-refine" ? o.RefineTurns : 0, prodPolicy, prodBossPolicy, runKey, cfg, row);
+                                        SolveRustCli(o, reqPath, budget, grace, cfg is "rust-refine" or "rust-prefine" ? o.RefineTurns : 0, prodPolicy, prodBossPolicy, runKey, cfg, row);
                                 }
                                 catch (Exception ex)
                                 {
@@ -505,6 +513,12 @@ internal static class TimedVersusRunner
         {
             args.AddRange(["--refine-turns", refineTurns.ToString(CultureInfo.InvariantCulture),
                 "--main-share", o.MainShare.ToString(CultureInfo.InvariantCulture)]);
+            if (cfg == "rust-prefine")
+            {
+                args.AddRange(["--refine-mode", "parallel",
+                    "--refine-lanes", o.RefineLanes.ToString(CultureInfo.InvariantCulture),
+                    "--refine-openings", o.RefineOpenings.ToString(CultureInfo.InvariantCulture)]);
+            }
         }
         // 子进程看门：硬停之后再给 30 秒（求解收尾、回放打分、写输出），还不退出就杀掉记 host_timeout。
         (int exit, string err, double wall) = RunSts2(o.Sts2, args, outPath, budget + grace + 30_000);
@@ -530,6 +544,8 @@ internal static class TimedVersusRunner
         row["mainWallMs"] = t?["mainWallMs"]?.GetValue<double>();
         row["stoppedBy"] = t?["stoppedBy"]?.GetValue<string>();
         row["refineSolves"] = j["refine"]?["solves"]?.GetValue<int>();
+        row["refineRounds"] = j["refine"]?["rounds"]?.GetValue<int>();
+        row["criticalPathNodes"] = j["refine"]?["criticalPathNodes"]?.GetValue<long>();
         row["nodes"] = j["nodesExpandedTotal"]?.GetValue<long>() ?? j["nodesExpanded"]?.GetValue<long>();
         row["termination"] = j["stats"]?["termination"]?.GetValue<string>();
         row["searchMs"] = j["stats"]?["elapsedMs"]?.GetValue<double>();
@@ -539,12 +555,13 @@ internal static class TimedVersusRunner
     }
 
     /// <summary>
-    /// 游戏内入口的对照（可选配置 rust-host）：<c>sts2 solve-host</c>，请求的软预算改成 B、整体超时照游戏内 B + 5 秒；
-    /// 只有单次搜索、没有硬停与重解。路线同样交给 teacher-convert 裁判。
+    /// 游戏内入口的对照（可选配置 rust-host / rust-host-single）：<c>sts2 solve-host</c>，请求的软预算改成 B、整体超时照游戏内 B + 5 秒。
+    /// rust-host 用 solve-host 的默认（主求解 + 并行重解 3 回合，共用 B，主求解占 --main-share，硬停 B + grace）；
+    /// rust-host-single 加 --no-refine（单次搜索、没有硬停，旧行为）。路线同样交给 teacher-convert 裁判。
     /// </summary>
-    private static void SolveRustHost(Options o, RustKernelRequestDto req, int budget, int grace, string prodPolicy, string runKey, Dictionary<string, object?> row)
+    private static void SolveRustHost(Options o, RustKernelRequestDto req, int budget, int grace, string prodPolicy, string runKey, string cfg, Dictionary<string, object?> row)
     {
-        string dir = Path.Combine(o.OutDir, "routes", "rust-host");
+        string dir = Path.Combine(o.OutDir, "routes", cfg);
         Directory.CreateDirectory(dir);
         RustKernelRequestDto timed = req with
         {
@@ -555,7 +572,15 @@ internal static class TimedVersusRunner
         string reqPath = Path.Combine(dir, $"{runKey}.request.json");
         string respPath = Path.Combine(dir, $"{runKey}.response.json");
         File.WriteAllBytes(reqPath, JsonSerializer.SerializeToUtf8Bytes(timed, RustKernelAbi.JsonOptions));
-        (int exit, string err, double wall) = RunSts2(o.Sts2, ["solve-host", reqPath, "-o", respPath], null, budget + 5_000 + 30_000);
+        var hostArgs = new List<string> { "solve-host", reqPath, "-o", respPath };
+        if (cfg == "rust-host-single")
+            hostArgs.Add("--no-refine");
+        else
+            hostArgs.AddRange(["--refine-turns", o.RefineTurns.ToString(CultureInfo.InvariantCulture),
+                "--refine-lanes", o.HostRefineLanes.ToString(CultureInfo.InvariantCulture),
+                "--main-share", o.MainShare.ToString(CultureInfo.InvariantCulture),
+                "--grace-ms", grace.ToString(CultureInfo.InvariantCulture)]);
+        (int exit, string err, double wall) = RunSts2(o.Sts2, hostArgs, null, budget + 5_000 + 30_000);
         row["processWallMs"] = Math.Round(wall, 1);
         var m = System.Text.RegularExpressions.Regex.Match(err, @"solve_wall_ms=([0-9.]+)");
         if (m.Success)

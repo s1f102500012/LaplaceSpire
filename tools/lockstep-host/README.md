@@ -216,8 +216,10 @@ python3 -I tools/lockstep-host/timed_versus.py report target/lockstep/timed-rest
 | `--grace-ms` | max(50, B/10) | 硬停余量：到 B + 余量时 C# 取消（用阶段性结果）、Rust 置取消标志 |
 | `--repeats` | 3 | 每根每档每个配置的次数（报告取中位） |
 | `--dop` | 4 | 两边的并行度 |
-| `--configs` | `cs,rust-single,rust-refine` | 另有 `rust-host`（游戏内入口 `solve-host`，只有单次、无硬停，作对照） |
-| `--refine-turns` / `--main-share` | 3 / 0.5 | `rust-refine` 的重解回合数与主求解占预算的比例 |
+| `--configs` | `cs,rust-single,rust-refine` | 另有 `rust-prefine`（`sts2 solve --refine-mode parallel`，并行重解）、`rust-host`（游戏内入口 `solve-host`，现默认主求解 + 并行重解 3 回合、有硬停）、`rust-host-single`（`solve-host --no-refine`，只有单次、无硬停，旧的 `rust-host`） |
+| `--refine-turns` / `--main-share` | 3 / 0.7 | `rust-refine` / `rust-prefine` / `rust-host` 的重解回合数与主求解占预算的比例 |
+| `--refine-lanes` / `--refine-openings` | 4 / 1 | `rust-prefine` 的同时重解路数与多开局候选个数；见 `docs/PARALLEL-REFINE-2026-12-01.md` |
+| `--host-refine-lanes` | 3 | `rust-host` 传给 `solve-host` 的路数（宿主入口只沿主路线重解） |
 | `--warmup` | 2 | 开测前在第一场上跑几次 C#（每次 3 秒，不记录） |
 | `--policy-dir` | 工程的 `tools/policy-lab/policies` | Rust 用的 `prod.json` / `prod-boss.json` |
 
