@@ -84,6 +84,7 @@ python3 -m laplace.checks.event_sweep --out ../target/event-sweep/<新目录> --
   2. 兜底：恢复 / `reset` 之后检查 `CombatManager.Instance.DebugOnlyCurrentTurnLoopTask` 为空或已完成，否则以明确的错误中止（如 `stale_turn_loop`），不要带着它继续。
   3. 兜底：`ShellDriver.Pump` / `Screen()` 在当前房间是未结束的 `CombatRoom`、却既不在战斗中也没有奖励时，不要当成 `map`，应中止（「进了战斗房但战斗没开始」）。这样即使有别的原因卡住回合循环，也会立刻暴露，而不是静默跳过所有战斗。
   4. 修完后复验：`--scenarios-only`（「peek nodes + CHOICES_PARADOX」应为 ok、泄漏检查为 false），以及上面的 `--replay … --until 167 --peek`。
+  - **处理情况（2026-12-02）**：第 1 条由 d4272f7 / 9fe4ac6（恢复快照与 reset 前收尾挂起的决策点，用「不选」而不是取消）做了；第 2、3 条兜底在分支 `fix/shell-round2` 做了：恢复 / reset 后回合循环没结束 → 中止 `stale_turn_loop`；进了战斗房却没开战 → 中止 `combat_not_started`（`protocol.md` 第 6.1 节，回归自检 `checks/combat_not_started.py`）。
 - **对 M0 驱动的含义**：策略侧的绕法（非正常结束后换进程）挡不住这个问题——这里没有任何报错，局是「正常」走下去的，只是不打战斗。修好之前，带开战弹选牌的局面里别调 `peek`（或在 `peek` 后检查「下一场战斗是否真的开打」）。
 
 ## 4. 总表（主走查，`target/event-sweep/final/event-sweep.json`）
