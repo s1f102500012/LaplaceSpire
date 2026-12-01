@@ -132,6 +132,40 @@
 - **影响判断**：不确定，只在先眩晕、再打死某一段时出现
 - **来源**：第六轮第 5 条，2026-12-01
 
+### 纸蛙（官方中文名未核对） PaperPhrog 对宠物（Osty）的攻击也加易伤倍率 hooks.rs modify_vulnerable_multiplier（遗物）
+
+- **Rust 位置**：`sts2-kernel/src/hooks.rs` `modify_vulnerable_multiplier`：伤害来源是玩家**或宠物**（`c.is_player || c.is_pet()`）时都把玩家遗物列为监听者；`sts2-content/src/relics/batch_n_z.rs` 与 `relics/mod.rs` 的 `RelicId::PaperPhrog` 臂只看目标不是玩家、是有力攻击
+- **Rust 值**：Osty 的攻击打易伤敌人时倍率 1.5 + 0.25 = 1.75
+- **原版值**：`VulnerablePower.ModifyDamageMultiplicative` 只取 `dealer.Player?.GetRelic<PaperPhrog>()`；Osty 是怪物生物、`Player` 为空，纸蛙不生效，倍率 1.5（同一处的 `CrueltyPower` 显式查了 `PetOwner`，纸蛙没有）（读码）
+- **影响判断**：会改变战斗结果：带纸蛙的亡灵契约师用 Osty 的攻击（Unleash 等）打易伤敌人时，Rust 伤害偏高
+- **来源**：抓取缺口与私有字段核实（`docs/CAPTURE-GAPS-AND-PRIVATE-FIELDS-2026-12-01.md`），记账层 `damageHistory[*].intendedHpLoss` Rust 22、真游戏 19（实测：6 + Osty 生命 7 = 13，×1.75 → 22、×1.5 → 19；目标有 HardToKill 把两边实际失血都压到 9，所以实质层没报）。复现包 `target/lockstep/cg-f128/repro/book/damageHistory___.intendedHpLoss/f128-s010/`（`--fights 150 --seed 7003 --phase all --fight-start 128 --fight-count 1 --anchor fight`）
+
+### 卡牌格挡记录漏掉「无力 + 招式」的格挡 state.rs record_block_gain_tk（机制）
+
+- **Rust 位置**：`sts2-kernel/src/state.rs` `record_block_gain_tk` / `record_block_gain`：只在 `props.is_powered_block()`（有 Move 且没有 Unpowered）时往 `semantic_history.card_block_gains` 记一条
+- **Rust 值**：`Unpowered | Move` 的卡牌格挡（如 Entrench 把格挡翻倍那一下）不记
+- **原版值**：唯一的读者 `UnmovablePower.ModifyBlockMultiplicative` 数本回合 `BlockGainedEntry` 里 `Props.IsCardOrMonsterMove()`（只看 Move）的、按出牌去重；`Unpowered | Move` 的也算（读码）。抓取器同口径导出
+- **影响判断**：会改变战斗结果：带 UnmovablePower 时，本回合先打出 Entrench 一类再打格挡牌，原版第二张不再翻倍，Rust 仍翻倍（Rust 的 Unmovable 臂读 `card_block_gains`，`batch_n_z.rs`）。对拍里只实测到记录少一条，那几场没有 Unmovable，没有构造翻倍的实例
+- **来源**：抓取缺口与私有字段核实，记账层 `semanticHistory.cardBlockGains` Rust 少一条（`cg1-hr-4026-a` 第 89 场第 12 步打出 Entrench 起；`cg1-sweep-4026-a` 另两场）
+
+### 从牌堆里自动打出的牌按「已在打出区」算费用 autoplay.rs play_cards_core（机制）
+
+- **Rust 位置**：`sts2-kernel/src/commands/autoplay.rs` `play_cards_core`（`move_to_play` 时先 `add_sync(.., PileType::Play)`），之后 `engine.rs` `play_internal_with_prepaid` 才 `resolve_energy_cost` 得到本次出牌的 `energy_value`
+- **Rust 值**：从抽牌堆等处自动打出的牌在打出区里算费用；看所在牌堆的费用修正（VoidFormPower 只对手牌 / 打出区的牌免费）因此生效，`energy_value` 为 0
+- **原版值**：`CardCmd.AutoPlay` 只在牌不在任何牌堆时才先放进打出区；从抽牌堆自动打出时 `ResourceInfo.EnergyValue = EnergyCost.GetAmountToSpend()` 在牌还在抽牌堆时算，VoidForm 不生效，是原费用（读码）
+- **影响判断**：会改变战斗结果（小）：`zeroCostAttacksStartedThisTurn`（FeralPower 读）多计，其余读本次 `EnergyValue` 的效果同理；只在「看牌堆的费用修正 + 从非手牌处自动打出」时出现
+- **来源**：第五轮遗留的 F26，本轮实测复现：`cg1-all-7003` 第 53 场第 6 步，VoidForm 2 层、本回合第 2 张牌 Uproar 自动打出抽牌堆的 Strike，Rust 计数 3、真游戏 2；复现包 `target/lockstep/cg1-all-7003/repro/other/player.counters.zeroCostAttacksStartedThisTurn/f53-s006/`
+
+### 牌导致的减最大生命连带的失血缺来源与 Move 标志 colorless_special.rs lose_max_hp（卡牌）
+
+- **Rust 位置**：`sts2-content/src/cards/colorless_special.rs` `lose_max_hp`：新最大生命低于当前生命时，按 `UNBLOCKABLE | UNPOWERED`、来源与来源牌都为空调 `damage::damage_targets`
+- **Rust 值**：这一下失血的 `damageHistory` 条目 `dealerCreatureHandle`、`cardSourceHandle` 为空，`props` 不含 Move；结算中按来源 / 招式分发的钩子拿到的也是空来源、非招式
+- **原版值**：`CreatureCmd.LoseMaxHp` 有来源牌时按 `Unblockable | Unpowered | Move`、来源牌为这张牌调 `Damage`（该重载把来源设为牌的主人，即玩家）（读码）
+- **影响判断**：不确定：读 `damageHistory` 来源的两处都要求承伤者是敌人（同已修复的「自伤牌的伤害来源」条），历史这一层无影响；按 Move 标志或来源过滤的失血钩子没有逐个核对
+- **来源**：抓取缺口与私有字段核实，`cg9-hr-4026-a` 第 69 场（Regent 打出 Brightest Flame 减 2 最大生命连带失血 2）起 25 步，记账层 `damageHistory[*].dealerCreatureHandle/cardSourceHandle/props`（实测；`damage-history-cancel-equal` 消去相同条目后只剩这一条）；复现包 `target/lockstep/cg9-hr-4026-a/repro/book/damageHistory___.dealerCreatureHandle/f69-s009/`
+
+---
+
 ## 抓取器与内核的接口约定问题
 
 两边各自对原版自洽，混用时出错。不是内核相对原版的错误，单独列出。（第六轮后本节暂无条目：停在待选项上的状态已可导出，移到已修复。）
