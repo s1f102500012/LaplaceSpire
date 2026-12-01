@@ -170,14 +170,6 @@
 - **影响判断**：大概率无影响于 Rust 结果，但 `--versus` 与游戏内 Materializer 会因此拒绝正确的 Rust 路线（`Stars mismatch`、`Energy mismatch`、`HandCount mismatch`、`killed enemy count mismatch`）。整局系统用真游戏回放，不受影响
 - **来源**：求解器对比拒绝的定位（`docs/fidelity/versus-rejects.md` 2.3、2.4 节），2026-12-01
 
-### 求解器自称的掉血与按路线重走的掉血不一致（搜索，未定位）
-
-- **Rust 位置**：`sts2-ffi/src/resident.rs` 取回终局状态时的核对（`hpLost mismatch`）；差异的来源在搜索侧的掉血统计，未定位
-- **Rust 值**：同一条路线，搜索报告的累计掉血比内核逐步执行得到的多。实测一例：开战生命 34、终局生命 17，逐步执行累计掉血 17，搜索自称 19
-- **原版值**：不是原版行为问题（逐步执行的结果与真游戏一致的那一侧是内核）
-- **影响判断**：会影响使用——常驻句柄带 `returnFinalState` 时把它当作 `InternalError`（`route_replay_mismatch`）返回，整局外壳据此中止这一局；命令行批跑走的是另一条路径（终局生命取重走的结果），所以以前没有暴露。搜索按偏多的掉血给路线打分，可能略微偏保守
-- **来源**：正式外壳合入后的验收小样（2026-12-01，6 局 121 场里出现 1 次）。复现：`cd python && python3 -m laplace.host_client.runner --out <目录> --runs REGENT:ACC4`，第 22 场（第 3 幕 KNIGHTS_ELITE）；该场的根状态在运行产物的 `logs/repro/REGENT-ACC4-Standard-A10_c021-seg0-solve-error/root.json`，用 `sts2 bench <根> --policy tools/policy-lab/policies/prod.json --dop 1` 可见「掉血 19、终局生命 17」
-
 ### 正式外壳没有带上「事件战在某一步里结束，这一步算已执行」的修正（外壳）
 
 - **位置**：`tools/laplace-host/ShellCombat.cs`（摸底工具里的同一修正在 `tools/laplace-host-spike/SmokeFight.cs`，见 `fidelity/fork-fixes-round8.md` 甲 5）
@@ -212,7 +204,16 @@
 
 ## 已修复
 
-分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/fidelity/fork-fixes-round1.md`），之后的在 `fork/round2` 分支（第二轮，`docs/fidelity/fork-fixes-round2.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/fidelity/fork-fixes-round3.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/fidelity/fork-fixes-round4.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/fidelity/fork-fixes-round5.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/fidelity/fork-fixes-round6.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/fidelity/fork-fixes-round7.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。其后 3 条在 `fix/versus-rejects` 分支（求解器对比拒绝的定位，`docs/fidelity/versus-rejects.md`）。最前面 5 条在 `fix/kernel-round8` 分支（第八轮，`docs/fidelity/fork-fixes-round8.md`：整局冒烟的对不上与「战斗正在结束」审计批次 A / B / C）。
+分叉（标签 `upstream-pristine`）之后修复的条目，原文保留，末尾补「修复」一行。前 9 条在 `fork/known-issues` 分支（第一轮，`docs/fidelity/fork-fixes-round1.md`），之后的在 `fork/round2` 分支（第二轮，`docs/fidelity/fork-fixes-round2.md`），其后 7 条在 `fork/round3` 分支（第三轮，`docs/fidelity/fork-fixes-round3.md`），其后 17 条在 `fix/kernel-round4` 分支（第四轮，`docs/fidelity/fork-fixes-round4.md`，含 4 条转译审计条目与 4 条对拍未归因项），其后 10 条在 `fix/kernel-round5` 分支（第五轮，`docs/fidelity/fork-fixes-round5.md`，含未分层私有字段分诊确认的 5 条），其后 6 条在 `fix/kernel-round6` 分支（第六轮，`docs/fidelity/fork-fixes-round6.md`），最前面 6 条在 `fix/kernel-round7` 分支（第七轮，`docs/fidelity/fork-fixes-round7.md`，其中 Decimillipede 一条核实为与原版一致、未改代码）。其后 3 条在 `fix/versus-rejects` 分支（求解器对比拒绝的定位，`docs/fidelity/versus-rejects.md`）。最前面 5 条在 `fix/kernel-round8` 分支（第八轮，`docs/fidelity/fork-fixes-round8.md`：整局冒烟的对不上与「战斗正在结束」审计批次 A / B / C）。最前面 1 条在 `fix/search-hp-lost` 分支（搜索统计口径）。
+
+### 求解器自称的掉血与按路线重走的掉血不一致（搜索统计口径）
+
+- **Rust 位置**：`sts2-ffi/src/resident.rs` 取回终局状态时的核对（`hpLost mismatch`）；差异的来源在搜索侧的掉血统计，未定位
+- **Rust 值**：同一条路线，搜索报告的累计掉血比内核逐步执行得到的多。实测一例：开战生命 34、终局生命 17，逐步执行累计掉血 17，搜索自称 19
+- **原版值**：不是原版行为问题（逐步执行的结果与真游戏一致的那一侧是内核）
+- **影响判断**：会影响使用——常驻句柄带 `returnFinalState` 时把它当作 `InternalError`（`route_replay_mismatch`）返回，整局外壳据此中止这一局；命令行批跑走的是另一条路径（终局生命取重走的结果），所以以前没有暴露。搜索按偏多的掉血给路线打分，可能略微偏保守
+- **来源**：正式外壳合入后的验收小样（2026-12-01，6 局 121 场里出现 1 次）。复现：`cd python && python3 -m laplace.host_client.runner --out <目录> --runs REGENT:ACC4`，第 22 场（第 3 幕 KNIGHTS_ELITE）；该场的根状态在运行产物的 `logs/repro/REGENT-ACC4-Standard-A10_c021-seg0-solve-error/root.json`，用 `sts2 bench <根> --policy tools/policy-lab/policies/prod.json --dop 1` 可见「掉血 19、终局生命 17」
+- **修复**：`fix/search-hp-lost` 分支 e6b61a7、0115306。**只是统计口径，不是状态分歧**：搜索节点上的 `cumulative_hp_lost` 就是内核状态里的整场累计值（打包 / 解包原样带着），终局节点的值与逐步重走的终局累计相同（这一例都是 19，终局生命都是 17）；差别在于根状态本场已掉过 2 点（第 3 幕开战时就带着 `cumulativeHpLost` = 2），而 `SearchStatistics.hp_lost` 直接取了终局节点的整场累计（`sts2-search/src/coordinator.rs` 组装响应处 `hp_lost: selected.hp_lost`；进度回调的 `best_hp_lost` 同样），常驻句柄的核对按「终局累计减根累计」算。命令行各处（`refine.rs`、`audit.rs`、`teacher.rs`、`solve_host.rs`）以前知道这个口径、各自减根累计补偿；`bench` 核对用的是补偿后的值（所以 `matchesSearch` 为真），打印与写出 `hpLost` 时又加回根累计（所以显示 19）。搜索内部的评分、剪枝、排序用的是相对根的量，或对同一根的所有节点同加一个常数，不受影响，上面「搜索按偏多的掉血打分」不成立。改法：`SearchStatistics.hp_lost` 与 `SearchProgress.best_hp_lost` 统一为从根起掉的血（终局累计减根累计），去掉命令行各处的补偿（中途重解时加上前缀掉的血）；`bench` 另把最终报告的掉血与回放再核对一次，不一致时 `matchesSearch` 为假、「掉血」列标 `!`；常驻句柄的核对不变。同一根因的另一处：束宽组合基线的「已证明零战损」判定 `out.hp_lost == 0` 也用整场累计，根已掉过血时永远不成立，改为与根累计比较（0115306，只影响根已掉过血、零战损且闭包证明不回血的根）。频率（生产配置、并行度 1）：整局冒烟根随机抽 300 根里 7 根自称 ≠ 重走；连同全部 25 根「根累计非零」的根共 317 根，修复前 23 根不一致（打赢的 23 根全部），差值都恰好等于根累计（4 点 20 根、3 点 1 根、2 点 2 根），只有这一种原因，修复后清零（317 根节点数、动作序列、v2 逐根不变，只有这 25 根的 `hpLost` 变小一个根累计值；「已证明零战损」一改在这批根里没有触发）。社区 64 根（根累计都是 0）修复前后节点数、动作序列、v2、`hpLost` 逐根相同。测试 `sts2-ffi/tests/resident.rs` 的 `hp_lost_counts_from_root_when_root_already_lost_hp`、`sts2-cli/tests/bench_hp_lost.rs`（根在 `sts2-ffi/tests/data/hp-lost-regent-knights-elite.json`）。注意：根累计非零的根，新 `bench` 结果的 `hpLost` 比旧结果文件小一个根累计值，拿旧结果做 `sts2 compare` 时会显示为掉血变化
 
 ### 玩家生命归零就算「战斗正在结束」 hooks.rs is_ending_checked（机制）
 
