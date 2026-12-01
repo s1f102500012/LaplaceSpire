@@ -241,7 +241,7 @@ def terminal_score(res, weights=None):
 
 # ---------------------------------------------------------------- 打分 v1（设计出处 docs/plan/route-followup-3.md 设计方原文第 1 节）
 
-SCORE_VERSIONS = ("v0", "v1")
+SCORE_VERSIONS = ("v0", "v1", "v1.1")
 DEFAULT_SCORE = "v1"
 V1_MARGIN = 6.0               # 成对分化阈值：分差 ≥ 6
 V1_ROBUST_DELTA = 20.0        # 成对权重里「稳健」的另一条件：分差 ≥ 20
@@ -315,9 +315,57 @@ V1_VALUES = "absolute"       # 药水 / 遗物 / 金币项：absolute = 设计�
 def score_option(res, rec, score="v1", weights=None, catalog=None, values=None):
     if score == "v0":
         return terminal_score(res, weights)
+    if score == "v1.1":
+        return terminal_score_v11(res, rec.get("floor") or 0, catalog, rec.get("state") or {})
     values = values or V1_VALUES
     base = (rec.get("state") or {}) if values == "delta" else None
     return terminal_score_v1(res, rec.get("floor") or 0, catalog, base)
+
+
+# ---------------------------------------------------------------- 打分 v1.1（设计方对判别实验的回答第 2 节）
+# 资源项一律用相对决策点的增量 Δres，再经非对称有界映射 B_res：正增量封顶 +25，负增量 ×0.25 且封底 −4。
+# 死亡最高 75 + 17 = 92，过首领最低 100 + 0 − 4 = 96、通关最低 108，所以活着过首领严格高于任何死亡。
+
+V11_RES_CAP = 25.0
+V11_RES_NEG_SCALE = 0.25
+V11_RES_FLOOR = -4.0
+
+
+def bounded_res(dres):
+    """B_res：Δres ≥ 0 → min(25, Δres)；Δres < 0 → max(−4, 0.25·Δres)。"""
+    if dres >= 0:
+        return min(V11_RES_CAP, dres)
+    return max(V11_RES_FLOOR, V11_RES_NEG_SCALE * dres)
+
+
+def delta_res(res, base, catalog=None):
+    """Δres = 0.8·Δpot_val + 0.6·Δrelic_val + 0.04·Δ金币（终点减决策点；决策点与终点同一口径：终点有 ID 时都按表，否则都按件数）。"""
+    pv, rv, src = potion_relic_values(res, catalog)
+    b = {"potion_ids": [x for x in (base or {}).get("potions") or [] if x], "relic_ids": list((base or {}).get("relics") or [])}
+    b["potions"], b["relics"] = len(b["potion_ids"]), len(b["relic_ids"])
+    bpv, brv, _ = potion_relic_values(b, catalog if src == "ids" else None)
+    return 0.8 * (pv - bpv) + 0.6 * (rv - brv) + 0.04 * ((res.get("gold") or 0) - ((base or {}).get("gold") or 0))
+
+
+def terminal_score_v11(res, decision_floor, catalog=None, base=None):
+    """v1.1 终点分；中止 / 失败返回 None。base：决策点状态摘要（记录的 state）。"""
+    st = res.get("status")
+    if st not in VALID:
+        return None
+    if st in ALIVE:
+        hp_frac = max(0, res.get("hp") or 0) / max(1, res.get("maxHp") or 1)
+        if st == "won" or (res.get("end_act") or 0) >= 3:
+            return round(108.0 + 35.0 * hp_frac ** 0.7, 4)
+        return round(100.0 + 45.0 * hp_frac ** 0.7 + bounded_res(delta_res(res, base, catalog)), 4)
+    death = res.get("death") or {}
+    dfloor = death.get("floor") if death.get("floor") is not None else res.get("end_floor") or decision_floor
+    dact = death.get("act") or res.get("end_act") or 1
+    boss_floor = ACT_BOSS_FLOOR.get(dact, dfloor)
+    progress = min(1.0, max(0.0, (dfloor - decision_floor) / max(1, boss_floor - decision_floor)))
+    rem = res.get("boss_rem_hp_frac")
+    if rem is None:
+        rem = V1_BOSS_REM_DEFAULT
+    return round(75.0 * progress + (17.0 * (1.0 - rem) if death.get("room_type") == "Boss" else 0.0), 4)
 
 
 def pair_weight_v1(delta, robust_flip):
@@ -379,7 +427,7 @@ def judge_decision(rec, weights=None, margin=None, score=DEFAULT_SCORE, catalog=
             hi, lo = (a, b) if (a["score"], -i) >= (b["score"], -j) else (b, a)
             kinds[g] += 1
             extra = {}
-            if score == "v1":
+            if score != "v0":
                 d = hi["score"] - lo["score"]
                 robust = g == "outcome" and _hp_frac(hi["result"]) >= ROBUST_HP_FRAC
                 extra = {"weight": pair_weight_v1(d, robust), "robust_flip": robust}
@@ -399,7 +447,7 @@ def judge_decision(rec, weights=None, margin=None, score=DEFAULT_SCORE, catalog=
                          "best": best["key"] if best else None,
                          "beam_choice_is_best": bool(best and any(o.get("beam_choice") and o["score"] >= best["score"] for o in reps)),
                          "policy_choice_is_best": bool(best and any(o.get("policy_choice") and o["score"] >= best["score"] for o in reps))}
-    if score == "v1":
+    if score != "v0":
         sc = [o["score"] for o in reps]
         rec["target"] = {"keys": [o["key"] for o in reps], "scores": sc, "soft": soft_target(sc),
                          "temperature": V1_TEMPERATURE, "list_weight": list_weight_v1(sc)}
@@ -487,7 +535,7 @@ def export(out_dir, weights=None, margin=None, score=DEFAULT_SCORE, export_name=
     不重跑续跑：换打分版本 / 权重 / 阈值都只需重导。export_name 可另起子目录（不覆盖原导出）。"""
     if margin is None:
         margin = MARGIN if score == "v0" else V1_MARGIN
-    catalog = _load_catalog(out_dir) if score == "v1" else None
+    catalog = _load_catalog(out_dir) if score != "v0" else None
     if catalog is not None:
         from .scoring import Cat
         catalog = Cat(catalog)
@@ -539,7 +587,16 @@ def v1_summary(recs, pairs):
             return {"n": 0}
         return {"n": len(v), "min": min(v), "median": round(statistics.median(v), 4), "mean": round(statistics.mean(v), 4),
                 "max": max(v)}
-    return {"v1": {"pair_weight": {k: dist(v) for k, v in sorted(ws.items())}, "pair_weight_all": dist([p["weight"] for p in pairs]),
+    inv = gap = 0
+    for r in ok:
+        reps = [o for o in r["options"] if not o.get("equivalent_to") and o.get("score") is not None]
+        for a in reps:
+            for b in reps:
+                if a["result"]["status"] in ALIVE and b["result"]["status"] == "dead":
+                    inv += a["score"] <= b["score"]
+                    gap += a["score"] - b["score"] < V1_MARGIN
+    return {"v1": {"alive_not_above_dead": inv, "alive_dead_gap_below_margin": gap,
+                   "pair_weight": {k: dist(v) for k, v in sorted(ws.items())}, "pair_weight_all": dist([p["weight"] for p in pairs]),
                    "list_weight": dist(lw), "list_weight_zero": sum(1 for x in lw if x == 0),
                    "list_weight_positive": sum(1 for x in lw if x > 0),
                    "boss_rem_hp_source": dict(collections.Counter(

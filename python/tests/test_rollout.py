@@ -336,5 +336,74 @@ class RefTest(unittest.TestCase):
             self.assertEqual([o["key"] for o in ref[("Standard/IRONCLAD/S1", "p1")]["options"]], ["x", "y"])
 
 
+class ScoreV11Test(unittest.TestCase):
+    """设计方 v1.1 边界自检（回答第 2 节）。"""
+
+    def test_bounded_res(self):
+        self.assertEqual(R.bounded_res(30.0), 25.0)
+        self.assertEqual(R.bounded_res(6.0), 6.0)
+        self.assertEqual(R.bounded_res(-12.0), -3.0)
+        self.assertEqual(R.bounded_res(-100.0), -4.0)
+        self.assertEqual(R.bounded_res(-1.0), -0.25)
+
+    def test_self_check_numbers(self):
+        st = {"relics": [], "potions": [None, None], "gold": 200}
+        death = lambda rem: dict(res("dead", end=17, start=5), death={"act": 1, "floor": 17, "room_type": "Boss"}, boss_rem_hp_frac=rem)
+        self.assertAlmostEqual(R.terminal_score_v11(death(0.0), 5, None, st), 92.0)
+        self.assertAlmostEqual(R.terminal_score_v11(death(0.05), 5, None, st), 91.15)
+        self.assertAlmostEqual(R.terminal_score_v11(death(None), 5, None, st), 83.5)
+        burn = res("passed_boss", hp=1, mhp=80, relics=0, gold=0)                       # 金币 200 → 0：Δres = −8 → B_res = −2
+        self.assertAlmostEqual(R.terminal_score_v11(burn, 5, None, dict(st, gold=1000)), 98.0944, places=3)  # 封底 −4
+        necro = res("passed_boss", hp=7, mhp=71, relics=0, gold=0)
+        self.assertAlmostEqual(R.terminal_score_v11(necro, 5, None, dict(st, gold=1000)), 104.89, places=3)                # 设计方写 104.88（截断）
+        self.assertAlmostEqual(R.pair_weight_v1(104.89 - 91.15, False), 0.3298, places=3)
+        self.assertAlmostEqual(R.pair_weight_v1(98.0944 - 83.5, False), 0.3503, places=3)
+        won1 = R.terminal_score_v11(res("won", hp=1, mhp=80, end=49), 40, None, st)
+        self.assertAlmostEqual(won1, 109.6289, places=3)
+        self.assertAlmostEqual(R.pair_weight_v1(won1 - 91.15, False), 0.4435, places=3)
+        self.assertAlmostEqual(R.terminal_score_v11(res("won", hp=40, mhp=80, end=49), 40, None, st), 129.545, places=2)
+        # 双活：半血、省 2 瓶药（+6）对烧 2 瓶药（−12 → −3）差 9
+        self.assertAlmostEqual(R.bounded_res(6.0) - R.bounded_res(-12.0), 9.0)
+
+    def test_no_inversion(self):
+        st = {"relics": ["A"] * 8, "potions": ["P", "P", "P"], "gold": 999}
+        worst_alive = R.terminal_score_v11(res("passed_boss", hp=1, mhp=200, relics=0, pot=0, gold=0), 5, None, st)
+        best_dead = R.terminal_score_v11(dict(res("dead", end=17), death={"act": 1, "floor": 17, "room_type": "Boss"},
+                                              boss_rem_hp_frac=0.0), 5, None, st)
+        self.assertGreater(worst_alive, best_dead)
+        self.assertGreaterEqual(worst_alive, 96.0)
+
+
+class FuseTest(unittest.TestCase):
+    def test_consistency_and_pearson(self):
+        from laplace.search import rollout_fuse as F
+        self.assertEqual(F.consistency(10, 8), (1.0, "both"))
+        self.assertEqual(F.consistency(10, 3), (0.35, "one"))
+        self.assertEqual(F.consistency(10, 0), (0.35, "one"))
+        self.assertEqual(F.consistency(10, -3), (0.0, "weak_opposite"))
+        self.assertEqual(F.consistency(10, -7), (None, "conflict"))
+        self.assertEqual(F.pearson([1, 2], [5, 9]), 1.0)
+        self.assertEqual(F.pearson([1, 2], [9, 5]), -1.0)
+        self.assertEqual(F.pearson([1, 1, 1], [1, 2, 3]), 0.0)
+        self.assertAlmostEqual(F.pearson([1, 2, 3], [2, 4, 6]), 1.0)
+
+    def test_fuse_point(self):
+        from laplace.search import rollout_fuse as F
+        st = {"relics": ["R1", "R2", "R3"], "potions": [None, None], "gold": 0}
+        dead = dict(res("dead", end=17), death={"act": 1, "floor": 17, "room_type": "Boss"})
+        a40 = res("passed_boss", hp=40, mhp=80, relics=3)
+        a10 = res("passed_boss", hp=10, mhp=80, relics=3)
+        r1 = dict(dec([opt("a", a40, beam=True), opt("b", dead), opt("c", a10)]), state=st)
+        r2 = dict(dec([opt("a", a40), opt("b", a10), opt("c", dead)], policy="GreedyElite"), state=st)
+        rec, pairs, cnt = F.fuse_point(r1, r2, "v1.1", None, None)
+        self.assertEqual(rec["keys"], ["a", "b", "c"])
+        got = {(p["better"], p["worse"]): (p["consistency"], p["robust_flip_both"]) for p in pairs}
+        self.assertEqual(got[("a", "b")][0], "both")                   # a 两边都明显好于 b
+        self.assertTrue(got[("a", "b")][1] is False)                   # 第二策略里 b 活着：不是双策略稳健翻转
+        self.assertEqual(cnt["conflict_dropped"], 1)                   # b、c 两策略显著反向
+        self.assertAlmostEqual(sum(rec["soft"]), 1.0, places=5)
+        self.assertGreater(rec["list_weight"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

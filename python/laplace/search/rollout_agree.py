@@ -23,7 +23,7 @@ import sys
 
 from . import rollout as R
 
-THRESHOLDS = {"v0": (75.0,), "v1": (6.0, 12.0)}
+THRESHOLDS = {"v0": (75.0,), "v1": (6.0, 12.0), "v1.1": (6.0, 12.0)}
 
 
 def load(dir_):
@@ -147,7 +147,7 @@ def main(argv=None):
     runs = [load(d) for d in a.dirs]
     out = []
     for A, B in itertools.combinations(runs, 2):
-        for score in ("v0", "v1"):
+        for score in ("v0", "v1", "v1.1"):
             r = compare_pair(A, B, score)
             out.append(r)
             brief = {k: v for k, v in r.items() if k != "per_point"}
