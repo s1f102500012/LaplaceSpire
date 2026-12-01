@@ -1145,6 +1145,7 @@ impl CombatEngine {
                 stars_spent: resources.stars_spent,
                 star_value: resources.captured_star_x.unwrap_or(resources.star_value),
             };
+            let play_ordinal = ctx.play_ordinal;
 
             if step == 0 {
                 hooks::before_card_played(state, content, &ctx)?;
@@ -1169,6 +1170,7 @@ impl CombatEngine {
                             result_pile,
                             result_position: result_pos,
                             resources,
+                            play_ordinal,
                             on_play_resume_step: next_step,
                         }],
                     });
@@ -1187,6 +1189,7 @@ impl CombatEngine {
                             result_pile,
                             result_position: result_pos,
                             resources,
+                            play_ordinal,
                             on_play_resume_step: nested_resume_step(&play_outcome),
                         },
                     );
@@ -1215,6 +1218,7 @@ impl CombatEngine {
                 result_pile,
                 result_pos,
                 resources,
+                play_ordinal,
                 SmallVec::new(),
             ) {
                 return Ok(outcome);
@@ -1528,6 +1532,7 @@ impl CombatEngine {
                 result_pile,
                 result_position,
                 resources,
+                play_ordinal,
                 on_play_resume_step,
             } => {
                 let ctx = CardPlayContext {
@@ -1537,7 +1542,7 @@ impl CombatEngine {
                     is_auto_play,
                     play_index,
                     play_count,
-                    play_ordinal: state.player.counters.last_started_play_ordinal(),
+                    play_ordinal,
                     energy_spent: resources.energy_spent,
                     energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                     stars_spent: resources.stars_spent,
@@ -1567,6 +1572,7 @@ impl CombatEngine {
                         result_pile,
                         result_position,
                         resources,
+                        play_ordinal,
                         on_play_resume_step: next_step,
                     });
                     state.pending = Some(pending);
@@ -1585,6 +1591,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
+                            play_ordinal,
                             on_play_resume_step: nested_resume_step(&outcome),
                         },
                     );
@@ -1618,6 +1625,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
+                            play_ordinal,
                             pending.frames,
                         )
                     .expect("pending checked"));
@@ -1876,6 +1884,7 @@ impl CombatEngine {
                     result_pile,
                     result_position,
                     resources,
+                    play_ordinal,
                     on_play_resume_step,
                 }) = pending.frames.pop()
                 {
@@ -1887,7 +1896,7 @@ impl CombatEngine {
                         is_auto_play,
                         play_index,
                         play_count,
-                        play_ordinal: state.player.counters.last_started_play_ordinal(),
+                        play_ordinal,
                         energy_spent: resources.energy_spent,
                         energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                         stars_spent: resources.stars_spent,
@@ -1920,6 +1929,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
+                            play_ordinal,
                             pending.frames,
                         )
                         .expect("pending checked"));
@@ -2343,6 +2353,7 @@ impl CombatEngine {
                     result_pile,
                     result_position,
                     resources,
+                    play_ordinal,
                     on_play_resume_step,
                 } if on_play_resume_step != u8::MAX
                     && on_play_resume_step != RESUME_AFTER_PLAYED_HOOKS =>
@@ -2355,7 +2366,7 @@ impl CombatEngine {
                         is_auto_play,
                         play_index,
                         play_count,
-                        play_ordinal: state.player.counters.last_started_play_ordinal(),
+                        play_ordinal,
                         energy_spent: resources.energy_spent,
                         energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                         stars_spent: resources.stars_spent,
@@ -2378,6 +2389,7 @@ impl CombatEngine {
                         result_pile,
                         result_position,
                         resources,
+                        play_ordinal,
                         on_play_resume_step: step,
                     };
                     if let Some(next_req) = outcome.needs_choice {
@@ -2409,6 +2421,7 @@ impl CombatEngine {
                     result_pile,
                     result_position,
                     resources,
+                    play_ordinal,
                     on_play_resume_step,
                 } if on_play_resume_step == u8::MAX
                     || on_play_resume_step == RESUME_AFTER_PLAYED_HOOKS =>
@@ -2421,7 +2434,7 @@ impl CombatEngine {
                         is_auto_play,
                         play_index,
                         play_count,
-                        play_ordinal: state.player.counters.last_started_play_ordinal(),
+                        play_ordinal,
                         energy_spent: resources.energy_spent,
                         energy_value: resources.captured_energy_x.unwrap_or(resources.energy_value),
                         stars_spent: resources.stars_spent,
@@ -2453,6 +2466,7 @@ impl CombatEngine {
                             result_pile,
                             result_position,
                             resources,
+                            play_ordinal,
                             outer,
                         )
                         .expect("pending checked"));
@@ -3043,6 +3057,7 @@ fn pause_after_played_hooks(
     result_pile: PileType,
     result_position: CardPilePosition,
     resources: CardPlayResources,
+    play_ordinal: i32,
     outer: SmallVec<[ContinuationFrame; 2]>,
 ) -> Option<StepOutcome> {
     let mut inner = state.pending.take()?;
@@ -3058,6 +3073,7 @@ fn pause_after_played_hooks(
             result_pile,
             result_position,
             resources,
+            play_ordinal,
             on_play_resume_step: RESUME_AFTER_PLAYED_HOOKS,
         },
     );

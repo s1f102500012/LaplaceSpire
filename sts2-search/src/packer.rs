@@ -1802,6 +1802,7 @@ fn write_pending(w: &mut ByteWriter<'_>, pending: &Option<PendingContinuation>) 
                 target,
                 play_index,
                 play_count,
+                play_ordinal,
                 is_auto_play,
                 result_pile,
                 result_position,
@@ -1814,6 +1815,7 @@ fn write_pending(w: &mut ByteWriter<'_>, pending: &Option<PendingContinuation>) 
                 w.opt_u32(target.map(|h| h.0));
                 w.i32(*play_index);
                 w.i32(*play_count);
+                w.i32(*play_ordinal);
                 w.bool(*is_auto_play);
                 w.u8(*result_pile as u8);
                 w.u8(*result_position as u8);
@@ -1993,6 +1995,7 @@ fn read_pending(r: &mut ByteReader<'_>) -> Result<Option<PendingContinuation>, (
                 target: r.opt_u32()?.map(CreatureHandle),
                 play_index: r.i32()?,
                 play_count: r.i32()?,
+                play_ordinal: r.i32()?,
                 is_auto_play: r.bool()?,
                 result_pile: decode_pile_type(r.u8()?)?,
                 result_position: decode_pile_pos(r.u8()?)?,
@@ -5899,6 +5902,11 @@ pub fn pack_canonical_key(state: &BattleState, out: &mut Vec<u8>) {
     w.i32(state.semantic_history.prior_exhaust_count);
 
     w.bool(state.pending.is_some());
+    // 停在选择上的局面：待选项与续行帧（含出牌续行帧自己的出牌序号）整段进键。
+    // 这里不做柄号规范化，只会让键更细（少并），不会把不同局面并掉。
+    if state.pending.is_some() {
+        write_pending(&mut w, &state.pending);
+    }
 }
 
 #[inline(always)]
@@ -7169,7 +7177,24 @@ fn hash_canonical_key_impl<const ORDER_FREE: bool>(state: &BattleState) -> crate
             | (u64::from(state.pending.is_some()) << 8)
             | ((sh.prior_player_damaged_turn as u32 as u64) << 32),
     );
+    if state.pending.is_some() {
+        hash_pending_contents(&mut h, &state.pending);
+    }
     h.finish()
+}
+
+/// 停在选择上的局面：把待选项与续行帧的完整编码（与 `pack_state` 相同）混进规范哈希。
+/// 原来只混「有没有待选项」，两个只差续行帧（如出牌续行帧的出牌序号、续行步）的局面会被并掉。
+/// 柄号不做规范化，只会让哈希更细。
+#[cold]
+#[inline(never)]
+fn hash_pending_contents(h: &mut WordHasher128, pending: &Option<PendingContinuation>) {
+    let mut buf = Vec::with_capacity(128);
+    {
+        let mut w = ByteWriter::new(&mut buf);
+        write_pending(&mut w, pending);
+    }
+    h.mix_bytes(&buf);
 }
 
 #[cfg(test)]
@@ -8225,5 +8250,71 @@ mod tests {
                 assert_eq!(pending.frames[0], frame);
             }
         }
+    }
+
+    /// 出牌续行帧带自己的出牌序号：打包往返保留；只差这个序号（或只差待选项内容）的两个局面，
+    /// 精确打包、规范键、规范哈希、顺序无关哈希都要不同（漏了会把不同局面并掉）。
+    #[test]
+    fn card_play_resume_play_ordinal_round_trips_and_splits_hashes() {
+        use sts2_kernel::continuation::CardPlayResources;
+        let frame = |ord: i32, step: u8| ContinuationFrame::CardPlayResume {
+            card: CardHandle(3),
+            original_owner_creature: CreatureHandle(1),
+            target: None,
+            play_index: 0,
+            play_count: 1,
+            play_ordinal: ord,
+            is_auto_play: false,
+            result_pile: PileType::Discard,
+            result_position: CardPilePosition::Bottom,
+            resources: CardPlayResources {
+                energy_spent: 1,
+                energy_value: 1,
+                stars_spent: 0,
+                star_value: 0,
+                captured_energy_x: None,
+                captured_star_x: None,
+            },
+            on_play_resume_step: step,
+        };
+        let with = |frames: SmallVec<[ContinuationFrame; 2]>, max_count: usize| {
+            let mut s = empty_scratch_state(dummy_ctx());
+            s.pending = Some(PendingContinuation {
+                request: ChoiceRequest {
+                    timing: ChoiceTiming::Action,
+                    source_id: "CARD.TEST".into(),
+                    source_pile: PileType::Discard,
+                    min_count: 1,
+                    max_count,
+                    candidates: smallvec::smallvec![CardHandle(4), CardHandle(5)],
+                    can_skip: false,
+                },
+                frames,
+            });
+            s
+        };
+        let a = with(smallvec::smallvec![frame(6, u8::MAX), frame(7, 2)], 1);
+        let b = with(smallvec::smallvec![frame(6, u8::MAX), frame(6, 2)], 1);
+        let c = with(smallvec::smallvec![frame(6, u8::MAX), frame(7, 2)], 2);
+        // 往返
+        let mut packed = Vec::new();
+        pack_state(&a, &mut packed);
+        let mut unpacked = empty_scratch_state(Arc::clone(&a.static_ctx));
+        unsafe { unpack_state(&packed, &a.static_ctx, &mut unpacked) }.unwrap();
+        assert_eq!(unpacked.pending, a.pending);
+        for other in [&b, &c] {
+            let mut pa = Vec::new();
+            let mut pb = Vec::new();
+            pack_state(&a, &mut pa);
+            pack_state(other, &mut pb);
+            assert_ne!(pa, pb);
+            pack_canonical_key(&a, &mut pa);
+            pack_canonical_key(other, &mut pb);
+            assert_ne!(pa, pb);
+            assert_ne!(hash_canonical_key(&a), hash_canonical_key(other));
+            assert_ne!(hash_order_free_key(&a), hash_order_free_key(other));
+        }
+        // 同一局面哈希稳定
+        assert_eq!(hash_canonical_key(&a), hash_canonical_key(&a.clone()));
     }
 }

@@ -53,6 +53,9 @@ pub enum ContinuationFrame {
         target: Option<CreatureHandle>,
         play_index: i32,
         play_count: i32,
+        /// 这次出牌（CardPlay）自己的出牌序号。续行时原样交回钩子，不能按「最后开始的那张」重算：
+        /// 牌效果里先自动打出别的牌、在内层停下时，最后开始的是内层牌。
+        play_ordinal: i32,
         is_auto_play: bool,
         result_pile: PileType,
         result_position: CardPilePosition,
