@@ -102,6 +102,10 @@ def expand(plan):
         raise ValueError("单个计划最多 999999 局（种子序号 6 位）")
     seeds = [j["seed"] for j in jobs]
     assert len(set(seeds)) == len(seeds)
+    from ..data import holdout
+    holdout.check(seeds, f"采集计划 {plan['name']}")
+    if plan["seed_prefix"].upper().startswith("LHO"):
+        raise holdout.HoldoutError(f"采集计划 {plan['name']}：种子前缀 {plan['seed_prefix']} 与留出集 LHO- 系列相撞")
     return jobs
 
 

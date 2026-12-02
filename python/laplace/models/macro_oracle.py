@@ -135,13 +135,18 @@ class MacroOracleNet(nn.Module):
                            b["o_valid"]], dim=1)
         return self.in_norm(x), valid
 
-    def forward(self, b):
+    def encode(self, b):
+        """状态编码：返回 (token 序列 h, 有效位 valid, 聚合向量 z)。策略头复用。"""
         h, valid = self.tokens(b)
         mask = valid[:, None, None, :]
         for blk in self.blocks:
             h = blk(h, mask)
         h = self.final_norm(h)
         z = F.silu(self.z_norm(self.z_proj(torch.cat([h[:, 0], self.pool(h, valid)], dim=-1))))
+        return h, valid, z
+
+    def forward(self, b):
+        h, valid, z = self.encode(b)
         gc = b["g_cat"]
         base = self.lin(b["x_lin"]) + self.lin_tel(b["x_tel"]) + self.lin_char(gc[:, 0]) + self.lin_src(gc[:, G_CAT_SOURCE])
         if not self.cfg.residual:

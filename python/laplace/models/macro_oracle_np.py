@@ -116,14 +116,9 @@ class NpMacroOracle:
             + W["lin_src.weight"][gc[:, G_CAT_SOURCE]]
         return base
 
-    def forward(self, b) -> dict:
-        """返回各路输出（B 档 = 线性项 + 残差；A 档 = 只有线性项）。"""
-        base = self.linear_base(b)
-        if self.mode == "lin":
-            return {k: base[:, i] for i, k in enumerate(HEADS)}
+    def trunk(self, b):
+        """状态编码（与 PyTorch MacroOracleNet.encode 逐项相同）：返回 (h, valid, z)。"""
         W, cfg = self.W, self.cfg
-        if not cfg.get("residual", True):  # 与 PyTorch 一致：关残差基线的模型前向里线性项乘 0
-            base = base * 0.0
         E = W["entity_emb.weight"]
         tt = W["token_type.weight"]
         gc = b["g_cat"]
@@ -156,6 +151,18 @@ class NpMacroOracle:
         s = np.where(valid, s, -1e4)
         pooled = (_softmax(s)[..., None] * h).sum(1)
         z = _silu(_rms(self._lin("z_proj", np.concatenate([h[:, 0], pooled], axis=-1)), W["z_norm.weight"]))
+        return h, valid, z
+
+    def forward(self, b) -> dict:
+        """返回各路输出（B 档 = 线性项 + 残差；A 档 = 只有线性项）。"""
+        base = self.linear_base(b)
+        if self.mode == "lin":
+            return {k: base[:, i] for i, k in enumerate(HEADS)}
+        W, cfg = self.W, self.cfg
+        if not cfg.get("residual", True):  # 与 PyTorch 一致：关残差基线的模型前向里线性项乘 0
+            base = base * 0.0
+        h, valid, z = self.trunk(b)
+        gc = b["g_cat"]
         out = {}
         for i, k in enumerate(HEADS):
             y = _silu(self._lin(f"heads.{k}.0", z))

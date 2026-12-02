@@ -28,6 +28,7 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
+from . import holdout
 from .catalog import Catalog
 from .splits import group_bucket
 
@@ -80,6 +81,8 @@ def discover(beam: list[tuple[str, str]], greedy: list[str], stats: Counter) -> 
         if e.get("aborted"):
             stats[f"{fam}:aborted"] += 1
             continue
+        if holdout.mentions_holdout(e.get("run_id")) or holdout.mentions_holdout(p):
+            raise holdout.HoldoutError(f"数据抽取：{p} 属于留出集（{holdout.HOLDOUT_PREFIXES}），任何训练数据都不许碰")
         v = ver if fam == "beam" else ",".join(e.get("policy_tags") or ["?"])
         k = (fam, v, e["run_id"])
         if k in best:

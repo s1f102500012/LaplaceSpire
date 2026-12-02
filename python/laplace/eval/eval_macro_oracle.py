@@ -401,10 +401,13 @@ def main(argv=None):
     ap.add_argument("--character", default=None)
     ap.add_argument("--split", default="oof", choices=["oof", "holdout"])
     ap.add_argument("--holdout-seeds", default=None)
+    ap.add_argument("--allow-holdout", action="store_true", help="评测入口：允许样本里有留出种子（LHO-）")
     ap.add_argument("--only-folds", default=None, help="逗号分隔：只评这些折（训练没跑完全部折时用，对照也只在这些折上算）")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     cache = load_cache(a.cache)
+    from ..data import holdout as _ho
+    _ho.check([r.get("seed") for r in cache["runs"]], "评测 eval_macro_oracle", allow=a.allow_holdout)
     hold = None
     if a.holdout_seeds:
         with open(a.holdout_seeds) as f:
