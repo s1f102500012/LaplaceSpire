@@ -48,12 +48,11 @@ def build_policy_vocab(base: Vocab, cat) -> Vocab:
 
 
 def is_policy_step(obs: dict, legal: list) -> bool:
-    sk = (obs or {}).get("screenKind")
-    if sk not in POLICY_SCREENS or len(legal or []) < 2:
-        return False
-    if sk == "card_select" and ((obs.get("screen") or {}).get("inCombat")):
-        return False
-    return True
+    """与采样端同一份判定：`policy_dataset.decision_view`（6 类界面、战斗内选牌除外、规范化后 > 1 个动作）。"""
+    from ..data.policy_dataset import decision_view
+
+    dv, _ = decision_view((obs or {}).get("screenKind"), (obs or {}).get("screen") or {}, legal or [])
+    return dv is not None
 
 
 def _screen_card(obs, a):
@@ -94,7 +93,9 @@ def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, sca
         return vocab.lookup("a_meta", tok)
 
     card = None
-    if kind in ("card_reward_pick", "card_select_pick", "card_select_add") or (kind == "shop_buy" and a.get("entryKind") == "card"):
+    if a.get("card_obj"):
+        card = dict(a["card_obj"])
+    elif kind in ("card_reward_pick", "card_select_pick", "card_select_add") or (kind == "shop_buy" and a.get("entryKind") == "card"):
         card = _screen_card(obs, a) if kind != "shop_buy" else {"id": a.get("item"), "upgrades": a.get("upgrades") or 0}
     if card and card.get("id"):
         card = _norm_card(card, cat)
@@ -167,3 +168,36 @@ def collate_actions_np(action_lists: list[list[dict]], ctab: dict) -> dict:
     out["a_ccont"] = ctab["cont"][t]
     out["a_iscard"] = (t > 0)
     return out
+
+
+def _parse_ench(e):
+    if not e:
+        return None
+    eid, _, amt = str(e).partition("x")
+    try:
+        amt = int(amt)
+    except ValueError:
+        amt = None
+    return {"id": eid, "amount": amt}
+
+
+def fields_to_action(f: dict) -> dict:
+    """抽取模块 `policy_dataset.decision_view` 给的结构化字段 → action_features 能吃的动作条目。
+    训练端与采样端都只经过这一步（不再看原始动作的位置下标），两端特征逐项相同。"""
+    k = f.get("cat")
+    a = {"kind": k}
+    if k in ("card_reward_pick", "card_select_pick", "card_select_add"):
+        a["card_obj"] = {"id": f.get("card"), "upgrades": f.get("upgrades") or 0, "enchantment": _parse_ench(f.get("ench"))}
+    elif k == "card_reward_alt":
+        a["option"] = f.get("option")
+    elif k == "map":
+        a.update(col=f.get("col"), row=f.get("row"), pointType=f.get("room"))
+    elif k == "rest":
+        a["optionId"] = f.get("option")
+    elif k in ("shop_buy", "fake_merchant_buy"):
+        a.update(entryKind=f.get("entry_kind"), item=f.get("item"), cost=f.get("cost"))
+    elif k == "event":
+        a.update(event=f.get("event"), option=f.get("option"), proceed=f.get("proceed"), textKey=f.get("text_key"))
+    elif k == "card_select_confirm":
+        a["count"] = f.get("count")
+    return a

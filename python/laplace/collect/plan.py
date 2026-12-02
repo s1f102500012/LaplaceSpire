@@ -86,7 +86,10 @@ def normalize(plan):
                       **({"extra": it["extra"]} if it.get("extra") else {})})
     if not items:
         raise ValueError("计划没有 items")
-    return {"name": plan["name"], "seed_prefix": prefix, "shard_size": shard_size, "items": items, "tasks": tasks}
+    out = {"name": plan["name"], "seed_prefix": prefix, "shard_size": shard_size, "items": items, "tasks": tasks}
+    if plan.get("allow_holdout"):
+        out["allow_holdout"] = True  # 评测计划显式放行留出集（LHO-）；缺省不写，规范化副本与旧计划逐字相同
+    return out
 
 
 def expand(plan):
@@ -106,8 +109,9 @@ def expand(plan):
     seeds = [j["seed"] for j in jobs]
     assert len(set(seeds)) == len(seeds)
     from ..data import holdout
-    holdout.check(seeds, f"采集计划 {plan['name']}")
-    if plan["seed_prefix"].upper().startswith("LHO"):
+    allow = bool(plan.get("allow_holdout"))
+    holdout.check(seeds, f"采集计划 {plan['name']}", allow=allow)
+    if plan["seed_prefix"].upper().startswith("LHO") and not allow:
         raise holdout.HoldoutError(f"采集计划 {plan['name']}：种子前缀 {plan['seed_prefix']} 与留出集 LHO- 系列相撞")
     return jobs
 

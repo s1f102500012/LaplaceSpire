@@ -134,6 +134,16 @@ class NeuralPolicy:
         self.stats = collections.Counter()
         self.seen = collections.Counter()
         self._extra = None
+        self.tel = []    # 本局已打的战斗（search/oracle_tel.combat_record），在线累计战斗遥测用
+
+    def observe_combat(self, log):
+        """runner 每打完一场战斗调一次（combat_log）；遥测口径与训练端同一份代码（search/oracle_tel.py）。"""
+        from ..search.oracle_tel import combat_record
+        self.tel.append(combat_record(log))
+
+    def telemetry(self, obs):
+        from ..search.oracle_tel import telemetry_list
+        return telemetry_list(self.tel, int(((obs.get("run") or {}).get("act")) or 1))
 
     @property
     def run_tag(self):
@@ -163,7 +173,10 @@ class NeuralPolicy:
                 dv = None
         if dv is not None:
             keys, fields, raw2i = dv
-            probs = self.scorer(obs, screen, keys, fields)
+            if getattr(self.scorer, "wants_tel", False):
+                probs = self.scorer(obs, screen, keys, fields, tel=self.telemetry(obs))
+            else:
+                probs = self.scorer(obs, screen, keys, fields)
             if probs is not None:
                 probs = [float(x) for x in probs]
                 if len(probs) != len(keys) or abs(sum(probs) - 1.0) > 1e-6 or min(probs) < 0:

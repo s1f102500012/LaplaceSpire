@@ -525,8 +525,14 @@ def _work(args):
         return run, (None, [], collections.Counter({f"error:{type(e).__name__}": 1}))
 
 
-def build(dirs, out, character="DEFECT", workers=1, with_obs=False, div_scope=None):
+def build(dirs, out, character="DEFECT", workers=1, with_obs=False, div_scope=None, allow_holdout=False):
     runs = list(iter_runs(dirs, character))
+    from . import holdout
+    holdout.check([r.get("seed") if isinstance(r, dict) else None for r in runs], "策略数据抽取 policy_dataset", allow=allow_holdout)
+    if not allow_holdout:
+        bad = [r for r in runs if holdout.mentions_holdout(json.dumps(r, default=str))]
+        if bad:
+            raise holdout.HoldoutError(f"策略数据抽取 policy_dataset：{len(bad)} 局属于留出集（LHO-），评测时才带 --allow-holdout")
     os.makedirs(out, exist_ok=True)
     trajs, samples, counts = [], [], collections.Counter()
     jobs = [(r, with_obs, {k: dict(v) for k, v in SIG_LEVELS.items()}) for r in runs]
@@ -600,11 +606,12 @@ def main(argv=None):
     ap.add_argument("--div-scope", nargs="*", default=None, help="只在这些来源前缀里找分歧点（如 beam:）")
     ap.add_argument("--gold-bucket", type=int, default=25)
     ap.add_argument("--hp-bucket", type=float, default=0.1)
+    ap.add_argument("--allow-holdout", action="store_true", help="评测用：允许留出集（LHO-）的局")
     a = ap.parse_args(argv)
     SIG_LEVELS["gold"]["gold_bucket"] = a.gold_bucket
     SIG_LEVELS["gold_hp"].update(gold_bucket=a.gold_bucket, hp_bucket=a.hp_bucket)
     SIG_LEVELS["gold_hp_nopot"].update(gold_bucket=a.gold_bucket, hp_bucket=a.hp_bucket)
-    st = build(a.dirs, a.out, a.character, a.workers, a.with_obs, a.div_scope)
+    st = build(a.dirs, a.out, a.character, a.workers, a.with_obs, a.div_scope, a.allow_holdout)
     print(json.dumps({k: st[k] for k in ("runs", "samples", "by_source", "screens", "divergences")}, ensure_ascii=False))
 
 

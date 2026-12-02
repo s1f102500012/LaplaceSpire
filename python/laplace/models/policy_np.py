@@ -1,13 +1,13 @@
 """局外动作策略头的纯 NumPy 推理（不 import torch）与导出。
 
 导出（本机，需要 PyTorch）：
-  python -m laplace.models.macro_policy_np export --ckpt <训练输出>/policy.pt --out <前缀>
+  python -m laplace.models.policy_np export --ckpt <训练输出>/policy.pt --out <前缀>
 写 `<前缀>.npz`（全部权重，状态编码器的键带 `enc.` 前缀）与 `<前缀>.json`（format、kind=policy、ocfg、pcfg、policy 词表、全知模式、
 来源固定 beam）。
 
-推理：
-  pol = NpMacroPolicy(<前缀>, catalog_data)
-  probs = pol.action_probs(obs, legal_actions, tel=None)   # 非六类决策界面或单选步返回 None；否则与 legal_actions 等长的概率列表
+推理（全仓唯一入口，运行器 policies/neural.py 的 load_scorer 调它）：
+  scorer = load_policy(<前缀>, catalog=静态目录 dict)
+  probs = scorer(obs, screen, keys, fields, tel=None)   # keys / fields = policy_dataset.decision_view 的规范化动作；非决策步 None
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from ..data.catalog import Catalog
 from ..data.vocab import Vocab
 from .macro_features import F_TEL, CardTable, collate_states_np, encode_state, omni_slot_ids
 from .macro_oracle_np import NpMacroOracle, _Cards, _rms, _silu, _softmax
-from .policy_features import action_features, collate_actions_np, is_policy_step
+from .policy_features import action_features, collate_actions_np
 
 NEG = -1e9
 
@@ -97,36 +97,44 @@ class NpMacroPolicy:
         logp = logits - m - np.log(np.exp(logits - m).sum(-1, keepdims=True))
         return {"logits": logits, "logp": logp}
 
-    def canonical_probs(self, obs, legal, tel=None):
-        """原始合法动作 → 抽取模块的规范化动作（同义动作合并）→ (规范化键列表, 概率列表)。非决策步返回 None。"""
-        from ..data.policy_dataset import canon_legal
+    def probs(self, obs, fields, tel=None):
+        """规范化动作的结构化字段（decision_view 给的）→ 概率列表（float64，和为 1）。"""
+        from .policy_features import fields_to_action
 
-        if not is_policy_step(obs, legal):
-            return None
-        ck, _, raw2i = canon_legal(legal, obs.get("screen") or {})
-        if len(ck) < 2:
-            return None
-        first = {}
-        for a in legal:
-            first.setdefault(raw2i[a.get("key")], a)
-        st, acts = self.encode(obs, [first[i] for i in range(len(ck))], tel)
-        lp = self.forward(self.batch([st], [acts]))["logp"][0, :len(ck)]
-        return ck, [float(x) for x in np.exp(lp.astype(np.float64))]
+        st, acts = self.encode(obs, [fields_to_action(f) for f in fields], tel)
+        lp = self.forward(self.batch([st], [acts]))["logp"][0, :len(fields)].astype(np.float64)
+        p = np.exp(lp - lp.max())
+        return p / p.sum()
 
-    def action_probs(self, obs, legal, tel=None):
-        """给观测与原始合法动作列表：非六类决策界面或（规范化后）单选步返回 None；否则返回与 legal 等长的概率列表
-        （同义动作平分它们共同的规范化动作的概率）。"""
-        from ..data.policy_dataset import canon_legal
 
-        res = self.canonical_probs(obs, legal, tel)
-        if res is None:
+class PolicyScorer:
+    """采样端的打分函数（约定见 docs/plan/policy-head-data.md 第 8 节）：scorer(obs, screen, keys, fields, tel=None) → 概率或 None。
+    tel：本局到当前步为止的 8 维战斗遥测（NeuralPolicy 在线累计后传入；口径 search/oracle_tel.py）。"""
+
+    wants_tel = True
+
+    def __init__(self, model: NpMacroPolicy):
+        self.model = model
+        self.calls = 0
+        self.ms = 0.0
+
+    def __call__(self, obs, screen, keys, fields, tel=None):
+        import time
+
+        if screen not in ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select") or len(keys) < 2:
             return None
-        ck, probs = res
-        _, _, raw2i = canon_legal(legal, obs.get("screen") or {})
-        cnt = defaultdict(int)
-        for a in legal:
-            cnt[raw2i[a.get("key")]] += 1
-        return [probs[raw2i[a.get("key")]] / cnt[raw2i[a.get("key")]] for a in legal]
+        if screen == "card_select" and (obs.get("screen") or {}).get("inCombat"):
+            return None
+        t0 = time.time()
+        p = self.model.probs(obs, fields, tel)
+        self.ms += (time.time() - t0) * 1000
+        self.calls += 1
+        return [float(x) for x in p]
+
+
+def load_policy(prefix: str, catalog=None) -> PolicyScorer:
+    """全仓唯一的策略推理入口：导出前缀（.npz / .json 同名）+ 静态目录 dict → PolicyScorer。"""
+    return PolicyScorer(NpMacroPolicy(prefix, catalog))
 
 
 def export(ckpt: str, out: str, source: str = "beam") -> dict:

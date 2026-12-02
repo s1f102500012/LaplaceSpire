@@ -45,6 +45,8 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None, pol
                 r = sh.call("solve_combat", preset="auto", extra={"policy": pname}, **(solve_kw or {}))
                 log = r["combat_log"]
                 combats += 1
+                if hasattr(pol, "observe_combat"):
+                    pol.observe_combat(log)    # 神经策略在线累计战斗遥测
                 t = log.get("t", {})
                 solve_ms += t.get("solve", 0)
                 replay_ms += t.get("replay", 0)
@@ -216,6 +218,7 @@ def main():
     ap.add_argument("--empirical", default=None, help="经验分数据文件（叠加到粗评分）")
     ap.add_argument("--recycle-shells-every", type=int, default=0,
                     help="每个外壳跑完 N 局就关掉换新（缺省 0 = 不换；长驻外壳内存会涨）")
+    ap.add_argument("--allow-holdout", action="store_true", help="评测用：允许留出集（LHO-）种子")
     a = ap.parse_args()
     solve_kw = {"victory_pool": True} if a.victory_pool else None
     runs = []
@@ -223,9 +226,16 @@ def main():
         if x:
             parts = x.split(":", 2)      # 第三段是策略名，可以含冒号（Neural:<模型>…）
             runs.append((parts[0], parts[1], parts[2] if len(parts) > 2 else a.policy))
+    check_runs_holdout(runs, a.allow_holdout)
     summary = run_batch(a.out, runs, a.procs, a.ascension, a.mode, a.catalog, a.empirical, solve_kw=solve_kw,
                         recycle_every=a.recycle_shells_every)
     return 0 if summary["guard_ok"] else 99
+
+
+def check_runs_holdout(runs, allow=False):
+    """--runs 里的种子缺省不许是留出集（LHO-）；评测时带 --allow-holdout。"""
+    from ..data import holdout
+    return holdout.check([s for _, s, _ in runs], "runner --runs", allow=allow)
 
 
 def run_batch(out, runs, procs=1, asc=10, mode="Standard", catalog=None, empirical=None, solve_kw=None, recycle_every=0):

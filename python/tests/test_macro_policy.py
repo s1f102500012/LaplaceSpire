@@ -45,8 +45,35 @@ class HoldoutTest(unittest.TestCase):
                           "ascension": 10, "runs": 2}]}
         with self.assertRaises(holdout.HoldoutError):
             plan.build(raw)
+        raw["allow_holdout"] = True
+        plan.build(raw)  # 评测计划显式放行
+        raw.pop("allow_holdout")
         raw["seed_prefix"] = "LKX"
         plan.build(raw)  # 普通前缀照常
+
+    def test_runner_and_policy_dataset_reject_holdout(self):
+        from laplace.data import holdout
+        from laplace.host_client.runner import check_runs_holdout
+
+        with self.assertRaises(holdout.HoldoutError):
+            check_runs_holdout([("DEFECT", "LHO-DEFECT-003", "Balanced")])
+        self.assertEqual(check_runs_holdout([("DEFECT", "LHO-DEFECT-003", "Balanced")], allow=True), ["LHO-DEFECT-003"])
+        self.assertEqual(check_runs_holdout([("DEFECT", "LKD-DEFECT-003", "Balanced")]), [])
+
+    def test_policy_dataset_build_rejects_holdout(self):
+        from laplace.data import holdout, policy_dataset
+
+        with tempfile.TemporaryDirectory() as td:
+            d = os.path.join(td, "b", "Standard", "DEFECT", "LHO-DEFECT-007")
+            os.makedirs(d)
+            with open(os.path.join(d, "summary.json"), "w") as f:
+                json.dump({"seed": "LHO-DEFECT-007", "character": "DEFECT", "won": False}, f)
+            with open(os.path.join(d, "best_trajectory.macro.jsonl"), "w") as f:
+                f.write(json.dumps({"kind": "start", "seed": "LHO-DEFECT-007"}) + "\n")
+                f.write(json.dumps({"kind": "end", "won": False}) + "\n")
+            with self.assertRaises(holdout.HoldoutError):
+                policy_dataset.build([os.path.join(td, "b")], os.path.join(td, "out"))
+            policy_dataset.build([os.path.join(td, "b")], os.path.join(td, "out"), allow_holdout=True)
 
 
 def _obs():
@@ -174,29 +201,61 @@ class AdvantageTest(unittest.TestCase):
 @unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
 class TrainInferParityTest(unittest.TestCase):
     def test_logp_parity(self):
+        from laplace.data.policy_dataset import decision_view
         from laplace.models.macro_policy import save_policy
-        from laplace.models.macro_policy_np import NpMacroPolicy, export
+        from laplace.models.policy_np import export, load_policy
 
+        tel = [0.1, 1.0, 0.3, 1.0, 0.2, 0.1, 0.5, 0.4]
         for cross in (False, True):
             env = _Env(cross)
             with torch.no_grad():
                 for p in env.model.parameters():
                     p.add_(0.05 * torch.randn_like(p))
-            items = [env.sample(_legal(3)), env.sample(_legal(2))]
+            items = [env.sample(_legal(3), x_tel=tel), env.sample(_legal(2), x_tel=tel)]
             with torch.no_grad():
                 lp_t = env.model(env.batch(items))["logp"].numpy()
             with tempfile.TemporaryDirectory() as td:
                 env.vocab.save(os.path.join(td, "policy_vocab.json"))
                 save_policy(os.path.join(td, "policy.pt"), env.model, {"omni": "boss"})
                 export(os.path.join(td, "policy.pt"), os.path.join(td, "pol"))
-                npol = NpMacroPolicy(os.path.join(td, "pol"), env.raw)
-                for it, row in zip(items, lp_t):
-                    n = len(it["actions"])
-                    legal = _legal(3) if n == 4 else _legal(2)
-                    probs = npol.action_probs(_obs(), legal)
-                    self.assertLess(float(np.abs(np.log(probs) - row[:n]).max()), 1e-5, cross)
-                self.assertIsNone(npol.action_probs(_obs(), _legal(0)))
-                self.assertIsNone(npol.action_probs(dict(_obs(), screenKind="rewards"), _legal(3)))
+                scorer = load_policy(os.path.join(td, "pol"), catalog=env.raw)
+                for it, row, legal in zip(items, lp_t, (_legal(3), _legal(2))):
+                    o = _obs()
+                    (keys, fields, _), _ = decision_view("card_reward", o["screen"], legal)
+                    probs = scorer(o, "card_reward", keys, fields, tel=tel)
+                    self.assertAlmostEqual(sum(probs), 1.0, places=9)
+                    self.assertLess(float(np.abs(np.log(probs) - row[:len(keys)]).max()), 1e-5, cross)
+                self.assertIsNone(scorer(_obs(), "rewards", ["a", "b"], [{}, {}]))
+                self.assertIsNone(scorer(_obs(), "card_reward", ["a"], [{}]))
+
+
+@unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
+class TelemetryOnlineOfflineTest(unittest.TestCase):
+    def test_neural_policy_accumulates_like_training(self):
+        """采样端 NeuralPolicy 每场战斗 observe_combat 一次累计的遥测，与训练端（macro_dataset.telemetry 读战斗日志）逐步相等。"""
+        from laplace.data.macro_dataset import read_combats, telemetry
+        from laplace.policies.neural import NeuralPolicy
+
+        with open(os.path.join(DATA, "beam_tel_sample.json")) as f:
+            d = json.load(f)
+        with open(CATALOG) as f:
+            raw = json.load(f)
+        pol = NeuralPolicy("Neural:stub-uniform@tau=1#s=0", raw, seed="X")
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "x.combat.jsonl")
+            with open(p, "w") as f:
+                for c in d["combats"]:
+                    f.write(json.dumps(c) + "\n")
+            offline = read_combats(p)
+        pending = sorted(d["combats"], key=lambda c: c["macro_step"])
+        n = 0
+        for s in d["steps"]:
+            while pending and pending[0]["macro_step"] < s["step"]:
+                pol.observe_combat(pending.pop(0))   # runner 在战斗步调用；之后的决策步都能看到
+            online = np.array(pol.telemetry({"run": {"act": s["act"]}}), np.float32)
+            self.assertTrue(np.array_equal(online, telemetry(offline, s["step"], s["act"])), s)
+            n += 1
+        self.assertGreater(n, 200)
 
 
 @unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")

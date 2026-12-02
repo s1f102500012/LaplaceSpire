@@ -3,8 +3,8 @@
 产物目录里：samples.jsonl.gz（决策步，带规范化合法动作 `legal`、`chosen`、`R`、`won`、`dedup_weight`、`line`）、
 trajectories.jsonl（每条轨迹的 `root` 下标 + 宏观日志相对路径 `macro`）、divergences.jsonl.gz、pairs.jsonl.gz、stats.json（`roots`）。
 状态编码器要完整观测：按「roots[root] / macro + line」回查宏观日志的那一行（只解析需要的行），再用抽取模块的 `canon_legal`
-把原始合法动作规范化——保证候选顺序与抽取产物的 `legal` 逐个相同（对不上的步计数并跳过）。每个规范化动作取第一次出现的原始
-动作条目做特征。
+（`decision_view`，与采样端同一份）规范化——保证候选顺序与抽取产物的 `legal` 逐个相同（对不上的步计数并跳过）；动作特征只用
+规范化字段（`policy_features.fields_to_action`）。战斗遥测：从同局战斗日志按 `search/oracle_tel.py` 算「当前步之前」的 8 维。
 
 - 分歧加权：轨迹在分歧点（divergences 里出现的 (traj, step)）及其后 3 个保留的决策步 `div = True`；
 - 成对样本：缺省只用 `win_vs_loss` 的对（胜对负），权 = `--pair-weight-scale`（训练脚本里再乘 w_pref）；状态取胜方那一步；
@@ -21,7 +21,7 @@ from collections import defaultdict
 import numpy as np
 
 from ..data import holdout
-from ..data.policy_dataset import canon_legal
+from ..data.policy_dataset import decision_view
 
 
 def _jsonl(path):
@@ -32,8 +32,13 @@ def _jsonl(path):
                 yield json.loads(line)
 
 
+def combat_log_for(macro_path: str) -> str:
+    """宏观日志 → 同局战斗日志：束搜索 best_trajectory.macro.jsonl → best_trajectory.combat.jsonl；其余 X.macro.jsonl → X.combat.jsonl。"""
+    return macro_path[: -len(".macro.jsonl")] + ".combat.jsonl"
+
+
 def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_loss", max_runs=None, roots=None, log=print):
-    """encode_fn(obs, raw_legal_list, x_tel) → (state, actions)。返回 (steps, pairs, stats)。
+    """encode_fn(obs, fields, x_tel) → (state, actions)；fields 是 decision_view 给的规范化动作字段，x_tel 是当前步之前的遥测。返回 (steps, pairs, stats)。
     roots：覆盖 stats.json 里的 roots（产物换机器后用）。"""
     stats = json.load(open(os.path.join(d, "stats.json")))
     roots = roots or stats.get("roots") or {}
@@ -75,6 +80,11 @@ def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_
         if not os.path.exists(path):
             st["missing_log"] += 1
             continue
+        from ..data.macro_dataset import read_combats, telemetry
+
+        combats = read_combats(combat_log_for(path))
+        if combats is None:
+            st["missing_combat_log"] += 1
         ords = {s["step"]: i for i, s in enumerate(smp)}
         dv = {ords[x] for x in div_steps.get(tk, ()) if x in ords}
         with open(path) as f:
@@ -84,17 +94,16 @@ def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_
                     continue
                 r = json.loads(raw)
                 obs, legal = r["observation"], r.get("legal_actions") or []
-                ck, _, raw2i = canon_legal(legal, obs.get("screen") or {})
-                if ck != s["legal"]:
+                dv, _ = decision_view(r.get("screen") or obs.get("screenKind"), obs.get("screen") or {}, legal)
+                if dv is None or dv[0] != s["legal"]:
                     st["legal_mismatch"] += 1
                     continue
-                first = {}
-                for a in legal:
-                    first.setdefault(raw2i[a.get("key")], a)
-                reps = [first[i] for i in range(len(ck))]
+                ck, fields, _ = dv
+                act = int(((obs.get("run") or {}).get("act")) or 1)
+                tel = telemetry(combats, r.get("step"), act)
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
-                    state, acts = encode_fn(obs, reps, r.get("x_tel"))
+                    state, acts = encode_fn(obs, fields, tel)
                 o = ords[s["step"]]
                 base = {"state": state, "actions": acts, "keys": ck, "screen": s["screen_class"], "act": s.get("act"),
                         "floor": s.get("floor"), "seed": s["seed"], "seed_key": f"Standard:{s['seed']}", "source": "beam" if

@@ -121,13 +121,25 @@ def encode_record(rec: dict, cat, vocab, table, scat) -> dict | None:
     """一条抽取记录 → 训练样本（状态编码 + 候选动作特征）。不是六类决策界面或单选步返回 None。"""
     from ..search.scoring import node_scores
 
-    obs, acts = rec["observation"], rec["legal_actions"]
-    if not is_policy_step(obs, acts):
+    from ..data.policy_dataset import decision_view
+    from ..models.policy_features import fields_to_action
+
+    obs, raw = rec["observation"], rec["legal_actions"]
+    dv, _ = decision_view(obs.get("screenKind"), obs.get("screen") or {}, raw)
+    if dv is None:
         return None
+    keys, fields, raw2i = dv
+    acts = [{"key": k} for k in keys]
+    for key in ("chosen", "pos", "neg"):  # 记录里给的是原始动作下标时换成规范化下标
+        if rec.get(key) is not None and rec.get(key + "_canon") is None:
+            rec = dict(rec, **{key: raw2i[raw[int(rec[key])].get("key")]})
+    for key in ("chosen_key", "pos_key", "neg_key"):
+        if rec.get(key) in raw2i:
+            rec = dict(rec, **{key: keys[raw2i[rec[key]]]})
     st = encode_state(obs, cat, vocab, table, source="beam", v0=node_scores(obs, scat))
     st["x_tel"] = np.asarray(rec.get("x_tel") or np.zeros(8), np.float32)
-    out = {"state": st, "actions": [action_features(a, obs, cat, vocab, table, scat) for a in acts],
-           "keys": [a.get("key") for a in acts], "screen": obs.get("screenKind"), "seed": rec["seed"],
+    out = {"state": st, "actions": [action_features(fields_to_action(f), obs, cat, vocab, table, scat) for f in fields],
+           "keys": keys, "screen": obs.get("screenKind"), "seed": rec["seed"],
            "seed_key": f"{(obs.get('run') or {}).get('gameMode', 'Standard')}:{rec['seed']}", "w": float(rec.get("w", 1.0)),
            "source": rec.get("source", "beam"), "use": 1.0}
     if rec.get("type", "step") == "pair":
@@ -328,10 +340,12 @@ def main(argv=None):
         from ..search.scoring import node_scores
         from .policy_data import load_policy_dir
 
-        def enc(obs, reps, tel):
+        from ..models.policy_features import fields_to_action
+
+        def enc(obs, fields, tel):
             st = encode_state(obs, cat, vocab, table, source="beam", v0=node_scores(obs, scat))
-            st["x_tel"] = np.asarray(tel or np.zeros(8), np.float32)
-            return st, [action_features(x, obs, cat, vocab, table, scat) for x in reps]
+            st["x_tel"] = np.asarray(tel if tel is not None else np.zeros(8), np.float32)
+            return st, [action_features(fields_to_action(f), obs, cat, vocab, table, scat) for f in fields]
 
         for d in a.policy_dir:
             s_, p_, st_ = load_policy_dir(d, enc, include_greedy=a.include_greedy_bc, pairs_mode=a.pairs, max_runs=a.max_runs, log=log)
