@@ -191,6 +191,13 @@ internal static partial class RustLockstepFuzzer
             : policyLoader(preset) ?? throw new ShellError("bad_request", $"没有策略文件 {preset}.json");
         if (opt.Policy != null && opt.Preset != "custom") foreach (var kv in opt.Policy) policy[kv.Key] = kv.Value?.DeepClone();
         if (opt.Pricing != null) policy["pricing"] = opt.Pricing.DeepClone();
+        // 第三幕双首领的第一只：照原版模组 ActEndingBossPolicy.ResolveHpRelief + SolverController（IsNonFinalAct3Boss）的同一判定，
+        // 告诉内核这一战不是整局最后一战（生命 / 药水照普通战定价，见 docs/plan/integration-dec02.md 第 A 条）。
+        // 调用方在 policy 里显式给了 isNonFinalAct3Boss 就不覆盖。写进策略，所以策略指纹（cached_route 的防误用）也跟着区分。
+        bool nonFinalAct3Boss = IsNonFinalAct3Boss(room);
+        if (!policy.ContainsKey("isNonFinalAct3Boss") && nonFinalAct3Boss) policy["isNonFinalAct3Boss"] = true;
+        log["is_non_final_act3_boss"] = policy["isNonFinalAct3Boss"]?.GetValue<bool>() ?? false;
+        log["is_non_final_act3_boss_auto"] = nonFinalAct3Boss;
         string policyText = policy.ToJsonString();
         string policySha = ShellUtil.Sha(policyText);
         log["preset"] = preset;
@@ -571,6 +578,19 @@ internal static partial class RustLockstepFuzzer
             foreach (JsonNode? e in es)
                 if (e is JsonObject eo) { eo["actionCount"] = (eo["actions"] as JsonArray)?.Count; eo.Remove("actions"); }
         return o;
+    }
+
+    /// <summary>
+    /// 首领房、第三幕及以后（actIndex ≥ 2，内核只在这里区分）、是最后一幕、这一幕有第二只首领、且当前遭遇不是第二只
+    /// = 双首领的第一只（原版 ActEndingBossPolicy.ResolveHpRelief 返回 None 的首领战）。按遭遇判定而不是按地图格，
+    /// 调试进房（debug_enter_room Boss）解第一只首领时同样成立。
+    /// </summary>
+    internal static bool IsNonFinalAct3Boss(CombatRoom room)
+    {
+        if (room.RoomType != RoomType.Boss) return false;
+        RunState rs = ShellDriver.S;
+        if (rs.CurrentActIndex < 2 || rs.CurrentActIndex < rs.Acts.Count - 1) return false;
+        return rs.Act.SecondBossEncounter is { } second && second.Id != room.Encounter.Id;
     }
 
     static byte[] BuildShellRequest(string requestId, string rootText, string policyText, int dop, bool victoryPool = false, int? victoryPoolLimit = null)
