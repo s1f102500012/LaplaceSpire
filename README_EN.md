@@ -45,25 +45,29 @@ flowchart TD
 
 ## Status
 
-Development proceeds from **Step 0 → Step 3** and is currently in **Step 1**. The pipeline is first brought up and verified on **Ascension 10** (`Standard`), then shifted to **Dread** mode as the primary target (keeping A10 as a reference baseline).
+Development follows a **search-first → value/policy learning → RL closed-loop** roadmap (see [`plan/route-search-first`](docs/plan/route-search-first.md) · [`plan/route-followup-6`](docs/plan/route-followup-6.md)). **Step 0 and Step 1 are complete and merged on `main`**; work is currently focused on **Step 2 / Step 3**, first pushing single-character **Defect A10** (`Standard`) win rate and closing the neural-search/RL loop before scaling to all six characters and **Dread** mode:
 
 - [x] **Step 0: Rust Combat Kernel & Solver Ready** (see [`plan/kernel-readiness-checklist`](docs/plan/kernel-readiness-checklist.md))
-- [ ] **Step 1: Thin C# Macro Host ⇄ Rust Resident Handle Integration (In Progress)**
-  - Completed offline host spike and 6-character, 60-run (1,090 fights) A10 full-run smoke test ([`plan/step1-plan`](docs/plan/step1-plan.md) · [`host/run-smoke`](docs/host/run-smoke.md)).
-  - Currently finalizing the resident host (with `Standard / Dread` mode support), in-process P/Invoke + replay loop, test-mode fidelity fixes, and a read-only live-game verification check.
-- [ ] **Step 2: `CombatOracleNet` Surrogate, `laplace-oracle` Macro Model & Bellman Pricing** (design complete, pending Step 1 validation; see [`plan/step2-design`](docs/plan/step2-design.md))
-- [ ] **Step 3: `laplace-planner` Whole-Run Omniscient Search on A10 & Dread Mode**
+- [x] **Step 1: Thin C# Macro Host ⇄ Rust Resident Handle Integration** (see [`plan/step1-plan`](docs/plan/step1-plan.md) · [`host/protocol`](docs/host/protocol.md) · [`plan/integration-dec02`](docs/plan/integration-dec02.md))
+  - Resident headless host ([`tools/laplace-host/`](tools/laplace-host/)) supporting `Standard / Dread` modes, in-process P/Invoke + real-game replay, room-boundary `snapshot / restore / peek`, automatic Floor-48 non-final Act-3 boss detection, and resident memory bounds.
+  - Full event sweep, offline fidelity audit, Dread-mode audit, and 64-core Linux cloud sharded collection pipeline operational.
+- [ ] **Step 2 / 3 (In Progress): Whole-Run Beam Search, Macro Value Model & RL Closed-Loop**
+  - **Heuristic Baselines (M0)**: Implemented four macro policies plus perturbed variants (`<policy>@<eps>`); across 2,471 fresh A10 seeds, `GreedyElite` reaches **22.1%** overall win rate vs. **13.8%** for `Balanced`.
+  - **Whole-Run Beam Search (`macro-beam v0`)**: Implemented per-floor beam search, niche quotas, counterfactual rollouts, and 9 macro/card-fork ablation switches ([`plan/macro-beam-v0-results`](docs/plan/macro-beam-v0-results.md)); fresh-seed Defect A10 `v0` baseline is **37.5%** (97/259), with the Floor-48 double-boss pricing fix adding **+3.7 pp** on 108 paired seeds.
+  - **Macro Value Model (`laplace-oracle`)**: Branch `python/laplace-oracle-v1` has iterated to **v1.2** (source conditioning, residual linear skip, observed combat telemetry, auxiliary HP-loss heads, and fold-standardized OOF evaluation), lifting all-character beam `f12-33` OOF AUROC from **0.579** (`V_0`) to **0.756** ([`plan/laplace-oracle-v1-spec`](docs/plan/laplace-oracle-v1-spec.md)).
+  - **Active Next Steps**: Running a 9-arm paired Defect A10 beam ablation + 18,000 perturbed-greedy runs + best-arm beam batch on a 64-core cloud worker, followed by plugging gated neural value / empirical priors into beam search (Expert Iteration) and adding an action policy head for same-seed RL (GRPO).
 
-### Step 0 Benchmark Highlights
+### Benchmark Highlights (Offline Host · `v0.114.0`)
 
 | Verification | Result | Notes |
 |---|---|---|
-| **Unit & Integration Tests** | **467 / 467** passing | Clean regression on `main` |
-| **Real-Game Lockstep Fuzzing** | **458 fights / 11,588 steps, 0 divergences** | Randomly generated runs (includes `Standard` & `Dread` fights) |
+| **Unit & Integration Tests** | Rust **467/467** + Python **157+** passing | Clean regression on `main` |
+| **Real-Game Lockstep Fuzzing** | **458 fights / 11,588 steps, 0 divergences** | Randomly generated runs (`Standard` & `Dread`) |
 | **Route Replay in `sts2.dll`** | **61 / 61** exact outcome match, **0 overestimates** | All 7 terminal summary fields match 61/61 |
-| **vs. Original C# Solver** | **72 vs 68** wins, **35.3 vs 36.7** adj. HP loss | 120 A10 Elite/Boss fights (114 valid), 4 threads; Rust includes turn refinement (~3× median runtime) |
-| **Multi-Thread Determinism** | Bit-identical across any `--dop` | Exact same nodes & actions for `--dop 1/2/4/N` without wall-clock limits |
-| **Resident C ABI & Fast Preset** | Stable **~90 MB** RSS across 400 solves | Normal-fight fast preset (beam 24 / 5k nodes): **0.71%** win/loss flip, **+1.07** avg HP loss vs. prod |
+| **vs. Original C# Solver** | **72 vs 68** wins, **35.3 vs 36.7** adj. HP loss | 114 valid A10 Elite/Boss fights, 4 threads |
+| **Greedy Fresh-Seed Baseline (A10)** | `GreedyElite` **22.1%** vs. `Balanced` **13.8%** | 2,471 fresh seeds across 6 chars (Defect 13.7% vs. 7.7%) |
+| **Macro Beam Baseline (A10)** | Defect `v0` **37.5% (97/259)** | Fresh cloud seeds; Floor-48 pricing fix **+3.7 pp** (108 paired) |
+| **Macro Value Model v1.2** | Beam `f12-33` AUROC **0.756** (`V_0` 0.579) | 5-fold seed-grouped OOF (`python/laplace-oracle-v1`, with telemetry) |
 
 ---
 
@@ -104,9 +108,10 @@ target/release/sts2 bench corpus/community/scenarios \
 | `sts2-search` | Beam search, parallel turn refinement, TT, POR, and injectable resource pricing |
 | `sts2-ffi` | C ABI shared library (`sts2_combat_rs`) with host wire and resident handle entrypoints |
 | `sts2-cli` | Standalone `sts2` CLI for scenario creation, solving, benchmarking, replay, and diagnostics |
+| `python/` | `laplace` Python package: host client, macro heuristics, whole-run beam search, cloud sharded collection, training & evaluation |
 | `scenarios/` | Sample and synthetic benchmark combat scenarios |
 | `corpus/` | Community (`community/`), restored (`restored/`), and gatekeeper corpora with reference tables |
-| `tools/` | Lockstep host (`lockstep-host/`), host spike (`laplace-host-spike/`), source fingerprinting, transpiler audit, and experiment scripts |
+| `tools/` | Resident C# macro host (`laplace-host/`), lockstep host (`lockstep-host/`), cloud batch scripts (`cloud/`), source fingerprinting, and experiment scripts |
 | `docs/` | Architecture plans, interface specs, fidelity audits, profiling reports, and known issues ([`docs/README.md`](docs/README.md)) |
 
 ---
