@@ -404,6 +404,28 @@ class KnobsTest(unittest.TestCase):
         # 附魔加分 4.0：BIG 0.6+4.0=4.6 超过 HEAVY 4.0，挤进前 2
         self.assertEqual(self._reward(RoomCfg(enchant_bonus=4.0)), (["pick:3", "pick:1", "skip"], [5.6, 4.6, None]))
 
+    def test_card_fork_keep_skip(self):
+        from laplace.search.beam import BeamConfig
+        from laplace.search.expand import RoomCfg, fork_cap, siblings_to_push
+        d, k3, k3s = RoomCfg(), RoomCfg(card_fork_top=3), RoomCfg(card_fork_top=3, card_fork_keep_skip=True)
+        self.assertFalse(d.card_fork_keep_skip)
+        cands, _ = self._reward(k3s)
+        self.assertEqual(cands, ["pick:3", "pick:2", "pick:1", "skip"])
+        # 缺省 / 只开 K=3：上限 3，第 1 个候选之外只压 2 个兄弟，跳过（下标 3）没被展开
+        for cfg in (d, k3):
+            self.assertEqual(fork_cap("card_reward", cfg, 3), 3)
+        self.assertEqual(siblings_to_push(4, 0, fork_cap("card_reward", k3, 3)), [1, 2])
+        self.assertEqual(siblings_to_push(3, 0, fork_cap("card_reward", d, 3)), [1, 2])
+        # 打开：卡牌奖励上限 4，跳过也压进队列；其它分叉、降级后的上限 1 以外的界面照旧
+        self.assertEqual(fork_cap("card_reward", k3s, 3), 4)
+        self.assertEqual(siblings_to_push(4, 0, 4), [1, 2, 3])
+        self.assertEqual(cands[3], "skip")
+        for scr in ("rest_site", "event", "choose_bundle", "shop"):
+            self.assertEqual(fork_cap(scr, k3s, 3), 3)
+        self.assertEqual(BeamConfig(card_fork_keep_skip=False).knobs(), {})
+        self.assertEqual(BeamConfig(card_fork_top=3, card_fork_keep_skip=True).knobs(),
+                         {"card_fork_top": 3, "card_fork_keep_skip": True})
+
     def test_enchant_bonus_in_card_val_and_node_scores(self):
         c = card("BIG", "Common", "Power", ench={"id": "E", "amount": 1}, aff="A")
         self.assertEqual(S.ENCHANT_BONUS, 1.0)

@@ -3,7 +3,7 @@
 python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:BEAM-IRONCLAD-01,SILENT:BEAM-SILENT-01 \\
     [--beam 4] [--workers 3] [--mode Standard] [--ascension 10] [--max-combats N]
     [--rest-heal-below 0.85] [--relic-coef 1.6] [--deck-coef 1.5] [--surv-coef 1.0] [--dedup-by-total]
-    [--card-fork-top 2] [--enchant-bonus 1.0]     # 估值开关（缺省即原值；非缺省时写进摘要的 knobs）
+    [--card-fork-top 2] [--card-fork-keep-skip] [--enchant-bonus 1.0]     # 估值开关（缺省即原值；非缺省时写进摘要的 knobs）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
 
@@ -40,7 +40,7 @@ def cmd_run(a):
     cfg = BeamConfig(beam_width=a.beam, max_combats=a.max_combats, workers=a.workers, spec_exact=not a.no_spec_exact,
                      rest_heal_below=a.rest_heal_below, relic_coef=a.relic_coef, deck_coef=a.deck_coef,
                      surv_coef=a.surv_coef, dedup_by_total=a.dedup_by_total, card_fork_top=a.card_fork_top,
-                     enchant_bonus=a.enchant_bonus)
+                     enchant_bonus=a.enchant_bonus, card_fork_keep_skip=a.card_fork_keep_skip)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -228,6 +228,8 @@ def main():
                    help="去重同组保留哪条：改为先总分、再生命、再金币（缺省先生命、再金币、最后总分）")
     r.add_argument("--card-fork-top", type=int, default=CARD_FORK_TOP,
                    help=f"卡牌奖励处按 card_val 取前几张牌进分叉候选（缺省 {CARD_FORK_TOP}；「跳过」照旧排在后面，受房内叶子上限约束）")
+    r.add_argument("--card-fork-keep-skip", action="store_true",
+                   help="卡牌奖励分叉的候选 [牌1..牌K, 跳过] 全部展开：只对这一处把房内叶子上限临时放到 max(原上限, K+1)")
     r.add_argument("--enchant-bonus", type=float, default=ENCHANT_BONUS,
                    help=f"card_val 里带附魔的牌的加分（缺省 {ENCHANT_BONUS}；同时影响卡牌奖励排序与牌组分）")
     c = sp.add_parser("compare")
