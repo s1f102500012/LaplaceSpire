@@ -67,7 +67,7 @@ def _sig(obs) -> str:
     return sig(obs)
 
 
-def assign_weights(steps: list[dict], include_greedy=False) -> dict:
+def assign_weights(steps: list[dict], include_greedy=False, bad_leave="mask", bad_leave_weight=0.25) -> dict:
     """给每条决策步算 bc_w / awr_w（就地写入），返回统计。
     - BC：束搜索胜局；贪心胜局只在 include_greedy 时进、权 0.25；
     - AWR：同种子组内优势 A > 0 的局；
@@ -89,6 +89,12 @@ def assign_weights(steps: list[dict], include_greedy=False) -> dict:
         s["bc_w"] = base * (1.0 if is_beam else (GREEDY_BC_WEIGHT if include_greedy else 0.0)) if s["won"] else 0.0
         A = adv.get((s["seed_key"], s["run_id"]), 0.0) if (is_beam or include_greedy) else 0.0
         s["awr_w"] = base * A if A > 0 else 0.0
+        if s.get("bad_leave") and bad_leave != "keep":
+            # 老师有钱不花的离店步：缺省掩掉（不算模仿损失），或降权
+            f = 0.0 if bad_leave == "mask" else bad_leave_weight
+            s["bc_w"] *= f
+            s["awr_w"] *= f
+            st["bad_leave_" + bad_leave] += 1
     for kw in ("bc_w", "awr_w"):
         groups = defaultdict(list)
         for s in steps:
@@ -187,10 +193,18 @@ def pair_loss(out, items, dev, beta=1.0):
 def evaluate(model, steps, pairs, ctab, omni_ids, dev, bs=256) -> dict:
     model.eval()
     per = defaultdict(lambda: {"n": 0, "top1": 0.0, "logp": 0.0, "pairs": 0, "pair_ok": 0.0})
+    shop = defaultdict(lambda: [0, 0.0, 0.0])  # 状态类别 → [步数, 策略给离店的概率和, 老师实际离店次数]
     for i in range(0, len(steps), bs):
         items = steps[i:i + bs]
         lp = model(batch_of(items, ctab, omni_ids, dev))["logp"].cpu().numpy()
         for it, row in zip(items, lp):
+            li = it.get("leave_idx")
+            if li is not None:
+                for cls, on in (("afford_relic", it.get("afford_relic")), ("afford_none", it.get("afford_none")), ("all_shop", True)):
+                    if on:
+                        shop[cls][0] += 1
+                        shop[cls][1] += float(np.exp(row[li]))
+                        shop[cls][2] += float(it["chosen"] == li)
             if not it["won"]:
                 continue
             d = per[it["screen"]]
@@ -213,15 +227,21 @@ def evaluate(model, steps, pairs, ctab, omni_ids, dev, bs=256) -> dict:
     scr = [d for k, d in per.items() if not k.startswith("act") and "@" not in k]  # 只按界面汇总，免得按幕的桶重复计
     n = sum(d["n"] for d in scr)
     npr = sum(d["pairs"] for d in scr)
+    res["_shop_leave"] = {k: {"n": v[0], "p_leave": v[1] / v[0] if v[0] else None, "teacher_leave": v[2] / v[0] if v[0] else None}
+                          for k, v in shop.items()}
     res["_all"] = {"n": n, "top1": sum(d["top1"] for d in scr) / n if n else None,
                    "mean_logp": sum(d["logp"] for d in scr) / n if n else None, "pairs": npr,
                    "pair_acc": sum(d["pair_ok"] for d in scr) / npr if npr else None}
     return res
 
 
+MAIN_SCREENS = ("card_reward", "map", "event", "rest_site")
+
+
 def val_score(ev) -> float:
-    a = ev["_all"]
-    return (a["mean_logp"] or 0.0) + (a["pair_acc"] or 0.0)
+    """早停分 = 验证集成对正确率（胜对负）+ 四类主界面（card_reward / map / event / rest_site）各自平均对数概率的平均（不含 shop）。"""
+    lps = [ev[k]["mean_logp"] for k in MAIN_SCREENS if k in ev and ev[k].get("mean_logp") is not None]
+    return (ev["_all"].get("pair_acc") or 0.0) + (sum(lps) / len(lps) if lps else 0.0)
 
 
 # ---------------------------------------------------------------- 训练
@@ -236,6 +256,7 @@ def train(model, steps, pairs, val_steps, val_pairs, ctab, omni_ids, dev, epochs
     train_steps = [s for s in steps if s["bc_w"] > 0 or s["awr_w"] > 0]
     best = (-1e18, copy.deepcopy(model.state_dict()), -1)
     hist = []
+    states = {}  # 每轮的权重（留最佳轮与其前两轮）
     bad = 0
     for ep in range(epochs):
         model.train()
@@ -265,6 +286,7 @@ def train(model, steps, pairs, val_steps, val_pairs, ctab, omni_ids, dev, epochs
         sc = val_score(ev) if (val_steps or val_pairs) else -tot
         hist.append({"epoch": ep, "train_loss": tot / nb, "val": ev})
         log_fn(f"ep{ep} train {tot / nb:.4f} val {sc:.4f} {json.dumps(ev.get('_all'), ensure_ascii=False)}")
+        states[ep] = {k: v.detach().cpu().clone() for k, v in model.state_dict().items()}
         if sc > best[0] + 1e-6:
             best = (sc, copy.deepcopy(model.state_dict()), ep)
             bad = 0
@@ -274,7 +296,8 @@ def train(model, steps, pairs, val_steps, val_pairs, ctab, omni_ids, dev, epochs
                 break
     model.load_state_dict(best[1])
     model.eval()
-    return {"history": hist, "best_epoch": best[2], "best_val": best[0]}
+    keep = {e: states[e] for e in (best[2], best[2] - 1, best[2] - 2) if e in states}
+    return {"history": hist, "best_epoch": best[2], "best_val": best[0], "_states": keep}
 
 
 def load_records(paths):
@@ -297,6 +320,9 @@ def main(argv=None):
     ap.add_argument("--freeze-encoder", action="store_true")
     ap.add_argument("--cross-attn", action="store_true", help="候选动作对状态序列的一层交叉注意力（缺省关）")
     ap.add_argument("--include-greedy-bc", action="store_true", help="贪心胜局也进 BC（权 0.25，缺省关）")
+    ap.add_argument("--bad-leave", default="mask", choices=["mask", "down", "keep"],
+                    help="老师「≥200 金币且买得起遗物却离店」的步：mask = 不算模仿损失（缺省）、down = 乘 --bad-leave-weight、keep = 照学")
+    ap.add_argument("--bad-leave-weight", type=float, default=0.25)
     ap.add_argument("--w-bc", type=float, default=1.0)
     ap.add_argument("--w-pref", type=float, default=0.25, help="成对偏好权重（缺省保守：分歧后整条轨迹都不同，胜负不能全归因于这一步）")
     ap.add_argument("--w-awr", type=float, default=1.0)
@@ -348,14 +374,18 @@ def main(argv=None):
             return st, [action_features(fields_to_action(f), obs, cat, vocab, table, scat) for f in fields]
 
         for d in a.policy_dir:
-            s_, p_, st_ = load_policy_dir(d, enc, include_greedy=a.include_greedy_bc, pairs_mode=a.pairs, max_runs=a.max_runs, log=log)
+            s_, p_, st_ = load_policy_dir(d, enc, include_greedy=a.include_greedy_bc, pairs_mode=a.pairs, max_runs=a.max_runs, log=log,
+                                          scat=scat)
             log(f"{d}: {st_}")
             steps += s_
             pairs += [] if a.pairs == "none" else p_
             seeds |= {s["seed"] for s in s_}
         holdout.check(seeds, "训练 train_macro_policy")
     log(f"决策步 {len(steps)}，分歧对 {len(pairs)}，过滤 {skipped}，种子 {len(seeds)}")
-    wst = assign_weights(steps, a.include_greedy_bc)
+    wst = assign_weights(steps, a.include_greedy_bc, a.bad_leave, a.bad_leave_weight)
+    n_leave = sum(1 for s in steps if s.get("leave_idx") is not None and s["chosen"] == s["leave_idx"])
+    n_bad = sum(1 for s in steps if s.get("bad_leave"))
+    wst.update(shop_leave_steps=n_leave, bad_leave_steps=n_bad, bad_leave_frac=n_bad / n_leave if n_leave else None)
     log("权重", wst)
     ctab = table.arrays(cat, vocab)
     fold = lambda s: group_bucket(s["seed_key"].split(":")[0], s["seed"]) % a.folds
@@ -380,8 +410,19 @@ def main(argv=None):
                 w_bc=a.w_bc, w_pref=a.w_pref, w_awr=a.w_awr, beta=a.beta)
     os.makedirs(a.out, exist_ok=True)
     vocab.save(os.path.join(a.out, "policy_vocab.json"))
-    save_policy(os.path.join(a.out, "policy.pt"), model.cpu(), {"omni": "boss", "args": {k: v for k, v in vars(a).items()
-                                                                                       if k not in ("records", "catalog", "out")}})
+    extra = {"omni": "boss", "args": {k: v for k, v in vars(a).items() if k not in ("records", "catalog", "out", "policy_dir")}}
+    save_policy(os.path.join(a.out, "policy.pt"), model.cpu(), dict(extra, epoch=res["best_epoch"]))
+    # 最佳轮与其前两轮各留一个检查点并导出 NumPy（之后在开发集上实打选型）
+    from ..models.policy_np import export
+
+    states = res.pop("_states")
+    res["checkpoints"] = []
+    for e, sd in sorted(states.items()):
+        model.load_state_dict(sd)
+        ck = os.path.join(a.out, f"policy_ep{e}.pt")
+        save_policy(ck, model.cpu(), dict(extra, epoch=e))
+        export(ck, os.path.join(a.out, f"np_ep{e}"))
+        res["checkpoints"].append({"epoch": e, "ckpt": f"policy_ep{e}.pt", "np": f"np_ep{e}", "best": e == res["best_epoch"]})
     rep = {"n_steps": len(steps), "n_pairs": len(pairs), "filtered": skipped, "weights": wst, "init": info, **res}
     with open(os.path.join(a.out, "train_report.json"), "w") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)

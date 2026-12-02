@@ -279,3 +279,61 @@ class OverfitSmokeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
+class ShopLeaveTest(unittest.TestCase):
+    def _shop_obs(self, gold=250, floor=20):
+        from tests.test_macro_oracle import make_obs
+
+        o = make_obs(floor=floor, screen="shop")
+        o["player"]["gold"] = gold
+        o["screen"] = {"kind": "shop", "shop": [
+            {"entry": 0, "cost": 150, "stocked": True, "kind": "relic", "relic": {"id": "ANCHOR"}},
+            {"entry": 1, "cost": 300, "stocked": True, "kind": "relic", "relic": {"id": "AKABEKO"}},
+            {"entry": 2, "cost": 75, "stocked": True, "kind": "card_removal"},
+            {"entry": 3, "cost": 60, "stocked": False, "kind": "relic", "relic": {"id": "X"}}]}
+        return o
+
+    def test_opportunity_features(self):
+        from laplace.models.policy_features import action_features, shop_opportunity
+
+        env = _Env()
+        o = self._shop_obs()
+        op = shop_opportunity(o, env.scat)
+        self.assertEqual((op["relics"], op["removal"], op["any"]), (1, True, True))  # 300 买不起、下架的不算
+        self.assertAlmostEqual(op["floors_left"], 28 / 48)
+        f = action_features({"kind": "shop_leave"}, o, env.cat, env.vocab, env.table, env.scat)
+        self.assertEqual(f["a_cont"].shape, (16,))
+        self.assertAlmostEqual(float(f["a_cont"][12]), 0.5)
+        self.assertEqual(float(f["a_cont"][14]), 1.0)
+        self.assertAlmostEqual(float(f["a_cont"][15]), 28 / 48, places=6)
+        g = action_features({"kind": "shop_buy", "entryKind": "relic", "item": "ANCHOR", "cost": 150}, o, env.cat, env.vocab,
+                            env.table, env.scat)
+        self.assertTrue(np.all(g["a_cont"][12:] == 0))  # 只给离店动作
+        poor = shop_opportunity(self._shop_obs(gold=10), env.scat)
+        self.assertFalse(poor["any"])
+
+    def test_bad_leave_mask(self):
+        from laplace.train.train_macro_policy import assign_weights
+
+        def st(run, bad):
+            return {"seed_key": "Standard:S", "run_id": run, "won": True, "R": 1.0, "chosen_key": "shop:leave", "sig": run,
+                    "div": False, "source": "beam", "use": 1.0, "w": 1.0, "bad_leave": bad}
+        steps = [st("a", True), st("b", False)]
+        assign_weights(steps)
+        self.assertEqual(steps[0]["bc_w"], 0.0)
+        self.assertEqual(steps[1]["bc_w"], 1.0)
+        steps = [st("a", True)]
+        assign_weights(steps, bad_leave="down", bad_leave_weight=0.25)
+        self.assertEqual(steps[0]["bc_w"], 0.25)
+        steps = [st("a", True)]
+        assign_weights(steps, bad_leave="keep")
+        self.assertEqual(steps[0]["bc_w"], 1.0)
+
+    def test_val_score_excludes_shop(self):
+        from laplace.train.train_macro_policy import val_score
+
+        ev = {"_all": {"pair_acc": 0.6}, "card_reward": {"mean_logp": -0.8}, "map": {"mean_logp": -0.6},
+              "event": {"mean_logp": -0.7}, "rest_site": {"mean_logp": -0.5}, "shop": {"mean_logp": -9.0}}
+        self.assertAlmostEqual(val_score(ev), 0.6 - 0.65)
