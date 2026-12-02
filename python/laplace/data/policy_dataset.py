@@ -1,0 +1,523 @@
+"""局外动作策略头的训练样本抽取（纯标准库；规格见 docs/plan/policy-head-data.md）。
+
+在 python/ 目录下：
+
+    python3 -m laplace.data.policy_dataset --out ../target/policy [--character DEFECT] [--workers 8] [--with-obs] \\
+        [--gold-bucket 25] [--hp-bucket 0.1] DIR [DIR ...]
+
+DIR 可以是束搜索批（任意深度有 Standard|Dread/<角色>/<种子>/summary.json 与 best_trajectory.macro.jsonl）或贪心采集批
+（目录下有 index.jsonl，日志路径相对它）；递归查找，可以混给。
+
+产物（--out 下）：
+- samples.jsonl.gz      每个保留的决策步一条（字段见 docs/plan/policy-head-data.md）
+- trajectories.jsonl    每条轨迹一条：来源、种子、通关、终局层、回报 R、步数、残血字段是否取到
+- divergences.jsonl.gz  同种子同状态分歧点（每档签名各一份，字段 sig_level 区分）
+- pairs.jsonl.gz        分歧点上的成对样本（回报高的一方在前）
+- stats.json            各类统计
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import gzip
+import hashlib
+import itertools
+import json
+import os
+import re
+import sys
+
+from ..policies.heuristic import event_banned, event_low, u01
+
+DECISION_SCREENS = ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select")
+SCREEN_CLASS = {"shop": "shop", "fake_merchant": "shop"}     # 商店与假商人共用一类
+_SCREEN_RE = re.compile(r'"screen":\s*"([a-z_]+)"')
+EPS_TAG = {"map": "map", "card_reward": "card_reward", "rest_site": "rest", "event": "event"}
+
+
+# ---------------------------------------------------------------- 回报
+
+def final_return(won, floor, hp, max_hp, enemy_hp_ratio):
+    """规格的分层终局回报：通关 1.0 + 0.05×终局生命比例；战败 0.50×层数/49 − 0.10×clip(最后一战敌人残血比例, 0, 1)。
+    enemy_hp_ratio 取不到时传 None（按 0 算，调用方计数）。"""
+    if won:
+        return 1.0 + 0.05 * (max(0, hp or 0) / max(1, max_hp or 1))
+    r = min(1.0, max(0.0, enemy_hp_ratio or 0.0))
+    return 0.50 * ((floor or 0) / 49.0) - 0.10 * r
+
+
+# ---------------------------------------------------------------- 动作规范化
+
+def card_ident(c):
+    """牌的身份串：id、升级、附魔（id×层数）。c 是观测里的牌对象。"""
+    if not c:
+        return "?"
+    s = f"{c.get('id')}+{c.get('upgrades') or 0}"
+    e = c.get("enchantment")
+    if e:
+        s += f"#{e.get('id')}x{e.get('amount')}" if isinstance(e, dict) else f"#{e}"
+    return s
+
+
+def _ctx_kind(scr):
+    c = scr.get("context") or {}
+    return c.get("kind") if isinstance(c, dict) else None
+
+
+_PLAIN = {"rest_leave": "rest:leave", "shop_leave": "shop:leave", "fake_merchant_leave": "shop:leave",
+          "card_select_none": "card_select:none"}
+
+
+def canon_action(a, scr):
+    """合法动作 → (规范化键, 结构化字段)。键不含位置下标（同一状态下不同轨迹里同一动作的键相同）；
+    同一界面里语义相同的两个动作（如牌组里两张一样的打击）键也相同，由调用方合并。"""
+    k = a.get("kind")
+    f = {"cat": k}
+    if k == "card_reward_pick":
+        cards = scr.get("cards") or []
+        i = a.get("index")
+        c = cards[i] if isinstance(i, int) and i < len(cards) else {"id": a.get("card"), "upgrades": a.get("upgrades")}
+        f.update(card=c.get("id"), upgrades=c.get("upgrades") or 0, ench=card_ident(c).partition("#")[2] or None)
+        return f"card_reward:pick:{card_ident(c)}", f
+    if k == "card_reward_alt":
+        f["option"] = a.get("option")
+        return f"card_reward:alt:{a.get('option')}", f
+    if k == "map":
+        f.update(col=a.get("col"), row=a.get("row"), room=a.get("pointType"))
+        return f"map:{a.get('col')},{a.get('row')}:{a.get('pointType')}", f
+    if k == "rest":
+        f["option"] = a.get("optionId")
+        return f"rest:{a.get('optionId')}", f
+    if k in _PLAIN:
+        return _PLAIN[k], f
+    if k in ("shop_buy", "fake_merchant_buy"):
+        ek = a.get("entryKind") or ("relic" if k == "fake_merchant_buy" else None)
+        item = a.get("item")
+        if ek == "card":
+            ent = next((e for e in scr.get("shop") or [] if e.get("entry") == a.get("entry")), None)
+            if ent and ent.get("card"):
+                item = card_ident(ent["card"])
+        f.update(entry_kind=ek, item=a.get("item"), cost=a.get("cost"))
+        return f"shop:buy:{ek}:{item}:{a.get('cost')}", f
+    if k == "event":
+        f.update(event=a.get("event"), text_key=a.get("textKey"), proceed=bool(a.get("proceed")), option=a.get("option"))
+        return f"event:{a.get('event')}:{a.get('textKey')}", f
+    if k in ("card_select_pick", "card_select_add"):
+        opts = scr.get("options") or []
+        i = a.get("index")
+        c = opts[i] if isinstance(i, int) and i < len(opts) else {"id": a.get("card")}
+        f.update(card=c.get("id"), upgrades=c.get("upgrades") or 0, context=_ctx_kind(scr))
+        return f"card_select:{k.rsplit('_', 1)[1]}:{_ctx_kind(scr)}:{card_ident(c)}", f
+    if k == "card_select_confirm":
+        f["count"] = a.get("count")
+        return f"card_select:confirm:{a.get('count')}", f
+    return a.get("key"), f
+
+
+def canon_legal(legal, scr):
+    """返回 (规范化键列表（去重、保持首次出现次序）, 字段列表, 原始键 → 规范化下标)。"""
+    keys, fields, raw2i = [], [], {}
+    for a in legal:
+        ck, f = canon_action(a, scr)
+        if ck not in keys:
+            keys.append(ck)
+            fields.append(f)
+        raw2i[a.get("key")] = keys.index(ck)
+    return keys, fields, raw2i
+
+
+# ---------------------------------------------------------------- 状态签名
+
+def state_sig(obs, screen, gold_bucket=None, hp_bucket=None, ignore_potions=False):
+    """状态签名（json 文本）。精确版：幕、层、界面类别、牌组多重集（含升级、附魔）、遗物集合、药水、金币、当前与最大生命、
+    地图当前格。gold_bucket = N：金币按 N 一档；hp_bucket = x：生命按比例 x 一档（最大生命照旧精确）；ignore_potions：去掉药水。"""
+    run = obs.get("run") or {}
+    p = obs.get("player") or {}
+    deck = sorted(card_ident(c) for c in p.get("deck") or [])
+    relics = sorted({r.get("id") for r in p.get("relics") or [] if r.get("id")})
+    pots = None if ignore_potions else [x if isinstance(x, str) or x is None else (x or {}).get("id") for x in p.get("potionSlots") or []]
+    gold = p.get("gold") or 0
+    hp, mhp = p.get("hp") or 0, p.get("maxHp") or 0
+    if gold_bucket:
+        gold = gold // gold_bucket
+    if hp_bucket:
+        hp = int((hp / max(1, mhp)) / hp_bucket)
+    cur = (obs.get("map") or {}).get("current")
+    return json.dumps([run.get("act"), run.get("floor"), SCREEN_CLASS.get(screen, screen), deck, relics, pots, gold, hp, mhp, cur],
+                      separators=(",", ":"))
+
+
+SIG_LEVELS = {
+    "exact": {},
+    "gold": {"gold_bucket": 25},
+    "gold_hp": {"gold_bucket": 25, "hp_bucket": 0.1},
+    "gold_hp_nopot": {"gold_bucket": 25, "hp_bucket": 0.1, "ignore_potions": True},
+}
+
+
+def sig_hash(s):
+    return hashlib.sha1(s.encode()).hexdigest()[:16]
+
+
+# ---------------------------------------------------------------- 扰动步（贪心）离线重算
+
+def eps_of(policy):
+    """策略名 → 扰动概率（与 heuristic.policy_params 一致；未知名字返回 None）。"""
+    from ..policies.heuristic import policy_params
+    try:
+        return policy_params(policy)["eps"]
+    except Exception:
+        return None
+
+
+def perturbed_flag(source_kind, policy, seed, step, screen, legal, scr, chosen_key, peek=None):
+    """是否扰动随机选出的一步。束搜索：False（束搜索里非分叉界面的启发式扰动率为 0）。
+    贪心：日志没有直接记下；按 heuristic 的扰动门 u01(种子, 观测步号, 用途) < eps 离线重算，并重算扰动会选的动作：
+    门没开 → False；门开了且重算的动作与实际一致 → True；门开了但对不上（前置分支提前返回等）→ None。
+    eps = 0 的策略恒 False；商店、选牌界面没有扰动分支 → False。"""
+    if source_kind != "greedy":
+        return False
+    eps = eps_of(policy)
+    if eps is None:
+        return None
+    tag = EPS_TAG.get(screen)
+    if eps <= 0 or tag is None:
+        return False
+    by = collections.defaultdict(list)
+    for a in legal:
+        by[a["kind"]].append(a)
+    if screen == "map":
+        pool = by.get("map") or []
+        if len(pool) <= 1:
+            return False
+    elif screen == "card_reward":
+        cards = scr.get("cards") or []
+        picks = [a for a in by.get("card_reward_pick", []) if a["index"] < len(cards)]
+        if not picks:
+            return False
+        pool = picks + [a for a in by.get("card_reward_alt", []) if a.get("option") == "Skip"]
+    elif screen == "rest_site":
+        if by.get("rest_leave"):
+            return False
+        pool = list({a["optionId"]: a for a in by.get("rest", [])}.values())
+        if len(pool) <= 1:
+            return False
+    else:   # event
+        ev = by.get("event") or []
+        if len(ev) <= 1:
+            return False
+        pool = None
+        res = None
+        for pk in peek or []:
+            try:
+                res = {o["action"]: o for o in pk["result"]["results"][0]["options"]}
+            except Exception:
+                continue
+        if res is not None:
+            rows = [(a, res.get(a["key"]) or {}) for a in ev]
+            safe = [t for t in rows if t[1] and not event_banned(t[1])]
+            safer = [t for t in safe if not event_low(t[1])]
+            pool = [a for a, _ in (safer or safe)]
+    if not (u01(seed, step, tag) < eps):
+        return False
+    if not pool:
+        return None
+    i = min(int(u01(seed, step, tag + ":pick") * len(pool)), len(pool) - 1)
+    return True if pool[i]["key"] == chosen_key else None
+
+
+# ---------------------------------------------------------------- 读取
+
+def iter_beam(root, character):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames.sort()
+        if "summary.json" not in filenames or os.path.basename(os.path.dirname(dirpath)) != character:
+            continue
+        macro = os.path.join(dirpath, "best_trajectory.macro.jsonl")
+        if not os.path.exists(macro):
+            continue
+        parts = os.path.abspath(dirpath).split(os.sep)
+        i = max(j for j, p in enumerate(parts) if p in ("Standard", "Dread"))
+        # 组名：Standard 之上第一个不是 gN 分片的目录名（knobs/<组>/gN/Standard/... → <组>）
+        label = next((p for p in reversed(parts[:i]) if not re.fullmatch(r"g\d+", p)), "beam")
+        yield {"kind": "beam", "source": "beam:" + label, "macro": macro,
+               "combat": os.path.join(dirpath, "best_trajectory.combat.jsonl"), "policy": "macro-beam-v0",
+               "root": root}
+
+
+def iter_greedy(root, character):
+    with open(os.path.join(root, "index.jsonl")) as f:
+        for line in f:
+            x = json.loads(line)
+            if x.get("character") != character or x.get("status") != "ok":
+                continue
+            logs = x.get("logs") or []
+            macro = next((l for l in logs if l.endswith(".macro.jsonl")), None)
+            combat = next((l for l in logs if l.endswith(".combat.jsonl")), None)
+            if macro and os.path.exists(os.path.join(root, macro)):
+                yield {"kind": "greedy", "source": "greedy:" + str(x.get("policy")), "policy": x.get("policy"),
+                       "macro": os.path.join(root, macro), "combat": os.path.join(root, combat) if combat else None,
+                       "root": root}
+
+
+def iter_runs(dirs, character):
+    for d in dirs:
+        greedy = False
+        for dirpath, dirnames, filenames in os.walk(d):
+            dirnames.sort()
+            if "index.jsonl" in filenames:
+                greedy = True
+                yield from iter_greedy(dirpath, character)
+                dirnames[:] = []
+        if not greedy:
+            yield from iter_beam(d, character)
+
+
+def last_enemy_hp_ratio(combat_path):
+    """最后一场战斗的 end_enemy_hp_ratio；取不到返回 None。"""
+    if not combat_path or not os.path.exists(combat_path):
+        return None
+    last = None
+    with open(combat_path) as f:
+        for line in f:
+            if line.strip():
+                last = line
+    if last is None:
+        return None
+    return json.loads(last).get("end_enemy_hp_ratio")
+
+
+def extract_run(run, with_obs=False):
+    """读一条轨迹，返回 (轨迹信息, 样本列表, 界面计数)。样本里的 legal / chosen 已规范化。"""
+    steps, end, start = [], None, None
+    counts = collections.Counter()
+    with open(run["macro"]) as f:
+        for ln, line in enumerate(f):
+            m = _SCREEN_RE.search(line, 0, 300)
+            head = line[:60]
+            if '"kind":"end"' in head or '"kind": "end"' in head:
+                end = json.loads(line)
+                continue
+            if '"kind":"start"' in head or '"kind": "start"' in head:
+                start = json.loads(line)
+                continue
+            if not m:
+                continue
+            screen = m.group(1)
+            if screen not in DECISION_SCREENS:
+                counts[f"drop_screen:{screen}"] += 1
+                continue
+            x = json.loads(line)
+            obs = x.get("observation") or {}
+            scr = obs.get("screen") or {}
+            if screen == "card_select" and scr.get("inCombat"):
+                counts["drop_in_combat:card_select"] += 1
+                continue
+            legal = x.get("legal_actions") or []
+            keys, fields, raw2i = canon_legal(legal, scr)
+            if len(keys) <= 1:
+                counts[f"drop_single:{screen}"] += 1
+                continue
+            if x.get("action") not in raw2i:
+                counts[f"drop_unmatched:{screen}"] += 1
+                continue
+            counts[f"keep:{screen}"] += 1
+            steps.append((ln, x, obs, scr, legal, keys, fields, raw2i))
+    seed = (start or {}).get("seed") or ((end or {}).get("run_id") or "")
+    if end is None:
+        return None, [], counts
+    won = bool(end.get("won"))
+    e = end.get("end") or {}
+    floor = e.get("floor") or end.get("death_floor") or 0
+    ratio = None if won else last_enemy_hp_ratio(run["combat"])
+    R = final_return(won, floor, end.get("final_hp"), end.get("final_max_hp"), ratio)
+    traj_id = f"{run['source']}|{end.get('run_id')}|{hashlib.sha1(os.path.abspath(run['macro']).encode()).hexdigest()[:8]}"
+    tinfo = {"traj": traj_id, "source": run["source"], "source_kind": run["kind"], "seed": seed, "won": won,
+             "final_floor": floor, "final_hp": end.get("final_hp"), "final_max_hp": end.get("final_max_hp"),
+             "enemy_hp_ratio": ratio, "enemy_hp_ratio_missing": (not won) and ratio is None, "R": round(R, 6),
+             "macro": os.path.relpath(run["macro"], run["root"]), "root": run["root"]}
+    samples = []
+    for ln, x, obs, scr, legal, keys, fields, raw2i in steps:
+        screen = x["screen"]
+        p = obs.get("player") or {}
+        run_o = obs.get("run") or {}
+        s = {"seed": seed, "source": run["source"], "traj": traj_id, "step": x.get("step"), "line": ln,
+             "act": run_o.get("act", x.get("act")), "floor": run_o.get("floor", x.get("floor")),
+             "screen": screen, "screen_class": SCREEN_CLASS.get(screen, screen),
+             "legal": keys, "legal_fields": fields, "chosen": raw2i[x["action"]], "chosen_raw": x["action"],
+             "won": won, "final_floor": floor, "R": tinfo["R"],
+             "perturbed": perturbed_flag(run["kind"], run["policy"], seed, obs.get("step", x.get("step")), screen,
+                                         legal, scr, x["action"], x.get("peek")),
+             "sig": {lvl: sig_hash(state_sig(obs, screen, **kw)) for lvl, kw in SIG_LEVELS.items()},
+             "state": {"hp": p.get("hp"), "max_hp": p.get("maxHp"), "gold": p.get("gold"),
+                       "deck": sorted(card_ident(c) for c in p.get("deck") or []),
+                       "relics": [r.get("id") for r in p.get("relics") or []],
+                       "potions": p.get("potionSlots"), "map_current": (obs.get("map") or {}).get("current"),
+                       "context": _ctx_kind(scr) if screen == "card_select" else None,
+                       "event": scr.get("event") if screen == "event" else None}}
+        if with_obs:
+            s["observation"] = obs
+        samples.append(s)
+    tinfo["steps_kept"] = len(samples)
+    return tinfo, samples, counts
+
+
+# ---------------------------------------------------------------- 分歧点与去重
+
+def dedup_weights(samples, level="exact"):
+    """同一颗种子内（签名, 规范化合法动作, 所选动作）完全相同的样本合并成一份：每条的权重 = 1 / 该组条数。原地写 dedup_weight / dedup_n。"""
+    groups = collections.defaultdict(list)
+    for s in samples:
+        groups[(s["seed"], s["sig"][level], tuple(s["legal"]), s["legal"][s["chosen"]])].append(s)
+    for g in groups.values():
+        for s in g:
+            s["dedup_n"] = len(g)
+            s["dedup_weight"] = 1.0 / len(g)
+    return len(groups)
+
+
+def find_divergences(samples, level="exact"):
+    """同一颗种子、签名（该档）相同、规范化合法动作列表相同、但不同轨迹选了不同动作的点。
+    返回 (分歧点列表, 成对样本列表)。同一条轨迹在同一签名上出现多次时只取第一次。"""
+    groups = collections.defaultdict(dict)
+    for s in samples:
+        k = (s["seed"], s["sig"][level], tuple(s["legal"]))
+        groups[k].setdefault(s["traj"], s)
+    divs, pairs = [], []
+    for (seed, sig, legal), by_traj in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2])):
+        acts = {s["legal"][s["chosen"]] for s in by_traj.values()}
+        if len(acts) < 2:
+            continue
+        any_s = next(iter(by_traj.values()))
+        opts = collections.defaultdict(list)
+        for t, s in sorted(by_traj.items()):
+            opts[s["legal"][s["chosen"]]].append({"traj": t, "R": s["R"], "won": s["won"], "step": s["step"]})
+        d = {"sig_level": level, "seed": seed, "sig": sig, "act": any_s["act"], "floor": any_s["floor"],
+             "screen_class": any_s["screen_class"], "legal": list(legal), "options": dict(opts),
+             "has_win_and_loss": any(o["won"] for v in opts.values() for o in v) and any(not o["won"] for v in opts.values() for o in v)}
+        divs.append(d)
+        for (t1, s1), (t2, s2) in itertools.combinations(sorted(by_traj.items()), 2):
+            a1, a2 = s1["legal"][s1["chosen"]], s2["legal"][s2["chosen"]]
+            if a1 == a2:
+                continue
+            if (s2["R"], t1) > (s1["R"], t2):
+                (t1, s1, a1), (t2, s2, a2) = (t2, s2, a2), (t1, s1, a1)
+            pairs.append({"sig_level": level, "seed": seed, "sig": sig, "act": d["act"], "floor": d["floor"],
+                          "screen_class": d["screen_class"], "legal": list(legal),
+                          "pos": {"traj": t1, "action": a1, "R": s1["R"], "won": s1["won"], "step": s1["step"]},
+                          "neg": {"traj": t2, "action": a2, "R": s2["R"], "won": s2["won"], "step": s2["step"]},
+                          "win_vs_loss": s1["won"] and not s2["won"], "tie": s1["R"] == s2["R"]})
+    return divs, pairs
+
+
+def divergence_stats(divs, pairs):
+    first = {}
+    for d in divs:
+        if d["seed"] not in first or d["floor"] < first[d["seed"]]:
+            first[d["seed"]] = d["floor"]
+    return {"points": len(divs), "seeds": len({d["seed"] for d in divs}),
+            "points_win_and_loss": sum(1 for d in divs if d["has_win_and_loss"]),
+            "seeds_win_and_loss": len({d["seed"] for d in divs if d["has_win_and_loss"]}),
+            "pairs": len(pairs), "pairs_win_vs_loss": sum(1 for p in pairs if p["win_vs_loss"]),
+            "by_screen": dict(collections.Counter(d["screen_class"] for d in divs)),
+            "by_act": {str(k): v for k, v in sorted(collections.Counter(d["act"] for d in divs).items())},
+            "first_divergence_floor": {str(k): v for k, v in sorted(collections.Counter(first.values()).items())}}
+
+
+# ---------------------------------------------------------------- 主流程
+
+def _work(args):
+    run, with_obs, levels = args
+    SIG_LEVELS.clear()
+    SIG_LEVELS.update(levels)        # 子进程（spawn）里用主进程的档位参数
+    try:
+        return run, extract_run(run, with_obs)
+    except Exception as e:  # 坏文件：记下来不中断
+        return run, (None, [], collections.Counter({f"error:{type(e).__name__}": 1}))
+
+
+def build(dirs, out, character="DEFECT", workers=1, with_obs=False, div_scope=None):
+    runs = list(iter_runs(dirs, character))
+    os.makedirs(out, exist_ok=True)
+    trajs, samples, counts = [], [], collections.Counter()
+    jobs = [(r, with_obs, {k: dict(v) for k, v in SIG_LEVELS.items()}) for r in runs]
+    if workers > 1:
+        import multiprocessing as mp
+        with mp.Pool(workers) as pool:
+            res = pool.map(_work, jobs, chunksize=4)
+    else:
+        res = [_work(j) for j in jobs]
+    for run, (t, ss, c) in res:
+        counts.update(c)
+        if t is None:
+            counts["runs_without_end"] += 1
+            continue
+        trajs.append(t)
+        samples.extend(ss)
+    n_groups = dedup_weights(samples)
+    stats = {"character": character, "runs": len(trajs), "samples": len(samples), "dedup_groups": n_groups,
+             "by_source": {}, "screens": {}, "action_cats": {}, "filter_counts": dict(sorted(counts.items())),
+             "enemy_hp_ratio_missing": sum(1 for t in trajs if t["enemy_hp_ratio_missing"]),
+             "perturbed": dict(collections.Counter(str(s["perturbed"]) for s in samples)),
+             "perturbed_by_source": {}}
+    for t in trajs:
+        b = stats["by_source"].setdefault(t["source"], {"runs": 0, "won": 0, "samples": 0})
+        b["runs"] += 1
+        b["won"] += int(t["won"])
+        b["samples"] += t["steps_kept"]
+    sc = collections.defaultdict(lambda: [0, 0])
+    for s in samples:
+        sc[s["screen_class"]][0] += 1
+        sc[s["screen_class"]][1] += len(s["legal"])
+        for f in s["legal_fields"]:
+            stats["action_cats"][f["cat"]] = stats["action_cats"].get(f["cat"], 0) + 1
+        ps = stats["perturbed_by_source"].setdefault(s["source"], collections.Counter())
+        ps[str(s["perturbed"])] += 1
+    stats["screens"] = {k: {"steps": v[0], "mean_candidates": round(v[1] / v[0], 3)} for k, v in sorted(sc.items())}
+    stats["perturbed_by_source"] = {k: dict(v) for k, v in stats["perturbed_by_source"].items()}
+    # 分歧点：缺省对所有来源一起找（种子不同的来源之间天然不会配上）；div_scope 可限定来源前缀
+    pool = [s for s in samples if not div_scope or any(s["source"].startswith(p) for p in div_scope)]
+    stats["divergences"] = {}
+    with gzip.open(os.path.join(out, "divergences.jsonl.gz"), "wt") as fd, gzip.open(os.path.join(out, "pairs.jsonl.gz"), "wt") as fp:
+        for lvl in SIG_LEVELS:
+            divs, pairs = find_divergences(pool, lvl)
+            stats["divergences"][lvl] = divergence_stats(divs, pairs)
+            for d in divs:
+                fd.write(json.dumps(d, ensure_ascii=False, separators=(",", ":")) + "\n")
+            for p in pairs:
+                fp.write(json.dumps(p, ensure_ascii=False, separators=(",", ":")) + "\n")
+    roots = sorted({t["root"] for t in trajs})
+    stats["roots"] = {str(i): r for i, r in enumerate(roots)}
+    rid = {r: str(i) for i, r in enumerate(roots)}
+    with open(os.path.join(out, "trajectories.jsonl"), "w") as f:
+        for t in trajs:
+            t = dict(t, root=rid[t["root"]])
+            f.write(json.dumps(t, ensure_ascii=False) + "\n")
+    with gzip.open(os.path.join(out, "samples.jsonl.gz"), "wt") as f:
+        for s in samples:
+            f.write(json.dumps(s, ensure_ascii=False, separators=(",", ":")) + "\n")
+    with open(os.path.join(out, "stats.json"), "w") as f:
+        json.dump(stats, f, ensure_ascii=False, indent=1)
+    return stats
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="局外动作策略头的训练样本抽取")
+    ap.add_argument("dirs", nargs="+")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--character", default="DEFECT")
+    ap.add_argument("--workers", type=int, default=1)
+    ap.add_argument("--with-obs", action="store_true", help="样本里带完整 observation（体积大；缺省只带精简状态与回查引用）")
+    ap.add_argument("--div-scope", nargs="*", default=None, help="只在这些来源前缀里找分歧点（如 beam:）")
+    ap.add_argument("--gold-bucket", type=int, default=25)
+    ap.add_argument("--hp-bucket", type=float, default=0.1)
+    a = ap.parse_args(argv)
+    SIG_LEVELS["gold"]["gold_bucket"] = a.gold_bucket
+    SIG_LEVELS["gold_hp"].update(gold_bucket=a.gold_bucket, hp_bucket=a.hp_bucket)
+    SIG_LEVELS["gold_hp_nopot"].update(gold_bucket=a.gold_bucket, hp_bucket=a.hp_bucket)
+    st = build(a.dirs, a.out, a.character, a.workers, a.with_obs, a.div_scope)
+    print(json.dumps({k: st[k] for k in ("runs", "samples", "by_source", "screens", "divergences")}, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
