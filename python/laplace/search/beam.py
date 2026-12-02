@@ -376,27 +376,39 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         if cfg.scout_route:
             # --scout-route：候选下一格多于要展开的格数时，侦察各候选格的路线、按侦察分重排（见 search/scout_route.py）
             from .scout_route import rerank, scout_node
-            need = [n for n in beam if n.map_options and len(n.map_options) > map_cap]
+            from ..policies.heuristic import PARAMS, route_scores
+            def _cands(n):
+                # 侦察时候选取本节点地图界面所有可走的下一格（rank_map_options 只留房型不同的至多 3 格），基础分同 rank_map_options
+                trav = ((n.obs or {}).get("screen") or {}).get("travelable") or []
+                coords = [f"{t['col']},{t['row']}" for t in trav]
+                if len(coords) <= map_cap:
+                    return None
+                sc = route_scores(n.obs, coords, PARAMS["Balanced"])
+                known = {o[1]: o[2] for o in (n.map_options or [])}
+                ttype = {f"{t['col']},{t['row']}": t.get("type") for t in trav}
+                return [(f"map:{c}", c, known.get(c, ttype.get(c)), round(sc[c], 4)) for c in coords]
+            need = [(n, c) for n in beam for c in [_cands(n)] if c]
             if need:
                 ts = time.time()
                 sres = pool.run([{"idx": i} for i in range(len(need))],
-                                lambda sh, t: scout_node(sh, need[t["idx"]].data, need[t["idx"]].map_options, cat, catalog_data,
+                                lambda sh, t: scout_node(sh, need[t["idx"]][0].data, need[t["idx"]][1], cat, catalog_data,
                                                          cfg.scout_thr, cfg.scout_lambda, cfg.scout_per_cand, cfg.scout_max_routes))
                 scout_ms += round((time.time() - ts) * 1000)
-                for n, r in zip(need, sres):
+                for (n, cands), r in zip(need, sres):
                     r = r or {}
                     scout_stats["nodes"] += 1
                     scout_stats["routes"] += r.get("routes", 0)
                     bonus = r.get("bonus") or {}
-                    new = rerank(n.map_options, bonus, cfg.scout_route) if bonus else list(n.map_options)
-                    changed = {o[1] for o in new[:map_cap]} != {o[1] for o in n.map_options[:map_cap]}
+                    failed = bool(r.get("error")) or "bonus" not in r
+                    new = rerank(cands, bonus, cfg.scout_route) if not failed else list(n.map_options or [])
+                    changed = {o[1] for o in new[:map_cap]} != {o[1] for o in (n.map_options or [])[:map_cap]}
                     scout_stats["changes"] += int(changed)
-                    if r.get("error") or "bonus" not in r:
-                        scout_stats["errors"] += 1
+                    scout_stats["errors"] += int(failed)
                     _write_jsonl(os.path.join(out, "scout.jsonl"), [{
-                        "depth": depth, "branch_id": n.branch_id, "options": [o[1] for o in n.map_options],
-                        "bonus": bonus, "routes": r.get("routes", 0), "new_order": [o[1] for o in new], "changed": changed,
-                        **({"error": r.get("error") or r.get("trace", "")[:300]} if (r.get("error") or "bonus" not in r) else {})}])
+                        "depth": depth, "branch_id": n.branch_id, "candidates": [o[1] for o in cands],
+                        "before": [o[1] for o in (n.map_options or [])[:map_cap]], "bonus": bonus, "routes": r.get("routes", 0),
+                        "after": [o[1] for o in new[:map_cap]], "changed": changed,
+                        **({"error": r.get("error") or r.get("trace", "")[:300]} if failed else {})}])
                     n.map_options = new
         tasks = []
         for parent_rank, node in enumerate(beam):
