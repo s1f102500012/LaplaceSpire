@@ -1,0 +1,9 @@
+{
+  "name": "defect-eps-a10",
+  "seed_prefix": "DEPS",
+  "shard_size": 48,
+  "items": [
+    {"task": "heuristic", "characters": ["DEFECT"], "policies": ["GreedyElite@0.15", "Balanced@0.20"],
+     "mode": "Standard", "ascension": 10, "runs": 9000}
+  ]
+}

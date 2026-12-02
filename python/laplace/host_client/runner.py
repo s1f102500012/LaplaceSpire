@@ -2,7 +2,7 @@
 
 python3 -m laplace.host_client.runner --out DIR --runs IRONCLAD:S1,SILENT:S2[:策略] [--policy simple] [--procs 2] [--ascension 10] [--mode Standard] [--victory-pool]
 一批运行的前后做存档目录比对（guard），每个子进程一个长驻外壳、顺序跑分到的局（外壳支持同一进程先后 reset 多局）。
-策略按名字选（simple 或 policies/heuristic.py 的四种）；策略名写进每步的 extra.policy（外壳收进尾记的策略标签）。
+策略按名字选（simple、policies/heuristic.py 的四种，或「底层策略@扰动概率」如 GreedyElite@0.15）；策略名写进每步的 extra.policy（外壳收进尾记的策略标签）。
 启发式策略要静态目录：每个子进程启动时用 catalog 命令导出一次（--catalog 给了现成文件就直接读）。
 """
 import argparse
@@ -185,7 +185,8 @@ def main():
     ap.add_argument("--ascension", type=int, default=10)
     ap.add_argument("--mode", default="Standard")
     ap.add_argument("--victory-pool", action="store_true", help="solve_combat 带 victory_pool=true（胜利终局池进战斗日志）")
-    ap.add_argument("--policy", default="simple", help="simple / Balanced / GreedyElite / ThinDeck / EpsilonExplore（--runs 里写了第三段就按那一段）")
+    ap.add_argument("--policy", default="simple", help="simple / Balanced / GreedyElite / ThinDeck / EpsilonExplore，或 底层策略@扰动概率（如 GreedyElite@0.15）"
+                         "（--runs 里写了第三段就按那一段）")
     ap.add_argument("--catalog", default=None, help="现成的静态目录文件（缺省由外壳导出到 OUT/catalog.json）")
     ap.add_argument("--empirical", default=None, help="经验分数据文件（叠加到粗评分）")
     ap.add_argument("--recycle-shells-every", type=int, default=0,
