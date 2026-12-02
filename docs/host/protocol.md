@@ -62,7 +62,7 @@
 | `catalog` | `out` | 输出路径 |
 | `stats` | `gc`? | 常驻集、托管堆、句柄信息、分项计时、[ERROR] / [WARN] 行数、写盘拦截次数 |
 | `resolve_combat_skip` | — | 错误 `not_implemented`（预留） |
-| `debug_enter_event` / `debug_enter_room` / `debug_grant_relic` / `debug_grant_card` / `debug_grant_gold` / `debug_offer_rewards` / `debug_stall_turn_loop` | 见第 8.1 节（**只用于测试**） | 新的观测与合法动作、`debug`、`debugMs` |
+| `debug_enter_event` / `debug_enter_room` / `debug_grant_relic` / `debug_grant_card` / `debug_win_combat` / `debug_grant_gold` / `debug_offer_rewards` / `debug_stall_turn_loop` | 见第 8.1 节（**只用于测试**） | 新的观测与合法动作、`debug`、`debugMs` |
 | `quit` | — | 退出 |
 
 响应里有 `aborted`（中止原因）时同时带 `abort_category`（中止类别，同尾记 `abort_category`、观测 `end.abortCategory`；2026-12-02 起 reset / restore / step / solve_combat / 调试命令 / peek 的响应都带）。中止类别：`game_error`、`combat`、`internal_error`、`peek_restore_failed`、`peek_restore_mismatch`，以及 2026-12-02 新增的 `combat_not_started`、`stale_turn_loop`（第 6.1 节）。
@@ -240,6 +240,7 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 | `debug_grant_relic` | `relic` | `RelicCmd.Obtain`（会走遗物的 `AfterObtained`，可能弹出选牌 / 卡包等决策点） |
 | `debug_grant_card` | `card`、`upgrades`?（缺省 0） | `RunState.CreateCard` + `CardPileCmd.Add(…, PileType.Deck)`（与事件 / 遗物往牌组加牌同一条路，`AfterCardChangedPiles` 等钩子照常），要升级时再 `CardCmd.Upgrade`（锻造同一条路）；返回 `card`、实际 `upgrades`、`deckSize`（2026-12-02 补，首领探针用） |
 | `debug_grant_gold` | `amount` | `PlayerCmd.GainGold` |
+| `debug_win_combat` | — | **只在战斗界面可用**（其它调试命令只在地图界面）：复用 peek 的「杀光敌人 + `CheckWinCondition`」结束当前战斗，停在战后奖励界面，不恢复快照（第三幕侦察沿路线推进用）。血量、药水不变；逃跑 / 偷钱的敌人、看战斗过程的遗物会让奖励与实打不同（2026-12-02 补） |
 | `debug_stall_turn_loop` | — | 把 `CombatManager` 记的回合循环任务换成永不完成的任务（模拟「上一场回合循环没结束」），只给 `combat_not_started` 自检用（第 6.1 节） |
 | `debug_offer_rewards` | `rewards`：数组，每项 `{"kind":"card","count"?}`、`{"kind":"gold","amount"}`、`{"kind":"potion","id"?}`、`{"kind":"relic","id"?}`、`{"kind":"linked","of":[…]}` | `RewardsCmd.OfferCustom`（与事件 / 遗物发奖励同一条路；`ModifyRewards` 等钩子照常） |
 

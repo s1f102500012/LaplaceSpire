@@ -136,6 +136,9 @@ SCENARIOS = [
     ("卡牌奖励重抽 DRIFTWOOD", [("debug_grant_relic", {"relic": "DRIFTWOOD"}), ("debug_offer_rewards", {"rewards": [{"kind": "card"}]})], reroll_rules),
     ("逐张多选 EMPTY_CAGE", [("debug_grant_relic", {"relic": "EMPTY_CAGE"})], multi_rules),
     ("逐张多选 ASTROLABE", [("debug_grant_relic", {"relic": "ASTROLABE"})], multi_rules),
+    ("强制胜利 debug_win_combat", [("debug_enter_room", {"room_type": "Monster"}), ("debug_win_combat", {})],
+     lambda: {"rewards": lambda resp, ks, st: first(ks, "reward:take:", "reward:proceed"),
+              "card_reward": lambda resp, ks, st: first(ks, "card_reward:pick:0")}),
     ("加牌 ECHO_FORM+1", [("debug_grant_card", {"card": "ECHO_FORM", "upgrades": 1})], lambda: {}),   # 留在地图；牌组多一张升级过的回响形态
 ]
 

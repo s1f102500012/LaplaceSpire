@@ -30,6 +30,18 @@ internal sealed partial class ShellDriver
         if (AbortReason != null) throw new ShellError("run_aborted", $"这一局已中止：{AbortReason}");
         string screen = Screen();
         RunState st = S;
+        if (cmd == "debug_win_combat")
+        {
+            // 只供测试（第三幕侦察）：战斗界面上复用 peek 的「杀光敌人 + 检查胜负」结束当前战斗，停在战后奖励界面，不恢复快照。
+            // 战后奖励与实打可能不同的情形同 peek nodes（逃跑 / 偷钱的敌人、看战斗过程的遗物）；血量、药水不变。
+            if (screen != "combat") throw new ShellError("wrong_screen", $"debug_win_combat 只能在战斗界面用；当前 {screen}");
+            DebugUsed = true;
+            int errBefore0 = Host.Errors.ErrorLines;
+            JsonObject w = new() { ["debug"] = cmd, ["result"] = ForceWinRewards() };
+            CheckGameErrors(errBefore0, cmd);
+            AfterAction();
+            return w;
+        }
         if (screen != "map" || st.CurrentRoom is not MapRoom || st.VisitedMapCoords.Count == 0)
             throw new ShellError("wrong_screen", $"调试命令只能在地图界面（已离开房间、至少走过一格）用；当前 {screen}，房间 {st.CurrentRoom?.GetType().Name}，已走 {st.VisitedMapCoords.Count} 格");
         DebugUsed = true;

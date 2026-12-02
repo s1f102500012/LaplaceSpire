@@ -401,7 +401,7 @@ internal sealed class ShellServer
                     ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits, ["abandonedDecisions"] = ShellDriver.AbandonedDecisions,
                 };
             }
-            case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_card" or "debug_grant_gold" or "debug_offer_rewards" or "debug_stall_turn_loop":
+            case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_card" or "debug_win_combat" or "debug_grant_gold" or "debug_offer_rewards" or "debug_stall_turn_loop":
             {
                 // 只用于测试的调试命令（ShellDebug.cs）：不在正常流程里使用，用过之后尾记 debug_used 为真
                 RequireRun();
