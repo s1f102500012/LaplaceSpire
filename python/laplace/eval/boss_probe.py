@@ -40,7 +40,10 @@ def pick_positions(run_dir, kinds=("act1mid", "pre_boss1", "pre_boss2", "pre_bos
     snaps = load_snapshots(run_dir)
     out = []
     by_floor = {s["floor"]: s for s in snaps}
-    want = {"act1mid": [8, 7, 9, 6, 10], "pre_boss1": [16], "pre_boss2": [32], "pre_boss3": [47]}
+    # pre_boss3 = 第 48 层首领前（第 47 层地图边界）；pre_boss3b = 第 48 层首领打完、第 49 层首领前（第 48 层地图边界）；
+    # act1future = 进第一幕首领前的局面去打后面幕的首领（只做少量，量输局读数的偏差）
+    want = {"act1mid": [8, 7, 9, 6, 10], "pre_boss1": [16], "pre_boss2": [32], "pre_boss3": [47], "pre_boss3b": [48],
+            "act1future": [16]}
     for k in kinds:
         s = next((by_floor[f] for f in want[k] if f in by_floor), None)
         if s is None:
@@ -50,37 +53,59 @@ def pick_positions(run_dir, kinds=("act1mid", "pre_boss1", "pre_boss2", "pre_bos
     return out
 
 
+TEST_SUBJECT_PHASES = (111, 212, 313)
+
+
+def enemy_left_ratio(rec):
+    """敌方剩余血量比例（0~1）。TEST_SUBJECT_BOSS 的 end_enemy_hp_ratio 只除以第一阶段的 111（进后面阶段后会大于 1），
+    这里按三阶段总血量（111 + 212 + 313）折算：按 end_enemy_max_hp 判断打到第几阶段，没打到的阶段按满血算。其余首领用原字段。"""
+    r = rec.get("end_enemy_hp_ratio")
+    if rec.get("boss") == "TEST_SUBJECT_BOSS" and rec.get("end_enemy_max_hp") in TEST_SUBJECT_PHASES:
+        i = TEST_SUBJECT_PHASES.index(rec["end_enemy_max_hp"])
+        left = (rec.get("end_enemy_hp") or 0) + sum(TEST_SUBJECT_PHASES[i + 1:])
+        return left / sum(TEST_SUBJECT_PHASES)
+    return None if r is None else max(0.0, min(1.0, r))
+
+
 def loss_of(rec):
-    """统一战损：打赢 = 掉血 / 最大生命；打不赢 = 1 + 敌方剩余血量比例（取不到按 1）。"""
+    """统一战损：打赢 = 掉血 / 最大生命；打不赢 = 1 + 敌方剩余血量比例（折算后，取不到按 1）。
+    注意：打不赢时求解器的比较函数先比持久生命 / 成长、再比多活回合，敌方血量是靠后的平局项——输局读数更接近「能拖几回合」，不当牌的强度。"""
     if rec.get("error"):
         return None
     if rec.get("won"):
         return (rec.get("hp_lost") or 0) / max(1, rec.get("max_hp") or 1)
-    r = rec.get("end_enemy_hp_ratio")
-    return 1.0 + (1.0 if r is None else max(0.0, min(1.0, r)))
+    r = enemy_left_ratio(rec)
+    return 1.0 + (1.0 if r is None else r)
 
 
 ACT3_BOSSES = ("AEONGLASS_BOSS", "QUEEN_BOSS", "TEST_SUBJECT_BOSS")
 
 
 def boss_targets(pos, obs):
-    """这个局面要探的首领：[(遭遇, 属于第几幕, 关系)]。关系：current（本幕）/ future（后面幕的实际首领）/ counterfactual（第三幕另外两种）。
-    第一幕中段与进第一幕首领前：三幕实际首领都探（第三幕两场都探）；进第二幕首领前：第二、三幕；进第三幕首领前：本局第三幕首领 + 另外几种第三幕首领。"""
+    """这个局面要探的首领：[(遭遇, 属于第几幕, 关系)]。关系：current（接下来要打的这一场）/ future（后面的实际首领）/ counterfactual（第三幕另外几种）。
+    pre_boss1 / pre_boss2：只打本幕实际首领；pre_boss3 / pre_boss3b：三种第三幕首领都打；act1future、act1mid：该局第二、三幕的实际首领（act1mid 另加本幕）。"""
     acts = (obs.get("omniscient") or {}).get("acts") or []
     real = []
     for a in acts:
         for k in ("boss", "secondBoss"):
             if a.get(k):
-                real.append((a[k], a.get("act")))
-    cur = pos["act"]
-    out = [(b, ac, "current" if ac == cur else "future") for b, ac in real if ac >= cur]
-    if cur == 3:
-        have = {b for b, _, _ in out}
-        out += [(b, 3, "counterfactual") for b in ACT3_BOSSES if b not in have]
-    return out
+                real.append((a[k], a.get("act"), k))
+    kind = pos["kind"]
+    if kind in ("pre_boss1", "pre_boss2"):
+        return [(b, ac, "current") for b, ac, k in real if ac == pos["act"] and k == "boss"]
+    if kind in ("pre_boss3", "pre_boss3b"):
+        nxt = "boss" if kind == "pre_boss3" else "secondBoss"
+        out = []
+        for b in ACT3_BOSSES:
+            ks = [k for bb, ac, k in real if ac == 3 and bb == b]
+            out.append((b, 3, "current" if nxt in ks else "future" if ks and kind == "pre_boss3" else "counterfactual"))
+        return out
+    if kind == "act1future":
+        return [(b, ac, "future") for b, ac, k in real if ac > 1]
+    return [(b, ac, "current" if ac == pos["act"] else "future") for b, ac, k in real if ac >= pos["act"]]
 
 
-def probe_position(sh, pos, cards, repeat=(), log=None):
+def probe_position(sh, pos, cards, repeat=(), log=None, noise_cards=(), noise_orders=(), done=frozenset()):
     """一个局面上探所有候选 × 所有目标首领。返回 (记录列表, 墙钟, 局面观测)。repeat：再探一遍的候选（核对逐字相同）。"""
     snap = next(s for s in load_snapshots(pos["run_dir"]) if s["depth"] == pos["depth"] and s["branch_id"] == pos["branch_id"])
     t0 = time.time()
@@ -92,9 +117,16 @@ def probe_position(sh, pos, cards, repeat=(), log=None):
     pos["targets"] = targets
     sh.call("snapshot", slot="p0")
     recs = []
-    for i, card in enumerate([None] + list(cards) + list(repeat)):
-        base = {"pos": pos["kind"], "run": os.path.basename(pos["run_dir"]), "act": pos["act"], "floor": pos["floor"],
-                "card": card, "repeat": i > len(cards)}
+    jobs = [(c, 0, False) for c in [None] + list(cards)] + [(c, 0, True) for c in repeat]
+    if pos["kind"] in ("pre_boss3", "pre_boss3b"):
+        jobs += [(c, k, False) for c in [None] + list(noise_cards) for k in noise_orders]
+    run = os.path.basename(pos["run_dir"])
+    for card, shuffle, is_rep in jobs:
+        base = {"pos": pos["kind"], "run": run, "act": pos["act"], "floor": pos["floor"],
+                "card": card, "repeat": is_rep, "shuffle": shuffle}
+        todo_b = [t for t in targets if (run, pos["kind"], t[0], card, shuffle, is_rep) not in done]
+        if not todo_b:
+            continue
         try:
             sh.call("restore", slot="p0")
             if card:
@@ -105,14 +137,14 @@ def probe_position(sh, pos, cards, repeat=(), log=None):
             grant_err = None
         except Exception as ex:
             grant_err = f"{type(ex).__name__}: {ex}"[:300]
-        for boss, bact, rel in targets:
+        for boss, bact, rel in todo_b:
             rec = dict(base, boss=boss, boss_act=bact, relation=rel)
             t1 = time.time()
             try:
                 if grant_err:
                     raise RuntimeError(grant_err)
                 sh.call("restore", slot="c")
-                e = sh.call("debug_enter_room", room_type="Boss", encounter=boss)
+                e = sh.call("debug_enter_room", room_type="Boss", encounter=boss, **({"shuffle_advance": shuffle} if shuffle else {}))
                 if e.get("screen") != "combat":
                     raise RuntimeError(f"进首领房后不是战斗界面：{e.get('screen')}")
                 p = (e["observation"].get("player") or {})
@@ -128,6 +160,7 @@ def probe_position(sh, pos, cards, repeat=(), log=None):
             except Exception as ex:  # 一个候选出错不拖垮整个局面
                 rec["error"] = f"{type(ex).__name__}: {ex}"[:300]
             rec["wall_s"] = round(time.time() - t1, 3)
+            rec["enemy_left"] = enemy_left_ratio(rec) if not rec.get("error") and not rec.get("won") else (0.0 if rec.get("won") else None)
             rec["loss"] = loss_of(rec)
             recs.append(rec)
             if log:
@@ -140,19 +173,25 @@ def probe_position(sh, pos, cards, repeat=(), log=None):
     return recs, round(time.time() - t0, 1), obs0
 
 
-def run(out, positions, cards, shells=3, repeat=()):
+def run(out, positions, cards, shells=3, repeat=(), noise_cards=(), noise_orders=()):
     from ..host_client import guard
     from ..host_client.client import Shell
     os.makedirs(out, exist_ok=True)
     lock = threading.Lock()
     res_path = os.path.join(out, "probes.jsonl")
-    done = set()
+    done, pos_done = set(), set()
     if os.path.exists(res_path):
         for l in open(res_path):
             x = json.loads(l)
-            done.add((x["run"], x["pos"]))
-    todo = [p for p in positions if (os.path.basename(p["run_dir"]), p["kind"]) not in done]
-
+            if not x.get("error"):
+                done.add((x["run"], x["pos"], x["boss"], x["card"], x.get("shuffle", 0), bool(x.get("repeat"))))
+    pos_log0 = os.path.join(out, "positions.jsonl")
+    if os.path.exists(pos_log0):
+        for l in open(pos_log0):
+            x = json.loads(l)
+            if not x.get("error"):
+                pos_done.add((x["run"], x["kind"]))
+    todo = [p for p in positions if (os.path.basename(p["run_dir"]), p["kind"]) not in pos_done]
     def log(rec):
         with lock:
             with open(res_path, "a") as f:
@@ -173,7 +212,7 @@ def run(out, positions, cards, shells=3, repeat=()):
                     sh = Shell(os.path.join(out, f"shell-{i}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
                 t = time.time()
                 try:
-                    _, wall, obs0 = probe_position(sh, pos, cards, repeat, log)
+                    _, wall, obs0 = probe_position(sh, pos, cards, repeat, log, noise_cards, noise_orders, frozenset(done))
                     info = {k: pos[k] for k in ("kind", "act", "floor", "branch_id", "targets")}
                     info.update(run=os.path.basename(pos["run_dir"]), wall_s=wall, hp=(obs0.get("player") or {}).get("hp"),
                                 max_hp=(obs0.get("player") or {}).get("maxHp"), deck=len((obs0.get("player") or {}).get("deck") or []))
@@ -213,18 +252,23 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="首领探针")
     ap.add_argument("--out", required=True)
     ap.add_argument("--cards", required=True, help="牌表 json（fosk5 格式，取 cards 的键）")
-    ap.add_argument("--runs", nargs="+", required=True, help="束搜索局目录（含 best_snapshots.jsonl.gz）")
+    ap.add_argument("--runs", nargs="*", default=[], help="束搜索局目录（含 best_snapshots.jsonl.gz），每个取 --kinds 里的局面")
+    ap.add_argument("--pos", nargs="*", default=[], help="按给定次序排队的局面：<局目录>:<类别>（先于 --runs）")
     ap.add_argument("--kinds", default="act1mid,pre_boss1,pre_boss2,pre_boss3")
     ap.add_argument("--shells", type=int, default=3)
     ap.add_argument("--limit-cards", type=int, default=0)
     ap.add_argument("--repeat", default="", help="逗号分隔：这些候选在每个局面里再探一遍（核对逐字相同）")
+    ap.add_argument("--noise-cards", default="", help="逗号分隔：第三幕首领前的局面里，这些候选与「不加牌」在几种抽牌顺序下再探")
+    ap.add_argument("--noise-orders", default="", help="逗号分隔的 shuffle_advance 值（如 1,2）")
     a = ap.parse_args(argv)
     cards = list(json.load(open(a.cards))["cards"])
     if a.limit_cards:
         cards = cards[: a.limit_cards]
     kinds = tuple(a.kinds.split(","))
-    positions = [p for d in a.runs for p in pick_positions(d, kinds)]
-    run(a.out, positions, cards, a.shells, tuple(x for x in a.repeat.split(",") if x))
+    positions = [p for x in a.pos for p in pick_positions(x.rsplit(":", 1)[0], (x.rsplit(":", 1)[1],))]
+    positions += [p for d in a.runs for p in pick_positions(d, kinds)]
+    run(a.out, positions, cards, a.shells, tuple(x for x in a.repeat.split(",") if x),
+        tuple(x for x in a.noise_cards.split(",") if x), tuple(int(x) for x in a.noise_orders.split(",") if x))
 
 
 if __name__ == "__main__":

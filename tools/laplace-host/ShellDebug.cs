@@ -56,6 +56,15 @@ internal sealed partial class ShellDriver
                     EncounterModel enc = ModelDb.AllEncounters.FirstOrDefault(e => e.Id.Entry == encId) ?? throw new ShellError("bad_request", $"没有遭遇 {encId}");
                     model = enc.ToMutable();
                 }
+                // 只供测试：进房前把洗牌随机数（RunRngSet.Shuffle，开战时 PopulateCombatState 用它打乱抽牌堆、战斗中洗牌也用它）
+                // 多推进若干步，同一局面换一种抽牌顺序（首领探针量抽牌噪声用）
+                int adv = req["shuffle_advance"]?.GetValue<int>() ?? 0;
+                if (adv < 0) throw new ShellError("bad_request", "shuffle_advance 不能为负");
+                if (adv > 0)
+                {
+                    for (int i = 0; i < adv; i++) st.Rng.Shuffle.NextUnsignedLong();   // v0.114 的 Rng 没有计数器，逐个取数推进
+                    r["shuffleAdvance"] = adv;
+                }
                 EnterDebugRoom(roomType, MapPointType.Unassigned, model);
                 r["roomType"] = roomType.ToString();
                 break;

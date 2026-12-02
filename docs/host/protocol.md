@@ -236,7 +236,7 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 | 命令 | 参数 | 做什么 |
 |---|---|---|
 | `debug_enter_event` | `event`（事件 ID） | `RunManager.EnterRoomDebug(Event, Unknown, 事件)`：离开当前房间、进指定事件 |
-| `debug_enter_room` | `room_type`（Monster / Elite / Boss / Shop / Treasure / RestSite）、`encounter`? | 同上，进指定房型（战斗房可指定遭遇） |
+| `debug_enter_room` | `room_type`（Monster / Elite / Boss / Shop / Treasure / RestSite）、`encounter`?、`shuffle_advance`? | 同上，进指定房型（战斗房可指定遭遇，可以是别的幕的遭遇，敌人数值按遭遇本身）；`shuffle_advance` = N 时进房前把洗牌随机数 `RunRngSet.Shuffle` 多推进 N 步（同一局面换一种抽牌顺序，首领探针量噪声用） |
 | `debug_grant_relic` | `relic` | `RelicCmd.Obtain`（会走遗物的 `AfterObtained`，可能弹出选牌 / 卡包等决策点） |
 | `debug_grant_card` | `card`、`upgrades`?（缺省 0） | `RunState.CreateCard` + `CardPileCmd.Add(…, PileType.Deck)`（与事件 / 遗物往牌组加牌同一条路，`AfterCardChangedPiles` 等钩子照常），要升级时再 `CardCmd.Upgrade`（锻造同一条路）；返回 `card`、实际 `upgrades`、`deckSize`（2026-12-02 补，首领探针用） |
 | `debug_grant_gold` | `amount` | `PlayerCmd.GainGold` |
