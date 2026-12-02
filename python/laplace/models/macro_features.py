@@ -332,12 +332,22 @@ def omni_slot_ids(vocab: Vocab, mode: str) -> set[int]:
 
 def collate_states(items: list[dict], ctab: dict, omni_ids: set[int] | None = None, use_combat: bool = False,
                    omni_dropout: float = 0.0, rng: np.random.Generator | None = None, device=None) -> dict:
+    """collate_states_np 的 PyTorch 包装（训练用）。"""
+    import torch
+
+    out = collate_states_np(items, ctab, omni_ids, use_combat, omni_dropout, rng)
+    t = {k: torch.from_numpy(np.ascontiguousarray(v)) for k, v in out.items()}
+    if device is not None:
+        t = {k: v.to(device) for k, v in t.items()}
+    return t
+
+
+def collate_states_np(items: list[dict], ctab: dict, omni_ids: set[int] | None = None, use_combat: bool = False,
+                      omni_dropout: float = 0.0, rng: np.random.Generator | None = None) -> dict:
     """一批补齐成张量。ctab：`CardTable.arrays` 的结果（numpy）。
     omni_ids：允许的 OMNI slot_type 行号（`omni_slot_ids`）；None = 全部；空集 = 全知消融（OMNI 全无效、GLOBAL 最终首领嵌入置 0）。
     omni_dropout：训练时每个 OMNI token 以此概率失效（需要 rng）。
-    use_combat=False：9 维威胁特征强制 0。总长 1+5+D+R+O 补到 8 的倍数（补在 OMNI 段）。"""
-    import torch
-
+    use_combat=False：9 维威胁特征强制 0。总长 1+5+D+R+O 补到 8 的倍数（补在 OMNI 段）。纯 NumPy。"""
     B = len(items)
     no_omni = omni_ids is not None and len(omni_ids) == 0
     D = max(1, max(len(e["c_tok"]) for e in items))
@@ -389,7 +399,4 @@ def collate_states(items: list[dict], ctab: dict, omni_ids: set[int] | None = No
         "r_id": r_id, "r_rar": r_rar, "r_cont": r_cont, "r_valid": r_valid,
         "o_id": o_id, "o_slot": o_slot, "o_dom": o_dom, "o_valid": o_valid,
     }
-    t = {k: torch.from_numpy(np.ascontiguousarray(v)) for k, v in out.items()}
-    if device is not None:
-        t = {k: v.to(device) for k, v in t.items()}
-    return t
+    return out

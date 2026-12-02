@@ -9,6 +9,7 @@ max_room_children 个叶子（停在地图界面或整局结束）。
 """
 import collections
 
+from .oracle_tel import combat_record
 from ..host_client.client import ShellError
 from ..policies.heuristic import HeuristicPolicy, PARAMS, event_banned, event_option_score
 from .scoring import ENCHANT_BONUS, card_val, combat_cache_key, rank_map_options
@@ -360,7 +361,8 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                     combats.append({"cid": cid, "key": key, "true_solve": not used, "route": route or (ent or {}).get("route"),
                                     "log": None if used else log,
                                     "outcome": log.get("live_outcome"), "terminal_summary_ok": log.get("terminal_summary_ok"),
-                                    "encounter": log.get("encounter"), "room_type": log.get("room_type")})
+                                    "encounter": log.get("encounter"), "room_type": log.get("room_type"),
+                                    "tel": combat_record(log)})  # 战斗遥测（--oracle 用；定义见 oracle_tel.py）
                     actions.append("combat:solve")
                     resp = r
                     continue

@@ -122,7 +122,7 @@ class ShellPool:
 class Node:
     __slots__ = ("branch_id", "parent", "parent_id", "depth", "order", "status", "reason", "obs", "data", "map_options",
                  "map_action", "map_room_type", "actions", "combats", "forks", "scores", "dedup", "niche", "prune_reason",
-                 "dup_of", "state_before", "state_after", "rank_in_layer", "niche_ranks", "beam_cutoff_score")
+                 "dup_of", "state_before", "state_after", "rank_in_layer", "niche_ranks", "beam_cutoff_score", "tel")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -156,14 +156,15 @@ class Node:
 
 KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "deck_coef": DECK_COEF,
                  "surv_coef": SURV_COEF, "dedup_by_total": False, "card_fork_top": CARD_FORK_TOP,
-                 "enchant_bonus": ENCHANT_BONUS, "card_fork_keep_skip": False}
+                 "enchant_bonus": ENCHANT_BONUS, "card_fork_keep_skip": False,
+                 "oracle": None, "oracle_mode": "lin", "oracle_blend": 1.0}
 
 
 class BeamConfig:
     def __init__(self, beam_width=4, max_combats=None, preset="auto", workers=3, spec_exact=True, max_depth=MAX_DEPTH,
                  rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF,
                  surv_coef=SURV_COEF, dedup_by_total=False, card_fork_top=CARD_FORK_TOP, enchant_bonus=ENCHANT_BONUS,
-                 card_fork_keep_skip=False):
+                 card_fork_keep_skip=False, oracle=None, oracle_mode="lin", oracle_blend=1.0):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -178,6 +179,10 @@ class BeamConfig:
         self.card_fork_top = card_fork_top
         self.enchant_bonus = enchant_bonus
         self.card_fork_keep_skip = card_fork_keep_skip
+        # 局外估值头排序（search/oracle.py）：oracle 是导出文件路径，缺省 None = 关
+        self.oracle = oracle
+        self.oracle_mode = oracle_mode
+        self.oracle_blend = oracle_blend
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -211,6 +216,10 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     task_errors = []
     combat_stats = {"true": 0, "ok": 0, "mismatch": 0, "aborted": 0}
     best_terminal = None      # (排序键, 节点)
+    oracle = None
+    if cfg.oracle:
+        from .oracle import BeamOracle, extend_tel
+        oracle = BeamOracle(cfg.oracle, cfg.oracle_mode, cfg.oracle_blend, catalog_data)
     winner = None
     order_counter = [0]
 
@@ -234,6 +243,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                          map_room_type=t.get("map_room_type"), actions=lf["actions"], combats=lf["combats"], forks=lf.get("room_decisions"),
                          state_before=t.get("state_before"))
                 order_counter[0] += 1
+                if oracle is not None:
+                    n.tel = extend_tel(getattr(t.get("parent"), "tel", None), lf["combats"])
                 if n.obs:
                     n.scores = node_scores(n.obs, cat, cfg.relic_coef, cfg.deck_coef, cfg.surv_coef, cfg.enchant_bonus)
                     n.state_after = state_summary(n.obs)
@@ -270,6 +281,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
             key = (k.depth, sc, -k.order)
             if best_terminal is None or key > best_terminal[0]:
                 best_terminal = (key, k)
+        if oracle is not None:
+            oracle.rescore([k for k in alive if k.scores])
         deduped, dpruned = deduplicate(alive, cfg.dedup_by_total)
         q = quotas_for(B, b_cur, game_mode, stage)
         survivors, cut = select_by_niches(deduped, b_cur, q)
@@ -379,6 +392,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     }
     if cfg.knobs():
         summary["knobs"] = cfg.knobs()
+    if oracle is not None:
+        summary["oracle"] = oracle.stats()
     with open(os.path.join(out, "summary.json"), "w") as f:
         json.dump(summary, f, ensure_ascii=False, indent=1)
     write_best_snapshots(final, out)

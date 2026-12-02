@@ -146,7 +146,9 @@ def combat_log_path(item: dict) -> str:
 
 
 def read_combats(path: str) -> list[dict] | None:
-    """战斗日志 → [{step, act, floor, room, loss}]；loss = 掉血 / 开战最大生命，战败记 1.2。没有文件返回 None。"""
+    """战斗日志 → [{step, act, floor, room, loss, won, potions}]（定义见 search/oracle_tel.combat_record）。没有文件返回 None。"""
+    from ..search.oracle_tel import combat_record
+
     if not os.path.exists(path):
         return None
     out = []
@@ -157,15 +159,7 @@ def read_combats(path: str) -> list[dict] | None:
             r = json.loads(line)
             if r.get("kind") != "combat":
                 continue
-            st = r.get("start") or {}
-            mhp = max(1, st.get("maxHp") or 1)
-            end = r.get("kernel_terminal") or r.get("at_combat_end") or r.get("afterPostCombat") or {}
-            won = r.get("live_won")
-            if won is None:
-                won = (end.get("hp") or 0) > 0
-            loss = DEATH_LOSS if not won else float(np.clip(((st.get("hp") or 0) - (end.get("hp") or 0)) / mhp, -0.5, 1.0))
-            out.append({"step": r.get("macro_step"), "act": r.get("act"), "floor": r.get("floor"), "room": r.get("room_type"),
-                        "loss": loss, "won": bool(won), "potions": sum(1 for x in (r.get("potions_used") or []) if x)})  # 按槽位的 true / false / null
+            out.append(combat_record(r))
     return out
 
 
@@ -190,35 +184,17 @@ def aux_targets(combats: list[dict] | None, step: int, act: int, end: dict) -> d
     return {"y_boss_loss": yb, "y_next_loss": yn, "y_elite_loss": ye}
 
 
-F_TEL = 8
-TEL_NAMES = ["act_mean_loss", "has_act_combat", "last_boss_loss", "has_boss", "elites_cum", "potions_cum", "zero_loss_frac",
-             "combats_cum"]
+from ..search.oracle_tel import F_TEL, TEL_NAMES  # noqa: E402  遥测口径的唯一定义
 
 
 def telemetry(combats: list[dict] | None, step: int, act: int) -> np.ndarray:
-    """战斗遥测（v1.2）：只用 macro_step < 当前步的战斗，不看未来。
-    本幕到目前场均掉血、本幕是否已有战斗、最近一场首领战掉血（无则 0）与掩码位、累计精英场数 / 10、累计用药数 / 10
-    （战斗日志 potions_used 是按槽位的 true / false / null，数 true）、零掉血战斗比例、累计已打战斗场数 / 20。
-    没有战斗日志（或兄弟成对的近似状态）时全 0（两个掩码位为 0）。"""
-    out = np.zeros(F_TEL, np.float32)
+    """战斗遥测（v1.2）：只用 macro_step < 当前步的战斗，不看未来；各维定义见 search/oracle_tel.telemetry_list。"""
+    from ..search.oracle_tel import telemetry_list
+
     if not combats:
-        return out
+        return np.zeros(F_TEL, np.float32)
     past = [c for c in combats if c["step"] is not None and c["step"] < step]
-    if not past:
-        return out
-    cur = [c["loss"] for c in past if c["act"] == act]
-    if cur:
-        out[0] = float(np.mean(cur))
-        out[1] = 1.0
-    boss = [c for c in past if c["room"] == "Boss"]
-    if boss:
-        out[2] = boss[-1]["loss"]
-        out[3] = 1.0
-    out[4] = sum(1 for c in past if c["room"] == "Elite") / 10.0
-    out[5] = sum(c.get("potions", 0) for c in past) / 10.0
-    out[6] = sum(1 for c in past if c["loss"] <= 0) / len(past)
-    out[7] = len(past) / 20.0
-    return out
+    return np.array(telemetry_list(past, act), np.float32)
 
 
 def _split_up(x: str):

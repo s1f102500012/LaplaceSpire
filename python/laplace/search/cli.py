@@ -4,6 +4,7 @@ python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:
     [--beam 4] [--workers 3] [--mode Standard] [--ascension 10] [--max-combats N]
     [--rest-heal-below 0.85] [--relic-coef 1.6] [--deck-coef 1.5] [--surv-coef 1.0] [--dedup-by-total]
     [--card-fork-top 2] [--card-fork-keep-skip] [--enchant-bonus 1.0]     # 估值开关（缺省即原值；非缺省时写进摘要的 knobs）
+    [--oracle EXPORT.npz --oracle-mode lin|full --oracle-blend 1.0]       # 局外估值头排序（缺省关；见 search/oracle.py）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
 
@@ -40,7 +41,8 @@ def cmd_run(a):
     cfg = BeamConfig(beam_width=a.beam, max_combats=a.max_combats, workers=a.workers, spec_exact=not a.no_spec_exact,
                      rest_heal_below=a.rest_heal_below, relic_coef=a.relic_coef, deck_coef=a.deck_coef,
                      surv_coef=a.surv_coef, dedup_by_total=a.dedup_by_total, card_fork_top=a.card_fork_top,
-                     enchant_bonus=a.enchant_bonus, card_fork_keep_skip=a.card_fork_keep_skip)
+                     enchant_bonus=a.enchant_bonus, card_fork_keep_skip=a.card_fork_keep_skip,
+                     oracle=a.oracle, oracle_mode=a.oracle_mode, oracle_blend=a.oracle_blend)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -232,6 +234,11 @@ def main():
                    help="卡牌奖励分叉的候选 [牌1..牌K, 跳过] 全部展开：只对这一处把房内叶子上限临时放到 max(原上限, K+1)")
     r.add_argument("--enchant-bonus", type=float, default=ENCHANT_BONUS,
                    help=f"card_val 里带附魔的牌的加分（缺省 {ENCHANT_BONUS}；同时影响卡牌奖励排序与牌组分）")
+    r.add_argument("--oracle", default=None,
+                   help="局外估值头导出文件（export_macro_oracle 写的 .npz，同名 .json 放一起）；缺省不加载模型")
+    r.add_argument("--oracle-mode", default="lin", choices=["lin", "full"], help="lin = 只用线性项（含遥测）；full = 线性项 + 残差")
+    r.add_argument("--oracle-blend", type=float, default=1.0,
+                   help="排序总分 = (1−w)·本层最小-最大归一化的 S_total + w·模型通关概率；1 = 完全替换（缺省）")
     c = sp.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
