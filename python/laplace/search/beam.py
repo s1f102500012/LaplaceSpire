@@ -393,7 +393,9 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     if cfg.knobs():
         summary["knobs"] = cfg.knobs()
     if oracle is not None:
-        summary["oracle"] = oracle.stats()
+        st_o = oracle.stats()
+        summary["timing"]["oracle_infer_ms"] = st_o.pop("infer_ms")  # 耗时放进 timing，摘要其余部分保持确定性
+        summary["oracle"] = st_o
     with open(os.path.join(out, "summary.json"), "w") as f:
         json.dump(summary, f, ensure_ascii=False, indent=1)
     write_best_snapshots(final, out)
