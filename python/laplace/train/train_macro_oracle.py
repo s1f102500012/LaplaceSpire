@@ -1,21 +1,25 @@
-"""训练局外估值头（规格 3 第 4.5 节 (1) 的价值损失；排序头这次不做）。
+"""训练局外估值头（规格 3 第 4.5 节 (1) 的价值损失；排序头这次不做）。v1.1。
 
-按种子 K 折：第 k 折做测试、第 k+1 折做验证（早停看验证集 V_win 加权 AUROC，温度在验证集上拟合），其余训练；
-每折把测试折的预测写成「折外预测」，评测脚本 `eval/eval_macro_oracle.py` 只读这些折外预测。
-`--variants full,no_omni`：no_omni 去掉 OMNI_UPCOMING 序列与 GLOBAL 里的最终首领嵌入（全知消融）。
+按种子 K 折：第 k 折做测试、第 k+1 折做验证（早停看验证集 V_win AUROC：束搜索与贪心各自按种子等权算、再取平均；
+温度在验证集上拟合），其余训练；每折把测试折（与留出种子）的预测写成 `oof_fold{k}_{omni}.npz` / `hold_fold{k}_{omni}.npz`。
 
-损失：w · (BCE(v_win) + 0.5·Huber(σ(v_prog), y_prog, δ=0.1) + 0.5·BCE(v_act) + 0.5·BCE(v_r48))，
-w = w_src（束搜索 1.0 / 贪心 0.25）× 同种子防主导 1/sqrt(max(1, M/30))。
+v1.1 的改动（开关都在命令行）：
+- 来源 / 策略条件（`--no-source` 关）：GLOBAL 加来源嵌入，线性项也带来源；
+- 每 epoch 每局随机抽 `--steps-per-run 4,6` 步（`--all-steps` 回到 v1 的整局全进）；
+- 残差基线（`--no-residual` 关）：训练前在训练折上拟合线性项，残差头从 0 起步；
+- 三路连续辅助头（`--aux-weight`，0 关）：本幕首领掉血、本幕剩余战斗平均掉血、本幕剩余精英平均掉血（Huber δ=0.1，按掩码）；
+- 全知槽位 `--omni boss|full|none`（逗号分隔可多跑几种）+ `--omni-dropout 0.5`；
+- 束搜索同层兄弟成对排序（`--pair-weight`，0 关）：logistic(v_win(胜方) − v_win(负方))；
+- `--character DEFECT` 只用一个角色训练与评测；`--holdout-seeds 文件`（一行一个种子名）整体留出、每折都预测。
 
 用法（数据路径一律走参数）：
-  python -m laplace.train.train_macro_oracle --cache target/macro-oracle/cache.pkl --catalog <catalog-v2.json> \
-      --out target/macro-oracle/run1 [--smoke]
+  python -m laplace.train.train_macro_oracle --cache target/macro-oracle/cache-v11.pkl --catalog <catalog-v2.json> \
+      --out target/macro-oracle/v11 [--character DEFECT] [--smoke]
 """
 from __future__ import annotations
 
 import argparse
 import copy
-import json
 import math
 import os
 import time
@@ -28,12 +32,13 @@ from ..data.catalog import Catalog
 from ..data.macro_dataset import assert_folds_no_leak, assert_split_no_leak, assign, fold_split, load_cache
 from ..data.vocab import UNK
 from ..eval.calibration import weighted_auroc
-from ..models.macro_features import CardTable, build_macro_vocab, collate_states
-from ..models.macro_oracle import SMOKE_OVERRIDES, MacroConfig, MacroOracleNet, load_member, save_member, write_json
+from ..models.macro_features import F_LIN, G_CAT_SOURCE, CardTable, build_macro_vocab, collate_states, omni_slot_ids
+from ..models.macro_oracle import (AUX_HEADS, BINARY_HEADS, HEADS, SMOKE_OVERRIDES, MacroConfig, MacroOracleNet, load_member,
+                                   save_member, write_json)
 from .losses import fit_temperature
 
 UNK_MASK_P = 0.01
-LABELS = ("y_win", "y_prog", "y_act", "y_r48")
+LABELS = ("y_win", "y_prog", "y_act", "y_r48", "y_boss_loss", "y_next_loss", "y_elite_loss")
 
 
 def log(*a):
@@ -46,29 +51,51 @@ def pick_device(name: str | None = None):
     return torch.device("mps") if torch.backends.mps.is_available() else torch.device("cpu")
 
 
-def batch_of(items, ctab, use_omni, dev, gen=None):
-    b = collate_states(items, ctab, use_omni=use_omni)
-    if gen is not None:
+class Opts:
+    """一次训练里批处理相关的开关。"""
+
+    def __init__(self, omni_ids=None, omni_dropout=0.0, use_source=True, aux_weight=0.3, pair_weight=0.5):
+        self.omni_ids = omni_ids
+        self.omni_dropout = omni_dropout
+        self.use_source = use_source
+        self.aux_weight = aux_weight
+        self.pair_weight = pair_weight
+
+
+def batch_of(items, ctab, opts: Opts, dev, gen=None, rng=None, weight_key="w"):
+    train = gen is not None
+    b = collate_states(items, ctab, omni_ids=opts.omni_ids, omni_dropout=opts.omni_dropout if train else 0.0, rng=rng)
+    if not opts.use_source:
+        b["g_cat"][:, G_CAT_SOURCE] = 0
+    if train:
         for k, vk in (("c_id", "c_valid"), ("r_id", "r_valid"), ("p_id", "p_valid")):
             m = (torch.rand(b[k].shape, generator=gen) < UNK_MASK_P) & b[vk]
             if m.any():
                 b[k] = torch.where(m, torch.full_like(b[k], UNK), b[k])
-    for k in LABELS + ("w",):
+    for k in LABELS:
         if k in items[0]:
             b[k] = torch.tensor([float(s[k]) for s in items], dtype=torch.float32)
+    if weight_key in items[0]:
+        b["w"] = torch.tensor([float(s[weight_key]) for s in items], dtype=torch.float32)
     return {k: v.to(dev) for k, v in b.items()}
 
 
-def value_loss(out, b, weight_key="w"):
-    w = b[weight_key]
+def value_loss(out, b, aux_weight=0.3):
+    w = b["w"]
+    W = w.sum().clamp_min(1e-8)
     l_win = F.binary_cross_entropy_with_logits(out["v_win_logit"], b["y_win"], reduction="none")
     l_prog = F.huber_loss(torch.sigmoid(out["v_prog"]), b["y_prog"], delta=0.1, reduction="none")
     l_act = F.binary_cross_entropy_with_logits(out["v_act_logit"], b["y_act"], reduction="none")
     l_r48 = F.binary_cross_entropy_with_logits(out["v_r48_logit"], b["y_r48"], reduction="none")
     per = l_win + 0.5 * l_prog + 0.5 * l_act + 0.5 * l_r48
-    W = w.sum().clamp_min(1e-8)
-    parts = {"win": float((w * l_win).sum().detach() / W), "prog": float((w * l_prog).sum().detach() / W),
-             "act": float((w * l_act).sum().detach() / W), "r48": float((w * l_r48).sum().detach() / W)}
+    parts = {"win": float((w * l_win).sum().detach() / W)}
+    if aux_weight > 0 and "y_boss_loss" in b:
+        for h, lab in AUX_HEADS.items():
+            y = b[lab]
+            m = torch.isfinite(y)
+            la = F.huber_loss(out[h], torch.where(m, y, torch.zeros_like(y)), delta=0.1, reduction="none") * m
+            per = per + aux_weight * la
+            parts[h] = float((w * la).sum().detach() / (w * m).sum().clamp_min(1e-8))
     return (w * per).sum() / W, parts
 
 
@@ -87,12 +114,27 @@ def iter_batches(samples, bs, rng=None, bucket=20):
         yield [samples[j] for j in batches[k]]
 
 
+def epoch_samples(by_run: list[list[dict]], rng, steps: tuple[int, int] | None) -> list[dict]:
+    """每局随机抽 steps[0]~steps[1] 步（steps 为 None 时整局全进，v1 口径）。抽出的样本带 w = w_run / 抽步数。"""
+    out = []
+    for run in by_run:
+        if steps is None:
+            out += run
+            continue
+        k = min(len(run), int(rng.integers(steps[0], steps[1] + 1)))
+        for j in rng.choice(len(run), size=k, replace=False):
+            s = dict(run[j])
+            s["w_ep"] = s["w_run"]  # 每局每 epoch 的总权 ≈ k × w_run，与局长无关
+            out.append(s)
+    return out
+
+
 @torch.no_grad()
-def predict(model, samples, ctab, use_omni, dev, bs=512) -> dict:
+def predict(model, samples, ctab, opts: Opts, dev, bs=512) -> dict:
     model.eval()
-    outs = {k: [] for k in ("v_win_logit", "v_prog", "v_act_logit", "v_r48_logit")}
+    outs = {k: [] for k in HEADS}
     for items in iter_batches(samples, bs):
-        o = model(batch_of(items, ctab, use_omni, dev))
+        o = model(batch_of(items, ctab, opts, dev, weight_key="_none"))
         for k in outs:
             v = o[k].float().cpu().numpy()
             if not np.isfinite(v).all():
@@ -113,23 +155,106 @@ def lr_factory(total, warm_frac=0.05, lr=1e-3, lr_min=1e-5):
     return f
 
 
-def train_one(cfg, train, val, ctab, use_omni, dev, seed, epochs, bs, patience, wd, tag="", max_minutes=None):
+# ---------------------------------------------------------------- 残差基线：线性项初始化
+
+
+def _design(samples, n_char, n_src, use_source):
+    X = np.stack([s["x_lin"] for s in samples]).astype(np.float64)
+    ch = np.zeros((len(samples), n_char))
+    ch[np.arange(len(samples)), [int(s["g_cat"][0]) for s in samples]] = 1
+    sr = np.zeros((len(samples), n_src))
+    if use_source:
+        sr[np.arange(len(samples)), [int(s["g_cat"][G_CAT_SOURCE]) for s in samples]] = 1
+    return np.hstack([X, ch, sr])
+
+
+def init_linear(model: MacroOracleNet, train, use_source=True, l2=1e-2) -> dict:
+    """在训练折上拟合各路线性项：二分类头用带权逻辑回归，v_prog 用 logit 空间岭回归，辅助头用掩码岭回归。"""
+    from ..eval.eval_macro_oracle import fit_logreg
+
+    cfg = model.cfg
+    X = _design(train, cfg.n_character, cfg.n_source, use_source)
+    w = np.array([s["w"] for s in train])
+    info = {}
+    nl, nc = F_LIN, cfg.n_character
+
+    def put(head, beta):
+        model.set_linear(head, beta[:nl], beta[nl:nl + nc], beta[nl + nc:-1], beta[-1])
+
+    def ridge(Xm, y, wm):
+        A = np.hstack([Xm, np.ones((len(Xm), 1))])
+        H = (A * wm[:, None]).T @ A + l2 * np.eye(A.shape[1])
+        return np.linalg.solve(H, (A * wm[:, None]).T @ y)
+
+    for head, lab in BINARY_HEADS.items():
+        y = np.array([s[lab] for s in train])
+        put(head, fit_logreg(X, y, w, l2=l2))
+    yp = np.clip(np.array([s["y_prog"] for s in train]), 0.02, 0.98)
+    put("v_prog", ridge(X, np.log(yp / (1 - yp)), w))
+    for head, lab in AUX_HEADS.items():
+        y = np.array([s.get(lab, np.nan) for s in train], dtype=np.float64)
+        m = np.isfinite(y)
+        if m.sum() > X.shape[1]:
+            put(head, ridge(X[m], y[m], w[m]))
+        info[head + "_n"] = int(m.sum())
+    return info
+
+
+def val_score(pv, val) -> float:
+    """束搜索与贪心各自按种子等权的 V_win AUROC 的平均（只有一个来源时就是它）。"""
+    from ..eval.eval_macro_oracle import seed_equal_weights
+
+    fam = np.array([s["family"] for s in val])
+    y = np.array([s["y_win"] for s in val])
+    sk = np.array([s["seed_key"] for s in val])
+    scores = []
+    for f in ("beam", "greedy"):
+        m = fam == f
+        if m.sum() == 0:
+            continue
+        a = weighted_auroc(pv["v_win_logit"][m], y[m], seed_equal_weights(sk[m]))
+        if a is not None:
+            scores.append(a)
+    return float(np.mean(scores)) if scores else 0.0
+
+
+def train_one(cfg, train, val, pairs_train, ctab, opts: Opts, dev, seed, epochs, bs, patience, wd, steps, tag="",
+              max_minutes=None, use_residual_init=True, lr=1e-3):
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     gen = torch.Generator().manual_seed(seed)
-    model = MacroOracleNet(cfg).to(dev)
-    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=wd)
-    spe = math.ceil(len(train) / bs)
-    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factory(spe * epochs))
-    yv = np.array([s["y_win"] for s in val])
-    wv = np.array([s["w"] for s in val])
-    best, hist, bad, t0 = (-1.0, None, -1), [], 0, time.time()
+    model = MacroOracleNet(cfg).to("cpu")
+    lin_info = init_linear(model, train, opts.use_source) if (cfg.residual and use_residual_init) else {}
+    model = model.to(dev)
+    by = {}
+    for s in train:
+        by.setdefault(s["run"], []).append(s)
+    by_run = [by[k] for k in sorted(by)]
+    n_ep = len(epoch_samples(by_run, np.random.default_rng(0), steps))
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
+    spe = math.ceil(n_ep / bs)
+    sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factory(spe * epochs, lr=lr, lr_min=lr / 100))
+    pv = predict(model, val, ctab, opts, dev)
+    v0 = val_score(pv, val)
+    log(f"{tag} 线性起点 val {v0:.4f}（每 epoch {n_ep} 条，成对 {len(pairs_train)}）")
+    best, hist, bad, t0 = (v0, copy.deepcopy({k: v.detach().cpu() for k, v in model.state_dict().items()}), -1), [], 0, time.time()
+    wkey = "w" if steps is None else "w_ep"
     for ep in range(epochs):
         model.train()
-        tot, n = 0.0, 0
-        for items in iter_batches(train, bs, rng):
-            b = batch_of(items, ctab, use_omni, dev, gen)
-            loss, parts = value_loss(model(b), b)
+        tot, n, pl = 0.0, 0, 0.0
+        ep_s = epoch_samples(by_run, rng, steps)
+        for items in iter_batches(ep_s, bs, rng):
+            b = batch_of(items, ctab, opts, dev, gen, rng, weight_key=wkey)
+            loss, parts = value_loss(model(b), b, opts.aux_weight)
+            if pairs_train and opts.pair_weight > 0:
+                pi = rng.choice(len(pairs_train), size=min(16, len(pairs_train)), replace=False)
+                pa = [pairs_train[i]["a"] for i in pi]
+                pb = [pairs_train[i]["b"] for i in pi]
+                ba = batch_of(pa, ctab, opts, dev, gen, rng, weight_key="_none")
+                bb = batch_of(pb, ctab, opts, dev, gen, rng, weight_key="_none")
+                lp = F.softplus(-(model(ba)["v_win_logit"] - model(bb)["v_win_logit"])).mean()
+                loss = loss + opts.pair_weight * lp
+                pl += float(lp)
             if not torch.isfinite(loss):
                 raise FloatingPointError(f"{tag} ep{ep} 训练损失非有限 {parts}")
             opt.zero_grad(set_to_none=True)
@@ -139,12 +264,13 @@ def train_one(cfg, train, val, ctab, use_omni, dev, seed, epochs, bs, patience, 
             sched.step()
             tot += float(loss)
             n += 1
-        pv = predict(model, val, ctab, use_omni, dev)
-        auc = weighted_auroc(pv["v_win_logit"], yv, wv) or 0.0
-        hist.append({"epoch": ep, "train_loss": tot / max(n, 1), "val_auroc_win": auc, "sec": round(time.time() - t0, 1)})
-        log(f"{tag} ep{ep} train {tot / max(n, 1):.4f} val AUROC(win) {auc:.4f} {time.time() - t0:.0f}s")
-        if auc > best[0] + 1e-5:
-            best = (auc, copy.deepcopy({k: v.detach().cpu() for k, v in model.state_dict().items()}), ep)
+        pv = predict(model, val, ctab, opts, dev)
+        sc = val_score(pv, val)
+        hist.append({"epoch": ep, "train_loss": tot / max(n, 1), "pair_loss": pl / max(n, 1), "val_score": sc,
+                     "sec": round(time.time() - t0, 1)})
+        log(f"{tag} ep{ep} train {tot / max(n, 1):.4f} pair {pl / max(n, 1):.3f} val {sc:.4f} {time.time() - t0:.0f}s")
+        if sc > best[0] + 1e-5:
+            best = (sc, copy.deepcopy({k: v.detach().cpu() for k, v in model.state_dict().items()}), ep)
             bad = 0
         else:
             bad += 1
@@ -155,10 +281,12 @@ def train_one(cfg, train, val, ctab, use_omni, dev, seed, epochs, bs, patience, 
             break
     model.load_state_dict(best[1])
     model.eval()
-    pv = predict(model, val, ctab, use_omni, dev)
+    pv = predict(model, val, ctab, opts, dev)
+    yv = np.array([s["y_win"] for s in val])
+    wv = np.array([s["w"] for s in val])
     t_win, _ = fit_temperature(pv["v_win_logit"], yv, wv)
-    return model, t_win, {"history": hist, "best_epoch": best[2], "best_val_auroc": best[0], "t_win": t_win,
-                          "n_params": sum(p.numel() for p in model.parameters())}
+    return model, t_win, {"history": hist, "best_epoch": best[2], "best_val": best[0], "linear_start_val": v0,
+                          "t_win": t_win, "linear_info": lin_info, "n_params": sum(p.numel() for p in model.parameters())}
 
 
 # ---------------------------------------------------------------- 冒烟检查
@@ -168,13 +296,12 @@ def overfit_check(cfg, samples, ctab, dev, steps=150, n=64) -> dict:
     torch.manual_seed(7)
     c = copy.deepcopy(cfg)
     c.dropout = 0.0
+    c.residual = False
     m = MacroOracleNet(c).to(dev)
     opt = torch.optim.AdamW(m.parameters(), lr=2e-3, weight_decay=0.0)
-    items = samples[:n]
-    b = batch_of(items, ctab, True, dev)
+    b = batch_of(samples[:n], ctab, Opts(), dev)
     first = None
-    # 超额损失：减去标签本身的熵下限（二元标签 0；y_prog 的 Huber 下限 0）
-    for i in range(steps):
+    for _ in range(steps):
         m.train()
         loss, _ = value_loss(m(b), b)
         if first is None:
@@ -189,24 +316,38 @@ def overfit_check(cfg, samples, ctab, dev, steps=150, n=64) -> dict:
     return {"first": first, "last": last, "drop": drop, "ok": drop >= 0.8}
 
 
-def reload_check(path, model, samples, ctab, use_omni, dev) -> dict:
+def reload_check(path, model, samples, ctab, opts, dev) -> dict:
     m2, _, _ = load_member(path, dev)
-    a = predict(model, samples[:128], ctab, use_omni, dev)["v_win_logit"]
-    b = predict(m2, samples[:128], ctab, use_omni, dev)["v_win_logit"]
+    a = predict(model, samples[:128], ctab, opts, dev)["v_win_logit"]
+    b = predict(m2, samples[:128], ctab, opts, dev)["v_win_logit"]
     err = float(np.abs(a - b).max()) if len(a) else 0.0
     return {"max_abs_err": err, "ok": err == 0.0}
 
 
+def _save_preds(path, idx, pt, t_win):
+    np.savez(path, idx=np.array(idx, dtype=np.int64), t_win=t_win, **pt)
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="训练局外估值头（按种子 K 折）")
+    ap = argparse.ArgumentParser(description="训练局外估值头（按种子 K 折，v1.1）")
     ap.add_argument("--cache", required=True)
     ap.add_argument("--catalog", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--folds", type=int, default=5)
     ap.add_argument("--only-folds", default=None, help="逗号分隔，只跑这些折")
-    ap.add_argument("--variants", default="full,no_omni")
-    ap.add_argument("--epochs", type=int, default=12)
-    ap.add_argument("--patience", type=int, default=3)
+    ap.add_argument("--omni", default="boss", help="全知模式，逗号分隔可多跑：boss / full / none")
+    ap.add_argument("--omni-dropout", type=float, default=0.5)
+    ap.add_argument("--steps-per-run", default="4,6", help="每 epoch 每局随机抽的步数范围")
+    ap.add_argument("--all-steps", action="store_true", help="v1 口径：整局全部样本每 epoch 都进")
+    ap.add_argument("--no-source", action="store_true")
+    ap.add_argument("--no-residual", action="store_true")
+    ap.add_argument("--aux-weight", type=float, default=0.3)
+    ap.add_argument("--pair-weight", type=float, default=0.5)
+    ap.add_argument("--greedy-weight", type=float, default=0.25)
+    ap.add_argument("--character", default=None, help="只用这个角色训练与评测，如 DEFECT")
+    ap.add_argument("--holdout-seeds", default=None, help="文本文件，一行一个种子名；这些种子不进任何折")
+    ap.add_argument("--epochs", type=int, default=40)
+    ap.add_argument("--patience", type=int, default=6)
     ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--seed", type=int, default=101)
     ap.add_argument("--max-minutes", type=float, default=None, help="每个模型的时限")
@@ -214,6 +355,7 @@ def main(argv=None):
     ap.add_argument("--n-layers", type=int, default=3)
     ap.add_argument("--dropout", type=float, default=0.12)
     ap.add_argument("--weight-decay", type=float, default=3e-2)
+    ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--device", default=None)
     ap.add_argument("--smoke", action="store_true")
     a = ap.parse_args(argv)
@@ -221,51 +363,63 @@ def main(argv=None):
     t0 = time.time()
     cache = load_cache(a.cache)
     cat = Catalog.load(a.catalog)
-    vocab = build_macro_vocab(cat)
+    sources = sorted({r.get("source") for r in cache["runs"] if r.get("source")})
+    vocab = build_macro_vocab(cat, sources=sources)
     table = CardTable()
     table.keys = list(cache["card_keys"])
     ctab = table.arrays(cat, vocab)
-    assign(cache, a.folds)
+    hold = None
+    if a.holdout_seeds:
+        with open(a.holdout_seeds) as f:
+            hold = {x.strip() for x in f if x.strip()}
+    assign(cache, a.folds, greedy_weight=a.greedy_weight, holdout_seeds=hold, character=a.character)
     samples = cache["samples"]
+    pairs = cache.get("pairs") or []
     for i, s in enumerate(samples):
         s["_i"] = i
     leak = assert_folds_no_leak(samples)
-    log(f"样本 {len(samples)}，种子 {leak['seeds']}，牌键 {len(table)}，设备 {dev}")
+    log(f"样本 {len(samples)}（参与 {sum(s['fold'] >= -1 for s in samples)}），成对 {len(pairs)}，种子 {leak['seeds']}，设备 {dev}")
     cfg = MacroConfig.from_vocab(vocab, d_model=a.d_model, n_layers=a.n_layers, n_heads=4, d_ff=3 * a.d_model,
-                                 dropout=a.dropout)
-    epochs, bs = a.epochs, a.batch_size
+                                 dropout=a.dropout, residual=not a.no_residual)
+    epochs = a.epochs
     if a.smoke:
         for k, v in SMOKE_OVERRIDES.items():
             setattr(cfg, k, v)
         epochs = 2
+    steps = None if a.all_steps else tuple(int(x) for x in a.steps_per_run.split(","))
     os.makedirs(a.out, exist_ok=True)
     vocab.save(os.path.join(a.out, "macro_vocab.json"))
-    report = {"cfg": cfg.__dict__, "n_samples": len(samples), "seeds": leak["seeds"], "folds": a.folds, "members": []}
+    report = {"cfg": cfg.__dict__, "args": {k: v for k, v in vars(a).items() if k not in ("cache", "catalog", "out")},
+              "n_samples": len(samples), "seeds": leak["seeds"], "folds": a.folds, "members": []}
     if a.smoke:
-        sub = [s for s in samples if s["fold"] != 0][:512]
+        sub = [s for s in samples if s["fold"] > 0][:512]
         report["overfit"] = overfit_check(cfg, sub, ctab, dev)
         log("单批过拟合", report["overfit"])
     folds = [int(x) for x in a.only_folds.split(",")] if a.only_folds else list(range(a.folds))
-    variants = a.variants.split(",")
     for k in folds:
         sp = fold_split(samples, k, a.folds)
         assert_split_no_leak(sp)
+        vf = (k + 1) % a.folds
+        ptrain = [p for p in pairs if p["fold"] >= 0 and p["fold"] not in (k, vf)]
         if a.smoke:
             sp = {kk: v[: (1024 if kk == "train" else 256)] for kk, v in sp.items()}
-        for var in variants:
-            use_omni = var != "no_omni"
-            tag = f"fold{k}/{var}"
-            model, t_win, info = train_one(cfg, sp["train"], sp["val"], ctab, use_omni, dev, a.seed, epochs, bs,
-                                           a.patience, a.weight_decay, tag, a.max_minutes)
-            path = os.path.join(a.out, f"member_fold{k}_{var}.pt")
-            save_member(path, model, t_win, {"fold": k, "variant": var})
-            pt = predict(model, sp["test"], ctab, use_omni, dev)
-            idx = np.array([s["_i"] for s in sp["test"]], dtype=np.int64)
-            np.savez(os.path.join(a.out, f"oof_fold{k}_{var}.npz"), idx=idx, t_win=t_win, **pt)
-            info.update({"fold": k, "variant": var, "n_train": len(sp["train"]), "n_val": len(sp["val"]),
-                         "n_test": len(sp["test"])})
+            ptrain = ptrain[:64]
+        for mode in a.omni.split(","):
+            opts = Opts(omni_slot_ids(vocab, mode), a.omni_dropout, not a.no_source, a.aux_weight, a.pair_weight)
+            tag = f"fold{k}/{mode}"
+            model, t_win, info = train_one(cfg, sp["train"], sp["val"], ptrain, ctab, opts, dev, a.seed, epochs,
+                                           a.batch_size, a.patience, a.weight_decay, steps, tag, a.max_minutes, lr=a.lr)
+            path = os.path.join(a.out, f"member_fold{k}_{mode}.pt")
+            save_member(path, model, t_win, {"fold": k, "omni": mode, "use_source": not a.no_source})
+            _save_preds(os.path.join(a.out, f"oof_fold{k}_{mode}.npz"), [s["_i"] for s in sp["test"]],
+                        predict(model, sp["test"], ctab, opts, dev), t_win)
+            if sp["holdout"]:
+                _save_preds(os.path.join(a.out, f"hold_fold{k}_{mode}.npz"), [s["_i"] for s in sp["holdout"]],
+                            predict(model, sp["holdout"], ctab, opts, dev), t_win)
+            info.update({"fold": k, "omni": mode, "n_train": len(sp["train"]), "n_val": len(sp["val"]),
+                         "n_test": len(sp["test"]), "n_holdout": len(sp["holdout"]), "n_pairs_train": len(ptrain)})
             if a.smoke:
-                info["reload"] = reload_check(path, model, sp["val"], ctab, use_omni, dev)
+                info["reload"] = reload_check(path, model, sp["val"], ctab, opts, dev)
                 log("保存 / 重载", info["reload"])
             report["members"].append(info)
             write_json(os.path.join(a.out, "train_report.json"), report)

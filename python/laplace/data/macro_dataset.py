@@ -133,8 +133,139 @@ def _sig(obs) -> str:
                        p.get("potionSlots")], separators=(",", ":"))
 
 
-def extract_run(item: dict, cap: int) -> dict:
-    """一局 → {meta, samples, card_keys}。samples 里的 c_tok 是本局局部 CardTable 的行号。"""
+AUX_KEYS = ("y_boss_loss", "y_next_loss", "y_elite_loss")
+DEATH_LOSS = 1.2
+
+
+def combat_log_path(item: dict) -> str:
+    """束搜索：同目录 best_trajectory.combat.jsonl；贪心：同名 .combat.jsonl。"""
+    p = item["path"]
+    if item["family"] == "beam":
+        return os.path.join(os.path.dirname(p), "best_trajectory.combat.jsonl")
+    return p[: -len(".macro.jsonl")] + ".combat.jsonl"
+
+
+def read_combats(path: str) -> list[dict] | None:
+    """战斗日志 → [{step, act, floor, room, loss}]；loss = 掉血 / 开战最大生命，战败记 1.2。没有文件返回 None。"""
+    if not os.path.exists(path):
+        return None
+    out = []
+    with open(path) as f:
+        for line in f:
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            if r.get("kind") != "combat":
+                continue
+            st = r.get("start") or {}
+            mhp = max(1, st.get("maxHp") or 1)
+            end = r.get("kernel_terminal") or r.get("at_combat_end") or r.get("afterPostCombat") or {}
+            won = r.get("live_won")
+            if won is None:
+                won = (end.get("hp") or 0) > 0
+            loss = DEATH_LOSS if not won else float(np.clip(((st.get("hp") or 0) - (end.get("hp") or 0)) / mhp, -0.5, 1.0))
+            out.append({"step": r.get("macro_step"), "act": r.get("act"), "floor": r.get("floor"), "room": r.get("room_type"),
+                        "loss": loss, "won": bool(won)})
+    return out
+
+
+def aux_targets(combats: list[dict] | None, step: int, act: int, end: dict) -> dict:
+    """规格外的加密监督（设计方 P0）：本幕首领掉血比例（死在首领或之前记 1.2）、本幕剩余战斗平均掉血、本幕剩余精英平均掉血。
+    「剩余」= 本局里 macro_step ≥ 当前步、同一幕的战斗。算不出来的记 nan（训练时按掩码跳过）。"""
+    nan = float("nan")
+    if combats is None:
+        return {k: nan for k in AUX_KEYS}
+    rem = [c for c in combats if c["step"] is not None and c["step"] >= step and c["act"] == act]
+    died_here = (not end.get("won")) and int(end.get("death_act") or 0) == act
+    boss = sorted([c for c in rem if c["room"] == "Boss"], key=lambda c: c["floor"] or 0)
+    if boss:
+        yb = boss[0]["loss"]
+    elif died_here:
+        yb = DEATH_LOSS
+    else:
+        yb = nan
+    yn = float(np.mean([c["loss"] for c in rem])) if rem else (DEATH_LOSS if died_here else nan)
+    el = [c["loss"] for c in rem if c["room"] == "Elite"]
+    ye = float(np.mean(el)) if el else nan
+    return {"y_boss_loss": yb, "y_next_loss": yn, "y_elite_loss": ye}
+
+
+def _split_up(x: str):
+    if "+" in x:
+        a, b = x.rsplit("+", 1)
+        if b.isdigit():
+            return a, int(b)
+    return x, 0
+
+
+def obs_from_summary(st: dict, ctx_obs: dict, cat) -> dict:
+    """束搜索 layers.jsonl 的 state_after 摘要 + 同一局同一幕的一条真实观测（取地图结构与全知字段）→ 近似观测。
+    摘要里没有附魔 / 苦难 / 成长 / 遗物计数，这些按缺省；地图结构与首领按同种子同幕的真实观测（同种子地图相同）。"""
+    deck = []
+    for x in st.get("deck") or []:
+        cid, up = _split_up(x)
+        meta = cat.cards.get(cid) or {}
+        deck.append({"id": cid, "upgrades": up, "type": meta.get("type"), "rarity": meta.get("rarity"),
+                     "enchantment": None, "affliction": None, "growth": None})
+    run = dict(ctx_obs.get("run") or {})
+    run.update({"act": st.get("act"), "floor": st.get("floor"), "actFloor": st.get("actFloor"), "dominion": st.get("dominion")})
+    m = dict(ctx_obs.get("map") or {})
+    m["current"] = st.get("map")
+    return {"screenKind": "map", "run": run, "map": m, "omniscient": ctx_obs.get("omniscient"), "screen": {"kind": "map"},
+            "player": {"hp": st.get("hp"), "maxHp": st.get("maxHp"), "gold": st.get("gold"), "deck": deck,
+                       "relics": [{"id": r, "stack": 1, "counter": None} for r in st.get("relics") or []],
+                       "potionSlots": list(st.get("potions") or [])}}
+
+
+def sibling_pairs(layers_path: str) -> tuple[list[tuple[dict, dict, int]], Counter]:
+    """同一层不同幸存分支：子树里有真通关（won）的 vs 子树叶子全部是真战死（died）的 → 一对（通关方在前）。
+    子树里只要有 beam_cut / dedup / 未结束的叶子就不算战死，不进成对样本。返回 [(胜方节点, 负方节点, 层号)] 与计数。"""
+    st = Counter()
+    if not os.path.exists(layers_path):
+        st["no_layers"] += 1
+        return [], st
+    nodes, children = {}, defaultdict(list)
+    layers = []
+    with open(layers_path) as f:
+        for line in f:
+            if line.strip():
+                layers.append(json.loads(line))
+    for L in layers:
+        for k in ("survivors", "pruned", "won"):
+            for b in L.get(k) or []:
+                status = "won" if k == "won" else (b.get("prune_reason") or "alive")
+                nodes[b["branch_id"]] = (status, b)
+                children[b.get("parent_id")].append(b["branch_id"])
+    memo = {}
+
+    def leaves(i):
+        if i in memo:
+            return memo[i]
+        ch = children.get(i) or []
+        r = Counter([nodes[i][0]]) if not ch else sum((leaves(c) for c in ch), Counter())
+        memo[i] = r
+        return r
+
+    out = []
+    for L in layers:
+        win, dead = [], []
+        for b in L.get("survivors") or []:
+            lv = leaves(b["branch_id"])
+            if lv["won"]:
+                win.append(b)
+            elif set(lv) <= {"died"}:
+                dead.append(b)
+            else:
+                st["sibling_unknown"] += 1
+        for a in win:
+            for d in dead:
+                out.append((a, d, L.get("depth")))
+        st["pairs"] += len(win) * len(dead)
+    return out, st
+
+
+def extract_run(item: dict, cap: int, with_pairs: bool = True) -> dict:
+    """一局 → {meta, samples, pairs, card_keys}。samples / pairs 里的 c_tok 是本局局部 CardTable 的行号。"""
     from ..models.macro_features import CardTable, encode_state
     from ..search.scoring import node_scores
 
@@ -142,7 +273,9 @@ def extract_run(item: dict, cap: int) -> dict:
     vocab.warn_oov = False
     table = CardTable()
     end = item["end"]
+    source = "beam" if item["family"] == "beam" else item["version"]
     picked, seen = [], set()
+    ctx = {}
     char = seed = mode = None
     n_steps = 0
     with open(item["path"]) as f:
@@ -154,6 +287,9 @@ def extract_run(item: dict, cap: int) -> dict:
             if not obs:
                 continue
             n_steps += 1
+            a_ = (obs.get("run") or {}).get("act")
+            if a_ not in ctx and (obs.get("map") or {}).get("nodes"):
+                ctx[a_] = {"run": obs.get("run"), "map": obs.get("map"), "omniscient": obs.get("omniscient")}
             sk = obs.get("screenKind")
             if sk in SKIP_SCREENS:
                 continue
@@ -163,31 +299,54 @@ def extract_run(item: dict, cap: int) -> dict:
             if s in seen:
                 continue
             seen.add(s)
-            picked.append(obs)
+            picked.append((int(r.get("step") if r.get("step") is not None else obs.get("step") or 0), obs))
             run = obs.get("run") or {}
             char, seed, mode = run.get("character"), run.get("seed"), run.get("gameMode")
     if len(picked) > cap:
         idx = sorted({round(i * (len(picked) - 1) / (cap - 1)) for i in range(cap)})
         picked = [picked[i] for i in idx]
-    samples = []
+    combats = read_combats(combat_log_path(item))
+    n_comb = None if combats is None else len(combats)
+    samples, pairs = [], []
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        for obs in picked:
+        for step, obs in picked:
             run, p = obs.get("run") or {}, obs.get("player") or {}
             act = int(run.get("act") or 1)
-            e = encode_state(obs, cat, vocab, table)
             sc = node_scores(obs, scat)
+            e = encode_state(obs, cat, vocab, table, source=source, v0=sc)
             e.update(labels_of(end, act))
+            e.update(aux_targets(combats, step, act, end))
             e.update({
-                "act": act, "floor": int(run.get("floor") or 0), "screen": obs.get("screenKind"),
+                "act": act, "floor": int(run.get("floor") or 0), "screen": obs.get("screenKind"), "step": step,
                 "hp_frac": float((p.get("hp") or 0) / max(1, p.get("maxHp") or 1)),
                 "v0_total": sc["total"], "v0_surv": sc["surv"], "v0_scale": sc["scale"], "v0_tempo": sc["tempo"],
+                "v0_deck": sc["_deck_score"],
             })
             samples.append(e)
-    meta = {"family": item["family"], "version": item["version"], "run_id": item["run_id"], "character": char,
-            "seed": seed, "game_mode": mode, "won": bool(end.get("won")), "death_floor": end.get("death_floor"),
-            "n_steps": n_steps, "n_picked": len(samples)}
-    return {"meta": meta, "samples": samples, "card_keys": table.keys}
+        pst = Counter()
+        if with_pairs and item["family"] == "beam":
+            raw, pst = sibling_pairs(os.path.join(os.path.dirname(item["path"]), "layers.jsonl"))
+            for a, d, depth in raw:
+                sa, sd = a.get("state_after") or {}, d.get("state_after") or {}
+                c = ctx.get(sa.get("act"))
+                if c is None or sa.get("act") != sd.get("act"):
+                    pst["pair_no_ctx"] += 1
+                    continue
+                enc = []
+                for stt in (sa, sd):
+                    o = obs_from_summary(stt, c, cat)
+                    sc = node_scores(o, scat)
+                    enc.append(encode_state(o, cat, vocab, table, source="beam", v0=sc))
+                    enc[-1].update({"v0_total": sc["total"], "v0_deck": sc["_deck_score"],
+                                    "hp_frac": float((stt.get("hp") or 0) / max(1, stt.get("maxHp") or 1))})
+                pairs.append({"a": enc[0], "b": enc[1], "act": sa.get("act"), "floor": sa.get("floor"), "depth": depth})
+    meta = {"family": item["family"], "version": item["version"], "source": source, "run_id": item["run_id"],
+            "character": char, "seed": seed, "game_mode": mode, "won": bool(end.get("won")),
+            "death_floor": end.get("death_floor"), "death_act": end.get("death_act"), "n_steps": n_steps,
+            "n_picked": len(samples), "n_combats_log": n_comb, "n_combats_end": end.get("combats"),
+            "pair_stats": dict(pst)}
+    return {"meta": meta, "samples": samples, "pairs": pairs, "card_keys": table.keys}
 
 
 def _extract_star(args):
@@ -210,7 +369,7 @@ def build_cache(beam, greedy, catalog_path: str, out_path: str, cap_beam: int = 
     log(f"整局文件 {len(items)} 个（{dict(Counter(it['family'] for it in items))}），跳过 {dict(stats)}")
     jobs = [(it, cap_beam if it["family"] == "beam" else cap_greedy) for it in items]
     table = CardTable()
-    samples, runs = [], []
+    samples, runs, pairs = [], [], []
     if workers > 1:
         import multiprocessing as mp
 
@@ -219,14 +378,22 @@ def build_cache(beam, greedy, catalog_path: str, out_path: str, cap_beam: int = 
             it = pool.imap(_extract_star, jobs, chunksize=4)
             results = _consume(it, len(jobs), log)
             for res in results:
-                _merge(res, table, samples, runs)
+                _merge(res, table, samples, runs, pairs)
     else:
         _worker_init(catalog_path)
         for i, j in enumerate(jobs):
-            _merge(extract_run(*j), table, samples, runs)
+            _merge(extract_run(*j), table, samples, runs, pairs)
     stats["samples"] = len(samples)
     stats["card_keys"] = len(table)
-    cache = {"version": 1, "samples": samples, "runs": runs, "card_keys": table.keys, "stats": dict(stats),
+    for r in runs:
+        if r["n_combats_log"] is None:
+            stats[f"{r['family']}:no_combat_log"] += 1
+        elif r["n_combats_end"] is not None and r["n_combats_log"] != r["n_combats_end"]:
+            stats[f"{r['family']}:combat_count_mismatch"] += 1
+        for k, v in (r.get("pair_stats") or {}).items():
+            stats[f"pairs:{k}"] += v
+    stats["pairs_kept"] = len(pairs)
+    cache = {"version": 2, "samples": samples, "runs": runs, "pairs": pairs, "card_keys": table.keys, "stats": dict(stats),
              "cap_beam": cap_beam, "cap_greedy": cap_greedy}
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     with open(out_path, "wb") as f:
@@ -244,7 +411,7 @@ def _consume(it, n, log):
     return out
 
 
-def _merge(res, table, samples, runs):
+def _merge(res, table, samples, runs, pairs=None):
     remap = np.array([0] + [table.intern(k) for k in res["card_keys"][1:]], dtype=np.int32)
     ri = len(runs)
     runs.append(res["meta"])
@@ -252,6 +419,12 @@ def _merge(res, table, samples, runs):
         s["c_tok"] = remap[s["c_tok"]] if len(s["c_tok"]) else s["c_tok"]
         s["run"] = ri
         samples.append(s)
+    for pr in res.get("pairs") or []:
+        for k in ("a", "b"):
+            pr[k]["c_tok"] = remap[pr[k]["c_tok"]] if len(pr[k]["c_tok"]) else pr[k]["c_tok"]
+        pr["run"] = ri
+        if pairs is not None:
+            pairs.append(pr)
 
 
 def load_cache(path: str) -> dict:
@@ -266,28 +439,60 @@ def fold_of(game_mode, seed, n_folds: int = 5) -> int:
     return group_bucket(game_mode, seed) % n_folds
 
 
-def assign(cache: dict, n_folds: int = 5) -> None:
-    """给每条样本加 family / seed_key / fold / w（训练权）/ w_seed（同种子防主导）。"""
+def assign(cache: dict, n_folds: int = 5, greedy_weight: float | None = None, holdout_seeds: set | None = None,
+           character: str | None = None) -> None:
+    """给每条样本（与成对样本）加 family / source / character / seed_key / fold / w（逐条训练权）/ w_seed / w_run。
+    - w_seed：同种子防主导 1/sqrt(max(1, M/30))（逐条用，v1 口径）；
+    - w_run：按局抽步时每局的权重 = 来源权 × 1/sqrt(同族同种子局数)（v1.1 的每 epoch 每局抽几步用它）；
+    - holdout_seeds 里的种子 fold = -1（不进任何折的训练 / 验证，评测时单独报）；
+    - character 不为空时，其它角色的样本 fold = -2（整体排除）。"""
+    src_w = dict(SRC_WEIGHT)
+    if greedy_weight is not None:
+        src_w["greedy"] = greedy_weight
+    holdout_seeds = holdout_seeds or set()
     runs = cache["runs"]
-    M = Counter()
+    M, R = Counter(), Counter()
     for s in cache["samples"]:
         r = runs[s["run"]]
         M[(r["family"], r["game_mode"], r["character"], r["seed"])] += 1
+    for r in runs:
+        R[(r["family"], r["game_mode"], r["character"], r["seed"])] += 1
+
+    def fold(r):
+        if character and r["character"] != character:
+            return -2
+        if r["seed"] in holdout_seeds:
+            return -1
+        return fold_of(r["game_mode"], r["seed"], n_folds)
+
     for s in cache["samples"]:
         r = runs[s["run"]]
-        m = M[(r["family"], r["game_mode"], r["character"], r["seed"])]
+        key = (r["family"], r["game_mode"], r["character"], r["seed"])
         s["family"] = r["family"]
+        s["source"] = r.get("source") or ("beam" if r["family"] == "beam" else r["version"])
+        s["character"] = r["character"]
         s["seed_key"] = f"{r['game_mode']}:{r['seed']}"
-        s["fold"] = fold_of(r["game_mode"], r["seed"], n_folds)
-        s["w_seed"] = 1.0 / math.sqrt(max(1.0, m / SEED_M0))
-        s["w"] = SRC_WEIGHT[r["family"]] * s["w_seed"]
+        s["fold"] = fold(r)
+        s["w_seed"] = 1.0 / math.sqrt(max(1.0, M[key] / SEED_M0))
+        s["w"] = src_w[r["family"]] * s["w_seed"]
+        s["w_run"] = src_w[r["family"]] / math.sqrt(R[key])
+    for pr in cache.get("pairs") or []:
+        r = runs[pr["run"]]
+        pr["seed_key"] = f"{r['game_mode']}:{r['seed']}"
+        pr["fold"] = fold(r)
+        pr["character"] = r["character"]
 
 
 def fold_split(samples: list[dict], test_fold: int, n_folds: int = 5) -> dict[str, list[dict]]:
-    """测试 = test_fold，验证 = (test_fold + 1) % n_folds（早停与温度），其余训练。"""
+    """测试 = test_fold，验证 = (test_fold + 1) % n_folds（早停与温度），其余训练；fold = -1（留出）进 holdout，-2 丢弃。"""
     vf = (test_fold + 1) % n_folds
-    out = {"train": [], "val": [], "test": []}
+    out = {"train": [], "val": [], "test": [], "holdout": []}
     for s in samples:
+        if s["fold"] == -2:
+            continue
+        if s["fold"] == -1:
+            out["holdout"].append(s)
+            continue
         k = "test" if s["fold"] == test_fold else ("val" if s["fold"] == vf else "train")
         out[k].append(s)
     return out
@@ -296,6 +501,8 @@ def fold_split(samples: list[dict], test_fold: int, n_folds: int = 5) -> dict[st
 def assert_folds_no_leak(samples: list[dict]) -> dict:
     by = defaultdict(set)
     for s in samples:
+        if s["fold"] < 0:
+            continue
         by[s["seed_key"]].add(s["fold"])
     bad = {k: v for k, v in by.items() if len(v) > 1}
     assert not bad, f"{len(bad)} 颗种子跨折：{list(bad)[:5]}"
@@ -304,7 +511,9 @@ def assert_folds_no_leak(samples: list[dict]) -> dict:
 
 def assert_split_no_leak(split: dict[str, list[dict]]) -> None:
     g = {k: {s["seed_key"] for s in v} for k, v in split.items()}
-    for a, b in (("train", "val"), ("train", "test"), ("val", "test")):
+    for a, b in (("train", "val"), ("train", "test"), ("val", "test"), ("train", "holdout"), ("val", "holdout")):
+        if a not in g or b not in g:
+            continue
         assert not (g[a] & g[b]), f"{a}/{b} 有共同种子：{sorted(g[a] & g[b])[:5]}"
 
 

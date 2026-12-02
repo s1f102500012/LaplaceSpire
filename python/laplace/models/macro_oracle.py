@@ -4,6 +4,12 @@
 Pre-LN 块与 RMSNorm / SwiGLU 复用战斗代理模型的实现（MPS 友好写法）。
 输出：v_win_logit、v_prog（Sigmoid 前）、v_act_logit，外加一路辅助 v_r48_logit（是否打到第三幕首领，口径说明见
 `data/macro_dataset.py`）。
+
+v1.1（设计方诊断后的改动）：
+- GLOBAL 加「来源 / 策略」嵌入（束搜索 / 各贪心策略），推理时按想要的来源给条件；
+- 残差基线：每路输出 = 线性项（生命比例、层数、幕、牌组汇总、V_0 牌组分与总分、角色、来源）+ 网络残差；
+  训练前线性项用逻辑回归 / 岭回归在训练折上拟合好、残差头最后一层置 0，起点就是线性基线；
+- 三路连续辅助头（来自本局后续战斗日志）：本幕首领掉血比例、本幕剩余战斗平均掉血、本幕剩余精英平均掉血。
 """
 from __future__ import annotations
 
@@ -16,7 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .combat_oracle import PreLNTransformerBlock, RMSNorm, mlp
-from .macro_features import F_MACRO_GLOBAL, F_POT, F_RELIC, N_POT
+from .macro_features import F_LIN, F_MACRO_GLOBAL, F_POT, F_RELIC, G_CAT_SOURCE, N_POT
 
 
 @dataclass
@@ -32,6 +38,8 @@ class MacroConfig:
     n_dominion: int = 2
     n_screen_kind: int = 2
     n_slot_type: int = 2
+    n_source: int = 2
+    residual: bool = True
     n_card_type: int = 2
     n_rarity: int = 2
     n_card_feats: int = 37
@@ -41,12 +49,14 @@ class MacroConfig:
     def from_vocab(cls, vocab, **kw) -> "MacroConfig":
         return cls(n_entity=vocab.size("entity"), n_character=vocab.size("character"), n_game_mode=vocab.size("game_mode"),
                    n_dominion=vocab.size("dominion"), n_screen_kind=vocab.size("screen_kind"),
-                   n_slot_type=vocab.size("slot_type"), n_card_type=vocab.size("card_type"), n_rarity=vocab.size("rarity"),
+                   n_slot_type=vocab.size("slot_type"), n_source=vocab.size("source"), n_card_type=vocab.size("card_type"), n_rarity=vocab.size("rarity"),
                    n_card_feats=vocab.n_card_feats, **kw)
 
 
 SMOKE_OVERRIDES = dict(d_model=64, n_layers=2, n_heads=4, d_ff=192)
-HEADS = ("v_win_logit", "v_prog", "v_act_logit", "v_r48_logit")
+HEADS = ("v_win_logit", "v_prog", "v_act_logit", "v_r48_logit", "a_boss", "a_next", "a_elite")
+BINARY_HEADS = {"v_win_logit": "y_win", "v_act_logit": "y_act", "v_r48_logit": "y_r48"}
+AUX_HEADS = {"a_boss": "y_boss_loss", "a_next": "y_next_loss", "a_elite": "y_elite_loss"}
 
 
 class AttentionPool(nn.Module):
@@ -73,6 +83,7 @@ class MacroOracleNet(nn.Module):
         self.screen_kind = nn.Embedding(cfg.n_screen_kind, d, padding_idx=0)
         self.dominion = nn.Embedding(cfg.n_dominion, d, padding_idx=0)
         self.slot_type = nn.Embedding(cfg.n_slot_type, d, padding_idx=0)
+        self.source = nn.Embedding(cfg.n_source, d, padding_idx=0)
         self.card_type = nn.Embedding(cfg.n_card_type, d, padding_idx=0)
         self.rarity = nn.Embedding(cfg.n_rarity, d, padding_idx=0)
         self.pot_slot = nn.Embedding(N_POT, d)
@@ -88,12 +99,24 @@ class MacroOracleNet(nn.Module):
         self.z_proj = nn.Linear(2 * d, d)
         self.z_norm = RMSNorm(d)
         self.heads = nn.ModuleDict({k: mlp(d, 128, 1) for k in HEADS})
+        nh = len(HEADS)
+        self.lin = nn.Linear(F_LIN, nh)
+        self.lin_char = nn.Embedding(cfg.n_character, nh)
+        self.lin_src = nn.Embedding(cfg.n_source, nh)
+        for m in (self.lin, self.lin_char, self.lin_src):
+            nn.init.zeros_(m.weight)
+        nn.init.zeros_(self.lin.bias)
+        if cfg.residual:
+            for k in HEADS:  # 残差头最后一层置 0：起点 = 线性基线
+                nn.init.zeros_(self.heads[k][2].weight)
+                nn.init.zeros_(self.heads[k][2].bias)
 
     def tokens(self, b):
         tt = self.token_type.weight
         gc = b["g_cat"]
         g = (self.character(gc[:, 0]) + self.game_mode(gc[:, 1]) + self.screen_kind(gc[:, 2]) + self.dominion(gc[:, 3])
-             + self.entity_emb(gc[:, 4]) + self.entity_emb(gc[:, 5]) + self.g_proj(b["g_cont"]) + tt[0])
+             + self.entity_emb(gc[:, 4]) + self.entity_emb(gc[:, 5]) + self.source(gc[:, G_CAT_SOURCE]) + self.g_proj(b["g_cont"])
+             + tt[0])
         slots = torch.arange(N_POT, device=gc.device)
         p = self.entity_emb(b["p_id"]) + self.rarity(b["p_rar"]) + self.pot_slot(slots)[None] + self.p_proj(b["p_cont"]) + tt[1]
         c = (self.entity_emb(b["c_id"]) + self.card_type(b["c_type"]) + self.rarity(b["c_rar"]) + self.entity_emb(b["c_ench"])
@@ -113,7 +136,25 @@ class MacroOracleNet(nn.Module):
             h = blk(h, mask)
         h = self.final_norm(h)
         z = F.silu(self.z_norm(self.z_proj(torch.cat([h[:, 0], self.pool(h, valid)], dim=-1))))
-        return {k: self.heads[k](z).squeeze(-1) for k in HEADS}
+        gc = b["g_cat"]
+        base = self.lin(b["x_lin"]) + self.lin_char(gc[:, 0]) + self.lin_src(gc[:, G_CAT_SOURCE])
+        if not self.cfg.residual:
+            base = base * 0.0
+        return {k: self.heads[k](z).squeeze(-1) + base[:, i] for i, k in enumerate(HEADS)}
+
+    def linear_only(self, b):
+        """只有线性基线（对照 / 诊断用）。"""
+        gc = b["g_cat"]
+        base = self.lin(b["x_lin"]) + self.lin_char(gc[:, 0]) + self.lin_src(gc[:, G_CAT_SOURCE])
+        return {k: base[:, i] for i, k in enumerate(HEADS)}
+
+    @torch.no_grad()
+    def set_linear(self, head: str, w_lin, w_char, w_src, bias: float):
+        i = HEADS.index(head)
+        self.lin.weight[i] = torch.as_tensor(w_lin, dtype=torch.float32)
+        self.lin.bias[i] = float(bias)
+        self.lin_char.weight[:, i] = torch.as_tensor(w_char, dtype=torch.float32)
+        self.lin_src.weight[:, i] = torch.as_tensor(w_src, dtype=torch.float32)
 
 
 def save_member(path: str, model: MacroOracleNet, t_win: float, extra: dict | None = None):

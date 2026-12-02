@@ -1,15 +1,21 @@
-"""局外估值头的离线评测（规格 3 第 4.6 节价值部分）：只用按种子 K 折的折外预测。
+"""局外估值头的离线评测（规格 3 第 4.6 节价值部分）：只用按种子 K 折的折外预测（或留出种子上的预测）。
 
 对照（同一批留出状态上算）：
-- V_0：束搜索的手写节点总分 `search/scoring.node_scores(...)["total"]`（抽样本时已算好存进缓存；四个分量都能从观测与目录算出）；
-  它是分数不是概率，AUROC 直接用；ECE 用训练折上拟合的一维逻辑回归（Platt）换成概率后再算；
+- V_0：束搜索的手写节点总分 `search/scoring.node_scores(...)["total"]`；V_0 牌组分 `_deck_score`（只看牌组）；
+  它们是分数不是概率，AUROC 直接用；ECE 用训练折上拟合的一维逻辑回归（Platt）换成概率后再算；
 - 只用生命比例；只用层数；生命比例 + 层数 + 角色的逻辑回归（训练折上拟合，同样的样本权重）。
 
 切片：束搜索轨迹与贪心轨迹分开；全程 / 第 1~11、12~33、34~47 层 / 第一、二、三幕。
 权重：每个切片里「按种子等权」（每颗种子在该切片的样本总权为 1）。
-指标：V_win 对 y_win 的 AUROC 与 ECE；以及对 y_r48（打到第三幕首领）的 AUROC（模型另报 v_r48 头）；
-另给「同层内 AUROC」：逐层算 AUROC 再按种子权重平均，去掉「层数越高越像赢」的混杂，最接近束搜索在同一深度比较分支的用法。
-折间波动：每折单独算一遍，报均值 ± 标准差（折内种子少，单折数字噪声大）。
+指标：V_win 对 y_win 的 AUROC 与 ECE；对 y_r48（打到第三幕首领）的 AUROC；同层内 AUROC（逐层算再平均）；
+折间波动：每折单独算一遍，报均值 ± 标准差。
+
+v1.1 另加：
+- (a) 同种子不同束搜索版本一胜一负：同一颗种子、同一幕、同一层上两局都有状态时比较分数，报「通关那一局分数更高」的比例
+  （逐层计数，另报按局对的多数票）；
+- (b) 按层区分度曲线：每层（或每几层一段）的 AUROC；
+- 辅助头拟合：每路的 Pearson 相关、R²、MAE（折外，按来源分开）。
+`--character DEFECT` 只看一个角色；`--split holdout` 评留出种子（每折模型的预测取平均，波动是各折模型之间的）。
 """
 from __future__ import annotations
 
@@ -26,6 +32,8 @@ from .calibration import ece, weighted_auroc
 SEGMENTS = {"all": (0, 99), "f01-11": (1, 11), "f12-33": (12, 33), "f34-47": (34, 47)}
 ACTS = {"act1": 1, "act2": 2, "act3": 3}
 CHARS = ["DEFECT", "FOOL", "IRONCLAD", "NECROBINDER", "REGENT", "SILENT"]
+AUX = {"a_boss": "y_boss_loss", "a_next": "y_next_loss", "a_elite": "y_elite_loss"}
+FLOOR_BUCKETS = [(1, 5), (6, 11), (12, 17), (18, 23), (24, 28), (29, 33), (34, 39), (40, 44), (45, 47), (48, 49)]
 
 
 def sigmoid(x):
@@ -70,35 +78,56 @@ def within_floor_auroc(score, y, w, floors):
     return acc / tot if tot > 0 else None
 
 
-def load_oof(run_dir: str, variant: str, n: int, n_folds: int) -> dict:
-    out = {k: np.full(n, np.nan) for k in ("p_win", "p_r48", "p_act", "p_prog", "logit_win")}
+def _parse_run(x: str) -> tuple[str, str, str]:
+    """`名字=目录` 或 `名字=目录:变体`（变体 = 预测文件名里的后缀，缺省同名字）。"""
+    name, rest = x.split("=", 1)
+    if ":" in rest and not os.path.isdir(rest):
+        d, var = rest.rsplit(":", 1)
+    else:
+        d, var = rest, name
+    return name, d, var
+
+
+def load_preds(run_dir: str, variant: str, n: int, n_folds: int, prefix: str = "oof") -> dict:
+    """折外（prefix=oof）：每条样本只来自一个折；留出（prefix=hold）：各折取平均，另返回每折的 p_win。"""
+    keys = ("p_win", "p_r48", "p_act", "p_prog", "logit_win") + tuple(AUX)
+    acc = {k: np.zeros(n) for k in keys}
+    cnt = np.zeros(n)
+    per_fold = {}
     for k in range(n_folds):
-        p = os.path.join(run_dir, f"oof_fold{k}_{variant}.npz")
+        p = os.path.join(run_dir, f"{prefix}_fold{k}_{variant}.npz")
         if not os.path.exists(p):
             continue
         z = np.load(p)
         idx = z["idx"]
         t = float(z["t_win"])
-        out["logit_win"][idx] = z["v_win_logit"]
-        out["p_win"][idx] = sigmoid(z["v_win_logit"] / t)
-        out["p_r48"][idx] = sigmoid(z["v_r48_logit"])
-        out["p_act"][idx] = sigmoid(z["v_act_logit"])
-        out["p_prog"][idx] = sigmoid(z["v_prog"])
+        vals = {"logit_win": z["v_win_logit"], "p_win": sigmoid(z["v_win_logit"] / t), "p_r48": sigmoid(z["v_r48_logit"]),
+                "p_act": sigmoid(z["v_act_logit"]), "p_prog": sigmoid(z["v_prog"])}
+        for a in AUX:
+            vals[a] = z[a] if a in z.files else np.full(len(idx), np.nan)
+        for kk, v in vals.items():
+            acc[kk][idx] += v
+        cnt[idx] += 1
+        pf = np.full(n, np.nan)
+        pf[idx] = vals["p_win"]
+        per_fold[k] = pf
+    out = {k: np.where(cnt > 0, acc[k] / np.maximum(cnt, 1), np.nan) for k in keys}
+    out["_per_fold"] = per_fold
     return out
 
 
-def baseline_scores(S: dict, folds: np.ndarray, n_folds: int, label: str) -> dict:
-    """每折在其余折上拟合，返回折外概率：hp、floor、lr_hp_floor_char、v0_platt。"""
-    n = len(folds)
+def baseline_scores(S: dict, train_mask_of, test_mask_of, folds_iter, label: str) -> dict:
+    """每折在训练部分拟合、在测试部分预测：hp、floor、lr_hp_floor_char、v0_platt、v0deck_platt。"""
+    n = len(S["floor"])
     hp, fl, v0 = S["hp_frac"], S["floor"] / 50.0, S["v0_total"]
     ch = np.stack([(S["character"] == c).astype(float) for c in CHARS], 1)
     feats = {"hp": hp[:, None], "floor": fl[:, None], "lr_hp_floor_char": np.hstack([hp[:, None], fl[:, None], ch]),
-             "v0_platt": (v0[:, None] - 100.0) / 50.0}
+             "v0_platt": (v0[:, None] - 100.0) / 50.0, "v0deck_platt": S["v0_deck"][:, None] / 50.0}
     y, w = S[label], S["w"]
     out = {k: np.full(n, np.nan) for k in feats}
-    for k in range(n_folds):
-        te, tr = folds == k, folds != k
-        if not te.any():
+    for k in folds_iter:
+        te, tr = test_mask_of(k), train_mask_of(k)
+        if not te.any() or not tr.any():
             continue
         for name, X in feats.items():
             beta = fit_logreg(X[tr], y[tr], w[tr])
@@ -106,10 +135,9 @@ def baseline_scores(S: dict, folds: np.ndarray, n_folds: int, label: str) -> dic
     return out
 
 
-def evaluate(cache, runs: dict[str, str], n_folds: int = 5) -> dict:
-    assign(cache, n_folds)
+def sample_arrays(cache) -> dict:
     smp = cache["samples"]
-    runs_meta = cache["runs"]
+    runs = cache["runs"]
     S = {
         "family": np.array([s["family"] for s in smp]),
         "seed_key": np.array([s["seed_key"] for s in smp]),
@@ -118,24 +146,122 @@ def evaluate(cache, runs: dict[str, str], n_folds: int = 5) -> dict:
         "act": np.array([s["act"] for s in smp]),
         "hp_frac": np.array([s["hp_frac"] for s in smp]),
         "v0_total": np.array([s["v0_total"] for s in smp]),
+        "v0_deck": np.array([s.get("v0_deck", np.nan) for s in smp], dtype=float),
         "y_win": np.array([s["y_win"] for s in smp]),
         "y_r48": np.array([s["y_r48"] for s in smp]),
         "w": np.array([s["w"] for s in smp]),
-        "character": np.array([runs_meta[s["run"]]["character"] for s in smp]),
+        "character": np.array([runs[s["run"]]["character"] for s in smp]),
+        "run": np.array([s["run"] for s in smp]),
+        "version": np.array([runs[s["run"]]["version"] for s in smp]),
     }
-    n = len(smp)
-    methods = {}
-    for var, d in runs.items():
-        oof = load_oof(d, var, n, n_folds)
-        methods[f"model_{var}"] = {"y_win": oof["p_win"], "y_r48": oof["p_r48"], "_r48_by_win": oof["p_win"]}
-    base = {lab: baseline_scores(S, S["fold"], n_folds, lab) for lab in ("y_win", "y_r48")}
-    # 原始分数（AUROC 用）：V_0、hp、floor 用原始值；逻辑回归用概率
-    raw = {"v0": S["v0_total"], "hp": S["hp_frac"], "floor": S["floor"]}
+    for lab in AUX.values():
+        S[lab] = np.array([s.get(lab, np.nan) for s in smp], dtype=float)
+    return S
+
+
+def version_pairs(S, scores: dict, m_eval) -> dict:
+    """(a) 同一颗种子、不同束搜索版本一胜一负：同幕同层都有状态时比较分数（同层多条取均值）。"""
+    m = m_eval & (S["family"] == "beam")
+    by = defaultdict(dict)  # (seed, run) -> {(act, floor): [idx]}
+    runs_of_seed = defaultdict(set)
+    for i in np.where(m)[0]:
+        by[(S["seed_key"][i], S["run"][i])].setdefault((S["act"][i], S["floor"][i]), []).append(i)
+        runs_of_seed[S["seed_key"][i]].add(S["run"][i])
+    res = {}
+    for name, sc in scores.items():
+        per_act = defaultdict(lambda: {"floor_cmp": 0, "floor_ok": 0.0, "pairs": 0, "pairs_ok": 0.0})
+        for seed, rs in runs_of_seed.items():
+            rs = sorted(rs)
+            for i in range(len(rs)):
+                for j in range(i + 1, len(rs)):
+                    a, b = rs[i], rs[j]
+                    ia = next(iter(next(iter(by[(seed, a)].values()))))
+                    ib = next(iter(next(iter(by[(seed, b)].values()))))
+                    if S["version"][ia] == S["version"][ib] or S["y_win"][ia] == S["y_win"][ib]:
+                        continue
+                    win, lose = (a, b) if S["y_win"][ia] > S["y_win"][ib] else (b, a)
+                    for act in (1, 2, 3):
+                        common = [k for k in by[(seed, win)] if k[0] == act and k in by[(seed, lose)]]
+                        if not common:
+                            continue
+                        ok = 0.0
+                        for k in common:
+                            sw = np.nanmean(sc[by[(seed, win)][k]])
+                            sl = np.nanmean(sc[by[(seed, lose)][k]])
+                            ok += 1.0 if sw > sl else (0.5 if sw == sl else 0.0)
+                        d = per_act[act]
+                        d["floor_cmp"] += len(common)
+                        d["floor_ok"] += ok
+                        d["pairs"] += 1
+                        d["pairs_ok"] += 1.0 if ok > len(common) / 2 else (0.5 if ok == len(common) / 2 else 0.0)
+        res[name] = {f"act{a}": {"pairs": d["pairs"], "pair_acc": d["pairs_ok"] / d["pairs"] if d["pairs"] else None,
+                                 "floor_cmp": d["floor_cmp"], "floor_acc": d["floor_ok"] / d["floor_cmp"] if d["floor_cmp"] else None}
+                     for a, d in sorted(per_act.items())}
+    return res
+
+
+def floor_curve(S, scores: dict, m_eval, label="y_win") -> list[dict]:
+    """(b) 按层段的 AUROC（每段内按种子等权）。"""
+    rows = []
+    for fam in ("beam", "greedy"):
+        for lo, hi in FLOOR_BUCKETS:
+            m0 = m_eval & (S["family"] == fam) & (S["floor"] >= lo) & (S["floor"] <= hi)
+            if m0.sum() == 0:
+                continue
+            r = {"family": fam, "floors": f"{lo}-{hi}", "n": int(m0.sum()), "seeds": int(len(np.unique(S["seed_key"][m0])))}
+            for name, sc in scores.items():
+                m = m0 & np.isfinite(sc)
+                r[name] = weighted_auroc(sc[m], S[label][m], seed_equal_weights(S["seed_key"][m])) if m.any() else None
+            rows.append(r)
+    return rows
+
+
+def aux_fit(S, preds: dict, m_eval) -> list[dict]:
+    rows = []
+    for name, P in preds.items():
+        for h, lab in AUX.items():
+            if h not in P:
+                continue
+            for fam in ("beam", "greedy"):
+                y, p = S[lab], P[h]
+                m = m_eval & (S["family"] == fam) & np.isfinite(y) & np.isfinite(p)
+                if m.sum() < 10:
+                    continue
+                yy, pp = y[m], p[m]
+                r2 = 1 - ((yy - pp) ** 2).sum() / max(((yy - yy.mean()) ** 2).sum(), 1e-12)
+                rows.append({"model": name, "head": h, "family": fam, "n": int(m.sum()), "pearson": float(np.corrcoef(yy, pp)[0, 1]),
+                             "r2": float(r2), "mae": float(np.abs(yy - pp).mean()), "y_mean": float(yy.mean()),
+                             "mae_const": float(np.abs(yy - np.median(yy)).mean())})
+    return rows
+
+
+def evaluate(cache, runs: list[tuple[str, str, str]], n_folds: int = 5, character: str | None = None, split: str = "oof",
+             holdout_seeds: set | None = None) -> dict:
+    assign(cache, n_folds, holdout_seeds=holdout_seeds, character=character)
+    S = sample_arrays(cache)
+    n = len(S["floor"])
+    if split == "oof":
+        m_eval = S["fold"] >= 0
+        folds_iter = range(n_folds)
+        train_mask_of = lambda k: (S["fold"] >= 0) & (S["fold"] != k)
+        test_mask_of = lambda k: S["fold"] == k
+        prefix = "oof"
+    else:
+        m_eval = S["fold"] == -1
+        folds_iter = [0]
+        train_mask_of = lambda k: S["fold"] >= 0
+        test_mask_of = lambda k: S["fold"] == -1
+        prefix = "hold"
+    preds = {name: load_preds(d, var, n, n_folds, prefix) for name, d, var in runs}
+    methods = {f"model_{name}": {"y_win": P["p_win"], "y_r48": P["p_r48"], "_r48_by_win": P["p_win"]} for name, P in preds.items()}
+    base = {lab: baseline_scores(S, train_mask_of, test_mask_of, folds_iter, lab) for lab in ("y_win", "y_r48")}
+    raw = {"v0": S["v0_total"], "v0_deck": S["v0_deck"], "hp": S["hp_frac"], "floor": S["floor"]}
     rows = []
     slices = [(f, sk, SEGMENTS[sk], None) for f in ("beam", "greedy") for sk in SEGMENTS]
     slices += [(f, a, None, ACTS[a]) for f in ("beam", "greedy") for a in ACTS]
+    fold_arr = S["fold"]
     for fam, sname, seg, act in slices:
-        m0 = S["family"] == fam
+        m0 = m_eval & (S["family"] == fam)
         if seg is not None:
             m0 &= (S["floor"] >= seg[0]) & (S["floor"] <= seg[1])
         if act is not None:
@@ -147,6 +273,7 @@ def evaluate(cache, runs: dict[str, str], n_folds: int = 5) -> dict:
                 if lab == "y_r48":
                     cand[mk + "(v_win)"] = (mv["_r48_by_win"], None)
             cand["V0"] = (raw["v0"], base[lab]["v0_platt"])
+            cand["V0_deck"] = (raw["v0_deck"], base[lab]["v0deck_platt"])
             cand["hp_only"] = (raw["hp"], base[lab]["hp"])
             cand["floor_only"] = (raw["floor"], base[lab]["floor"])
             cand["LR(hp+floor+char)"] = (base[lab]["lr_hp_floor_char"], base[lab]["lr_hp_floor_char"])
@@ -164,18 +291,29 @@ def evaluate(cache, runs: dict[str, str], n_folds: int = 5) -> dict:
                      "auroc_within_floor": within_floor_auroc(score[m], y, w, S["floor"][m]),
                      "ece": ece(prob[m], y, w) if prob is not None else None}
                 fa = []
-                for k in range(n_folds):
-                    mk_ = S["fold"][m] == k
-                    if mk_.sum() == 0:
-                        continue
-                    a = weighted_auroc(score[m][mk_], y[mk_], seed_equal_weights(S["seed_key"][m][mk_]))
-                    if a is not None:
-                        fa.append(a)
+                if split == "oof":
+                    for k in range(n_folds):
+                        mk_ = fold_arr[m] == k
+                        if mk_.sum() == 0:
+                            continue
+                        a = weighted_auroc(score[m][mk_], y[mk_], seed_equal_weights(S["seed_key"][m][mk_]))
+                        if a is not None:
+                            fa.append(a)
+                elif name.startswith("model_") and "(v_win)" not in name and lab == "y_win":
+                    for pf in preds[name[len("model_"):]]["_per_fold"].values():
+                        mm = m & np.isfinite(pf)
+                        a = weighted_auroc(pf[mm], S[lab][mm], seed_equal_weights(S["seed_key"][mm])) if mm.any() else None
+                        if a is not None:
+                            fa.append(a)
                 r["fold_auroc"] = fa
                 r["fold_mean"] = float(np.mean(fa)) if fa else None
                 r["fold_std"] = float(np.std(fa, ddof=1)) if len(fa) > 1 else None
                 rows.append(r)
-    return {"rows": rows, "n_samples": n}
+    curve_scores = {k: v["y_win"] for k, v in methods.items()}
+    curve_scores.update({"V0": raw["v0"], "V0_deck": raw["v0_deck"], "LR(hp+floor+char)": base["y_win"]["lr_hp_floor_char"]})
+    return {"rows": rows, "n_samples": int(m_eval.sum()), "character": character, "split": split,
+            "version_pairs": version_pairs(S, curve_scores, m_eval), "floor_curve": floor_curve(S, curve_scores, m_eval),
+            "aux_fit": aux_fit(S, preds, m_eval)}
 
 
 def fmt(x, nd=3):
@@ -192,21 +330,49 @@ def to_markdown(res: dict, label: str, slices=None) -> str:
     return "\n".join(out)
 
 
+def extra_markdown(res: dict) -> str:
+    out = ["## (a) 同种子不同束搜索版本一胜一负：通关那局分数更高的比例", "| 方法 | 幕 | 局对 | 多数票正确率 | 同层比较数 | 逐层正确率 |",
+           "|---|---|---:|---:|---:|---:|"]
+    for name, d in res["version_pairs"].items():
+        for act, x in d.items():
+            out.append(f"| {name} | {act} | {x['pairs']} | {fmt(x['pair_acc'])} | {x['floor_cmp']} | {fmt(x['floor_acc'])} |")
+    curve = res["floor_curve"]
+    if curve:
+        names = [k for k in curve[0] if k not in ("family", "floors", "n", "seeds")]
+        out += ["", "## (b) 按层段 AUROC（V_win 对 y_win）", "| 来源 | 层 | 状态数 | 种子 | " + " | ".join(names) + " |",
+                "|---|---|---:|---:|" + "---:|" * len(names)]
+        for r in curve:
+            out.append(f"| {r['family']} | {r['floors']} | {r['n']} | {r['seeds']} | " + " | ".join(fmt(r[k]) for k in names) + " |")
+    if res["aux_fit"]:
+        out += ["", "## 辅助头拟合（折外）", "| 模型 | 头 | 来源 | 状态数 | Pearson | R² | MAE | 常数 MAE | 均值 |", "|---|---|---|---:|---:|---:|---:|---:|---:|"]
+        for r in res["aux_fit"]:
+            out.append(f"| {r['model']} | {r['head']} | {r['family']} | {r['n']} | {fmt(r['pearson'])} | {fmt(r['r2'])} | {fmt(r['mae'])} | "
+                       f"{fmt(r['mae_const'])} | {fmt(r['y_mean'])} |")
+    return "\n".join(out)
+
+
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="局外估值头离线评测（折外预测）")
+    ap = argparse.ArgumentParser(description="局外估值头离线评测（折外预测 / 留出种子）")
     ap.add_argument("--cache", required=True)
-    ap.add_argument("--run", action="append", default=[], help="变体=训练输出目录（可多次），如 full=target/macro-oracle/cv5-full")
+    ap.add_argument("--run", action="append", default=[],
+                    help="名字=训练输出目录[:变体]（可多次）；变体是预测文件名后缀（v1 是 full / no_omni，v1.1 是 boss / full / none）")
     ap.add_argument("--folds", type=int, default=5)
+    ap.add_argument("--character", default=None)
+    ap.add_argument("--split", default="oof", choices=["oof", "holdout"])
+    ap.add_argument("--holdout-seeds", default=None)
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     cache = load_cache(a.cache)
-    runs = dict(x.split("=", 1) for x in a.run)
-    res = evaluate(cache, runs, a.folds)
+    hold = None
+    if a.holdout_seeds:
+        with open(a.holdout_seeds) as f:
+            hold = {x.strip() for x in f if x.strip()}
+    res = evaluate(cache, [_parse_run(x) for x in a.run], a.folds, a.character, a.split, hold)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "eval_macro.json"), "w") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     md = ["## V_win 对 y_win（是否通关）", to_markdown(res, "y_win"), "", "## 对 y_r48（是否打到第三幕首领，第 48 层）",
-          to_markdown(res, "y_r48")]
+          to_markdown(res, "y_r48"), "", extra_markdown(res)]
     with open(os.path.join(a.out, "eval_macro.md"), "w") as f:
         f.write("\n".join(md) + "\n")
     print("\n".join(md))

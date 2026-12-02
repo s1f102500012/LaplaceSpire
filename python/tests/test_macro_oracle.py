@@ -105,24 +105,50 @@ class FeatureTest(unittest.TestCase):
         self.assertEqual(e["r_cont"].shape, (2, 4))
         slots = [s for s, _ in omni_tokens(o)]
         # 下一个未打精英从 eliteVisited=1 起：KNIGHTS、INFESTED_PRISMS；再加本幕首领、第三幕首领与第二首领
-        self.assertEqual(slots, ["act_elite_1", "act_elite_2", "act_boss", "act3_boss", "act3_second_boss"])
+        self.assertEqual(slots, ["act_elite_1", "act_elite_2", "act_boss", "act3_boss", "act3_second_boss", "final_boss"])
         self.assertTrue(np.all(e["g_cont"][-9:] == 0))  # 威胁特征留 0
         self.assertTrue(np.isfinite(e["g_cont"]).all())
 
     def test_collate_masks(self):
-        from laplace.models.macro_features import COMBAT_FEAT_OFFSET, G_CAT_FINAL_BOSS, encode_state, collate_states
+        from laplace.models.macro_features import (COMBAT_FEAT_OFFSET, G_CAT_FINAL_BOSS, collate_states, encode_state,
+                                                   omni_slot_ids)
 
         es = [encode_state(make_obs(n_extra=k), self.cat, self.vocab, self.table, combat_feats=[1.0] * 9) for k in (0, 3)]
         ctab = self.table.arrays(self.cat, self.vocab)
-        b = collate_states(es, ctab, use_omni=True, use_combat=False)
+        b = collate_states(es, ctab, omni_ids=None, use_combat=False)
         L = 1 + 5 + b["c_id"].shape[1] + b["r_id"].shape[1] + b["o_id"].shape[1]
         self.assertEqual(L % 8, 0)
         self.assertTrue(bool(b["o_valid"].any()))
         self.assertTrue(float(b["g_cont"][:, COMBAT_FEAT_OFFSET:].abs().sum()) == 0.0)
-        b2 = collate_states(es, ctab, use_omni=False, use_combat=True)
+        b2 = collate_states(es, ctab, omni_ids=omni_slot_ids(self.vocab, "none"), use_combat=True)
         self.assertFalse(bool(b2["o_valid"].any()))
         self.assertTrue(bool((b2["g_cat"][:, G_CAT_FINAL_BOSS] == 0).all()))
         self.assertTrue(float(b2["g_cont"][:, COMBAT_FEAT_OFFSET:].sum()) == 18.0)
+        # boss 模式：只剩本幕首领与最终首领两个 token；full 模式（v1 全量）不含 final_boss
+        b3 = collate_states(es, ctab, omni_ids=omni_slot_ids(self.vocab, "boss"))
+        self.assertEqual(b3["o_valid"].sum(1).tolist(), [2, 2])
+        b4 = collate_states(es, ctab, omni_ids=omni_slot_ids(self.vocab, "full"))
+        self.assertEqual(b4["o_valid"].sum(1).tolist(), [5, 5])
+        # token dropout 0.5：大约减半
+        rng = np.random.default_rng(0)
+        es8 = es * 32
+        b5 = collate_states(es8, ctab, omni_ids=omni_slot_ids(self.vocab, "boss"), omni_dropout=0.5, rng=rng)
+        frac = float(b5["o_valid"].sum()) / (2 * len(es8))
+        self.assertTrue(0.3 < frac < 0.7, frac)
+
+    def test_source_and_linear(self):
+        from laplace.models.macro_features import F_LIN, G_CAT_SOURCE, encode_state
+        from laplace.search.scoring import Cat, node_scores
+
+        o = make_obs()
+        with open(CATALOG) as f:
+            sc = node_scores(o, Cat(json.load(f)))
+        e = encode_state(o, self.cat, self.vocab, self.table, source="GreedyElite", v0=sc)
+        self.assertEqual(int(e["g_cat"][G_CAT_SOURCE]), self.vocab.lookup("source", "GreedyElite"))
+        self.assertEqual(e["x_lin"].shape, (F_LIN,))
+        self.assertAlmostEqual(float(e["x_lin"][0]), 50 / 80, places=5)
+        e2 = encode_state(o, self.cat, self.vocab, self.table, source="SomethingNew")
+        self.assertEqual(int(e2["g_cat"][G_CAT_SOURCE]), 1)  # 新策略名 → <UNK>
 
 
 @unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
@@ -193,24 +219,26 @@ class ModelTest(unittest.TestCase):
         cls.vocab = build_macro_vocab(cls.cat)
         cls.vocab.warn_oov = False
         cls.table = CardTable()
-        cls.items = [encode_state(make_obs(n_extra=k, hp=30 + k), cls.cat, cls.vocab, cls.table) for k in range(4)]
+        cls.items = [encode_state(make_obs(n_extra=k, hp=30 + k), cls.cat, cls.vocab, cls.table, source="beam") for k in range(4)]
         for it, y in zip(cls.items, (0, 1, 0, 1)):
-            it.update({"y_win": y, "y_prog": 0.5, "y_act": y, "y_r48": y, "w": 1.0})
+            it.update({"y_win": y, "y_prog": 0.5, "y_act": y, "y_r48": y, "w": 1.0, "y_boss_loss": 0.3,
+                       "y_next_loss": float("nan"), "y_elite_loss": 0.1})
         cls.ctab = cls.table.arrays(cls.cat, cls.vocab)
 
-    def _model(self):
+    def _model(self, residual=False):
         from laplace.models.macro_oracle import SMOKE_OVERRIDES, MacroConfig, MacroOracleNet
 
         torch.manual_seed(0)
         cfg = MacroConfig.from_vocab(self.vocab, **SMOKE_OVERRIDES)
         cfg.dropout = 0.0
+        cfg.residual = residual
         return MacroOracleNet(cfg).eval()
 
     def test_forward_and_card_order_invariance(self):
-        from laplace.train.train_macro_oracle import batch_of
+        from laplace.train.train_macro_oracle import Opts, batch_of
 
         m = self._model()
-        b = batch_of(self.items, self.ctab, True, "cpu")
+        b = batch_of(self.items, self.ctab, Opts(), "cpu")
         with torch.no_grad():
             o = m(b)
         for k, v in o.items():
@@ -221,26 +249,83 @@ class ModelTest(unittest.TestCase):
             it["c_tok"] = it["c_tok"][::-1].copy()
             it["r_id"], it["r_rar"], it["r_cont"] = it["r_id"][::-1].copy(), it["r_rar"][::-1].copy(), it["r_cont"][::-1].copy()
         with torch.no_grad():
-            o2 = m(batch_of(shuffled, self.ctab, True, "cpu"))
+            o2 = m(batch_of(shuffled, self.ctab, Opts(), "cpu"))
         self.assertLess(float((o["v_win_logit"] - o2["v_win_logit"]).abs().max()), 1e-5)
 
     def test_save_reload_and_loss(self):
         from laplace.models.macro_oracle import load_member, save_member
-        from laplace.train.train_macro_oracle import batch_of, predict, value_loss
+        from laplace.train.train_macro_oracle import Opts, batch_of, predict, value_loss
 
         m = self._model()
-        b = batch_of(self.items, self.ctab, True, "cpu")
+        b = batch_of(self.items, self.ctab, Opts(), "cpu")
         loss, parts = value_loss(m(b), b)
         self.assertTrue(torch.isfinite(loss))
-        self.assertEqual(set(parts), {"win", "prog", "act", "r48"})
+        self.assertEqual(set(parts), {"win", "a_boss", "a_next", "a_elite"})
+        self.assertEqual(parts["a_next"], 0.0)  # 全是 nan → 掩码掉
         with tempfile.TemporaryDirectory() as td:
             p = os.path.join(td, "m.pt")
             save_member(p, m, 1.3)
             m2, t, _ = load_member(p)
             self.assertEqual(t, 1.3)
-            a = predict(m, self.items, self.ctab, True, "cpu")["v_win_logit"]
-            c = predict(m2, self.items, self.ctab, True, "cpu")["v_win_logit"]
+            a = predict(m, self.items, self.ctab, Opts(), "cpu")["v_win_logit"]
+            c = predict(m2, self.items, self.ctab, Opts(), "cpu")["v_win_logit"]
             self.assertEqual(float(np.abs(a - c).max()), 0.0)
+
+
+    def test_residual_starts_at_linear(self):
+        from laplace.train.train_macro_oracle import Opts, batch_of, init_linear
+
+        m = self._model(residual=True)
+        tr = [dict(it, w=1.0, y_win=float(i < 3), y_act=float(i < 3), y_r48=float(i < 3)) for i, it in enumerate(self.items)] * 8
+        init_linear(m, tr)
+        b = batch_of(self.items, self.ctab, Opts(), "cpu")
+        with torch.no_grad():
+            o, base = m(b), m.linear_only(b)
+        self.assertLess(float((o["v_win_logit"] - base["v_win_logit"]).abs().max()), 1e-6)
+        self.assertGreater(float(base["v_win_logit"].abs().max()), 0.0)
+
+
+@unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
+class AuxPairTest(unittest.TestCase):
+    def test_aux_targets(self):
+        from laplace.data.macro_dataset import aux_targets
+
+        comb = [{"step": 3, "act": 1, "floor": 3, "room": "Monster", "loss": 0.1, "won": True},
+                {"step": 8, "act": 1, "floor": 9, "room": "Elite", "loss": 0.3, "won": True},
+                {"step": 12, "act": 1, "floor": 17, "room": "Boss", "loss": 0.2, "won": True},
+                {"step": 20, "act": 2, "floor": 20, "room": "Elite", "loss": 1.2, "won": False}]
+        end = {"won": False, "death_act": 2}
+        t = aux_targets(comb, 5, 1, end)
+        self.assertAlmostEqual(t["y_boss_loss"], 0.2)
+        self.assertAlmostEqual(t["y_next_loss"], 0.25)
+        self.assertAlmostEqual(t["y_elite_loss"], 0.3)
+        t = aux_targets(comb, 15, 2, end)  # 死在第二幕首领之前
+        self.assertEqual(t["y_boss_loss"], 1.2)
+        self.assertEqual(t["y_elite_loss"], 1.2)
+        t = aux_targets(comb, 13, 1, end)  # 本幕首领已打完
+        self.assertTrue(np.isnan(t["y_boss_loss"]) and np.isnan(t["y_next_loss"]))
+        self.assertTrue(np.isnan(aux_targets(None, 0, 1, end)["y_boss_loss"]))
+
+    def test_sibling_pairs_excludes_beam_cut(self):
+        from laplace.data.macro_dataset import sibling_pairs
+
+        def b(i, parent, **kw):
+            return dict({"branch_id": i, "parent_id": parent}, **kw)
+        layers = [
+            {"depth": 1, "survivors": [b("A", "R"), b("B", "R"), b("C", "R")], "pruned": [], "won": []},
+            {"depth": 2, "survivors": [], "won": [b("A1", "A")],
+             "pruned": [b("B1", "B", prune_reason="died"), b("C1", "C", prune_reason="died"),
+                        b("C2", "C", prune_reason="beam_cut")]},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "layers.jsonl")
+            with open(p, "w") as f:
+                for L in layers:
+                    f.write(json.dumps(L) + "\n")
+            pairs, st = sibling_pairs(p)
+        # C 的子树里有 beam_cut 叶子，不算战死，不进成对
+        self.assertEqual([(a["branch_id"], d["branch_id"]) for a, d, _ in pairs], [("A", "B")])
+        self.assertEqual(st["sibling_unknown"], 1)
 
 
 @unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")

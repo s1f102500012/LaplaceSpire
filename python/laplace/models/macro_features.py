@@ -24,7 +24,7 @@ from ..data.vocab import PAD, UNK, Vocab, build_vocab
 MAX_CARDS = 64
 MAX_RELICS = 40
 N_POT = 5
-MAX_OMNI = 6
+MAX_OMNI = 8
 F_MACRO_GLOBAL = 36
 F_POT = 2
 F_RELIC = 4
@@ -33,17 +33,32 @@ COMBAT_FEAT_OFFSET = F_MACRO_GLOBAL - N_COMBAT_FEATS  # 27
 
 SCREEN_KINDS = ["card_reward", "card_select", "choose_bundle", "combat", "crystal_sphere", "event", "fake_merchant",
                 "game_over", "map", "rest_site", "rewards", "shop", "treasure"]
-SLOT_TYPES = ["act_elite_1", "act_elite_2", "act_boss", "act3_boss", "act3_second_boss", "dominion_next", "dominion_final"]
-# G_CAT 列：character, game_mode, screen_kind, act_dominion, curr_act_boss(ENC), final_boss(ENC)
+SLOT_TYPES = ["act_elite_1", "act_elite_2", "act_boss", "act3_boss", "act3_second_boss", "dominion_next", "dominion_final",
+              "final_boss"]
+# 全知模式：full = v1 的全量（精英、首领、领域）；boss = 只留本幕首领与最终首领（v1.1 默认，精英序列几乎是种子指纹）；none = 全去掉
+OMNI_SLOTS = {
+    "full": {"act_elite_1", "act_elite_2", "act_boss", "act3_boss", "act3_second_boss", "dominion_next", "dominion_final"},
+    "boss": {"act_boss", "final_boss"},
+    "none": set(),
+}
+# 来源 / 策略：束搜索各版本合成一个 beam；贪心按策略名。新策略名不在表里时按 <UNK>。
+KNOWN_SOURCES = ["beam", "Balanced", "EpsilonExplore", "GreedyElite", "ThinDeck"]
+# G_CAT 列：character, game_mode, screen_kind, act_dominion, curr_act_boss(ENC), final_boss(ENC), source
 G_CAT_FINAL_BOSS = 5
+G_CAT_SOURCE = 6
+# 残差基线的线性特征（不含角色 / 来源独热，那两样在模型里由 g_cat 现做）
+LIN_NAMES = ["hp_frac", "floor", "act2", "act3", "deck_size", "upgraded_frac", "attack_frac", "skill_frac", "power_frac",
+             "curse_cnt", "avg_cost", "relic_cnt", "max_hp", "gold", "v0_deck", "v0_total"]
+F_LIN = len(LIN_NAMES)
 
 
-def build_macro_vocab(cat: Catalog, dominions: list[str] | None = None) -> Vocab:
-    """在战斗代理模型的词表上加 screen_kind / slot_type 两张表，dominion 表补上目录外见到的领域 ID。"""
+def build_macro_vocab(cat: Catalog, dominions: list[str] | None = None, sources: list[str] | None = None) -> Vocab:
+    """在战斗代理模型的词表上加 screen_kind / slot_type / source 三张表，dominion 表补上目录外见到的领域 ID。"""
     base = build_vocab(cat, [])
     tables = dict(base.tables)
     tables["screen_kind"] = ["<PAD>", "<UNK>"] + SCREEN_KINDS
     tables["slot_type"] = ["<PAD>", "<UNK>"] + SLOT_TYPES
+    tables["source"] = ["<PAD>", "<UNK>"] + KNOWN_SOURCES + sorted(set(sources or []) - set(KNOWN_SOURCES))
     doms = sorted({d for d in (dominions or []) if d} | set(tables["dominion"][2:]))
     tables["dominion"] = ["<PAD>", "<UNK>"] + doms
     meta = dict(base.meta)
@@ -227,11 +242,25 @@ def omni_tokens(obs: dict) -> list[tuple[str, str]]:
         out.append(("dominion_next", "DOM:" + acts[a]["dominion"]))
     if len(acts) >= 3 and a < 3 and acts[2].get("dominion"):
         out.append(("dominion_final", "DOM:" + acts[2]["dominion"]))
+    if len(acts) >= 3 and (acts[2].get("secondBoss") or acts[2].get("boss")):
+        out.append(("final_boss", "ENC:" + (acts[2].get("secondBoss") or acts[2].get("boss"))))
     return out[:MAX_OMNI]
 
 
-def encode_state(obs: dict, cat: Catalog, vocab: Vocab, table: CardTable, combat_feats: list[float] | None = None) -> dict:
-    """观测 → 紧凑编码（不补齐；牌以 CardTable 行号表示）。全知字段总是编进来，消融在批处理时按开关屏蔽。"""
+def linear_features(obs: dict, g_cont: np.ndarray, v0: dict) -> list[float]:
+    """残差基线的线性输入（LIN_NAMES 的顺序）。g_cont 是 global_cont 的结果，v0 是 scoring.node_scores 的结果。"""
+    run = obs.get("run") or {}
+    act = int(run.get("act") or 1)
+    g = g_cont
+    return [float(g[0]), float(g[5]), float(act == 2), float(act == 3), float(g[8]), float(g[9]), float(g[10]),
+            float(g[11]), float(g[12]), float(g[13]), float(g[14]), float(g[18]), float(g[2]), float(g[3]),
+            float(v0["_deck_score"]) / 50.0, (float(v0["total"]) - 100.0) / 50.0]
+
+
+def encode_state(obs: dict, cat: Catalog, vocab: Vocab, table: CardTable, combat_feats: list[float] | None = None,
+                 source: str | None = None, v0: dict | None = None) -> dict:
+    """观测 → 紧凑编码（不补齐；牌以 CardTable 行号表示）。全知字段总是编进来，消融在批处理时按开关屏蔽。
+    source：来源 / 策略名（beam 或贪心策略名；推理时填想要条件化的那一个）。v0：scoring.node_scores 的结果（线性项用）。"""
     run = obs.get("run") or {}
     p = obs.get("player") or {}
     cur = _cur_act(obs)
@@ -246,6 +275,7 @@ def encode_state(obs: dict, cat: Catalog, vocab: Vocab, table: CardTable, combat
         vocab.dominion(cur.get("dominion")),
         vocab.entity("ENC", cur.get("boss")),
         vocab.entity("ENC", final_boss),
+        vocab.lookup("source", source) if source else 0,
     ]
     slots = list(p.get("potionSlots") or [])[:N_POT]
     slots += [None] * (N_POT - len(slots))
@@ -272,6 +302,7 @@ def encode_state(obs: dict, cat: Catalog, vocab: Vocab, table: CardTable, combat
         r_rar.append(vocab.lookup("rarity", meta.get("rarity")) if meta else UNK)
         r_cont.append([math.log1p(min(x.get("stack") or 1, 20)), (min(ctr, 50) / 10.0) if isinstance(ctr, (int, float)) else 0.0,
                        1.0 if isinstance(ctr, (int, float)) else 0.0, 1.0 if meta.get("vars") else 0.0])
+    g_cont = np.array(global_cont(obs, cat, combat_feats), np.float32)
     # 遭遇走共享实体表；领域不在实体表里，走 dominion 表（o_dom）
     o_id, o_slot, o_dom = [], [], []
     for st, key in omni_tokens(obs):
@@ -281,7 +312,8 @@ def encode_state(obs: dict, cat: Catalog, vocab: Vocab, table: CardTable, combat
         o_slot.append(vocab.lookup("slot_type", st))
     return {
         "g_cat": np.array(g_cat, np.int32),
-        "g_cont": np.array(global_cont(obs, cat, combat_feats), np.float32),
+        "g_cont": g_cont,
+        "x_lin": np.array(linear_features(obs, g_cont, v0), np.float32) if v0 is not None else np.zeros(F_LIN, np.float32),
         "p_id": np.array(p_id, np.int32), "p_rar": np.array(p_rar, np.int32),
         "p_cont": np.array(p_cont, np.float32).reshape(N_POT, F_POT),
         "c_tok": np.array(c_tok, np.int32),
@@ -291,21 +323,29 @@ def encode_state(obs: dict, cat: Catalog, vocab: Vocab, table: CardTable, combat
     }
 
 
-def collate_states(items: list[dict], ctab: dict, use_omni: bool = True, use_combat: bool = False, device=None) -> dict:
+def omni_slot_ids(vocab: Vocab, mode: str) -> set[int]:
+    """全知模式 → 允许的 slot_type 行号集合。"""
+    return {vocab.lookup("slot_type", x) for x in OMNI_SLOTS[mode]}
+
+
+def collate_states(items: list[dict], ctab: dict, omni_ids: set[int] | None = None, use_combat: bool = False,
+                   omni_dropout: float = 0.0, rng: np.random.Generator | None = None, device=None) -> dict:
     """一批补齐成张量。ctab：`CardTable.arrays` 的结果（numpy）。
-    use_omni=False：OMNI_UPCOMING 全部无效、GLOBAL 的最终首领嵌入置 0（全知消融）。
+    omni_ids：允许的 OMNI slot_type 行号（`omni_slot_ids`）；None = 全部；空集 = 全知消融（OMNI 全无效、GLOBAL 最终首领嵌入置 0）。
+    omni_dropout：训练时每个 OMNI token 以此概率失效（需要 rng）。
     use_combat=False：9 维威胁特征强制 0。总长 1+5+D+R+O 补到 8 的倍数（补在 OMNI 段）。"""
     import torch
 
     B = len(items)
+    no_omni = omni_ids is not None and len(omni_ids) == 0
     D = max(1, max(len(e["c_tok"]) for e in items))
     R = max(1, max(len(e["r_id"]) for e in items))
-    O = max(1, max(len(e["o_id"]) for e in items)) if use_omni else 1
+    O = 1 if no_omni else max(1, max(len(e["o_id"]) for e in items))
     L = 1 + N_POT + D + R + O
     O += (-L) % 8
     g_cat = np.stack([e["g_cat"] for e in items]).astype(np.int64)
     g_cont = np.stack([e["g_cont"] for e in items])
-    if not use_omni:
+    if no_omni:
         g_cat[:, G_CAT_FINAL_BOSS] = PAD
     if not use_combat:
         g_cont = g_cont.copy()
@@ -327,12 +367,16 @@ def collate_states(items: list[dict], ctab: dict, use_omni: bool = True, use_com
         n = len(e["r_id"])
         r_id[i, :n], r_rar[i, :n], r_cont[i, :n] = e["r_id"], e["r_rar"], e["r_cont"]
         r_valid[i, :n] = True
-        if use_omni:
+        if not no_omni:
             n = len(e["o_id"])
             o_id[i, :n], o_slot[i, :n], o_dom[i, :n] = e["o_id"], e["o_slot"], e["o_dom"]
-            o_valid[i, :n] = True
+            keep = np.ones(n, bool) if omni_ids is None else np.isin(e["o_slot"], list(omni_ids))
+            if omni_dropout > 0 and rng is not None and n:
+                keep &= rng.random(n) >= omni_dropout
+            o_valid[i, :n] = keep
+    x_lin = np.stack([e["x_lin"] if "x_lin" in e else np.zeros(F_LIN, np.float32) for e in items])
     out = {
-        "g_cat": g_cat, "g_cont": g_cont,
+        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin,
         "p_id": np.stack([e["p_id"] for e in items]).astype(np.int64),
         "p_rar": np.stack([e["p_rar"] for e in items]).astype(np.int64),
         "p_cont": np.stack([e["p_cont"] for e in items]),
