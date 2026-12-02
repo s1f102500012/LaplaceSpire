@@ -68,6 +68,7 @@ internal sealed record RunSnapshot(
         // 旧局面拆掉之后，上一场战斗的回合循环必须已经结束（否则之后的战斗房不开战）；没结束记 Fatal（stale_turn_loop），恢复照常做完，由 AfterAction 中止
         d.CheckTurnLoopDead("恢复快照");
         d.ResetRoomState();
+        ShellScreens.ForgetOptions();
         SaveManager.Instance.Progress = ProgressState.FromSerializable(
             JsonSerializer.Deserialize(ProgressJson, JsonSerializationUtility.GetTypeInfo<SerializableProgress>())!,
             new MegaCrit.Sts2.Core.Saves.Validation.DeserializationContext());

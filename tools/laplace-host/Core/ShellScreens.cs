@@ -120,6 +120,17 @@ internal static class ShellScreens
     static IReadOnlyList<IReadOnlyList<CardModel>> _bundles = [];
     static bool _bundleCanSkip;
 
+    /// <summary>
+    /// 放掉上一次奖励 / 选包界面留下的选项引用（这几个静态字段只在下一次打开界面时才被覆盖，期间会把旧局的
+    /// CardModel → RunState 整张对象图钉在托管堆里）。在拆掉旧局面时调用（CleanUpRun、恢复快照）。
+    /// </summary>
+    public static void ForgetOptions()
+    {
+        _rewardCards = [];
+        _rewardAlternatives = [];
+        _bundles = [];
+    }
+
     public static void Install(Harmony h)
     {
         Pre(h, typeof(NCardRewardSelectionScreen), nameof(NCardRewardSelectionScreen.ShowScreen), nameof(ShowRewardScreen));
