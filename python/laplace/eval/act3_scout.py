@@ -106,6 +106,12 @@ def scout_run(sh, run_dir, stop_floor=47):
         x = steps[i]
         obs = resp.get("observation") or {}
         screen = resp.get("screen")
+        if x["screen"] == "map" and screen == "rewards" and cur is not None \
+                and "reward:proceed" in {a["key"] for a in resp.get("legal_actions") or []}:
+            # 真实轨迹领完奖励自动回地图，侦察因药水槽满还剩一瓶药水没领：离开奖励界面
+            cur["diff_tags"].append("potion_slots")
+            resp = sh.call("step", action="reward:proceed")
+            continue
         if x["screen"] == "map":
             # 一层结束（或起点）：记上一层，比较金币
             if cur is not None:
@@ -163,6 +169,14 @@ def scout_run(sh, run_dir, stop_floor=47):
             cur["details"].setdefault(screen, []).append(det)
         key = x["action"]
         legal = {a["key"] for a in resp.get("legal_actions") or []}
+        potion_act = (key.startswith("reward:take") and ":potion" in key) or key.startswith("potion:discard") \
+            or (screen in ("shop", "fake_merchant") and any(a["key"] == key and a.get("entryKind") == "potion"
+                                                          for a in x.get("legal_actions") or []))
+        if key not in legal and potion_act:
+            # 侦察不用药，药水槽与真实不同：真实轨迹拿 / 丢 / 买药水的这一步侦察里做不了，跳过（药水不进一致率）
+            cur["diff_tags"].append("potion_slots")
+            i += 1
+            continue
         if key not in legal:
             if screen == "rest_site":
                 alt = next((k for k in legal if k.endswith(":SMITH")), None)
