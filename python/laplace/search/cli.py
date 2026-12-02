@@ -216,7 +216,8 @@ def main():
                    help="每跑完 N 局把这一批的外壳全部关掉重开（缺省 0 = 不换；长驻外壳内存会涨）")
     r.add_argument("--no-spec-exact", action="store_true", help="启用实现者对规格的修正（见 docs/plan/macro-beam-v0-results.md）")
     r.add_argument("--rest-heal-below", type=float, default=REST_HEAL_BELOW,
-                   help=f"休息处生命比例低于它才把回血放进分叉候选（缺省 {REST_HEAL_BELOW}）")
+                   help=f"休息处生命比例低于它才把回血放进分叉候选（缺省 {REST_HEAL_BELOW}）；取非缺省值时，"
+                        "不低于它且可锻造、又没形成分叉的休息处直接锻造（不交给启发式）")
     r.add_argument("--relic-coef", type=float, default=RELIC_COEF, help=f"规模分里遗物分的系数（缺省 {RELIC_COEF}）")
     r.add_argument("--deck-coef", type=float, default=DECK_COEF, help=f"规模分里牌组分的系数（缺省 {DECK_COEF}）")
     r.add_argument("--surv-coef", type=float, default=SURV_COEF,

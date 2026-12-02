@@ -194,6 +194,21 @@ def fork_candidates(resp, br, cfg, cat, peek):
     return []
 
 
+def forced_rest_smith(resp, cfg, cat):
+    """--rest-heal-below 取非缺省值时：休息处生命比例不低于阈值、可以锻造、且没有形成分叉时，直接锻造（不交给启发式，
+    免得启发式按它自己的回血阈值回血）。缺省阈值、没有可锻造的牌、已离开休息处时返回 None（照旧）。"""
+    if cfg.rest_heal_below == REST_HEAL_BELOW or resp["screen"] != "rest_site":
+        return None
+    by = _by(resp["legal_actions"])
+    if by.get("rest_leave"):
+        return None
+    opts = {a["optionId"]: a for a in by.get("rest", [])}
+    obs = resp["observation"]
+    if "SMITH" in opts and _hp_frac(obs) >= cfg.rest_heal_below and upgradable(obs, cat):
+        return opts["SMITH"]["key"]
+    return None
+
+
 def default_action(resp, br, peek):
     """非分叉界面（或分叉名额用完）的单一动作。"""
     screen = resp["screen"]
@@ -355,7 +370,7 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                         if screen == "card_reward" and pick[0] == "skip":
                             br.pol.card_skipped.add(br.pol._pending_card_reward)
                 else:
-                    key = default_action(resp, br, peek)
+                    key = forced_rest_smith(resp, cfg, cat) or default_action(resp, br, peek)
                 if len(cands) >= 2:
                     # 房内决策明细：白名单分叉界面（含名额用完、没有展开的）
                     br.fork_log.append({

@@ -139,7 +139,7 @@
 
 | 参数 | 缺省 | 作用位置 |
 |---|---|---|
-| `--rest-heal-below` | 0.85 | `expand.fork_candidates` 休息处：生命比例低于它才把 HEAL 放进分叉候选（特殊选项的 `hp >= 0.85` 门槛不随它变）。只剩 SMITH 一个候选时不分叉，交给 Balanced 启发式（其回血阈值 0.55，下一格首领 0.70） |
+| `--rest-heal-below` | 0.85 | `expand.fork_candidates` 休息处：生命比例低于它才把 HEAL 放进分叉候选（特殊选项的 `hp >= 0.85` 门槛不随它变）。取非缺省值时（`expand.forced_rest_smith`）：生命比例不低于阈值、有可锻造的牌、且没形成分叉（或分叉名额用完）时直接锻造，不交给 Balanced 启发式（它自己的回血阈值是 0.55，下一格首领 0.70）；阈值以下照旧分叉 [HEAL, SMITH]；生命 ≥ 0.85 时 SMITH 与特殊选项的分叉照旧。缺省 0.85 时不强制，行为逐字不变 |
 | `--relic-coef` | 1.6 | `scoring.node_scores` 的 `S_scale` 遗物分系数 |
 | `--deck-coef` | 1.5 | 同上，牌组分系数（`S_tempo` 里牌组分的 2.0 不变） |
 | `--surv-coef` | 1.0 | `S_surv` 进 `S_total` 的乘数；返回的 `surv` 与按它排的小生境名额不变 |
@@ -148,6 +148,6 @@
 - `DEFECT:ACC-DEFECT-01` 不带新参数 vs 显式传缺省值：`compare` 逐层记录、摘要、最终轨迹（228 步）全部逐字相同；通关、49 层、真解 119 场、胜者 `48-0-0`。
 - `FOOL:ACC-FOOL-07` 最终轨迹休息处次数（幕 1 / 2 / 3）：
   - 缺省：SMITH 3 / 0 / 2，HEAL 0 / 2 / 1；通关，真解 135。
-  - `--rest-heal-below 0.55`：SMITH 1 / 2 / 1，HEAL 2 / 0 / 2；第三幕首领战阵亡（49 层），真解 134。
+  - `--rest-heal-below 0.55`（强制锻造之前的旧语义）：SMITH 1 / 2 / 1，HEAL 2 / 0 / 2；第三幕首领战阵亡（49 层），真解 134。
   - `--relic-coef 0.4 --deck-coef 3.0`：SMITH 1 / 0 / 2，HEAL 2 / 3 / 1；第三幕首领战阵亡（48 层），真解 130。
   单颗种子只说明开关生效，不说明好坏。

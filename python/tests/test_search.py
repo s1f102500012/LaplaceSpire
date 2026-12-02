@@ -350,6 +350,25 @@ class KnobsTest(unittest.TestCase):
         self.assertEqual(self._rest(50, lo), ["HEAL", "SMITH"])
         self.assertEqual(self._rest(90, lo), ["SMITH", "LIFT"])   # 特殊选项门槛仍是 0.85
 
+    def _forced(self, hp, cfg, deck_up=0, opts=("HEAL", "SMITH", "LIFT")):
+        from laplace.search.expand import forced_rest_smith
+        cat = S.Cat({"cards": [{"id": "STRIKE", "type": "Attack", "rarity": "Basic", "maxUpgrades": 1}]})
+        legal = [{"kind": "rest", "optionId": o, "key": f"rest:{o}"} for o in opts]
+        resp = {"screen": "rest_site", "legal_actions": legal,
+                "observation": {"player": {"hp": hp, "maxHp": 100, "deck": [card("STRIKE", "Basic", "Attack", up=deck_up)]}}}
+        return forced_rest_smith(resp, cfg, cat)
+
+    def test_forced_smith_above_threshold(self):
+        from laplace.search.expand import RoomCfg
+        d, lo = RoomCfg(), RoomCfg(rest_heal_below=0.35)
+        for hp in (20, 40, 70, 90):
+            self.assertIsNone(self._forced(hp, d))                 # 缺省阈值：从不强制，照旧交给分叉 / 启发式
+        self.assertEqual(self._forced(40, lo), "rest:SMITH")
+        self.assertEqual(self._forced(35, lo), "rest:SMITH")
+        self.assertIsNone(self._forced(34, lo))                    # 阈值以下：照旧（分叉 [HEAL, SMITH]）
+        self.assertIsNone(self._forced(40, lo, deck_up=1))         # 没有可锻造的牌
+        self.assertIsNone(self._forced(40, lo, opts=("HEAL", "LIFT")))   # 没有锻造选项
+
     def test_beam_config_knobs(self):
         from laplace.search.beam import BeamConfig
         self.assertEqual(BeamConfig().knobs(), {})
