@@ -155,13 +155,13 @@ class Node:
 # ---------------------------------------------------------------- 一颗种子
 
 KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "deck_coef": DECK_COEF,
-                 "surv_coef": SURV_COEF}
+                 "surv_coef": SURV_COEF, "dedup_by_total": False}
 
 
 class BeamConfig:
     def __init__(self, beam_width=4, max_combats=None, preset="auto", workers=3, spec_exact=True, max_depth=MAX_DEPTH,
                  rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF,
-                 surv_coef=SURV_COEF):
+                 surv_coef=SURV_COEF, dedup_by_total=False):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -172,6 +172,7 @@ class BeamConfig:
         self.relic_coef = relic_coef
         self.deck_coef = deck_coef
         self.surv_coef = surv_coef
+        self.dedup_by_total = dedup_by_total
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -264,7 +265,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
             key = (k.depth, sc, -k.order)
             if best_terminal is None or key > best_terminal[0]:
                 best_terminal = (key, k)
-        deduped, dpruned = deduplicate(alive)
+        deduped, dpruned = deduplicate(alive, cfg.dedup_by_total)
         q = quotas_for(B, b_cur, game_mode, stage)
         survivors, cut = select_by_niches(deduped, b_cur, q)
         rank_diagnostics(deduped, survivors)

@@ -189,14 +189,15 @@ def key_text(k):
     return json.dumps(k, ensure_ascii=False, separators=(",", ":"))
 
 
-def deduplicate(nodes):
-    """nodes：按任务次序排好的候选（每个有 .obs、.scores、.order）。碰撞时按 (hp, gold, S_total, -order) 保留最优。
-    返回 (保留的, 被去重的)，保留的维持原次序。"""
+def deduplicate(nodes, by_total=False):
+    """nodes：按任务次序排好的候选（每个有 .obs、.scores、.order）。碰撞时按 (hp, gold, S_total, -order) 保留最优；
+    by_total（--dedup-by-total）为真时改按 (S_total, hp, gold, -order)。返回 (保留的, 被去重的)，保留的维持原次序。"""
     best = {}
     for n in nodes:
         k = key_text(n.dedup)
         p = n.obs.get("player") or {}
-        rank = (p.get("hp") or 0, p.get("gold") or 0, n.scores["total"], -n.order)
+        hp, gold = p.get("hp") or 0, p.get("gold") or 0
+        rank = (n.scores["total"], hp, gold, -n.order) if by_total else (hp, gold, n.scores["total"], -n.order)
         if k not in best or rank > best[k][0]:
             best[k] = (rank, n)
     keep_ids = {id(v[1]) for v in best.values()}

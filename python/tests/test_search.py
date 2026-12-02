@@ -377,3 +377,17 @@ class KnobsTest(unittest.TestCase):
         self.assertEqual(BeamConfig(relic_coef=0.4, deck_coef=3.0).knobs(), {"relic_coef": 0.4, "deck_coef": 3.0})
         self.assertEqual(BeamConfig(surv_coef=1.0).knobs(), {})
         self.assertEqual(BeamConfig(surv_coef=0.5).knobs(), {"surv_coef": 0.5})
+        self.assertEqual(BeamConfig(dedup_by_total=False).knobs(), {})
+        self.assertEqual(BeamConfig(dedup_by_total=True).knobs(), {"dedup_by_total": True})
+
+    def test_dedup_by_total(self):
+        def mk(order, hp, total):
+            n = FakeNode(order, total=total)
+            n.obs = obs_of(self.DECK, hp=hp, gold=100)
+            n.dedup = ["same"]
+            n.branch_id = f"b{order}"
+            return n
+        kept, _ = S.deduplicate([mk(0, 60, 50.0), mk(1, 40, 80.0)])
+        self.assertEqual([n.order for n in kept], [0])            # 缺省：生命高的留下
+        kept, _ = S.deduplicate([mk(0, 60, 50.0), mk(1, 40, 80.0)], by_total=True)
+        self.assertEqual([n.order for n in kept], [1])            # 打开：总分高的留下

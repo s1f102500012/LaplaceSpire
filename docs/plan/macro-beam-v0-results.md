@@ -135,7 +135,7 @@
 
 ## 8. 估值开关（python/beam-v0-knobs）
 
-`cli run` 加四个开关，缺省即原值、缺省时 `summary.json` / `batch-summary.json` 逐字不变；非缺省值写进两处的 `knobs` 字段。只影响局外排序，同战缓存不受影响。
+`cli run` 加五个开关，缺省即原值、缺省时 `summary.json` / `batch-summary.json` 逐字不变；非缺省值写进两处的 `knobs` 字段。只影响局外排序，同战缓存不受影响。
 
 | 参数 | 缺省 | 作用位置 |
 |---|---|---|
@@ -143,6 +143,7 @@
 | `--relic-coef` | 1.6 | `scoring.node_scores` 的 `S_scale` 遗物分系数 |
 | `--deck-coef` | 1.5 | 同上，牌组分系数（`S_tempo` 里牌组分的 2.0 不变） |
 | `--surv-coef` | 1.0 | `S_surv` 进 `S_total` 的乘数；返回的 `surv` 与按它排的小生境名额不变 |
+| `--dedup-by-total` | 关 | `scoring.deduplicate`：同一去重键保留哪条，打开后按 (S_total, hp, gold)，关着时按原来的 (hp, gold, S_total) |
 
 本机核验（束宽 4、3 进程、标准模式进阶 10，存档比对全部无差异）：
 - `DEFECT:ACC-DEFECT-01` 不带新参数 vs 显式传缺省值：`compare` 逐层记录、摘要、最终轨迹（228 步）全部逐字相同；通关、49 层、真解 119 场、胜者 `48-0-0`。

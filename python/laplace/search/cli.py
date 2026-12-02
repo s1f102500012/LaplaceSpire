@@ -2,7 +2,7 @@
 
 python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:BEAM-IRONCLAD-01,SILENT:BEAM-SILENT-01 \\
     [--beam 4] [--workers 3] [--mode Standard] [--ascension 10] [--max-combats N]
-    [--rest-heal-below 0.85] [--relic-coef 1.6] [--deck-coef 1.5] [--surv-coef 1.0]     # 估值开关（缺省即原值；非缺省时写进摘要的 knobs）
+    [--rest-heal-below 0.85] [--relic-coef 1.6] [--deck-coef 1.5] [--surv-coef 1.0] [--dedup-by-total]     # 估值开关（缺省即原值；非缺省时写进摘要的 knobs）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
 
@@ -38,7 +38,7 @@ def cmd_run(a):
     runs = [tuple(x.split(":", 1)) for x in a.runs.split(",") if x]
     cfg = BeamConfig(beam_width=a.beam, max_combats=a.max_combats, workers=a.workers, spec_exact=not a.no_spec_exact,
                      rest_heal_below=a.rest_heal_below, relic_coef=a.relic_coef, deck_coef=a.deck_coef,
-                     surv_coef=a.surv_coef)
+                     surv_coef=a.surv_coef, dedup_by_total=a.dedup_by_total)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -222,6 +222,8 @@ def main():
     r.add_argument("--deck-coef", type=float, default=DECK_COEF, help=f"规模分里牌组分的系数（缺省 {DECK_COEF}）")
     r.add_argument("--surv-coef", type=float, default=SURV_COEF,
                    help=f"生存分进总分时的整体乘数（缺省 {SURV_COEF}；按生存分排的小生境名额不受影响）")
+    r.add_argument("--dedup-by-total", action="store_true",
+                   help="去重同组保留哪条：改为先总分、再生命、再金币（缺省先生命、再金币、最后总分）")
     c = sp.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
