@@ -20,7 +20,7 @@ from ..host_client.client import Shell, ShellError
 from ..policies.heuristic import Catalog
 from .cache import CombatCache
 from .expand import CARD_FORK_TOP, REST_HEAL_BELOW, RoomCfg, expand_task
-from .scoring import (DECK_COEF, ENCHANT_BONUS, RELIC_COEF, SURV_COEF, Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
+from .scoring import (DECK_COEF, ENCHANT_BONUS, RELIC_COEF, SURV_COEF, Cat, apply_valuation_knobs, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
                       select_by_niches, state_summary)
 
 MAX_DEPTH = 70
@@ -156,14 +156,17 @@ class Node:
 
 KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "deck_coef": DECK_COEF,
                  "surv_coef": SURV_COEF, "dedup_by_total": False, "card_fork_top": CARD_FORK_TOP,
-                 "enchant_bonus": ENCHANT_BONUS, "card_fork_keep_skip": False}
+                 "enchant_bonus": ENCHANT_BONUS, "card_fork_keep_skip": False,
+                 "card_prior": None, "card_prior_weight": 1.0, "relic_prior": None, "relic_prior_weight": 1.0,
+                 "rarity_fix": False, "stage2_keep_scale": False}
 
 
 class BeamConfig:
     def __init__(self, beam_width=4, max_combats=None, preset="auto", workers=3, spec_exact=True, max_depth=MAX_DEPTH,
                  rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF,
                  surv_coef=SURV_COEF, dedup_by_total=False, card_fork_top=CARD_FORK_TOP, enchant_bonus=ENCHANT_BONUS,
-                 card_fork_keep_skip=False):
+                 card_fork_keep_skip=False, card_prior=None, card_prior_weight=1.0, relic_prior=None,
+                 relic_prior_weight=1.0, rarity_fix=False, stage2_keep_scale=False):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -178,10 +181,22 @@ class BeamConfig:
         self.card_fork_top = card_fork_top
         self.enchant_bonus = enchant_bonus
         self.card_fork_keep_skip = card_fork_keep_skip
+        self.card_prior = card_prior
+        self.card_prior_weight = card_prior_weight
+        self.relic_prior = relic_prior
+        self.relic_prior_weight = relic_prior_weight
+        self.rarity_fix = rarity_fix
+        self.stage2_keep_scale = stage2_keep_scale
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
-        return {k: getattr(self, k) for k, d in KNOB_DEFAULTS.items() if getattr(self, k) != d}
+        out = {k: getattr(self, k) for k, d in KNOB_DEFAULTS.items() if getattr(self, k) != d}
+        # 先验权重只在给了先验文件时有意义
+        if not self.card_prior:
+            out.pop("card_prior_weight", None)
+        if not self.relic_prior:
+            out.pop("relic_prior_weight", None)
+        return out
 
 
 def _write_jsonl(path, rows):
@@ -192,7 +207,8 @@ def _write_jsonl(path, rows):
 
 def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out_root):
     t0 = time.time()
-    cat = Cat(catalog_data)
+    cat = apply_valuation_knobs(Cat(catalog_data), cfg.rarity_fix, cfg.card_prior, cfg.card_prior_weight,
+                                cfg.relic_prior, cfg.relic_prior_weight)
     hcat = Catalog(catalog_data)
     out = os.path.join(out_root, game_mode, character, seed)
     if os.path.isdir(out):
@@ -271,7 +287,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
             if best_terminal is None or key > best_terminal[0]:
                 best_terminal = (key, k)
         deduped, dpruned = deduplicate(alive, cfg.dedup_by_total)
-        q = quotas_for(B, b_cur, game_mode, stage)
+        q = quotas_for(B, b_cur, game_mode, stage, cfg.stage2_keep_scale)
         survivors, cut = select_by_niches(deduped, b_cur, q)
         rank_diagnostics(deduped, survivors)
         for w in wins:

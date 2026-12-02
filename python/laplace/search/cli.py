@@ -3,7 +3,8 @@
 python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:BEAM-IRONCLAD-01,SILENT:BEAM-SILENT-01 \\
     [--beam 4] [--workers 3] [--mode Standard] [--ascension 10] [--max-combats N]
     [--rest-heal-below 0.85] [--relic-coef 1.6] [--deck-coef 1.5] [--surv-coef 1.0] [--dedup-by-total]
-    [--card-fork-top 2] [--card-fork-keep-skip] [--enchant-bonus 1.0]     # 估值开关（缺省即原值；非缺省时写进摘要的 knobs）
+    [--card-fork-top 2] [--card-fork-keep-skip] [--enchant-bonus 1.0]
+    [--card-prior FILE[@act2]] [--card-prior-weight 1] [--relic-prior FILE] [--relic-prior-weight 1] [--rarity-fix] [--stage2-keep-scale]     # 估值开关（缺省即原值；非缺省时写进摘要的 knobs）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
 
@@ -40,7 +41,9 @@ def cmd_run(a):
     cfg = BeamConfig(beam_width=a.beam, max_combats=a.max_combats, workers=a.workers, spec_exact=not a.no_spec_exact,
                      rest_heal_below=a.rest_heal_below, relic_coef=a.relic_coef, deck_coef=a.deck_coef,
                      surv_coef=a.surv_coef, dedup_by_total=a.dedup_by_total, card_fork_top=a.card_fork_top,
-                     enchant_bonus=a.enchant_bonus, card_fork_keep_skip=a.card_fork_keep_skip)
+                     enchant_bonus=a.enchant_bonus, card_fork_keep_skip=a.card_fork_keep_skip,
+                     card_prior=a.card_prior, card_prior_weight=a.card_prior_weight, relic_prior=a.relic_prior,
+                     relic_prior_weight=a.relic_prior_weight, rarity_fix=a.rarity_fix, stage2_keep_scale=a.stage2_keep_scale)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -230,6 +233,13 @@ def main():
                    help=f"卡牌奖励处按 card_val 取前几张牌进分叉候选（缺省 {CARD_FORK_TOP}；「跳过」照旧排在后面，受房内叶子上限约束）")
     r.add_argument("--card-fork-keep-skip", action="store_true",
                    help="卡牌奖励分叉的候选 [牌1..牌K, 跳过] 全部展开：只对这一处把房内叶子上限临时放到 max(原上限, K+1)")
+    r.add_argument("--card-prior", default=None,
+                   help="单卡经验先验（laplace.train.fit_prior 的输出；FILE 或 FILE@act2|act3|combined，缺省 combined）")
+    r.add_argument("--card-prior-weight", type=float, default=1.0, help="card_val += w × 20 × 收缩增量（缺省 1.0）")
+    r.add_argument("--relic-prior", default=None, help="遗物经验先验（同上的文件格式）")
+    r.add_argument("--relic-prior-weight", type=float, default=1.0, help="遗物分 += w × 100 × 收缩增量（缺省 1.0）")
+    r.add_argument("--rarity-fix", action="store_true", help="card_val 的稀有度表补上先古 3.0 / 事件 2.0")
+    r.add_argument("--stage2-keep-scale", action="store_true", help="降级 2 档时留总分与成长分各 1（缺省总分与生存分）")
     r.add_argument("--enchant-bonus", type=float, default=ENCHANT_BONUS,
                    help=f"card_val 里带附魔的牌的加分（缺省 {ENCHANT_BONUS}；同时影响卡牌奖励排序与牌组分）")
     c = sp.add_parser("compare")

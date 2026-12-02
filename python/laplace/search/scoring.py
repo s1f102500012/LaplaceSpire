@@ -19,11 +19,64 @@ class Cat:
         self.relics = {r["id"]: r for r in data.get("relics", []) if "id" in r}
         self.potions = {p["id"]: p for p in data.get("potions", []) if "id" in p}
         self.raw = data
+        # 估值开关（apply_valuation_knobs 设置；缺省全关，card_val / 遗物分与原来逐字相同）
+        self.rarity_fix = False
+        self.card_prior, self.card_prior_weight, self.card_prior_merge = None, 0.0, (True, True)
+        self.relic_prior, self.relic_prior_weight = None, 0.0
 
 
 # ---------------------------------------------------------------- 单卡粗分
 
 RARITY_VAL = {"Rare": 3.0, "Uncommon": 2.0, "Common": 1.0, "Basic": -1.5, "Curse": -4.0, "Status": -4.0, "Quest": -4.0}
+# --rarity-fix：RARITY_VAL 漏掉的稀有度，取 heuristic.RARITY_BASE 的值
+RARITY_FIX = {"Ancient": 3.0, "Event": 2.0}
+# 经验先验（laplace.train.fit_prior 的输出）换算成分值的比例：增量的单位是「到达第 48 层的概率」。
+# 单卡：+0.05 → +1.0 分（普通→罕见一档稀有度）；遗物：+0.07 → +7 分（W_R 普通 7 → 稀有 14 一档）。
+CARD_PRIOR_SCALE = 20.0
+RELIC_PRIOR_SCALE = 100.0
+
+
+def load_prior(spec):
+    """spec = "FILE" 或 "FILE@act2|act3|combined"（缺省 combined）。返回 (cards|relics 各自的 {键: 增量}, 合并规则)。"""
+    path, _, part = spec.partition("@")
+    with open(path) as f:
+        d = json.load(f)
+    part = part or "combined"
+    meta = d.get("meta") or {}
+    merge = (meta.get("merge_upgrades", True), meta.get("merge_enchant", True))
+    return ({e["id"]: e["delta"] for e in (d.get("cards") or {}).get(part) or []},
+            {e["id"]: e["delta"] for e in (d.get("relics") or {}).get(part) or []}, merge)
+
+
+def apply_valuation_knobs(cat, rarity_fix=False, card_prior=None, card_prior_weight=1.0, relic_prior=None,
+                          relic_prior_weight=1.0):
+    """把 --rarity-fix / --card-prior / --relic-prior 装到 Cat 上（card_val 与遗物分从 cat 读）。全缺省时什么都不读、不改。"""
+    cat.rarity_fix = bool(rarity_fix)
+    if card_prior:
+        cards, _, merge = load_prior(card_prior)
+        cat.card_prior, cat.card_prior_weight, cat.card_prior_merge = cards, card_prior_weight, merge
+    if relic_prior:
+        _, relics, _ = load_prior(relic_prior)
+        cat.relic_prior, cat.relic_prior_weight = relics, relic_prior_weight
+    return cat
+
+
+def prior_card_key(c, merge=(True, True)):
+    k = c.get("id")
+    if not merge[0] and (c.get("upgrades") or 0) > 0:
+        k += "+" + str(c.get("upgrades"))
+    if not merge[1] and c.get("enchantment"):
+        e = c["enchantment"]
+        k += "#" + str(e.get("id") if isinstance(e, dict) else e)
+    return k
+
+
+def relic_val(r, cat):
+    """单件遗物分：W_R[稀有度]（先古一律 10），--relic-prior 时加 w × RELIC_PRIOR_SCALE × 收缩增量。"""
+    s = W_R.get((cat.relics.get(r.get("id")) or {}).get("rarity"), 0)
+    if getattr(cat, "relic_prior", None):
+        s += cat.relic_prior_weight * RELIC_PRIOR_SCALE * cat.relic_prior.get(r.get("id"), 0.0)
+    return s
 COST_VAL = {"0": 0.6, "1": 0.4, "2": 0.1, "X": 0.3}
 
 
@@ -64,7 +117,7 @@ def card_val(c, cat, cards_mult=1.0, enchant_bonus=ENCHANT_BONUS):
     rarity = c.get("rarity") or meta.get("rarity")
     ctype = c.get("type") or meta.get("type")
     up = c.get("upgrades") or 0
-    s = RARITY_VAL.get(rarity, 0.0)
+    s = RARITY_VAL.get(rarity, RARITY_FIX.get(rarity, 0.0) if getattr(cat, "rarity_fix", False) else 0.0)
     cost, kw, vs, changed = card_meta(c, cat)
     s += 0.8 * min(up, 3) + (0.6 if changed else 0.0)
     if c.get("enchantment"):
@@ -101,6 +154,8 @@ def card_val(c, cat, cards_mult=1.0, enchant_bonus=ENCHANT_BONUS):
         s += 0.8
     if any(t.startswith("PowerVar:") for t in by_t):
         s += 0.5
+    if getattr(cat, "card_prior", None):
+        s += cat.card_prior_weight * CARD_PRIOR_SCALE * cat.card_prior.get(prior_card_key(c, cat.card_prior_merge), 0.0)
     return s
 
 
@@ -145,7 +200,7 @@ def node_scores(obs, cat, relic_coef=RELIC_COEF, deck_coef=DECK_COEF, surv_coef=
     n_deck = len(deck)
     n_curse = sum(1 for c in deck if c.get("type") in ("Curse", "Status"))
     n_basic = sum(1 for c in deck if c.get("rarity") == "Basic")
-    relic_score = sum(W_R.get((cat.relics.get(r.get("id")) or {}).get("rarity"), 0) for r in p.get("relics") or [])
+    relic_score = sum(relic_val(r, cat) for r in p.get("relics") or [])
     potion_score = sum(W_P.get((cat.potions.get(x) or {}).get("rarity"), 0) for x in p.get("potionSlots") or [] if x)
     if dread:
         potion_score *= 1.3
@@ -224,12 +279,13 @@ QUOTAS = {
 }
 
 
-def quotas_for(beam_width, b_cur, game_mode, stage):
-    """当前层的配额。降级 2 级：只留 S_total 与 S_surv 各 1（其余由 S_total 补齐到 b_cur）；3 级：只留 S_total 1 个。"""
+def quotas_for(beam_width, b_cur, game_mode, stage, stage2_keep_scale=False):
+    """当前层的配额。降级 2 级：只留 S_total 与 S_surv 各 1（其余由 S_total 补齐到 b_cur）；3 级：只留 S_total 1 个。
+    stage2_keep_scale（--stage2-keep-scale）：降级 2 级改留 S_total 与 S_scale 各 1。"""
     if stage >= 3 or b_cur == 1:
         return {"total": 1}
     if stage >= 2:
-        return {"total": 1, "surv": 1}
+        return {"total": 1, "scale": 1} if stage2_keep_scale else {"total": 1, "surv": 1}
     q = QUOTAS.get((beam_width, game_mode))
     if q is None:
         # 规格只给了 B=4 / B=6；其余宽度：S_total 占一半（向上取整），其余三项轮流分
