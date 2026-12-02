@@ -135,3 +135,24 @@ class ReadbackTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RunSamplesTest(unittest.TestCase):
+    def test_g_expansion_merges_one_record(self):
+        from laplace.host_client import runner as R
+        calls = []
+
+        def fake(sh, ch, seed, asc, mode, log_dir, policy="simple", **kw):
+            calls.append(policy)
+            return {"policy": policy, "won": policy.endswith("#s=2"), "wall_s": 1.0, "combats": 3, "mismatch_combats": 0,
+                    "error": None, "aborted": None, "seed": seed}
+        orig = R.run_one
+        R.run_one = fake
+        try:
+            r = R.run_samples(None, "DEFECT", "S1", 10, "Standard", "logs", policy="Neural:stub-uniform@tau=1#g=3")
+            r1 = R.run_samples(None, "DEFECT", "S1", 10, "Standard", "logs", policy="Balanced")
+        finally:
+            R.run_one = orig
+        self.assertEqual(calls, ["Neural:stub-uniform@tau=1#s=0", "Neural:stub-uniform@tau=1#s=1", "Neural:stub-uniform@tau=1#s=2", "Balanced"])
+        self.assertEqual((r["policy"], r["wins"], r["won"], r["combats"], len(r["samples"])), ("Neural:stub-uniform@tau=1#g=3", 1, True, 9, 3))
+        self.assertEqual(r1["policy"], "Balanced")
