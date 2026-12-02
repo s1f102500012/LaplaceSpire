@@ -19,8 +19,8 @@ import traceback
 from ..host_client.client import Shell, ShellError
 from ..policies.heuristic import Catalog
 from .cache import CombatCache
-from .expand import RoomCfg, expand_task
-from .scoring import (Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
+from .expand import REST_HEAL_BELOW, RoomCfg, expand_task
+from .scoring import (DECK_COEF, RELIC_COEF, Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
                       select_by_niches, state_summary)
 
 MAX_DEPTH = 70
@@ -154,14 +154,25 @@ class Node:
 
 # ---------------------------------------------------------------- 一颗种子
 
+KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "deck_coef": DECK_COEF}
+
+
 class BeamConfig:
-    def __init__(self, beam_width=4, max_combats=None, preset="auto", workers=3, spec_exact=True, max_depth=MAX_DEPTH):
+    def __init__(self, beam_width=4, max_combats=None, preset="auto", workers=3, spec_exact=True, max_depth=MAX_DEPTH,
+                 rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
         self.workers = workers
         self.spec_exact = spec_exact
         self.max_depth = max_depth
+        self.rest_heal_below = rest_heal_below
+        self.relic_coef = relic_coef
+        self.deck_coef = deck_coef
+
+    def knobs(self):
+        """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
+        return {k: getattr(self, k) for k, d in KNOB_DEFAULTS.items() if getattr(self, k) != d}
 
 
 def _write_jsonl(path, rows):
@@ -215,7 +226,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                          state_before=t.get("state_before"))
                 order_counter[0] += 1
                 if n.obs:
-                    n.scores = node_scores(n.obs, cat)
+                    n.scores = node_scores(n.obs, cat, cfg.relic_coef, cfg.deck_coef)
                     n.state_after = state_summary(n.obs)
                     if n.status == "map":
                         n.dedup = dedup_key(n.obs)
@@ -273,7 +284,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         return survivors
 
     # ---- 第 0 层：开局先古之民展开 ----
-    rcfg = RoomCfg(max_room_children=3, card_reward_fork=True, event_cap=3, preset=cfg.preset, game_mode=game_mode)
+    rcfg = RoomCfg(max_room_children=3, card_reward_fork=True, event_cap=3, preset=cfg.preset, game_mode=game_mode,
+                   rest_heal_below=cfg.rest_heal_below)
     root_task = {"idx": 0, "depth": 0, "kind": "root", "seed": seed, "run_id": f"{run_tag}-d0",
                  "reset": {"character": character, "seed": seed, "ascension": ascension, "game_mode": game_mode},
                  "repro_dir": repro, "parent": None, "state_before": None}
@@ -296,7 +308,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
             degrade_events.append({"depth": depth, "stage": new_stage, "used": used})
             stage = new_stage
         b_cur, map_cap, crf, mrc = layer_plan(B, stage, cfg.spec_exact)
-        rcfg = RoomCfg(max_room_children=mrc, card_reward_fork=crf, event_cap=2, preset=cfg.preset, game_mode=game_mode)
+        rcfg = RoomCfg(max_room_children=mrc, card_reward_fork=crf, event_cap=2, preset=cfg.preset, game_mode=game_mode,
+                   rest_heal_below=cfg.rest_heal_below)
         tasks = []
         for parent_rank, node in enumerate(beam):
             for act_rank, (key, coord, rtype, score) in enumerate((node.map_options or [])[:map_cap]):
@@ -351,6 +364,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         "timing": {"wall_ms": round((time.time() - t0) * 1000), "search_ms": search_ms, "layer_wall_s": layer_wall,
                    "replay_ms": traj.get("ms"), "workers": cfg.workers, "shell_restarts": pool.restarts},
     }
+    if cfg.knobs():
+        summary["knobs"] = cfg.knobs()
     with open(os.path.join(out, "summary.json"), "w") as f:
         json.dump(summary, f, ensure_ascii=False, indent=1)
     write_best_snapshots(final, out)

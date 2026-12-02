@@ -2,6 +2,7 @@
 
 python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:BEAM-IRONCLAD-01,SILENT:BEAM-SILENT-01 \\
     [--beam 4] [--workers 3] [--mode Standard] [--ascension 10] [--max-combats N]
+    [--rest-heal-below 0.85] [--relic-coef 1.6] [--deck-coef 1.5]     # 估值开关（缺省即原值；非缺省时写进摘要的 knobs）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
 
@@ -17,6 +18,8 @@ import time
 from ..host_client import guard
 from ..host_client.client import Shell
 from .beam import BeamConfig, ShellPool, run_seed
+from .expand import REST_HEAL_BELOW
+from .scoring import DECK_COEF, RELIC_COEF
 
 
 def load_catalog(out):
@@ -33,7 +36,8 @@ def cmd_run(a):
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     runs = [tuple(x.split(":", 1)) for x in a.runs.split(",") if x]
-    cfg = BeamConfig(beam_width=a.beam, max_combats=a.max_combats, workers=a.workers, spec_exact=not a.no_spec_exact)
+    cfg = BeamConfig(beam_width=a.beam, max_combats=a.max_combats, workers=a.workers, spec_exact=not a.no_spec_exact,
+                     rest_heal_below=a.rest_heal_below, relic_coef=a.relic_coef, deck_coef=a.deck_coef)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -69,6 +73,8 @@ def cmd_run(a):
              "beam": a.beam, "workers": a.workers, "mode": a.mode, "ascension": a.ascension}
     if every:
         batch["recycle_shells_every"] = every
+    if cfg.knobs():
+        batch["knobs"] = cfg.knobs()
     with open(os.path.join(out, "batch-summary.json"), "w") as f:
         json.dump(batch, f, ensure_ascii=False, indent=1)
     print(json.dumps({k: v for k, v in batch.items() if k != "guard"}, ensure_ascii=False))
@@ -208,6 +214,10 @@ def main():
     r.add_argument("--recycle-shells-every", type=int, default=0,
                    help="每跑完 N 局把这一批的外壳全部关掉重开（缺省 0 = 不换；长驻外壳内存会涨）")
     r.add_argument("--no-spec-exact", action="store_true", help="启用实现者对规格的修正（见 docs/plan/macro-beam-v0-results.md）")
+    r.add_argument("--rest-heal-below", type=float, default=REST_HEAL_BELOW,
+                   help=f"休息处生命比例低于它才把回血放进分叉候选（缺省 {REST_HEAL_BELOW}）")
+    r.add_argument("--relic-coef", type=float, default=RELIC_COEF, help=f"规模分里遗物分的系数（缺省 {RELIC_COEF}）")
+    r.add_argument("--deck-coef", type=float, default=DECK_COEF, help=f"规模分里牌组分的系数（缺省 {DECK_COEF}）")
     c = sp.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")

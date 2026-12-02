@@ -297,3 +297,55 @@ class MapOptionsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KnobsTest(unittest.TestCase):
+    """估值开关（--rest-heal-below / --relic-coef / --deck-coef）：缺省值下输出与改动前逐值相同，非缺省值生效。"""
+
+    DECK = [card("HEAVY", "Rare", "Attack", up=1), card("STRIKE", "Basic", "Attack"), card("DEFEND", "Basic", "Skill"),
+            card("DRAW", "Uncommon", "Skill"), card("CURSE", "Curse", "Curse")]
+
+    def _obs(self, act=1):
+        return obs_of(self.DECK, hp=37, mhp=77, gold=213, relics=("R1", "R2", "R3"), pots=("P1", "P2", None), act=act)
+
+    def test_node_scores_default_golden(self):
+        # 金值由改动前（main b3e91dd）的 node_scores 算出
+        golden = {1: 87.3307829508566, 2: 83.90686262298365, 3: 80.48294229511069}
+        for act, tot in golden.items():
+            s = S.node_scores(self._obs(act), CAT)
+            self.assertEqual(s["total"], tot)
+            self.assertEqual(s["scale"], 60.09)
+            self.assertEqual(s, S.node_scores(self._obs(act), CAT, 1.6, 1.5))
+
+    def test_node_scores_coefs_apply(self):
+        base = S.node_scores(self._obs(), CAT)
+        s = S.node_scores(self._obs(), CAT, relic_coef=0.4, deck_coef=3.0)
+        self.assertAlmostEqual(s["scale"], 0.4 * 24 + 3.0 * base["_deck_score"] + 0.08 * 213)
+        self.assertEqual((s["surv"], s["tempo"]), (base["surv"], base["tempo"]))
+        self.assertAlmostEqual(s["total"] - base["total"], 0.40 * (s["scale"] - base["scale"]))
+
+    def _rest(self, hp, cfg):
+        from laplace.search.expand import fork_candidates
+        cat = S.Cat({"cards": [{"id": "STRIKE", "type": "Attack", "rarity": "Basic", "maxUpgrades": 1}]})
+        legal = [{"kind": "rest", "optionId": o, "key": f"rest:{o}"} for o in ("HEAL", "SMITH", "LIFT")]
+        resp = {"screen": "rest_site", "legal_actions": legal,
+                "observation": {"player": {"hp": hp, "maxHp": 100, "deck": [card("STRIKE", "Basic", "Attack")]}, "screen": {}}}
+        return [c[0] for c in fork_candidates(resp, None, cfg, cat, None)]
+
+    def test_rest_heal_threshold(self):
+        from laplace.search.expand import RoomCfg
+        d, lo = RoomCfg(), RoomCfg(rest_heal_below=0.55)
+        self.assertEqual(d.rest_heal_below, 0.85)
+        self.assertEqual(self._rest(70, d), ["HEAL", "SMITH"])
+        self.assertEqual(self._rest(84, d), ["HEAL", "SMITH"])
+        self.assertEqual(self._rest(90, d), ["SMITH", "LIFT"])
+        self.assertEqual(self._rest(70, lo), [])          # 只剩锻造一个候选：不分叉，交给缺省策略
+        self.assertEqual(self._rest(50, lo), ["HEAL", "SMITH"])
+        self.assertEqual(self._rest(90, lo), ["SMITH", "LIFT"])   # 特殊选项门槛仍是 0.85
+
+    def test_beam_config_knobs(self):
+        from laplace.search.beam import BeamConfig
+        self.assertEqual(BeamConfig().knobs(), {})
+        self.assertEqual(BeamConfig(rest_heal_below=0.85, relic_coef=1.6, deck_coef=1.5).knobs(), {})
+        self.assertEqual(BeamConfig(rest_heal_below=0.55).knobs(), {"rest_heal_below": 0.55})
+        self.assertEqual(BeamConfig(relic_coef=0.4, deck_coef=3.0).knobs(), {"relic_coef": 0.4, "deck_coef": 3.0})

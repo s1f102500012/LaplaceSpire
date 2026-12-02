@@ -14,6 +14,7 @@ from ..policies.heuristic import HeuristicPolicy, PARAMS, event_banned, event_op
 from .scoring import card_val, combat_cache_key, rank_map_options
 
 MAX_ROOM_STEPS = 400
+REST_HEAL_BELOW = 0.85      # 休息处：生命比例低于它才把「回血」放进分叉候选（命令行 --rest-heal-below）
 
 
 import os as _os
@@ -49,13 +50,14 @@ def _dump_repro(task, cls, resp):
 
 class RoomCfg:
     def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
-                 game_mode="Standard"):
+                 game_mode="Standard", rest_heal_below=REST_HEAL_BELOW):
         self.max_room_children = max_room_children
         self.card_reward_fork = card_reward_fork
         self.event_cap = event_cap
         self.preset = preset
         self.map_limit = map_limit
         self.game_mode = game_mode
+        self.rest_heal_below = rest_heal_below
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -140,11 +142,11 @@ def fork_candidates(resp, br, cfg, cat, peek):
         opts = collections.OrderedDict((a["optionId"], a) for a in by.get("rest", []))
         hp = _hp_frac(obs)
         out = []
-        if hp < 0.85 and "HEAL" in opts:
+        if hp < cfg.rest_heal_below and "HEAL" in opts:
             out.append(("HEAL", opts["HEAL"]["key"], None))
         if "SMITH" in opts and upgradable(obs, cat):
             out.append(("SMITH", opts["SMITH"]["key"], None))
-        if hp >= 0.85:
+        if hp >= 0.85:      # 特殊选项的门槛固定 0.85，不随 rest_heal_below 变
             special = [o for o in opts if o not in ("HEAL", "SMITH")]
             if special:
                 out.append((special[0], opts[special[0]]["key"], None))
