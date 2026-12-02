@@ -1,0 +1,348 @@
+"""局外模型的状态特征（规格 3 第 4.3 节 (1) 状态序列部分），训练与推理共用的纯函数。
+
+输入：外壳观测 `observation`（docs/host/protocol.md 第 3 节）+ 静态目录 `Catalog` + 词表 `Vocab`。
+输出：一个状态的「紧凑编码」字典：
+- 小枚举 / 实体 ID（GLOBAL 6 个离散键）、GLOBAL 连续 36 维；
+- POTION 固定 5 槽；
+- CARD 最多 64 张（以「牌键」表示，牌键 → 特征在 `CardTable` 里统一查表，省内存）；
+- RELIC 最多 40 件；
+- OMNI_UPCOMING 最多 6 个（实体 + slot_type）。
+
+候选动作序列（4.3 (2)）这次不做。`CombatOracleNet` 的 9 维威胁特征按规格留全 0（第一维是开关位 has_combat_oracle）。
+"""
+from __future__ import annotations
+
+import math
+import warnings
+
+import numpy as np
+
+from ..data.catalog import BOSS_FLOOR, Catalog, first_numeric_var
+from ..data.combat_dataset import card_features
+from ..data.vocab import PAD, UNK, Vocab, build_vocab
+
+MAX_CARDS = 64
+MAX_RELICS = 40
+N_POT = 5
+MAX_OMNI = 6
+F_MACRO_GLOBAL = 36
+F_POT = 2
+F_RELIC = 4
+N_COMBAT_FEATS = 9
+COMBAT_FEAT_OFFSET = F_MACRO_GLOBAL - N_COMBAT_FEATS  # 27
+
+SCREEN_KINDS = ["card_reward", "card_select", "choose_bundle", "combat", "crystal_sphere", "event", "fake_merchant",
+                "game_over", "map", "rest_site", "rewards", "shop", "treasure"]
+SLOT_TYPES = ["act_elite_1", "act_elite_2", "act_boss", "act3_boss", "act3_second_boss", "dominion_next", "dominion_final"]
+# G_CAT 列：character, game_mode, screen_kind, act_dominion, curr_act_boss(ENC), final_boss(ENC)
+G_CAT_FINAL_BOSS = 5
+
+
+def build_macro_vocab(cat: Catalog, dominions: list[str] | None = None) -> Vocab:
+    """在战斗代理模型的词表上加 screen_kind / slot_type 两张表，dominion 表补上目录外见到的领域 ID。"""
+    base = build_vocab(cat, [])
+    tables = dict(base.tables)
+    tables["screen_kind"] = ["<PAD>", "<UNK>"] + SCREEN_KINDS
+    tables["slot_type"] = ["<PAD>", "<UNK>"] + SLOT_TYPES
+    doms = sorted({d for d in (dominions or []) if d} | set(tables["dominion"][2:]))
+    tables["dominion"] = ["<PAD>", "<UNK>"] + doms
+    meta = dict(base.meta)
+    meta["macro"] = 1
+    return Vocab(tables, base.keywords, base.var_groups, meta)
+
+
+# ---------------------------------------------------------------- 牌键表
+
+
+def card_key(c: dict) -> tuple:
+    ench = c.get("enchantment") or {}
+    aff = c.get("affliction")
+    aff_id = aff.get("id") if isinstance(aff, dict) else (None if aff is None else str(aff))
+    aff_amt = aff.get("amount") if isinstance(aff, dict) else None
+    return (c.get("id"), int(c.get("upgrades") or 0), ench.get("id"), ench.get("amount"), aff_id, aff_amt,
+            c.get("growth"), c.get("type"), c.get("rarity"))
+
+
+def key_to_card(k: tuple) -> dict:
+    cid, up, eid, eamt, aid, aamt, growth, ctype, rar = k
+    return {"id": cid, "upgrades": up, "enchantment": ({"id": eid, "amount": eamt} if eid else None),
+            "affliction": ({"id": aid, "amount": aamt} if aid else None), "growth": growth, "type": ctype, "rarity": rar}
+
+
+class CardTable:
+    """牌键 → 行号（0 号行是补齐用的空牌）。特征矩阵按需生成，训练与推理同一套 `card_features`。"""
+
+    def __init__(self):
+        self.keys: list[tuple | None] = [None]
+        self.index: dict[tuple, int] = {}
+
+    def intern(self, k: tuple) -> int:
+        i = self.index.get(k)
+        if i is None:
+            i = len(self.keys)
+            self.index[k] = i
+            self.keys.append(k)
+        return i
+
+    def __len__(self):
+        return len(self.keys)
+
+    def arrays(self, cat: Catalog, vocab: Vocab) -> dict:
+        n = len(self.keys)
+        F = vocab.n_card_feats
+        out = {"id": np.zeros(n, np.int64), "type": np.zeros(n, np.int64), "rar": np.zeros(n, np.int64),
+               "ench": np.zeros(n, np.int64), "affl": np.zeros(n, np.int64), "cont": np.zeros((n, F), np.float32)}
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            for i, k in enumerate(self.keys):
+                if k is None:
+                    continue
+                c = key_to_card(k)
+                out["id"][i] = vocab.entity("CARD", c["id"])
+                out["type"][i] = vocab.lookup("card_type", c["type"])
+                out["rar"][i] = vocab.lookup("rarity", c["rarity"])
+                out["ench"][i] = vocab.entity("ENCH", (c["enchantment"] or {}).get("id"))
+                out["affl"][i] = vocab.entity("AFFL", (c["affliction"] or {}).get("id"))
+                out["cont"][i] = card_features(c, cat, vocab)
+        return out
+
+
+# ---------------------------------------------------------------- 地图摘要
+
+
+def _parse(c):
+    if not c:
+        return None
+    a, b = str(c).split(",")
+    return int(a), int(b)
+
+
+def map_summary(m: dict) -> list[float]:
+    """从当前格出发（未入图时从第 0 行全部格出发）到本幕首领的可达子图：精英 / 休息 / 商店 / 问号数、最少战斗数。"""
+    nodes = {(n["col"], n["row"]): n for n in (m or {}).get("nodes") or []}
+    if not nodes:
+        return [0.0] * 5
+    cur = _parse((m or {}).get("current"))
+    if cur is not None and cur in nodes:
+        starts = [_parse(x) for x in nodes[cur].get("children") or []]
+    else:
+        r0 = min(r for _, r in nodes)
+        starts = [k for k in nodes if k[1] == r0]
+    seen, stack = set(), [s for s in starts if s in nodes]
+    while stack:
+        k = stack.pop()
+        if k in seen:
+            continue
+        seen.add(k)
+        stack += [c for c in (_parse(x) for x in nodes[k].get("children") or []) if c in nodes and c not in seen]
+    cnt = {"Elite": 0, "RestSite": 0, "Shop": 0, "Unknown": 0}
+    for k in seen:
+        t = nodes[k]["type"]
+        if t in cnt:
+            cnt[t] += 1
+    # 最少战斗数：DAG 上按行倒序 DP
+    memo = {}
+    for k in sorted(seen, key=lambda k: -k[1]):
+        ch = [c for c in (_parse(x) for x in nodes[k].get("children") or []) if c in seen]
+        here = 1 if nodes[k]["type"] in ("Monster", "Elite") else 0
+        memo[k] = here + (min(memo[c] for c in ch) if ch else 0)
+    mc = min((memo[s] for s in starts if s in memo), default=0)
+    return [min(cnt["Elite"], 10) / 5.0, min(cnt["RestSite"], 10) / 5.0, min(cnt["Shop"], 8) / 4.0,
+            min(cnt["Unknown"], 16) / 8.0, min(mc, 24) / 12.0]
+
+
+# ---------------------------------------------------------------- 状态编码
+
+
+def _cur_act(obs) -> dict:
+    acts = (obs.get("omniscient") or {}).get("acts") or []
+    a = (obs.get("run") or {}).get("act") or 1
+    return acts[a - 1] if 0 < a <= len(acts) else {}
+
+
+def _int_cost(s):
+    try:
+        return int(str(s))
+    except (TypeError, ValueError):
+        return None
+
+
+def global_cont(obs: dict, cat: Catalog, combat_feats: list[float] | None = None) -> list[float]:
+    run = obs.get("run") or {}
+    p = obs.get("player") or {}
+    hp, mhp = p.get("hp") or 0, max(1, p.get("maxHp") or 1)
+    act = max(1, min(3, run.get("act") or 1))
+    floor = run.get("floor") or 0
+    deck = p.get("deck") or []
+    n = max(1, len(deck))
+    types = [c.get("type") for c in deck]
+    costs = []
+    for c in deck:
+        v = cat.card_view(c)
+        ic = _int_cost(v.cost) if v else None
+        if ic is not None and ic >= 0:
+            costs.append(ic)
+    slots = list(p.get("potionSlots") or [])
+    cur = _cur_act(obs)
+    f = [
+        float(np.clip(hp / mhp, 0, 1.5)), hp / 100.0, mhp / 100.0, min(p.get("gold") or 0, 1500) / 300.0,
+        act / 3.0, floor / 50.0, (run.get("actFloor") or 0) / 17.0,
+        max(0, BOSS_FLOOR[act][0] - floor) / 17.0, len(deck) / 40.0,
+        sum(1 for c in deck if (c.get("upgrades") or 0) > 0) / n,
+        types.count("Attack") / n, types.count("Skill") / n, types.count("Power") / n,
+        min(sum(1 for t in types if t in ("Curse", "Status")), 10) / 5.0,
+        (sum(costs) / len(costs) if costs else 0.0) / 3.0, (run.get("ascension") or 0) / 10.0,
+        # 资源与模式
+        sum(1 for x in slots if x) / 5.0, sum(1 for x in slots if not x) / 5.0, len(p.get("relics") or []) / 25.0,
+        1.0 if run.get("gameMode") == "Dread" else 0.0, 1.0 if cur.get("secondBoss") else 0.0,
+        1.0 if (obs.get("screenKind") == "card_select" and (obs.get("screen") or {}).get("inCombat")) else 0.0,
+    ]
+    f += map_summary(obs.get("map") or {})
+    cf = list(combat_feats) if combat_feats is not None else [0.0] * N_COMBAT_FEATS
+    assert len(cf) == N_COMBAT_FEATS
+    f += cf
+    assert len(f) == F_MACRO_GLOBAL, len(f)
+    return f
+
+
+def omni_tokens(obs: dict) -> list[tuple[str, str]]:
+    """(slot_type, 实体键) 列表：本幕接下来 2 个未打精英、本幕首领、第三幕首领与第二首领、恐惧模式的下一幕 / 最终幕领域。"""
+    om = obs.get("omniscient") or {}
+    acts = om.get("acts") or []
+    a = (obs.get("run") or {}).get("act") or 1
+    cur = _cur_act(obs)
+    out = []
+    el = cur.get("elite") or []
+    k = int(cur.get("eliteVisited") or 0)
+    for j, e in enumerate(el[k:k + 2]):
+        out.append((f"act_elite_{j + 1}", "ENC:" + e))
+    if cur.get("boss"):
+        out.append(("act_boss", "ENC:" + cur["boss"]))
+    if len(acts) >= 3:
+        if acts[2].get("boss"):
+            out.append(("act3_boss", "ENC:" + acts[2]["boss"]))
+        if acts[2].get("secondBoss"):
+            out.append(("act3_second_boss", "ENC:" + acts[2]["secondBoss"]))
+    if a < len(acts) and acts[a].get("dominion"):
+        out.append(("dominion_next", "DOM:" + acts[a]["dominion"]))
+    if len(acts) >= 3 and a < 3 and acts[2].get("dominion"):
+        out.append(("dominion_final", "DOM:" + acts[2]["dominion"]))
+    return out[:MAX_OMNI]
+
+
+def encode_state(obs: dict, cat: Catalog, vocab: Vocab, table: CardTable, combat_feats: list[float] | None = None) -> dict:
+    """观测 → 紧凑编码（不补齐；牌以 CardTable 行号表示）。全知字段总是编进来，消融在批处理时按开关屏蔽。"""
+    run = obs.get("run") or {}
+    p = obs.get("player") or {}
+    cur = _cur_act(obs)
+    acts = (obs.get("omniscient") or {}).get("acts") or []
+    final_boss = None
+    if len(acts) >= 3:
+        final_boss = acts[2].get("secondBoss") or acts[2].get("boss")
+    g_cat = [
+        vocab.lookup("character", run.get("character")),
+        vocab.lookup("game_mode", run.get("gameMode")),
+        vocab.lookup("screen_kind", obs.get("screenKind")),
+        vocab.dominion(cur.get("dominion")),
+        vocab.entity("ENC", cur.get("boss")),
+        vocab.entity("ENC", final_boss),
+    ]
+    slots = list(p.get("potionSlots") or [])[:N_POT]
+    slots += [None] * (N_POT - len(slots))
+    p_id, p_rar, p_cont = [], [], []
+    for pid in slots:
+        if not pid:
+            p_id.append(PAD), p_rar.append(PAD), p_cont.append([0.0, 0.0])
+            continue
+        meta = cat.potions.get(pid) or {}
+        mv = first_numeric_var(meta.get("vars"))
+        p_id.append(vocab.entity("POT", pid))
+        p_rar.append(vocab.lookup("rarity", meta.get("rarity")) if meta else UNK)
+        p_cont.append([0.0 if mv is None else mv / 20.0, 1.0 if meta.get("vars") else 0.0])
+    deck = list(p.get("deck") or [])
+    if len(deck) > MAX_CARDS:
+        warnings.warn(f"牌组 {len(deck)} 张，超过 {MAX_CARDS}，按顺序截断", stacklevel=2)
+        deck = deck[:MAX_CARDS]
+    c_tok = [table.intern(card_key(c)) for c in deck]
+    r_id, r_rar, r_cont = [], [], []
+    for x in (p.get("relics") or [])[:MAX_RELICS]:
+        meta = cat.relics.get(x.get("id")) or {}
+        ctr = x.get("counter")
+        r_id.append(vocab.entity("RELIC", x.get("id")))
+        r_rar.append(vocab.lookup("rarity", meta.get("rarity")) if meta else UNK)
+        r_cont.append([math.log1p(min(x.get("stack") or 1, 20)), (min(ctr, 50) / 10.0) if isinstance(ctr, (int, float)) else 0.0,
+                       1.0 if isinstance(ctr, (int, float)) else 0.0, 1.0 if meta.get("vars") else 0.0])
+    # 遭遇走共享实体表；领域不在实体表里，走 dominion 表（o_dom）
+    o_id, o_slot, o_dom = [], [], []
+    for st, key in omni_tokens(obs):
+        pre, k = key.split(":", 1)
+        o_id.append(vocab.entity("ENC", k) if pre == "ENC" else PAD)
+        o_dom.append(vocab.dominion(k) if pre == "DOM" else PAD)
+        o_slot.append(vocab.lookup("slot_type", st))
+    return {
+        "g_cat": np.array(g_cat, np.int32),
+        "g_cont": np.array(global_cont(obs, cat, combat_feats), np.float32),
+        "p_id": np.array(p_id, np.int32), "p_rar": np.array(p_rar, np.int32),
+        "p_cont": np.array(p_cont, np.float32).reshape(N_POT, F_POT),
+        "c_tok": np.array(c_tok, np.int32),
+        "r_id": np.array(r_id, np.int32), "r_rar": np.array(r_rar, np.int32),
+        "r_cont": np.array(r_cont, np.float32).reshape(len(r_id), F_RELIC),
+        "o_id": np.array(o_id, np.int32), "o_slot": np.array(o_slot, np.int32), "o_dom": np.array(o_dom, np.int32),
+    }
+
+
+def collate_states(items: list[dict], ctab: dict, use_omni: bool = True, use_combat: bool = False, device=None) -> dict:
+    """一批补齐成张量。ctab：`CardTable.arrays` 的结果（numpy）。
+    use_omni=False：OMNI_UPCOMING 全部无效、GLOBAL 的最终首领嵌入置 0（全知消融）。
+    use_combat=False：9 维威胁特征强制 0。总长 1+5+D+R+O 补到 8 的倍数（补在 OMNI 段）。"""
+    import torch
+
+    B = len(items)
+    D = max(1, max(len(e["c_tok"]) for e in items))
+    R = max(1, max(len(e["r_id"]) for e in items))
+    O = max(1, max(len(e["o_id"]) for e in items)) if use_omni else 1
+    L = 1 + N_POT + D + R + O
+    O += (-L) % 8
+    g_cat = np.stack([e["g_cat"] for e in items]).astype(np.int64)
+    g_cont = np.stack([e["g_cont"] for e in items])
+    if not use_omni:
+        g_cat[:, G_CAT_FINAL_BOSS] = PAD
+    if not use_combat:
+        g_cont = g_cont.copy()
+        g_cont[:, COMBAT_FEAT_OFFSET:] = 0.0
+    c_tok = np.zeros((B, D), np.int64)
+    r_id = np.zeros((B, R), np.int64)
+    r_rar = np.zeros((B, R), np.int64)
+    r_cont = np.zeros((B, R, F_RELIC), np.float32)
+    o_id = np.zeros((B, O), np.int64)
+    o_slot = np.zeros((B, O), np.int64)
+    o_dom = np.zeros((B, O), np.int64)
+    c_valid = np.zeros((B, D), bool)
+    r_valid = np.zeros((B, R), bool)
+    o_valid = np.zeros((B, O), bool)
+    for i, e in enumerate(items):
+        n = len(e["c_tok"])
+        c_tok[i, :n] = e["c_tok"]
+        c_valid[i, :n] = True
+        n = len(e["r_id"])
+        r_id[i, :n], r_rar[i, :n], r_cont[i, :n] = e["r_id"], e["r_rar"], e["r_cont"]
+        r_valid[i, :n] = True
+        if use_omni:
+            n = len(e["o_id"])
+            o_id[i, :n], o_slot[i, :n], o_dom[i, :n] = e["o_id"], e["o_slot"], e["o_dom"]
+            o_valid[i, :n] = True
+    out = {
+        "g_cat": g_cat, "g_cont": g_cont,
+        "p_id": np.stack([e["p_id"] for e in items]).astype(np.int64),
+        "p_rar": np.stack([e["p_rar"] for e in items]).astype(np.int64),
+        "p_cont": np.stack([e["p_cont"] for e in items]),
+        "p_valid": np.stack([e["p_id"] for e in items]) != PAD,
+        "c_id": ctab["id"][c_tok], "c_type": ctab["type"][c_tok], "c_rar": ctab["rar"][c_tok],
+        "c_ench": ctab["ench"][c_tok], "c_affl": ctab["affl"][c_tok], "c_cont": ctab["cont"][c_tok], "c_valid": c_valid,
+        "r_id": r_id, "r_rar": r_rar, "r_cont": r_cont, "r_valid": r_valid,
+        "o_id": o_id, "o_slot": o_slot, "o_dom": o_dom, "o_valid": o_valid,
+    }
+    t = {k: torch.from_numpy(np.ascontiguousarray(v)) for k, v in out.items()}
+    if device is not None:
+        t = {k: v.to(device) for k, v in t.items()}
+    return t
