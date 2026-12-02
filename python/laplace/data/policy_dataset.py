@@ -126,6 +126,56 @@ def canon_legal(legal, scr):
     return keys, fields, raw2i
 
 
+def decision_view(screen, scr, legal):
+    """训练与采样两端共用的过滤 + 规范化。返回 ((规范化键, 字段, 原始键 → 规范化下标), None)；
+    不是策略步时返回 (None, 原因)：drop_screen（不在 6 类决策界面）、drop_in_combat（战斗内选牌）、drop_single（规范化后 ≤ 1 个动作）。"""
+    if screen not in DECISION_SCREENS:
+        return None, "drop_screen"
+    if screen == "card_select" and (scr or {}).get("inCombat"):
+        return None, "drop_in_combat"
+    keys, fields, raw2i = canon_legal(legal, scr or {})
+    if len(keys) <= 1:
+        return None, "drop_single"
+    return (keys, fields, raw2i), None
+
+
+def raw_key_for(i, legal, raw2i):
+    """规范化下标 → 原始动作键：合法动作列表里（外壳给的次序）第一个规范化到 i 的动作。"""
+    for a in legal:
+        if raw2i.get(a.get("key")) == i:
+            return a["key"]
+    raise KeyError(i)
+
+
+def tempered(probs, tau):
+    """温度后的采样分布：p_i^(1/τ) 归一化（等价于 logits / τ）；τ ≤ 0 = 取最大（同概率取下标最小），返回独热。"""
+    import math
+    if tau is None or tau <= 0:
+        b = max(range(len(probs)), key=lambda i: (probs[i], -i))
+        return [1.0 if i == b else 0.0 for i in range(len(probs))]
+    lg = [math.log(max(p, 1e-300)) / tau for p in probs]
+    m = max(lg)
+    e = [math.exp(v - m) for v in lg]
+    z = sum(e)
+    return [v / z for v in e]
+
+
+def sample_index(dist, u):
+    """按 u ∈ [0, 1) 在分布 dist 上取下标（累积和，确定性）。"""
+    acc = 0.0
+    for i, p in enumerate(dist):
+        acc += p
+        if u < acc:
+            return i
+    return max(i for i, p in enumerate(dist) if p > 0)
+
+
+def policy_logp(probs, tau, i):
+    """采样端记录的对数概率：温度后分布上第 i 个动作的 log（取最大时为 0）。"""
+    import math
+    return math.log(max(tempered(probs, tau)[i], 1e-300))
+
+
 # ---------------------------------------------------------------- 状态签名
 
 def state_sig(obs, screen, gold_bucket=None, hp_bucket=None, ignore_potions=False):
@@ -175,8 +225,8 @@ def perturbed_flag(source_kind, policy, seed, step, screen, legal, scr, chosen_k
     贪心：日志没有直接记下；按 heuristic 的扰动门 u01(种子, 观测步号, 用途) < eps 离线重算，并重算扰动会选的动作：
     门没开 → False；门开了且重算的动作与实际一致 → True；门开了但对不上（前置分支提前返回等）→ None。
     eps = 0 的策略恒 False；商店、选牌界面没有扰动分支 → False。"""
-    if source_kind != "greedy":
-        return False
+    if source_kind != "greedy" or str(policy).startswith("Neural:"):
+        return False          # 束搜索；策略采样（Neural:…）的策略步是按分布采样，不是扰动；它的启发式底座取扰动率 0 的策略
     eps = eps_of(policy)
     if eps is None:
         return None
@@ -252,12 +302,24 @@ def iter_greedy(root, character):
             if x.get("character") != character or x.get("status") != "ok":
                 continue
             logs = x.get("logs") or []
-            macro = next((l for l in logs if l.endswith(".macro.jsonl")), None)
-            combat = next((l for l in logs if l.endswith(".combat.jsonl")), None)
-            if macro and os.path.exists(os.path.join(root, macro)):
-                yield {"kind": "greedy", "source": "greedy:" + str(x.get("policy")), "policy": x.get("policy"),
-                       "macro": os.path.join(root, macro), "combat": os.path.join(root, combat) if combat else None,
-                       "root": root}
+            # 一颗种子可以有多条轨迹（策略采样 #g=G 时每个采样编号一份日志）：逐个宏观日志配同名战斗日志
+            for macro in (l for l in logs if l.endswith(".macro.jsonl")):
+                combat = macro[: -len(".macro.jsonl")] + ".combat.jsonl"
+                if os.path.exists(os.path.join(root, macro)):
+                    yield {"kind": "greedy", "source": "greedy:" + str(x.get("policy")), "policy": x.get("policy"),
+                           "macro": os.path.join(root, macro),
+                           "combat": os.path.join(root, combat) if combat in logs else None, "root": root}
+
+
+def iter_runner_dir(root, character):
+    """host_client.runner 的输出目录（有 runs-*.jsonl 与 logs/，没有 index.jsonl）：逐个 logs/<角色>-*.macro.jsonl。
+    来源名取日志里第一步 extra.policy（去掉采样编号后缀 #s=K）。"""
+    d = os.path.join(root, "logs")
+    for fn in sorted(os.listdir(d)):
+        if fn.startswith(character + "-") and fn.endswith(".macro.jsonl"):
+            c = os.path.join(d, fn[: -len(".macro.jsonl")] + ".combat.jsonl")
+            yield {"kind": "greedy", "source": None, "policy": None, "macro": os.path.join(d, fn),
+                   "combat": c if os.path.exists(c) else None, "root": root}
 
 
 def iter_runs(dirs, character):
@@ -268,6 +330,10 @@ def iter_runs(dirs, character):
             if "index.jsonl" in filenames:
                 greedy = True
                 yield from iter_greedy(dirpath, character)
+                dirnames[:] = []
+            elif "logs" in dirnames and any(f.startswith("runs-") for f in filenames):
+                greedy = True
+                yield from iter_runner_dir(dirpath, character)
                 dirnames[:] = []
         if not greedy:
             yield from iter_beam(d, character)
@@ -285,6 +351,19 @@ def last_enemy_hp_ratio(combat_path):
     if last is None:
         return None
     return json.loads(last).get("end_enemy_hp_ratio")
+
+
+def strip_sample(policy):
+    """策略名去掉采样编号后缀（Neural:…#s=3 → Neural:…）。"""
+    return re.sub(r"#s=\d+$", "", policy) if isinstance(policy, str) else policy
+
+
+def _first_extra_policy(path):
+    with open(path) as f:
+        for line in f:
+            if '"kind":"step"' in line[:40]:
+                return (json.loads(line).get("extra") or {}).get("policy")
+    return None
 
 
 def extract_run(run, with_obs=False):
@@ -310,20 +389,23 @@ def extract_run(run, with_obs=False):
             x = json.loads(line)
             obs = x.get("observation") or {}
             scr = obs.get("screen") or {}
-            if screen == "card_select" and scr.get("inCombat"):
-                counts["drop_in_combat:card_select"] += 1
-                continue
             legal = x.get("legal_actions") or []
-            keys, fields, raw2i = canon_legal(legal, scr)
-            if len(keys) <= 1:
-                counts[f"drop_single:{screen}"] += 1
+            dv, why = decision_view(screen, scr, legal)
+            if dv is None:
+                counts[f"{why}:{screen}"] += 1
                 continue
+            keys, fields, raw2i = dv
             if x.get("action") not in raw2i:
                 counts[f"drop_unmatched:{screen}"] += 1
                 continue
             counts[f"keep:{screen}"] += 1
             steps.append((ln, x, obs, scr, legal, keys, fields, raw2i))
     seed = (start or {}).get("seed") or ((end or {}).get("run_id") or "")
+    if run.get("source") is None:
+        pol_name = next(((x.get("extra") or {}).get("policy") for _, x, *_ in steps if (x.get("extra") or {}).get("policy")), None)
+        if pol_name is None:
+            pol_name = _first_extra_policy(run["macro"])
+        run = dict(run, policy=strip_sample(pol_name), source="run:" + str(strip_sample(pol_name)))
     if end is None:
         return None, [], counts
     won = bool(end.get("won"))
@@ -355,6 +437,13 @@ def extract_run(run, with_obs=False):
                        "potions": p.get("potionSlots"), "map_current": (obs.get("map") or {}).get("current"),
                        "context": _ctx_kind(scr) if screen == "card_select" else None,
                        "event": scr.get("event") if screen == "event" else None}}
+        pol = (x.get("extra") or {}).get("pol")
+        if pol is not None:
+            # 策略采样的轨迹：读回采样端记下的对数概率、采样编号、概率向量与温度
+            s.update(policy_step=bool(pol.get("policy_step")), sample_id=pol.get("sample"), logp=pol.get("logp"),
+                     probs=pol.get("probs"), tau=pol.get("tau"))
+            if pol.get("policy_step") and (pol.get("keys") != keys or pol.get("chosen") != s["chosen"]):
+                s["policy_mismatch"] = True      # 采样端与训练端规范化不一致（不应出现；测试覆盖）
         if with_obs:
             s["observation"] = obs
         samples.append(s)
