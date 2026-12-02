@@ -380,6 +380,48 @@ class KnobsTest(unittest.TestCase):
         self.assertEqual(BeamConfig(dedup_by_total=False).knobs(), {})
         self.assertEqual(BeamConfig(dedup_by_total=True).knobs(), {"dedup_by_total": True})
 
+    def _reward(self, cfg):
+        """卡牌奖励四张：DRAW 5.6、HEAVY 4.0、BIG 带附魔 0.6+附魔、STRIKE −1.1，外加跳过。返回 (候选键, 打分)。"""
+        from types import SimpleNamespace
+        from laplace.search.expand import fork_candidates
+        cards = [card("STRIKE", "Basic", "Attack"), card("BIG", "Common", "Power", ench={"id": "E", "amount": 1}),
+                 card("HEAVY", "Rare", "Attack"), card("DRAW", "Uncommon", "Skill")]
+        legal = [{"kind": "card_reward_pick", "index": i, "key": f"pick:{i}"} for i in range(4)]
+        legal.append({"kind": "card_reward_alt", "option": "Skip", "key": "skip"})
+        resp = {"screen": "card_reward", "legal_actions": legal, "observation": {"screen": {"cards": cards}}}
+        br = SimpleNamespace(pol=SimpleNamespace(forced_card=None))
+        out = fork_candidates(resp, br, cfg, CAT, None)
+        return [c[1] for c in out], [c[2] for c in out]
+
+    def test_card_fork_top_and_enchant_bonus(self):
+        from laplace.search.expand import RoomCfg
+        d = RoomCfg()
+        self.assertEqual((d.card_fork_top, d.enchant_bonus), (2, 1.0))
+        self.assertEqual(self._reward(d), (["pick:3", "pick:2", "skip"], [5.6, 4.0, None]))
+        self.assertEqual(self._reward(RoomCfg(card_fork_top=2, enchant_bonus=1.0)), self._reward(d))
+        self.assertEqual(self._reward(RoomCfg(card_fork_top=3)), (["pick:3", "pick:2", "pick:1", "skip"], [5.6, 4.0, 1.6, None]))
+        self.assertEqual(self._reward(RoomCfg(card_fork_top=3, enchant_bonus=0.0))[1], [5.6, 4.0, 0.6, None])
+        # 附魔加分 4.0：BIG 0.6+4.0=4.6 超过 HEAVY 4.0，挤进前 2
+        self.assertEqual(self._reward(RoomCfg(enchant_bonus=4.0)), (["pick:3", "pick:1", "skip"], [5.6, 4.6, None]))
+
+    def test_enchant_bonus_in_card_val_and_node_scores(self):
+        c = card("BIG", "Common", "Power", ench={"id": "E", "amount": 1}, aff="A")
+        self.assertEqual(S.ENCHANT_BONUS, 1.0)
+        self.assertEqual(S.card_val(c, CAT), S.card_val(c, CAT, enchant_bonus=1.0))
+        self.assertAlmostEqual(S.card_val(c, CAT, enchant_bonus=0.0), 0.1 - 1.0)
+        self.assertEqual(S.card_val(card("BIG", "Common", "Power"), CAT, enchant_bonus=9.0), S.card_val(card("BIG", "Common", "Power"), CAT))
+        o = obs_of([c] + self.DECK)
+        self.assertEqual(S.node_scores(o, CAT), S.node_scores(o, CAT, enchant_bonus=1.0))
+        self.assertLess(S.node_scores(o, CAT, enchant_bonus=0.0)["_deck_score"], S.node_scores(o, CAT)["_deck_score"])
+        plain = obs_of(self.DECK)
+        self.assertEqual(S.node_scores(plain, CAT, enchant_bonus=0.0), S.node_scores(plain, CAT))
+
+    def test_beam_config_new_knobs(self):
+        from laplace.search.beam import BeamConfig
+        self.assertEqual(BeamConfig(card_fork_top=2, enchant_bonus=1.0).knobs(), {})
+        self.assertEqual(BeamConfig(card_fork_top=3).knobs(), {"card_fork_top": 3})
+        self.assertEqual(BeamConfig(card_fork_top=3, enchant_bonus=0.0).knobs(), {"card_fork_top": 3, "enchant_bonus": 0.0})
+
     def test_dedup_by_total(self):
         def mk(order, hp, total):
             n = FakeNode(order, total=total)

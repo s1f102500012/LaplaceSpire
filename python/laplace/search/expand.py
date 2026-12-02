@@ -11,10 +11,11 @@ import collections
 
 from ..host_client.client import ShellError
 from ..policies.heuristic import HeuristicPolicy, PARAMS, event_banned, event_option_score
-from .scoring import card_val, combat_cache_key, rank_map_options
+from .scoring import ENCHANT_BONUS, card_val, combat_cache_key, rank_map_options
 
 MAX_ROOM_STEPS = 400
 REST_HEAL_BELOW = 0.85      # 休息处：生命比例低于它才把「回血」放进分叉候选（命令行 --rest-heal-below）
+CARD_FORK_TOP = 2           # 卡牌奖励：按 card_val 取前几张牌进分叉候选（命令行 --card-fork-top）
 
 
 import os as _os
@@ -50,7 +51,8 @@ def _dump_repro(task, cls, resp):
 
 class RoomCfg:
     def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
-                 game_mode="Standard", rest_heal_below=REST_HEAL_BELOW):
+                 game_mode="Standard", rest_heal_below=REST_HEAL_BELOW, card_fork_top=CARD_FORK_TOP,
+                 enchant_bonus=ENCHANT_BONUS):
         self.max_room_children = max_room_children
         self.card_reward_fork = card_reward_fork
         self.event_cap = event_cap
@@ -58,6 +60,8 @@ class RoomCfg:
         self.map_limit = map_limit
         self.game_mode = game_mode
         self.rest_heal_below = rest_heal_below
+        self.card_fork_top = card_fork_top
+        self.enchant_bonus = enchant_bonus
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -132,8 +136,10 @@ def fork_candidates(resp, br, cfg, cat, peek):
             return []
         cards = scr.get("cards") or []
         picks = [a for a in by.get("card_reward_pick", []) if a["index"] < len(cards)]
-        picks = sorted(picks, key=lambda a: (-card_val(cards[a["index"]], cat), a["index"]))[:2]
-        out = [("pick", a["key"], round(card_val(cards[a["index"]], cat), 4)) for a in picks]
+        eb = cfg.enchant_bonus
+        picks = sorted(picks, key=lambda a: (-card_val(cards[a["index"]], cat, enchant_bonus=eb), a["index"]))
+        picks = picks[:cfg.card_fork_top]
+        out = [("pick", a["key"], round(card_val(cards[a["index"]], cat, enchant_bonus=eb), 4)) for a in picks]
         out += [("skip", a["key"], None) for a in by.get("card_reward_alt", []) if a.get("option") == "Skip"][:1]
         return out if len(out) >= 2 else []
     if screen == "rest_site":
@@ -182,8 +188,10 @@ def fork_candidates(resp, br, cfg, cat, peek):
     if screen == "choose_bundle":
         bundles = scr.get("bundles") or []
         picks = [a for a in by.get("bundle_pick", []) if a["index"] < len(bundles)]
-        picks = sorted(picks, key=lambda a: (-sum(card_val(c, cat) for c in bundles[a["index"]]), a["index"]))
-        out = [("bundle", a["key"], round(sum(card_val(c, cat) for c in bundles[a["index"]]), 4)) for a in picks[:2]]
+        eb = cfg.enchant_bonus
+        picks = sorted(picks, key=lambda a: (-sum(card_val(c, cat, enchant_bonus=eb) for c in bundles[a["index"]]), a["index"]))
+        out = [("bundle", a["key"], round(sum(card_val(c, cat, enchant_bonus=eb) for c in bundles[a["index"]]), 4))
+               for a in picks[:2]]
         if len(out) < 2:
             out += [("skip", a["key"], None) for a in by.get("bundle_skip", [])][:1]
         return out if len(out) >= 2 else []

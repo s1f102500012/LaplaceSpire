@@ -54,9 +54,12 @@ def card_meta(c, cat):
     return cost, _keywords(kw), vs, changed
 
 
-def card_val(c, cat, cards_mult=1.0):
+ENCHANT_BONUS = 1.0         # 带附魔的牌的加分（命令行 --enchant-bonus）
+
+
+def card_val(c, cat, cards_mult=1.0, enchant_bonus=ENCHANT_BONUS):
     """规格「单卡静态粗分」。c 是观测里的牌对象（id/upgrades/type/rarity/enchantment/affliction）。
-    cards_mult：恐惧模式塞牌类领域时过牌（CardsVar）权重的倍数。"""
+    cards_mult：恐惧模式塞牌类领域时过牌（CardsVar）权重的倍数。enchant_bonus：带附魔（任何附魔）的加分。"""
     meta = cat.cards.get(c.get("id")) or {}
     rarity = c.get("rarity") or meta.get("rarity")
     ctype = c.get("type") or meta.get("type")
@@ -65,7 +68,7 @@ def card_val(c, cat, cards_mult=1.0):
     cost, kw, vs, changed = card_meta(c, cat)
     s += 0.8 * min(up, 3) + (0.6 if changed else 0.0)
     if c.get("enchantment"):
-        s += 1.0
+        s += enchant_bonus
     if c.get("affliction"):
         s -= 1.5
     cs = None if cost is None else str(cost)
@@ -124,10 +127,11 @@ def dominion_flags(obs):
     return ("INSATIABLE" in d or "QUEEN" in d), ("AEONGLASS" in d or "SOULFYSH" in d)
 
 
-def node_scores(obs, cat, relic_coef=RELIC_COEF, deck_coef=DECK_COEF, surv_coef=SURV_COEF):
+def node_scores(obs, cat, relic_coef=RELIC_COEF, deck_coef=DECK_COEF, surv_coef=SURV_COEF, enchant_bonus=ENCHANT_BONUS):
     """返回 {total, surv, scale, tempo} 与中间量。只用观测与静态目录。
     relic_coef / deck_coef：S_scale 里遗物分、牌组分的系数（S_tempo 里牌组分的 2.0 不受影响）。
-    surv_coef：S_surv 进 S_total 时的乘数（返回的 surv 仍是原始生存分）。"""
+    surv_coef：S_surv 进 S_total 时的乘数（返回的 surv 仍是原始生存分）。
+    enchant_bonus：传给 card_val 的附魔加分（牌组分里每张带附魔的牌）。"""
     run = obs.get("run") or {}
     p = obs.get("player") or {}
     act = max(1, min(3, run.get("act") or 1))
@@ -137,7 +141,7 @@ def node_scores(obs, cat, relic_coef=RELIC_COEF, deck_coef=DECK_COEF, surv_coef=
     hp, mhp = p.get("hp") or 0, p.get("maxHp") or 0
     hp_frac = max(0, hp) / max(1, mhp)
     deck = p.get("deck") or []
-    vals = [card_val(c, cat, cards_mult) for c in deck]
+    vals = [card_val(c, cat, cards_mult, enchant_bonus) for c in deck]
     n_deck = len(deck)
     n_curse = sum(1 for c in deck if c.get("type") in ("Curse", "Status"))
     n_basic = sum(1 for c in deck if c.get("rarity") == "Basic")
