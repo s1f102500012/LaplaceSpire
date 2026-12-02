@@ -59,7 +59,7 @@ def routes_for_candidates(mp, here, cand_coords, per_cand=3, max_routes=10):
     return out
 
 
-def route_score(floors, act, cat, thr, lam, cap=None, gamma=1.0):
+def route_score(floors, act, cat, thr, lam, cap=None, gamma=1.0, loss_gamma=None):
     """路线分 = Σ_k gamma^k × min(cap, max(0, 第 k 层选牌奖励里最高 card_val − thr)) − lam × 期望战损（战损不衰减）。
     k 是这一层离当前格的步数减一（候选格本身 k = 0）；cap ≤ 0 或 None = 不封顶。"""
     from .scoring import card_val
@@ -73,7 +73,9 @@ def route_score(floors, act, cat, thr, lam, cap=None, gamma=1.0):
             if cap is not None and cap > 0:
                 x = min(cap, x)
             gain += (gamma ** k) * x
-    loss = sum(dmg.get(enc_class(fl.get("encounter")), 0.0) for fl in floors if fl.get("encounter"))
+    # --scout-loss-gamma：给了就让战损也按 loss_gamma^k 衰减（缺省 None = 不衰减）
+    loss = sum(((loss_gamma ** k) if loss_gamma is not None else 1.0) * dmg.get(enc_class(fl.get("encounter")), 0.0)
+               for k, fl in enumerate(floors) if fl.get("encounter"))
     return gain - lam * loss, gain, loss
 
 
@@ -88,7 +90,8 @@ def aggregate(scores, agg="blend"):
     return 0.5 * max(scores) + 0.5 * sum(scores) / len(scores)
 
 
-def scout_node(sh, data, options, cat, catalog, thr=3.5, lam=0.02, per_cand=3, max_routes=10, cap=2.0, agg="blend", gamma=0.85):
+def scout_node(sh, data, options, cat, catalog, thr=3.5, lam=0.02, per_cand=3, max_routes=10, cap=2.0, agg="blend", gamma=0.85,
+               loss_gamma=None):
     """一个束节点：恢复它的快照，侦察各候选格的路线。返回 {"bonus": {坐标串: 分}, "routes": n, "ms": 耗时, "error"?}。"""
     from ..eval.scout_audit import scout_route as _scout
     from ..policies.heuristic import HeuristicPolicy
@@ -110,13 +113,22 @@ def scout_node(sh, data, options, cat, catalog, thr=3.5, lam=0.02, per_cand=3, m
                 n += 1
                 if end.get("error"):
                     continue
-                scores.append(route_score(floors, act, cat, thr, lam, cap, gamma)[0])
+                scores.append(route_score(floors, act, cat, thr, lam, cap, gamma, loss_gamma)[0])
             best = aggregate(scores, agg)
             key = f"{c[0]},{c[1]}"
             bonus[key] = round(best, 4) if best is not None else 0.0
         return {"bonus": bonus, "routes": n, "ms": round((time.time() - t0) * 1000)}
     except Exception as ex:
         return {"bonus": {}, "routes": 0, "ms": round((time.time() - t0) * 1000), "error": f"{type(ex).__name__}: {ex}"[:300]}
+
+
+def lock_width(new, width, limit=3):
+    """--scout-lock-width：侦察重排后的全量次序 new（[(键, 坐标, 房型, 分)]）先按 rank_map_options 的同一套房型去重规则
+    （scoring.diverse_pick）取至多 limit 格，再截断到原来要展开的格数 width——侦察只能换格，不多展开，也不破坏房型去重。"""
+    from .scoring import diverse_pick
+    by = {o[1]: o for o in new}
+    keep = diverse_pick([o[1] for o in new], {o[1]: o[2] for o in new}, limit)
+    return [by[c] for c in keep][:width]
 
 
 def rerank(options, bonus, w):

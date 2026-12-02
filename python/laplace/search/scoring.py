@@ -377,6 +377,15 @@ def rank_map_options(obs, peek_nodes, limit=3):
     sc = route_scores(obs, coords, PARAMS["Balanced"])
     order = {c: i for i, c in enumerate(coords)}
     ranked = sorted(coords, key=lambda c: (-sc[c], order[c]))
+    out = diverse_pick(ranked, rt, limit)
+    return [(f"map:{c}", c, rt[c], round(sc[c], 4)) for c in out[:limit]]
+
+
+def diverse_pick(ranked, rt, limit=3):
+    """rank_map_options 的房型去重规则：① 排第一的格；② 房型与①不同的次高格（优先 Elite / Shop / RestSite）；
+    ③ 房型与①②都不同的最高格。ranked：按分从高到低的坐标；rt：坐标 → 房型。--scout-lock-width 也用这一份。"""
+    if not ranked:
+        return []
     out = [ranked[0]]
     if limit >= 2:
         others = [c for c in ranked if rt[c] != rt[out[0]]]
@@ -387,7 +396,7 @@ def rank_map_options(obs, peek_nodes, limit=3):
         rest = [c for c in ranked if c not in out and rt[c] not in (rt[out[0]], rt[out[1]])]
         if rest:
             out.append(rest[0])
-    return [(f"map:{c}", c, rt[c], round(sc[c], 4)) for c in out[:limit]]
+    return out[:limit]
 
 
 # ---------------------------------------------------------------- 同战缓存键

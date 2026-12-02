@@ -97,3 +97,38 @@ class Round2Test(unittest.TestCase):
         self.assertEqual(BeamConfig(rest_heal_mid=0.45).knobs(), {"rest_heal_mid": 0.45})
         self.assertEqual(BeamConfig(scout_cap=1.0, scout_agg="max").knobs(), {})              # 侦察没开：不算
         self.assertEqual(BeamConfig(scout_route=1.0, scout_agg="max").knobs(), {"scout_route": 1.0, "scout_agg": "max"})
+
+
+class LockWidthTest(unittest.TestCase):
+    def test_act_start_one_wide_stays_one_and_can_swap(self):
+        from laplace.search.scout_route import lock_width
+        cands = [("map:0,1", "0,1", "Monster", 15.0), ("map:2,1", "2,1", "Monster", 14.0), ("map:4,1", "4,1", "Monster", 13.0)]
+        orig = [cands[0]]                                           # 幕初：rank_map_options 按房型去重只给 1 格
+        old = rerank(cands, {"4,1": 3.0}, 1.0)
+        self.assertEqual(len(old[:2]), 2)                           # 不锁：白多展开一格（旧行为）
+        new = lock_width(old, len(orig[:2]))
+        self.assertEqual([o[1] for o in new], ["4,1"])             # 锁：仍 1 格，被侦察换成 4,1
+        self.assertEqual([o[1] for o in lock_width(rerank(cands, {}, 1.0), 1)], ["0,1"])
+
+    def test_mid_act_dedup_within_width(self):
+        from laplace.search.scout_route import lock_width
+        cands = [("map:0,5", "0,5", "Monster", 15.0), ("map:1,5", "1,5", "Monster", 14.9), ("map:2,5", "2,5", "Elite", 14.0),
+                 ("map:3,5", "3,5", "RestSite", 13.0)]
+        new = lock_width(rerank(cands, {"1,5": 1.0}, 1.0), 2)
+        self.assertEqual([o[1] for o in new], ["1,5", "2,5"])       # 两个 Monster 只留排前的一个；第二格按去重规则（优先 Elite 等）
+        self.assertLessEqual(len(lock_width(rerank(cands, {}, 1.0), 2)), 2)
+        self.assertEqual(len({o[2] for o in new}), len(new))
+
+    def test_off_unchanged_and_knobs(self):
+        cands = [("map:0,5", "0,5", "Monster", 15.0), ("map:2,5", "2,5", "Elite", 14.0)]
+        self.assertEqual(rerank(cands, {"2,5": 2.0}, 1.0), [cands[1], cands[0]])
+        self.assertEqual(BeamConfig(scout_lock_width=True).knobs(), {})            # 侦察没开：不算
+        self.assertEqual(BeamConfig(scout_route=1.0, scout_lock_width=True).knobs(), {"scout_route": 1.0, "scout_lock_width": True})
+        # rank_map_options 抽出 diverse_pick 后结果不变（MapOptionsTest 另有覆盖）
+        self.assertEqual(S.diverse_pick(["a", "b", "c"], {"a": "Monster", "b": "Monster", "c": "Elite"}, 3), ["a", "c"])
+
+    def test_loss_gamma(self):
+        cat = S.apply_valuation_knobs(S.Cat(CAT))
+        floors = [{"encounter": "X_NORMAL", "card_rewards": []}, {"encounter": "Y_ELITE", "card_rewards": []}]
+        self.assertAlmostEqual(route_score(floors, 1, cat, 9, 1.0)[2], 5.9 + 15.1)
+        self.assertAlmostEqual(route_score(floors, 1, cat, 9, 1.0, loss_gamma=0.5)[2], 5.9 + 0.5 * 15.1)

@@ -163,7 +163,7 @@ KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "
                  "card_bonus": None, "card_bonus_weight": 1.0,
                  "scout_route": 0.0, "scout_thr": 3.5, "scout_lambda": 0.02, "scout_per_cand": 3, "scout_max_routes": 10,
                  "scout_cap": 2.0, "scout_agg": "blend", "scout_gamma": 0.85,
-                 "rest_heal_mid": None, "rest_heal_preboss": None}
+                 "rest_heal_mid": None, "rest_heal_preboss": None, "scout_lock_width": False, "scout_loss_gamma": None}
 
 
 class BeamConfig:
@@ -174,7 +174,7 @@ class BeamConfig:
                  card_prior_weight=1.0, relic_prior=None, relic_prior_weight=1.0, rarity_fix=False, stage2_keep_scale=False,
                  shop_mode=SHOP_MODE, card_bonus=None, card_bonus_weight=1.0, scout_route=0.0, scout_thr=3.5,
                  scout_lambda=0.02, scout_per_cand=3, scout_max_routes=10, scout_cap=2.0, scout_agg="blend", scout_gamma=0.85,
-                 rest_heal_mid=None, rest_heal_preboss=None):
+                 rest_heal_mid=None, rest_heal_preboss=None, scout_lock_width=False, scout_loss_gamma=None):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -214,6 +214,8 @@ class BeamConfig:
         self.scout_gamma = scout_gamma
         self.rest_heal_mid = rest_heal_mid          # --rest-heal-mid / --rest-heal-preboss：分档的休息血线
         self.rest_heal_preboss = rest_heal_preboss
+        self.scout_lock_width = scout_lock_width    # --scout-lock-width：侦察只换格、不多展开，保留房型去重
+        self.scout_loss_gamma = scout_loss_gamma    # --scout-loss-gamma：战损按步数衰减（缺省 None = 不衰减）
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -226,7 +228,8 @@ class BeamConfig:
         if not self.card_bonus:
             out.pop("card_bonus_weight", None)
         if not self.scout_route:
-            for k in ("scout_thr", "scout_lambda", "scout_per_cand", "scout_max_routes", "scout_cap", "scout_agg", "scout_gamma"):
+            for k in ("scout_thr", "scout_lambda", "scout_per_cand", "scout_max_routes", "scout_cap", "scout_agg", "scout_gamma",
+                      "scout_lock_width", "scout_loss_gamma"):
                 out.pop(k, None)
         return out
 
@@ -385,7 +388,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                    rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss)
         if cfg.scout_route:
             # --scout-route：候选下一格多于要展开的格数时，侦察各候选格的路线、按侦察分重排（见 search/scout_route.py）
-            from .scout_route import rerank, scout_node
+            from .scout_route import lock_width, rerank, scout_node
             from ..policies.heuristic import PARAMS, route_scores
             def _cands(n):
                 # 侦察时候选取本节点地图界面所有可走的下一格（rank_map_options 只留房型不同的至多 3 格），基础分同 rank_map_options
@@ -403,7 +406,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                 sres = pool.run([{"idx": i} for i in range(len(need))],
                                 lambda sh, t: scout_node(sh, need[t["idx"]][0].data, need[t["idx"]][1], cat, catalog_data,
                                                          cfg.scout_thr, cfg.scout_lambda, cfg.scout_per_cand, cfg.scout_max_routes,
-                                                         cfg.scout_cap, cfg.scout_agg, cfg.scout_gamma))
+                                                         cfg.scout_cap, cfg.scout_agg, cfg.scout_gamma, cfg.scout_loss_gamma))
                 scout_ms += round((time.time() - ts) * 1000)
                 for (n, cands), r in zip(need, sres):
                     r = r or {}
@@ -412,6 +415,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                     bonus = r.get("bonus") or {}
                     failed = bool(r.get("error")) or "bonus" not in r
                     new = rerank(cands, bonus, cfg.scout_route) if not failed else list(n.map_options or [])
+                    if cfg.scout_lock_width and not failed:
+                        new = lock_width(new, len((n.map_options or [])[:map_cap]))
                     changed = {o[1] for o in new[:map_cap]} != {o[1] for o in (n.map_options or [])[:map_cap]}
                     scout_stats["changes"] += int(changed)
                     scout_stats["errors"] += int(failed)
