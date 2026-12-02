@@ -153,6 +153,10 @@ internal static partial class RustLockstepFuzzer
             ["dominion"] = rs.Dominion?.Id.Entry,
             ["act_dominion"] = ActDominion(rs),
         };
+        // 开战时的敌人（end_enemy_hp_ratio 的分母要算上战斗中死掉 / 被移出的敌人）
+        List<(object Who, int MaxHp)> startEnemies = [];
+        try { foreach (var e in combat.Enemies) startEnemies.Add((e, e.MaxHp)); } catch (Exception) { }
+        log["start_enemy_max_hp"] = startEnemies.Sum(x => x.MaxHp);
         JsonObject t = new();
         log["t"] = t;
         JsonArray segs = [];
@@ -172,10 +176,44 @@ internal static partial class RustLockstepFuzzer
         finally
         {
             _endWatchPlayer = null;
-            log["mismatch"] = new JsonArray(mismatch.Distinct().Select(m => (JsonNode)m).ToArray());
+            EndEnemies(combat, log, startEnemies);
+            log["mismatch"] =new JsonArray(mismatch.Distinct().Select(m => (JsonNode)m).ToArray());
             log["divergence"] = (log["resolves"]?.GetValue<int>() ?? 0) > 0 || log["abort"] != null;
         }
         return log;
+    }
+
+    /// <summary>
+    /// 战斗结束（或中止）时真游戏一侧的敌人与回合数（protocol.md 第 9 节）：end_enemies = 这一刻还在战斗里的每个敌人的
+    /// 生命 / 最大生命（死掉的敌人已被移出战斗，打赢时通常为空）；end_enemy_hp / end_enemy_max_hp 是它们的合计；
+    /// end_enemy_hp_ratio = end_enemy_hp / （开战时全部敌人的最大生命 + 战斗中新出现、结束时还在的敌人的最大生命），没有敌人时 0；
+    /// turns_played = CombatState.RoundNumber。取不到时写 null，不影响其它字段。
+    /// </summary>
+    static void EndEnemies(CombatState combat, JsonObject log, List<(object Who, int MaxHp)> startEnemies)
+    {
+        try
+        {
+            JsonArray arr = [];
+            int hp = 0, max = 0, denom = startEnemies.Sum(x => x.MaxHp);
+            foreach (var e in combat.Enemies)
+            {
+                int h = Math.Max(0, e.CurrentHp);
+                arr.Add(new JsonObject { ["id"] = e.Monster?.Id.Entry, ["hp"] = h, ["maxHp"] = e.MaxHp, ["alive"] = e.IsAlive });
+                hp += h;
+                max += e.MaxHp;
+                if (!startEnemies.Any(x => ReferenceEquals(x.Who, e))) denom += e.MaxHp;
+            }
+            log["end_enemies"] = arr;
+            log["end_enemy_hp"] = hp;
+            log["end_enemy_max_hp"] = max;
+            log["end_enemy_hp_ratio"] = denom > 0 ? Math.Round((double)hp / denom, 4) : 0.0;
+            log["turns_played"] = combat.RoundNumber;
+        }
+        catch (Exception ex)
+        {
+            log["end_enemies"] = null;
+            log["end_enemies_error"] = $"{ex.GetType().Name}: {Trim(ex.Message, 120)}";
+        }
     }
 
     static void FightSegments(ShellDriver d, CombatRoom room, CombatState combat, Player player, SolveOptions opt, Func<string, JsonObject?> policyLoader,
