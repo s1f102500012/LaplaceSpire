@@ -963,3 +963,11 @@ Rust 键名改为原版真实字段名 `PumpkinCandle._kindleCount`（8aa0bc1，
 - **影响判断**：大概率无影响：只在同一段剩余部分与选择结果互相影响时才有差别（例如选进手的牌被后续效果看见）；后两种时机没有遇到实例
 - **来源**：修 `unsupported_outer_unwind_frame`（整局小试点 PLT1000005 第 16 场）时读码，2026-12-02；见 `docs/fidelity/outer-unwind-frame.md` 第 6 节
 - **修复**：未修；回合结束 6 段与敌方回合逐只敌人的停顿点已修（同一文档第 3 节）
+
+### 掠夺 Pillage 与「没打出去」的自动出牌连锁被截断（内核，有意与原版不同）
+
+- **Rust 位置**：`sts2-kernel/src/commands/autoplay.rs` `count_unplayed_autoplay`（`play_cards_core` / `from_prepaid_card` 里不打出直接进结果牌堆的四个出口）；`sts2-content/src/cards/ironclad.rs` `PILLAGE_MAX_DRAWS`
+- **Rust 值**：单个动作内自动出牌（含因不能打出 / ShouldPlay 拒绝 / 没有目标而没打出去的）超过 1000 次报 InvalidAction；Pillage 一次打出抽牌超过 1 万次报 InvalidState；搜索丢弃该分支
+- **原版值**：没有上限；Pillage + HellraiserPower + ChainsOfBindingPower（女王首领）这条连锁在原版里不会终止（真游戏卡死）
+- **影响判断**：大概率无影响：只截断原版里本来就不会结束的连锁，正常连锁远低于上限；修前内核在这里死循环、内存无限增长，整局外壳被系统按低交换空间杀掉
+- **来源**：验收批次 ACC-IRONCLAD-14 第三幕首领战外壳静默退出，2026-12-02；见 `docs/host/shell-silent-exit.md`

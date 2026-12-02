@@ -204,6 +204,19 @@ python3 -m laplace.data.dataset_stats --logs ../target/cloud/beam-out --json ../
 
 **data 管线怎么吃**（细节见 `docs/plan/combat-oracle-v1-impl.md` 第 10 节）：每局以 `combats.jsonl` 为准（所有分支、含被淘汰分支的真解战斗，同战缓存命中不重复写），同一开战根只算一次；`best_trajectory.combat.jsonl` 只用来把最终分支上的战斗标成 `beam_final`；同一颗种子的多个目录（重跑、换束宽）按开战根合并。样本来源分三类：`greedy`（贪心启发式）/ `beam_final` / `beam_other`，数据集统计与评测报表各多出一栏。
 
+### 7.5 带扰动的贪心整局（策略名「底层策略@扰动概率」）
+
+`heuristic` 任务的策略名除了 `Balanced / GreedyElite / ThinDeck / EpsilonExplore`（行为不变），还可以写 `底层策略@扰动概率`，如 `GreedyElite@0.15`、`Balanced@0.20`：参数取底层策略的，只把扰动率 `eps` 换成 `@` 后的数（0~1）。扰动点与 `EpsilonExplore` 相同（地图选路、卡牌奖励含跳过、奖励组弃药水、休息处、事件安全项、正面选牌单选、三选一卡包；商店、宝箱、战斗不扰动），随机数 = sha256(种子 | 观测步号 | 用途)。外壳在 `reset` 时把步号清零、`restore` 时还原，所以同一种子同一策略名的整局可复现。策略名原样写进每局记录与日志名的 `policy`；扰动实际触发次数在记录的 `policy_stats` 里（`eps:<用途>`）。
+
+例子：`tools/cloud/plans/defect-eps-a10.json`（故障机器人、进阶 10、标准模式、`GreedyElite@0.15` 与 `Balanced@0.20` 各 `runs` 局，缺省 9000 + 9000 = 18000 局，种子前缀 `DEPS`，每片 48 局）。改局数只改 `runs`（每个策略的局数）。`characters` 写一个角色名的字符串（`"DEFECT"`）或列表都行。
+
+```bash
+cd python
+python3 -m laplace.collect.plan ../tools/cloud/plans/defect-eps-a10.json --out ../target/cloud/plans/defect-eps-a10
+# 9 路，每路 K = 0..8（同一台机器上开 9 个，或分到几台机器），每路 4~6 个外壳进程
+tools/cloud/run_shard.sh target/cloud/plans/defect-eps-a10 out/results --machine K --machines 9 --procs 5 --recycle-shells-every 20
+```
+
 ## 8. 实测记录
 
 ### 8.1 arm64 Linux 容器（Docker Desktop，linux/aarch64，12 核，内存上限 7 GB）
@@ -271,6 +284,18 @@ python3 -m laplace.data.dataset_stats --logs ../target/cloud/beam-out --json ../
 - 链路打通批的贪心启发式 2500 局：约 36 进程·小时；64 核机器约 0.6 小时墙钟。正式批每局场数相近，几十万场 ≈ 几百进程·小时，按上面的吞吐线性估。
 - 束搜索的吞吐另量（按 `route-followup-2.md` 是中位约 75 秒一局、长尾重，比启发式慢一个量级以上）。
 - `batch_bench` 自检语料在 3 并发下约 70 s，整局 2 局约 30 s；每台机器开采前跑一次。
+
+### 9.1 外壳定期换新（`--recycle-shells-every N`）
+
+长驻外壳的**实际**内存占用会随运行时间涨：束搜索批里跑了几小时的外壳每个 1.5~8 GB（单场慢战斗时临时更高），刚起的外壳约 1 GB。
+`ps` 的 RSS 看不出来（被压缩 / 换出的部分不算），要看 macOS 的 `top -l 1 -pid <pid> -stats mem`（MEM 列）或 `footprint <pid>`，Linux 看 `/proc/<pid>/status` 的 `VmRSS` + `VmSwap`。
+几十个外壳并发时这会把整机内存吃满、卡死。
+
+- 束搜索：`python3 -m laplace.search.cli run ... --recycle-shells-every N`，每跑完 N 局把这一批的全部外壳关掉，下一局各自起新进程。
+- 贪心启发式：`python3 -m laplace.host_client.runner ... --recycle-shells-every N`；经分片驱动时 `tools/cloud/run_shard.sh <计划目录> <结果根> ... --recycle-shells-every N`（参数原样传给 `laplace.collect.shard`，只作用于 `heuristic` 任务；命令模板任务每局本来就是新进程）。换新的那一局在记录里带 `"shell_recycled": true`。
+- 缺省 0 = 不换，行为与之前相同。换新不改结果（每局开头本来就 reset），代价只是外壳启动（几秒）与静态目录重载。
+- 建议值：束搜索 `1`（一局几十秒到几分钟，外壳启动成本可以忽略）；贪心启发式 `20` 左右（一局中位十几秒）。
+- **并发数要按实测的单外壳峰值占用来算**，不要按刚起的外壳算：开采前先用小分片带换新跑一轮，期间定时采各外壳的 MEM，取峰值 × 1.3 作为每进程预留，进程数 = min(物理核数, 可用内存 / 每进程预留)。上面「按每进程 2.5 GB 留」只适用于带换新的贪心启发式批。
 
 ## 10. 已知风险与没验证的部分
 

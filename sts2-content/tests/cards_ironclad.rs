@@ -968,3 +968,24 @@ fn unbounded_autoplay_chain_in_one_action_is_cut_off_with_an_error() {
     let ids: Vec<_> = s.player.hand.iter().map(|&h| s.card(h).unwrap().id).collect();
     assert_eq!(ids, vec![CardId::DefendIronclad]);
 }
+
+/// 同一条连锁的变体（2026-12-02 整局外壳被系统按内存杀掉的现场，ACC-IRONCLAD-14 第三幕首领 QUEEN_BOSS）：
+/// 女王的束缚之链 ChainsOfBindingPower 给抽到的牌上「束缚」，每回合只能打出一张被束缚的牌；第二次起
+/// HellraiserPower 自动打出的打击被 ShouldPlay 拒绝，不打出、直接进弃牌堆，Pillage 继续抽、弃牌堆洗回……
+/// 以前只有真正打出的自动出牌才计数，这条连锁碰不到上限，内核死循环、抽牌记录无限增长。
+/// 现在「没打出去」的自动出牌也计数（docs/host/shell-silent-exit.md）。
+#[test]
+fn unplayed_autoplay_chain_in_one_action_is_cut_off_with_an_error() {
+    let content = Sts2Content;
+    let (mut s, enemy) = build_ironclad_battle(&[(CardId::Pillage, 0)], &[(CardId::StrikeIronclad, 0)], &[], 500);
+    let pc = s.player.creature_handle;
+    for (pid, amt) in [(PowerId::HellraiserPower, 1), (PowerId::ChainsOfBindingPower, 3)] {
+        sts2_kernel::commands::power::apply(&mut s, &content, pid, pc, Dec::from_i32(amt), Some(pc), None).unwrap();
+    }
+    let h = s.player.hand[0];
+    let mut choices = SmallVec::new();
+    let err = CombatEngine::play_card(&mut s, &content, h, Some(enemy), &mut choices).unwrap_err();
+    assert!(err.to_string().contains("自动出牌超过"), "{err}");
+    // 打出去的只有第一张（束缚牌每回合一张），敌人还活着：截断靠的是「没打出去」的计数
+    assert!(s.creature(enemy).unwrap().is_alive());
+}

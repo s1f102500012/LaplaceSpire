@@ -150,7 +150,7 @@ def dec(options, kind="card_reward", act=1, point="card_reward@d1s4", policy="Ba
 class DivergenceTest(unittest.TestCase):
     def test_outcome_flip(self):
         d = dec([opt("a", res("dead"), beam=True), opt("b", res("passed_boss", hp=10), pol=True), opt("c", res("dead", end=12))])
-        pairs = R.judge_decision(d)
+        pairs = R.judge_decision(d, score="v0")
         self.assertTrue(d["divergence"]["any"])
         self.assertTrue(d["divergence"]["outcome"])
         self.assertEqual(len(pairs), 2)                     # b>a、b>c；a、c 都死不成对
@@ -160,32 +160,32 @@ class DivergenceTest(unittest.TestCase):
         self.assertTrue(d["divergence"]["policy_choice_is_best"])
         self.assertTrue(d["divergence"]["outcome_robust"])          # 活下来的 10/80 = 12.5% ≥ 10%
         d = dec([opt("a", res("dead")), opt("b", res("won", hp=3))])
-        R.judge_decision(d)
+        R.judge_decision(d, score="v0")
         self.assertTrue(d["divergence"]["outcome"])
         self.assertFalse(d["divergence"]["outcome_robust"])         # 残血险胜不算稳健
 
     def test_margin(self):
         d = dec([opt("a", res("passed_boss", hp=70)), opt("b", res("passed_boss", hp=40))])
-        pairs = R.judge_decision(d, margin=75)
+        pairs = R.judge_decision(d, margin=75, score="v0")
         self.assertEqual([(p["better"], p["gap"]) for p in pairs], [("a", "margin")])   # 300·30/80 + 30 = 142.5
         d = dec([opt("a", res("passed_boss", hp=45)), opt("b", res("passed_boss", hp=40))])
-        self.assertEqual(R.judge_decision(d, margin=75), [])
+        self.assertEqual(R.judge_decision(d, margin=75, score="v0"), [])
         self.assertFalse(d["divergence"]["any"])
         self.assertEqual(d["divergence"]["statuses"], ["passed_boss"])
 
     def test_all_dead_and_excluded(self):
         d = dec([opt("a", res("dead", end=11)), opt("b", res("dead", end=16))])
-        self.assertEqual(R.judge_decision(d), [])
+        self.assertEqual(R.judge_decision(d, score="v0"), [])
         self.assertEqual(d["divergence"]["statuses"], ["dead"])
         # 等价选项与中止的选项不参与成对
         d = dec([opt("a", res("passed_boss", hp=50)), opt("a2", res("passed_boss", hp=50), eq="a"),
                  opt("b", res("aborted")), opt("c", {"status": "failed"})])
-        self.assertEqual(R.judge_decision(d), [])
+        self.assertEqual(R.judge_decision(d, score="v0"), [])
         self.assertEqual(d["divergence"]["valid_options"], 1)
 
     def test_tie_order(self):
         d = dec([opt("a", res("passed_boss", hp=0)), opt("b", res("dead"))])
-        p = R.judge_decision(d)
+        p = R.judge_decision(d, score="v0")
         self.assertEqual(p[0]["better"], "a")
 
 
@@ -248,6 +248,161 @@ class TrackerTest(unittest.TestCase):
         c = {"runId": "r2", "step": 9, "player": {"hp": 6}}
         self.assertEqual(R.obs_fingerprint(a), R.obs_fingerprint(b))
         self.assertNotEqual(R.obs_fingerprint(a), R.obs_fingerprint(c))
+
+
+class ScoreV1Test(unittest.TestCase):
+    """设计方第 1 节的三个自检数（route-followup-3.md）：差一刀没打死首领 ≈ 94.2、1 血险胜 ≈ 103.0、半血打赢 ≈ 128.0。"""
+
+    def boss_death(self, rem):
+        r = res("dead", end=17, start=5)
+        r["death"] = {"act": 1, "floor": 17, "room_type": "Boss"}
+        r["boss_rem_hp_frac"] = rem
+        return r
+
+    def test_self_check_numbers(self):
+        # 差一刀：死在首领战、首领剩 5%，推进比例 1 → 80 + 15·0.95 = 94.25
+        self.assertAlmostEqual(R.terminal_score_v1(self.boss_death(0.05), 5), 94.25)
+        # 半血打赢（不计药水遗物金币）：100 + 45·0.5^0.7 = 127.70
+        self.assertAlmostEqual(R.terminal_score_v1(res("passed_boss", hp=40, mhp=80, relics=0), 5), 127.7007, places=3)
+        # 1 血险胜：只算生命项时 100 + 45·(1/80)^0.7 = 102.09（设计方的 103.0 要最大生命约 48 或另带约 0.9 分的药水 / 金币）
+        one = R.terminal_score_v1(res("passed_boss", hp=1, mhp=80, relics=0), 5)
+        self.assertAlmostEqual(one, 102.0944, places=3)
+        self.assertAlmostEqual(R.terminal_score_v1(res("passed_boss", hp=1, mhp=48, relics=0), 5), 103.0, delta=0.05)
+        # 刀口翻转的成对权重 ≈ 0.22（Δ = 8.8 时 0.2112）、稳健翻转 1.0
+        self.assertAlmostEqual(R.pair_weight_v1(8.8, False), 0.2112)
+        self.assertEqual(R.pair_weight_v1(33.8, True), 1.0)
+        self.assertEqual(R.pair_weight_v1(12.0, True), 0.48)
+
+    def test_progress_and_default(self):
+        r = res("dead", end=12, start=5)
+        r["death"] = {"act": 1, "floor": 12, "room_type": "Monster"}
+        self.assertAlmostEqual(R.terminal_score_v1(r, 5), 80.0 * 7 / 12, places=3)       # 第一幕首领第 17 层
+        b = self.boss_death(None)
+        self.assertEqual(R.terminal_score_v1(b, 5), 87.5)                               # 读不到首领余血按 0.5
+        self.assertAlmostEqual(R.terminal_score_v1(res("won", hp=40, mhp=80, end=49), 40), 120 + 25 * 0.5 ** 0.7, places=3)
+        self.assertIsNone(R.terminal_score_v1(res("aborted"), 5))
+        # 价值表：有 ID 时按 W_P / W_R 查稀有度
+        cat = {"potions": [{"id": "P1", "rarity": "Rare"}], "relics": [{"id": "R1", "rarity": "Boss"}, {"id": "R2", "rarity": "Starter"}]}
+        x = res("passed_boss", hp=80, mhp=80, pot=1, relics=2)
+        x.update(potion_ids=["P1"], relic_ids=["R1", "R2"])
+        self.assertEqual(R.potion_relic_values(x, cat)[:2], (10.0, 18.0))
+        self.assertEqual(R.potion_relic_values(x, None), (R.V1_POTION_FALLBACK, 2 * R.V1_RELIC_FALLBACK, "count"))
+
+    def test_soft_and_list_weight(self):
+        self.assertEqual(R.list_weight_v1([87.5, 87.5, 87.5]), 0.0)                     # 全死同分
+        self.assertEqual(R.list_weight_v1([87.5, 128.0]), 0.81)                          # (128 − 107.75) / 25
+        self.assertEqual(R.list_weight_v1([100.0, 110.0, 160.0]), 1.0)
+        sm = R.soft_target([120.0, 108.0])
+        self.assertAlmostEqual(sum(sm), 1.0, places=5)
+        self.assertAlmostEqual(sm[0] / sm[1], 2.718282, places=3)                        # 差 12 = 一个 e 倍
+
+    def test_judge_v1(self):
+        d = dec([opt("a", self.boss_death(0.05)), opt("b", res("passed_boss", hp=1, mhp=80, relics=3)),
+                 opt("c", res("passed_boss", hp=40, mhp=80, relics=3), beam=True), opt("d", res("aborted"))])
+        d["state"] = {"relics": ["R1", "R2", "R3"], "potions": [None, None], "gold": 0}           # 决策点：3 件遗物
+        old = R.V1_VALUES
+        R.V1_VALUES = "delta"                                                            # 增量口径：遗物项作差为 0
+        try:
+            pairs = R.judge_decision(d)
+        finally:
+            R.V1_VALUES = old                                                      # 缺省 v1、阈值 6
+        got = {(p["better"], p["worse"]): (p["gap"], p["weight"], p["robust_flip"]) for p in pairs}
+        self.assertEqual(set(got), {("b", "a"), ("c", "a"), ("c", "b")})
+        self.assertEqual(got[("b", "a")][0], "outcome")
+        self.assertFalse(got[("b", "a")][2])                                             # 1 血 < 10%：刀口翻转
+        self.assertLess(got[("b", "a")][1], 0.3)
+        self.assertEqual(got[("c", "a")][1:], (1.0, True))
+        self.assertEqual(d["target"]["keys"], ["a", "b", "c"])
+        self.assertTrue(d["divergence"]["beam_choice_is_best"])
+        self.assertGreater(d["target"]["list_weight"], 0)
+        # 设计方原文的绝对值口径（缺省）：活下来一方白得 0.6 × 30 = 18 分，刀口翻转权重被抬到 1.0
+        self.assertEqual(R.score_option(d["options"][1]["result"], d), 120.0944)
+        ab = {(p["better"], p["worse"]): p["weight"] for p in R.judge_decision(d)}
+        self.assertEqual(ab[("b", "a")], 1.0)
+        # v0 打分照旧可选
+        self.assertEqual(len(R.judge_decision(d, score="v0")), 3)
+
+
+class RefTest(unittest.TestCase):
+    def test_load_ref_only_ok(self):
+        with tempfile.TemporaryDirectory() as td:
+            rows = [dict(dec([opt("x", res("dead")), opt("y", res("dead"))], point="p1"), order=0),
+                    dict(dec([], point="p2"), order=1, status="failed")]
+            with open(os.path.join(td, "decisions.raw.jsonl"), "w") as f:
+                for r in rows:
+                    f.write(json.dumps(r) + "\n")
+            ref = R.load_ref(td)
+            self.assertEqual(list(ref), [("Standard/IRONCLAD/S1", "p1")])
+            self.assertEqual([o["key"] for o in ref[("Standard/IRONCLAD/S1", "p1")]["options"]], ["x", "y"])
+
+
+class ScoreV11Test(unittest.TestCase):
+    """设计方 v1.1 边界自检（回答第 2 节）。"""
+
+    def test_bounded_res(self):
+        self.assertEqual(R.bounded_res(30.0), 25.0)
+        self.assertEqual(R.bounded_res(6.0), 6.0)
+        self.assertEqual(R.bounded_res(-12.0), -3.0)
+        self.assertEqual(R.bounded_res(-100.0), -4.0)
+        self.assertEqual(R.bounded_res(-1.0), -0.25)
+
+    def test_self_check_numbers(self):
+        st = {"relics": [], "potions": [None, None], "gold": 200}
+        death = lambda rem: dict(res("dead", end=17, start=5), death={"act": 1, "floor": 17, "room_type": "Boss"}, boss_rem_hp_frac=rem)
+        self.assertAlmostEqual(R.terminal_score_v11(death(0.0), 5, None, st), 92.0)
+        self.assertAlmostEqual(R.terminal_score_v11(death(0.05), 5, None, st), 91.15)
+        self.assertAlmostEqual(R.terminal_score_v11(death(None), 5, None, st), 83.5)
+        burn = res("passed_boss", hp=1, mhp=80, relics=0, gold=0)                       # 金币 200 → 0：Δres = −8 → B_res = −2
+        self.assertAlmostEqual(R.terminal_score_v11(burn, 5, None, dict(st, gold=1000)), 98.0944, places=3)  # 封底 −4
+        necro = res("passed_boss", hp=7, mhp=71, relics=0, gold=0)
+        self.assertAlmostEqual(R.terminal_score_v11(necro, 5, None, dict(st, gold=1000)), 104.89, places=3)                # 设计方写 104.88（截断）
+        self.assertAlmostEqual(R.pair_weight_v1(104.89 - 91.15, False), 0.3298, places=3)
+        self.assertAlmostEqual(R.pair_weight_v1(98.0944 - 83.5, False), 0.3503, places=3)
+        won1 = R.terminal_score_v11(res("won", hp=1, mhp=80, end=49), 40, None, st)
+        self.assertAlmostEqual(won1, 109.6289, places=3)
+        self.assertAlmostEqual(R.pair_weight_v1(won1 - 91.15, False), 0.4435, places=3)
+        self.assertAlmostEqual(R.terminal_score_v11(res("won", hp=40, mhp=80, end=49), 40, None, st), 129.545, places=2)
+        # 双活：半血、省 2 瓶药（+6）对烧 2 瓶药（−12 → −3）差 9
+        self.assertAlmostEqual(R.bounded_res(6.0) - R.bounded_res(-12.0), 9.0)
+
+    def test_no_inversion(self):
+        st = {"relics": ["A"] * 8, "potions": ["P", "P", "P"], "gold": 999}
+        worst_alive = R.terminal_score_v11(res("passed_boss", hp=1, mhp=200, relics=0, pot=0, gold=0), 5, None, st)
+        best_dead = R.terminal_score_v11(dict(res("dead", end=17), death={"act": 1, "floor": 17, "room_type": "Boss"},
+                                              boss_rem_hp_frac=0.0), 5, None, st)
+        self.assertGreater(worst_alive, best_dead)
+        self.assertGreaterEqual(worst_alive, 96.0)
+
+
+class FuseTest(unittest.TestCase):
+    def test_consistency_and_pearson(self):
+        from laplace.search import rollout_fuse as F
+        self.assertEqual(F.consistency(10, 8), (1.0, "both"))
+        self.assertEqual(F.consistency(10, 3), (0.35, "one"))
+        self.assertEqual(F.consistency(10, 0), (0.35, "one"))
+        self.assertEqual(F.consistency(10, -3), (0.0, "weak_opposite"))
+        self.assertEqual(F.consistency(10, -7), (None, "conflict"))
+        self.assertEqual(F.pearson([1, 2], [5, 9]), 1.0)
+        self.assertEqual(F.pearson([1, 2], [9, 5]), -1.0)
+        self.assertEqual(F.pearson([1, 1, 1], [1, 2, 3]), 0.0)
+        self.assertAlmostEqual(F.pearson([1, 2, 3], [2, 4, 6]), 1.0)
+
+    def test_fuse_point(self):
+        from laplace.search import rollout_fuse as F
+        st = {"relics": ["R1", "R2", "R3"], "potions": [None, None], "gold": 0}
+        dead = dict(res("dead", end=17), death={"act": 1, "floor": 17, "room_type": "Boss"})
+        a40 = res("passed_boss", hp=40, mhp=80, relics=3)
+        a10 = res("passed_boss", hp=10, mhp=80, relics=3)
+        r1 = dict(dec([opt("a", a40, beam=True), opt("b", dead), opt("c", a10)]), state=st)
+        r2 = dict(dec([opt("a", a40), opt("b", a10), opt("c", dead)], policy="GreedyElite"), state=st)
+        rec, pairs, cnt = F.fuse_point(r1, r2, "v1.1", None, None)
+        self.assertEqual(rec["keys"], ["a", "b", "c"])
+        got = {(p["better"], p["worse"]): (p["consistency"], p["robust_flip_both"]) for p in pairs}
+        self.assertEqual(got[("a", "b")][0], "both")                   # a 两边都明显好于 b
+        self.assertTrue(got[("a", "b")][1] is False)                   # 第二策略里 b 活着：不是双策略稳健翻转
+        self.assertEqual(cnt["conflict_dropped"], 1)                   # b、c 两策略显著反向
+        self.assertAlmostEqual(sum(rec["soft"]), 1.0, places=5)
+        self.assertGreater(rec["list_weight"], 0)
 
 
 if __name__ == "__main__":

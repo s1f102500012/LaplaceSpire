@@ -45,25 +45,29 @@ flowchart TD
 
 ## 当前进度
 
-项目按 **Step 0 → Step 3** 渐进推进，目前处于 **Step 1（双核贯通）开发中**。路线策略为：**先用标准模式进阶 10（A10）完成全链路验证，跑通后将主要精力转入难度更高的恐惧模式（`Dread`）**（A10 保留作对照基线）。
+项目按 **Step 0 → Step 3** 推进，路线已调整为**「搜索先行、模型接力、随后进入 RL 闭环」**（详见 [`plan/route-search-first`](docs/plan/route-search-first.md) · [`plan/route-followup-6`](docs/plan/route-followup-6.md)）。目前 **Step 0 与 Step 1 已全部完工并合入主线**，正处于 **Step 2 / Step 3 交叉攻坚阶段**（先聚焦标准模式 A10 故障机器人单角色拉高通关率与模型闭环，随后扩展至全六角色与恐惧模式 `Dread`）：
 
 - [x] **Step 0：Rust 战斗内核与求解器就绪**（详见 [`plan/kernel-readiness-checklist`](docs/plan/kernel-readiness-checklist.md)）
-- [ ] **Step 1：极薄 C# 局外外壳 ⇄ Rust 常驻句柄贯通（进行中）**
-  - 已完成离线摸底与 6 角色 60 局（1,090 场战斗）A10 整局冒烟（详见 [`plan/step1-plan`](docs/plan/step1-plan.md) · [`host/run-smoke`](docs/host/run-smoke.md)）。
-  - 正在完成正式长驻外壳（支持 `Standard / Dread` 模式切换）、进程内 P/Invoke 闭环、测试模式修正与正式游戏只读对照。
-- [ ] **Step 2：训练战斗代理 `CombatOracleNet`、局外专职模型 `laplace-oracle` 与 Bellman 动态定价**（设计方案已出、待 Step 1 完成后按里程碑检验，详见 [`plan/step2-design`](docs/plan/step2-design.md)）
-- [ ] **Step 3：整局全知束搜索 `laplace-planner` 与全六角色 A10 / 恐惧模式（`Dread`）极限验证**
+- [x] **Step 1：极薄 C# 局外外壳 ⇄ Rust 常驻句柄贯通**（详见 [`plan/step1-plan`](docs/plan/step1-plan.md) · [`host/protocol`](docs/host/protocol.md) · [`plan/integration-dec02`](docs/plan/integration-dec02.md)）
+  - 正式长驻外壳 [`tools/laplace-host/`](tools/laplace-host/) 支持 `Standard / Dread` 模式、进程内 P/Invoke + 真游戏回放、房间边界快照/恢复/试走（`snapshot / restore / peek`）、第 48 层非最终双首领自动判定与常驻内存上限保护。
+  - 全事件逐项走查、离线整局保真度审计、恐惧模式审计与云端 Linux 64 核分片批跑流水线已打通。
+- [ ] **Step 2 / 3（进行中）：整局束搜索、局外估值模型与 RL 闭环**
+  - **启发式基线（M0）**：完成四套启发式局外策略及带扰动版本（`<policy>@<eps>`），2,471 颗全新 A10 种子批跑验证 `GreedyElite` 全角色总胜率 **22.1%**（显著高于 `Balanced` 13.8%）。
+  - **整局束搜索（`macro-beam v0`）**：已实现按层束搜索、小生境配额、续跑对比与 9 组局外策略/选牌分叉开关（详见 [`plan/macro-beam-v0-results`](docs/plan/macro-beam-v0-results.md)）；离线宿主 A10 故障机器人 259 颗全新种子 `v0` 基线为 **37.5%**（第 48 层双首领定价修正同种子配对净增 **+3.7 pp**）。
+  - **局外估值模型（`laplace-oracle`）**：分支 `python/laplace-oracle-v1` 已迭代至 **v1.2**（来源条件、残差基线、战斗遥测、辅助掉血头与按折标准化评测）；在现有数据上全角色束搜索第 12~33 层折外 AUROC 已由手写 `V_0` 的 **0.579** 提升至 **0.756**（详见 [`plan/laplace-oracle-v1-spec`](docs/plan/laplace-oracle-v1-spec.md)）。
+  - **当前推进**：云端新机正执行故障机器人 A10 9 组同种子束搜索对照 + 18,000 局扰动贪心采集 + 最优组束搜索；后续将按验收门禁接入神经估值/经验先验（Expert Iteration），再补齐候选动作策略头进入同种子策略 RL（GRPO），冲刺单角色高胜率并推广至全六角色与 `Dread` 模式。
 
-### Step 0 实测数据速览
+### 关键实测数据速览（离线宿主 · `v0.114.0`）
 
 | 检验维度 | 实测结果 | 说明 |
 |---|---|---|
-| **单元与集成测试** | **467 / 467** 通过 | 主线回归全绿 |
-| **真游戏锁步对拍** | **458 场 / 11,588 步，0 发散** | 随机生成语料（已覆盖 `Standard / Dread` 战斗） |
+| **单元与集成测试** | Rust **467/467** + Python **157+** 全部通过 | 主线回归全绿 |
+| **真游戏锁步对拍** | **458 场 / 11,588 步，0 发散** | 随机生成语料（覆盖 `Standard / Dread`） |
 | **求解路线真游戏回放** | **61 / 61** 结局完全一致，**高估 0 根** | 终局摘要七项各 61/61 一致 |
-| **对比原版 C# 求解器** | 胜场 **72 vs 68**，折算战损 **35.3 vs 36.7** | A10 精英/首领 120 场（114 场有效），4 线程；Rust 含逐回合重解，耗时中位数约为原版 3 倍 |
-| **多线程确定性** | 任意 `--dop` 逐字一致 | 不限时下并行度 1/2/4/N 节点与动作完全相同 |
-| **常驻句柄与极速档** | 400 场常驻内存稳定 **~90 MB** | 普通战极速档（束宽 24 / 5k 节点）相对生产档翻转 **0.71%**、平均多掉血 **1.07 点** |
+| **对比原版 C# 求解器** | 胜场 **72 vs 68**，折算战损 **35.3 vs 36.7** | A10 精英/首领 114 场有效，4 线程 |
+| **贪心全量基线（A10）** | `GreedyElite` **22.1%** vs `Balanced` **13.8%** | 2,471 颗全新种子、全六角色（故障机器人 13.7% vs 7.7%） |
+| **整局束搜索基线（A10）** | 故障机器人 `v0` **37.5%（97/259）** | 全新云端种子；第 48 层双首领修正配对净增 **+3.7 pp**（108 种子） |
+| **局外估值模型 v1.2** | 束搜索 `f12-33` AUROC **0.756**（`V_0` 0.579） | 5 折按种子折外（`python/laplace-oracle-v1`，含战斗遥测） |
 
 ---
 
@@ -104,9 +108,10 @@ target/release/sts2 bench corpus/community/scenarios \
 | `sts2-search` | 战斗束搜索、并行重解精修、置换表、偏序约简与可注入资源定价 |
 | `sts2-ffi` | C ABI 动态库（`sts2_combat_rs`），含游戏宿主入口与进程内常驻句柄 |
 | `sts2-cli` | 独立命令行工具 `sts2`（建局、求解、批跑、回放、对比与诊断） |
+| `python/` | `laplace` Python 套件：外壳客户端、启发式局外策略、整局束搜索、云端分片采集、战斗/局外模型训练与评测 |
 | `scenarios/` | 快速上手示例场景与基准测试场景 |
 | `corpus/` | 社区真实阵容（`community/`）、恢复原局（`restored/`）与守门语料及参照表 |
-| `tools/` | 真游戏锁步对拍（`lockstep-host/`）、外壳摸底（`laplace-host-spike/`）、源码指纹（`source-fingerprint/`）、转译审计（`transpile-pilot/`）与策略实验脚本 |
+| `tools/` | 正式 C# 局外外壳（`laplace-host/`）、真游戏锁步对拍（`lockstep-host/`）、云端批跑脚本（`cloud/`）、源码指纹与策略实验脚本 |
 | `docs/` | 架构计划、接口规范、保真度审计、性能剖析与已知问题（索引见 [`docs/README.md`](docs/README.md)） |
 
 ---
@@ -115,7 +120,8 @@ target/release/sts2 bench corpus/community/scenarios \
 
 | 类别 | 推荐入口 |
 |---|---|
-| **架构与路线图** | [`plan/kernel-readiness-checklist`](docs/plan/kernel-readiness-checklist.md) → [`plan/step1-plan`](docs/plan/step1-plan.md) → [`plan/step2-design`](docs/plan/step2-design.md) |
+| **架构与最新路线** | [`plan/route-search-first`](docs/plan/route-search-first.md) → [`plan/route-followup-6`](docs/plan/route-followup-6.md) · [`plan/laplace-oracle-v1-spec`](docs/plan/laplace-oracle-v1-spec.md) |
+| **整局束搜索与外壳** | [`plan/macro-beam-v0-results`](docs/plan/macro-beam-v0-results.md) · [`host/protocol`](docs/host/protocol.md) · [`plan/integration-dec02`](docs/plan/integration-dec02.md) |
 | **CLI 与场景规范** | [`docs/reference/cli.md`](docs/reference/cli.md) |
 | **接口与资源定价** | [`reference/ffi-resident-handle`](docs/reference/ffi-resident-handle.md) · [`reference/resource-pricing`](docs/reference/resource-pricing.md) |
 | **保真验证与已知问题** | [`fidelity/replay-in-game`](docs/fidelity/replay-in-game.md) · [`known-issues`](docs/known-issues.md) |

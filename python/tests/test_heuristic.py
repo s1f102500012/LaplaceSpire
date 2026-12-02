@@ -3,7 +3,9 @@
 测试数据 tests/data/*.json 是一次试跑里截取的真实观测 / 合法动作（去掉了官方存档的整份玩家、全知与随机数计数），
 catalog_subset.json 是外壳 catalog 命令产物里这些样本用到的条目。
 """
+import collections
 import copy
+import hashlib
 import json
 import os
 import unittest
@@ -377,6 +379,75 @@ class DeterminismTest(unittest.TestCase):
     def test_epsilon_rate_roughly(self):
         hits = sum(H.u01("SEED", i, "map") < 0.25 for i in range(4000))
         self.assertTrue(800 < hits < 1200, hits)
+
+
+class ParamPolicyNameTest(unittest.TestCase):
+    """带参数的策略名「底层策略@扰动概率」。"""
+    SAMPLES = DeterminismTest.SAMPLES
+    # 旧四个名字在 main（256328d）上跑同一组样本得到的决策序列 + 计数的哈希：改动后必须逐字相同
+    GOLDEN = {"Balanced": "2a308f64be399863", "GreedyElite": "75e12f63728fef1c", "ThinDeck": "2a308f64be399863",
+              "EpsilonExplore": "d193b435a2d7b7d8"}
+
+    def run_all(self, name, seed, steps=60):
+        out, stats = [], collections.Counter()
+        for smp in self.SAMPLES:
+            s = load(smp)
+            pol = H.make_policy(name, CAT, seed=seed)
+            for step in range(steps):
+                r = resp_of(copy.deepcopy(s))
+                r["observation"]["step"] = step
+                out.append(pol.act(r, peek=(lambda q, s=s: s["peek"]) if "peek" in s else None))
+            out.append(sorted(pol.stats.items()))
+            stats.update(pol.stats)
+        return out, stats
+
+    def test_old_names_unchanged(self):
+        for name, h in self.GOLDEN.items():
+            out, _ = self.run_all(name, "GOLD-1")
+            self.assertEqual(hashlib.sha256(json.dumps(out).encode()).hexdigest()[:16], h, name)
+
+    def test_parse(self):
+        p = H.policy_params("GreedyElite@0.15")
+        self.assertEqual(p, dict(H.PARAMS["GreedyElite"], eps=0.15))
+        self.assertEqual(H.policy_params("Balanced@0.20"), dict(H.PARAMS["Balanced"], eps=0.2))
+        self.assertEqual(H.policy_params("ThinDeck"), H.PARAMS["ThinDeck"])
+        pol = H.make_policy("GreedyElite@0.15", CAT, seed="S")
+        self.assertEqual(pol.name, "GreedyElite@0.15")   # 原样进记录的 policy 字段
+        for bad in ("Greedy@0.1", "GreedyElite@", "GreedyElite@x", "GreedyElite@1.5", "GreedyElite@-0.1", "Balanced@0.1@2", ""):
+            with self.assertRaises(ValueError, msg=bad):
+                H.make_policy(bad, CAT)
+
+    def test_zero_eps_equals_base(self):
+        for base in ("Balanced", "GreedyElite"):
+            self.assertEqual(self.run_all(base + "@0", "S1")[0][:-1], self.run_all(base, "S1")[0][:-1])
+            a, st = self.run_all(base + "@0", "S1")
+            self.assertFalse([k for k in st if k.startswith("eps:")])
+
+    def test_same_seed_same_output(self):
+        for name in ("GreedyElite@0.15", "Balanced@0.20"):
+            self.assertEqual(self.run_all(name, "DEPS000001"), self.run_all(name, "DEPS000001"))
+        self.assertNotEqual(self.run_all("Balanced@0.20", "DEPS000001")[0], self.run_all("Balanced@0.20", "DEPS000002")[0])
+
+    def test_eps_rate_takes_effect(self):
+        # 卡牌奖励界面每次都做一次扰动判定（不要求多于一个选项）：触发率应接近 eps
+        s = load("card_reward")
+        for name, eps in (("GreedyElite@0.15", 0.15), ("Balanced@0.20", 0.20), ("Balanced@0.6", 0.6)):
+            n, hits = 3000, 0
+            for step in range(n):
+                pol = H.make_policy(name, CAT, seed="RATE")   # 每步新建：避开同界面重复出现的防死循环轮换
+                r = resp_of(copy.deepcopy(s))
+                r["observation"]["step"] = step
+                pol.act(r)
+                hits += pol.stats["eps:card_reward"]
+            rate = hits / n
+            self.assertAlmostEqual(rate, eps, delta=0.03, msg=name)
+
+    def test_higher_eps_more_deviation(self):
+        base, _ = self.run_all("Balanced", "D")
+        lo, _ = self.run_all("Balanced@0.05", "D")
+        hi, _ = self.run_all("Balanced@0.5", "D")
+        diff = lambda a: sum(x != y for x, y in zip(a, base))
+        self.assertLess(diff(lo), diff(hi))
 
 
 if __name__ == "__main__":

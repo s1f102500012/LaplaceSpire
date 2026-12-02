@@ -239,6 +239,158 @@ def terminal_score(res, weights=None):
     return round(s, 4)
 
 
+# ---------------------------------------------------------------- 打分 v1（设计出处 docs/plan/route-followup-3.md 设计方原文第 1 节）
+
+SCORE_VERSIONS = ("v0", "v1", "v1.1")
+DEFAULT_SCORE = "v1"
+V1_MARGIN = 6.0               # 成对分化阈值：分差 ≥ 6
+V1_ROBUST_DELTA = 20.0        # 成对权重里「稳健」的另一条件：分差 ≥ 20
+V1_WEIGHT_SCALE = 25.0        # 成对权重与列表权重的分差尺度
+V1_TEMPERATURE = 12.0         # 软分布 softmax(R / 12)
+V1_BOSS_REM_DEFAULT = 0.5     # 死在首领战、读不到首领终局剩余生命比例时的缺省
+# 本幕首领所在的总层号（标准模式实测：三幕首领分别在第 17 / 33 / 49 层；见 docs 第 8 节）
+ACT_BOSS_FLOOR = {1: 17, 2: 33, 3: 49}
+# 旧记录只有药水数 / 遗物数（没落 ID）时的单件近似价值（W_P 普通 5、罕见 7、稀有 10；W_R 罕见 / 事件 / 先古 10）
+V1_POTION_FALLBACK = 6.0
+V1_RELIC_FALLBACK = 10.0
+
+
+def _value_tables():
+    from .scoring import W_P, W_R
+    return W_P, W_R
+
+
+def potion_relic_values(res, catalog=None):
+    """(pot_val, relic_val, 来源)。结果里有 potion_ids / relic_ids 且给了静态目录时按束搜索的 W_P / W_R 查稀有度；
+    否则按件数 × 近似单价（同一决策点内作差，历史项基本消掉）。"""
+    W_P, W_R = _value_tables()
+    if catalog is not None and res.get("potion_ids") is not None and res.get("relic_ids") is not None:
+        from .scoring import Cat
+        cat = catalog if isinstance(catalog, Cat) else Cat(catalog)
+        pots, rels = cat.potions, cat.relics
+        pv = sum(W_P.get((pots.get(x) or {}).get("rarity"), 0) for x in res["potion_ids"] if x)
+        rv = sum(W_R.get((rels.get(x) or {}).get("rarity"), 0) for x in res["relic_ids"] if x)
+        return float(pv), float(rv), "ids"
+    return V1_POTION_FALLBACK * (res.get("potions") or 0), V1_RELIC_FALLBACK * (res.get("relics") or 0), "count"
+
+
+def terminal_score_v1(res, decision_floor, catalog=None, base=None):
+    """连续终点分 R(a)；中止 / 失败返回 None。decision_floor：决策点所在层（记录的 floor）。
+    base：决策点的状态摘要（记录的 state）。None（缺省，设计方原文）= 药水 / 遗物 / 金币项用终点绝对值；给了 = 换成
+    「终点减决策点」的增量（--v1-values delta）。两种口径各有毛病，见文档 v1 节：设计方说这些项「同决策点作差自动消掉
+    历史项」，但死亡一方没有这些项——绝对值口径下活下来的一方白得几十分，刀口翻转的权重被抬到 1.0；增量口径下
+    花光金币 / 用掉药水的险胜可能低于死亡（87.5）。"""
+    st = res.get("status")
+    if st not in VALID:
+        return None
+    if st in ALIVE:
+        hp_frac = max(0, res.get("hp") or 0) / max(1, res.get("maxHp") or 1)
+        if st == "won" or (res.get("end_act") or 0) >= 3:
+            return round(120.0 + 25.0 * hp_frac ** 0.7, 4)
+        pv, rv, src = potion_relic_values(res, catalog)
+        gold = res.get("gold") or 0
+        if base is not None:
+            # 相对决策点：减去决策点时的药水 / 遗物价值与金币（与终点同一口径：终点按 ID 查表时决策点也按 ID，否则都按件数）
+            b = {"potion_ids": [x for x in base.get("potions") or [] if x], "relic_ids": list(base.get("relics") or [])}
+            b["potions"], b["relics"] = len(b["potion_ids"]), len(b["relic_ids"])
+            bpv, brv, _ = potion_relic_values(b, catalog if src == "ids" else None)
+            pv, rv, gold = pv - bpv, rv - brv, gold - (base.get("gold") or 0)
+        return round(100.0 + 45.0 * hp_frac ** 0.7 + 0.8 * pv + 0.6 * rv + 0.04 * gold, 4)
+    death = res.get("death") or {}
+    dfloor = death.get("floor") if death.get("floor") is not None else res.get("end_floor") or decision_floor
+    dact = death.get("act") or res.get("end_act") or 1
+    boss_floor = ACT_BOSS_FLOOR.get(dact, dfloor)
+    progress = (dfloor - decision_floor) / max(1, boss_floor - decision_floor)
+    progress = min(1.0, max(0.0, progress))
+    at_boss = death.get("room_type") == "Boss"
+    rem = res.get("boss_rem_hp_frac")
+    if rem is None:
+        rem = V1_BOSS_REM_DEFAULT
+    return round(80.0 * progress + (15.0 * (1.0 - rem) if at_boss else 0.0), 4)
+
+
+V1_VALUES = "absolute"       # 药水 / 遗物 / 金币项：absolute = 设计方原文的绝对值（缺省）；delta = 相对决策点的增量
+
+
+def score_option(res, rec, score="v1", weights=None, catalog=None, values=None):
+    if score == "v0":
+        return terminal_score(res, weights)
+    if score == "v1.1":
+        return terminal_score_v11(res, rec.get("floor") or 0, catalog, rec.get("state") or {})
+    values = values or V1_VALUES
+    base = (rec.get("state") or {}) if values == "delta" else None
+    return terminal_score_v1(res, rec.get("floor") or 0, catalog, base)
+
+
+# ---------------------------------------------------------------- 打分 v1.1（设计方对判别实验的回答第 2 节）
+# 资源项一律用相对决策点的增量 Δres，再经非对称有界映射 B_res：正增量封顶 +25，负增量 ×0.25 且封底 −4。
+# 死亡最高 75 + 17 = 92，过首领最低 100 + 0 − 4 = 96、通关最低 108，所以活着过首领严格高于任何死亡。
+
+V11_RES_CAP = 25.0
+V11_RES_NEG_SCALE = 0.25
+V11_RES_FLOOR = -4.0
+
+
+def bounded_res(dres):
+    """B_res：Δres ≥ 0 → min(25, Δres)；Δres < 0 → max(−4, 0.25·Δres)。"""
+    if dres >= 0:
+        return min(V11_RES_CAP, dres)
+    return max(V11_RES_FLOOR, V11_RES_NEG_SCALE * dres)
+
+
+def delta_res(res, base, catalog=None):
+    """Δres = 0.8·Δpot_val + 0.6·Δrelic_val + 0.04·Δ金币（终点减决策点；决策点与终点同一口径：终点有 ID 时都按表，否则都按件数）。"""
+    pv, rv, src = potion_relic_values(res, catalog)
+    b = {"potion_ids": [x for x in (base or {}).get("potions") or [] if x], "relic_ids": list((base or {}).get("relics") or [])}
+    b["potions"], b["relics"] = len(b["potion_ids"]), len(b["relic_ids"])
+    bpv, brv, _ = potion_relic_values(b, catalog if src == "ids" else None)
+    return 0.8 * (pv - bpv) + 0.6 * (rv - brv) + 0.04 * ((res.get("gold") or 0) - ((base or {}).get("gold") or 0))
+
+
+def terminal_score_v11(res, decision_floor, catalog=None, base=None):
+    """v1.1 终点分；中止 / 失败返回 None。base：决策点状态摘要（记录的 state）。"""
+    st = res.get("status")
+    if st not in VALID:
+        return None
+    if st in ALIVE:
+        hp_frac = max(0, res.get("hp") or 0) / max(1, res.get("maxHp") or 1)
+        if st == "won" or (res.get("end_act") or 0) >= 3:
+            return round(108.0 + 35.0 * hp_frac ** 0.7, 4)
+        return round(100.0 + 45.0 * hp_frac ** 0.7 + bounded_res(delta_res(res, base, catalog)), 4)
+    death = res.get("death") or {}
+    dfloor = death.get("floor") if death.get("floor") is not None else res.get("end_floor") or decision_floor
+    dact = death.get("act") or res.get("end_act") or 1
+    boss_floor = ACT_BOSS_FLOOR.get(dact, dfloor)
+    progress = min(1.0, max(0.0, (dfloor - decision_floor) / max(1, boss_floor - decision_floor)))
+    rem = res.get("boss_rem_hp_frac")
+    if rem is None:
+        rem = V1_BOSS_REM_DEFAULT
+    return round(75.0 * progress + (17.0 * (1.0 - rem) if death.get("room_type") == "Boss" else 0.0), 4)
+
+
+def pair_weight_v1(delta, robust_flip):
+    """w(a, b) = min(1, Δ/25) · (0.6 + 0.4·I[稳健翻转 或 Δ ≥ 20])。"""
+    return round(min(1.0, delta / V1_WEIGHT_SCALE) * (0.6 + 0.4 * (robust_flip or delta >= V1_ROBUST_DELTA)), 4)
+
+
+def soft_target(scores, temperature=V1_TEMPERATURE):
+    """各选项分数的 softmax(R / T)（与输入同序）。"""
+    if not scores:
+        return []
+    m = max(scores)
+    import math
+    ex = [math.exp((x - m) / temperature) for x in scores]
+    z = sum(ex)
+    return [round(e / z, 6) for e in ex]
+
+
+def list_weight_v1(scores):
+    """W_s = min(1, (max R − median R) / 25)，全平 / 全死（分数全相同）时为 0。"""
+    if len(scores) < 2:
+        return 0.0
+    return round(max(0.0, min(1.0, (max(scores) - statistics.median(scores)) / V1_WEIGHT_SCALE)), 4)
+
+
 def pair_gap(a, b, margin=MARGIN):
     """两个选项（已有 score）的分化类别：'outcome'（一个活着到达终点、一个没有）/ 'margin'（都到达、分差 ≥ margin）/ None。"""
     if a["result"]["status"] not in VALID or b["result"]["status"] not in VALID:
@@ -251,29 +403,41 @@ def pair_gap(a, b, margin=MARGIN):
     return None
 
 
-def judge_decision(rec, weights=None, margin=MARGIN):
-    """给一条决策点记录补上每个选项的 score 与 divergence；返回成对样本（好的在前）。只比较不等价的代表选项。"""
+def judge_decision(rec, weights=None, margin=None, score=DEFAULT_SCORE, catalog=None):
+    """给一条决策点记录补上每个选项的 score 与 divergence；返回成对样本（好的在前）。只比较不等价的代表选项。
+    score = v0：旧打分（过首领 1000 分台阶），分化 = 胜负翻转或都活着且分差 ≥ margin（缺省 75）；
+    score = v1：连续终点分 R(a)，分化 = 分差 ≥ margin（缺省 6），成对样本带权重 w，决策点带软分布目标与列表权重。"""
+    if margin is None:
+        margin = MARGIN if score == "v0" else V1_MARGIN
     opts = rec.get("options") or []
     for o in opts:
-        o["score"] = terminal_score(o.get("result") or {}, weights)
+        o["score"] = score_option(o.get("result") or {}, rec, score, weights, catalog)
     reps = [o for o in opts if not o.get("equivalent_to") and o.get("score") is not None]
     pairs = []
     kinds = collections.Counter()
     for i in range(len(reps)):
         for j in range(i + 1, len(reps)):
             a, b = reps[i], reps[j]
-            g = pair_gap(a, b, margin)
+            if score == "v0":
+                g = pair_gap(a, b, margin)
+            else:
+                g = pair_gap_v1(a, b, margin)
             if g is None:
                 continue
             hi, lo = (a, b) if (a["score"], -i) >= (b["score"], -j) else (b, a)
             kinds[g] += 1
-            pairs.append({"run": rec["run"], "policy": rec["policy"], "point_id": rec["point_id"], "kind": rec["kind"],
+            extra = {}
+            if score != "v0":
+                d = hi["score"] - lo["score"]
+                robust = g == "outcome" and _hp_frac(hi["result"]) >= ROBUST_HP_FRAC
+                extra = {"weight": pair_weight_v1(d, robust), "robust_flip": robust}
+            pairs.append(dict(extra, **{"run": rec["run"], "policy": rec["policy"], "point_id": rec["point_id"], "kind": rec["kind"],
                           "act": rec["act"], "floor": rec["floor"], "gap": g,
                           "better": hi["key"], "worse": lo["key"], "score_better": hi["score"], "score_worse": lo["score"],
                           "delta": round(hi["score"] - lo["score"], 4),
                           "better_status": hi["result"]["status"], "worse_status": lo["result"]["status"],
                           "better_is_beam": hi.get("beam_choice"), "worse_is_beam": lo.get("beam_choice"),
-                          "better_is_policy": hi.get("policy_choice"), "worse_is_policy": lo.get("policy_choice")})
+                          "better_is_policy": hi.get("policy_choice"), "worse_is_policy": lo.get("policy_choice")}))
     statuses = sorted({o["result"]["status"] for o in reps})
     best = max(reps, key=lambda o: o["score"]) if reps else None
     robust = any(p["gap"] == "outcome" and _hp_frac(next(o for o in reps if o["key"] == p["better"])["result"]) >= ROBUST_HP_FRAC
@@ -283,7 +447,21 @@ def judge_decision(rec, weights=None, margin=MARGIN):
                          "best": best["key"] if best else None,
                          "beam_choice_is_best": bool(best and any(o.get("beam_choice") and o["score"] >= best["score"] for o in reps)),
                          "policy_choice_is_best": bool(best and any(o.get("policy_choice") and o["score"] >= best["score"] for o in reps))}
+    if score != "v0":
+        sc = [o["score"] for o in reps]
+        rec["target"] = {"keys": [o["key"] for o in reps], "scores": sc, "soft": soft_target(sc),
+                         "temperature": V1_TEMPERATURE, "list_weight": list_weight_v1(sc)}
     return pairs
+
+
+def pair_gap_v1(a, b, margin=V1_MARGIN):
+    """v1：分差 ≥ margin 才算分化；类别 'outcome'（一个活着到终点一个没有）/ 'margin'（同为活或同为死、分差够大）。"""
+    if a["result"]["status"] not in VALID or b["result"]["status"] not in VALID:
+        return None
+    if abs(a["score"] - b["score"]) < margin:
+        return None
+    la, lb = a["result"]["status"] in ALIVE, b["result"]["status"] in ALIVE
+    return "outcome" if la != lb else "margin"
 
 
 def _hp_frac(res):
@@ -344,8 +522,23 @@ def summarize(recs, timing):
     return out, t
 
 
-def export(out_dir, weights=None, margin=MARGIN):
-    """从 decisions.raw.jsonl 重算：export/decisions.jsonl（排好序、不含耗时）、pairs.jsonl、timing.jsonl、summary.json。"""
+def _load_catalog(out_dir):
+    p = os.path.join(out_dir, "catalog.json")
+    if not os.path.exists(p):
+        return None
+    with open(p) as f:
+        return json.load(f)
+
+
+def export(out_dir, weights=None, margin=None, score=DEFAULT_SCORE, export_name="export"):
+    """从 decisions.raw.jsonl 重算：export/decisions.jsonl（排好序、不含耗时）、pairs.jsonl、timing.jsonl、summary.json。
+    不重跑续跑：换打分版本 / 权重 / 阈值都只需重导。export_name 可另起子目录（不覆盖原导出）。"""
+    if margin is None:
+        margin = MARGIN if score == "v0" else V1_MARGIN
+    catalog = _load_catalog(out_dir) if score != "v0" else None
+    if catalog is not None:
+        from .scoring import Cat
+        catalog = Cat(catalog)
     raw = read_raw(os.path.join(out_dir, "decisions.raw.jsonl"))
     rows = sorted(raw.values(), key=lambda r: (r["run"], r["policy"], r["order"]))
     recs, timing, pairs = [], [], []
@@ -354,9 +547,9 @@ def export(out_dir, weights=None, margin=MARGIN):
         t = r.pop("timing", None) or {}
         timing.append(dict(t, run=r["run"], policy=r["policy"], point_id=r["point_id"], status=r["status"]))
         if r["status"] == "ok":
-            pairs += judge_decision(r, weights, margin)
+            pairs += judge_decision(r, weights, margin, score, catalog)
         recs.append(r)
-    ed = os.path.join(out_dir, "export")
+    ed = os.path.join(out_dir, export_name)
     os.makedirs(ed, exist_ok=True)
     for name, data in (("decisions.jsonl", recs), ("pairs.jsonl", pairs), ("timing.jsonl", timing)):
         with open(os.path.join(ed, name), "w") as f:
@@ -365,13 +558,55 @@ def export(out_dir, weights=None, margin=MARGIN):
     summ, tsum = summarize(recs, timing)
     summ["pairs"] = len(pairs)
     summ["pairs_by_gap"] = dict(collections.Counter(p["gap"] for p in pairs))
-    summ["weights"] = dict(SCORE_WEIGHTS, **(weights or {}))
+    summ["score"] = score
     summ["margin"] = margin
+    if score == "v1":
+        summ["v1_values"] = V1_VALUES
+    if score == "v0":
+        summ["weights"] = dict(SCORE_WEIGHTS, **(weights or {}))
+    else:
+        summ.update(v1_summary(recs, pairs))
     with open(os.path.join(ed, "summary.json"), "w") as f:
         json.dump(summ, f, ensure_ascii=False, indent=1, sort_keys=True)
     with open(os.path.join(ed, "timing-summary.json"), "w") as f:
         json.dump(tsum, f, ensure_ascii=False, indent=1, sort_keys=True)
     return summ, tsum
+
+
+def v1_summary(recs, pairs):
+    """v1 专有的汇总：刀口 / 稳健翻转的权重分布、列表权重分布、价值来源。"""
+    ok = [r for r in recs if r["status"] == "ok"]
+    lw = [r["target"]["list_weight"] for r in ok if r.get("target")]
+    ws = collections.defaultdict(list)
+    for p in pairs:
+        cls = "margin" if p["gap"] == "margin" else ("robust_flip" if p["robust_flip"] else "edge_flip")
+        ws[cls].append(p["weight"])
+
+    def dist(v):
+        if not v:
+            return {"n": 0}
+        return {"n": len(v), "min": min(v), "median": round(statistics.median(v), 4), "mean": round(statistics.mean(v), 4),
+                "max": max(v)}
+    inv = gap = 0
+    for r in ok:
+        reps = [o for o in r["options"] if not o.get("equivalent_to") and o.get("score") is not None]
+        for a in reps:
+            for b in reps:
+                if a["result"]["status"] in ALIVE and b["result"]["status"] == "dead":
+                    inv += a["score"] <= b["score"]
+                    gap += a["score"] - b["score"] < V1_MARGIN
+    return {"v1": {"alive_not_above_dead": inv, "alive_dead_gap_below_margin": gap,
+                   "pair_weight": {k: dist(v) for k, v in sorted(ws.items())}, "pair_weight_all": dist([p["weight"] for p in pairs]),
+                   "list_weight": dist(lw), "list_weight_zero": sum(1 for x in lw if x == 0),
+                   "list_weight_positive": sum(1 for x in lw if x > 0),
+                   "boss_rem_hp_source": dict(collections.Counter(
+                       ("observed" if (o["result"].get("boss_rem_hp_frac") is not None) else "default_0.5")
+                       for r in ok for o in r["options"] if not o.get("equivalent_to")
+                       and o["result"].get("status") == "dead" and (o["result"].get("death") or {}).get("room_type") == "Boss")),
+                   "value_source": dict(collections.Counter(
+                       ("ids" if o["result"].get("potion_ids") is not None else "count")
+                       for r in ok for o in r["options"] if not o.get("equivalent_to") and o["result"].get("status") == "passed_boss")),
+                   "act_boss_floor": ACT_BOSS_FLOOR, "temperature": V1_TEMPERATURE}}
 
 
 def read_raw(path):
@@ -604,6 +839,13 @@ class Runner:
                             "encounter": end.get("deathEncounter"), "event": end.get("deathEvent")} if status == "dead" else None
         if last_log is not None:
             res["last_encounter"] = last_log.get("encounter")
+        # v1 打分要的原始量：药水 / 遗物 ID（按束搜索 W_P / W_R 查价值）；死在首领战时首领的终局剩余生命比例（能读到才写）
+        res["potion_ids"] = [x for x in p.get("potionSlots") or [] if x]
+        res["relic_ids"] = [(r.get("id") if isinstance(r, dict) else r) for r in p.get("relics") or []]
+        if status == "dead":
+            rem, src = boss_remaining_hp(obs, last_log)
+            res["boss_rem_hp_frac"], res["boss_rem_hp_source"] = rem, src
+            res["obs_keys_at_death"] = sorted(obs.keys())
         return res
 
     def process(self, cand):
@@ -642,6 +884,11 @@ class Runner:
                 pchoice = probe.act(resp, peek=peek)
             rec["policy_choice"] = pchoice
             keys, total = option_list(cand["kind"], legal, cand["beam_choice"], pchoice, cand["beam_candidates"], self.cfg.max_options)
+            ref = (self.cfg.ref or {}).get((run["key"], cand["point_id"]))
+            if ref is not None:
+                # 判别实验：沿用参照批次的选项集合（同样的选项、同样的次序），不按本策略重新截断
+                keys = [o["key"] for o in ref.get("options") or []]
+                rec["options_from_ref"] = True
             rec["options_total"] = total
             rec["options_truncated"] = max(0, total - len(keys))
             if len(keys) < 2:
@@ -710,6 +957,21 @@ class Runner:
                              "error": f"{type(e).__name__}: {e}"[:500], "trace": traceback.format_exc()[-2000:]})
 
 
+def boss_remaining_hp(obs, log):
+    """死亡时敌方剩余生命比例（只算首领战）。外壳的战斗日志与终局观测目前都不带敌方终局生命（读码：ShellCombat.cs 的
+    kernel_terminal / at_combat_end 只有我方生命金币），所以通常返回 (None, None)，打分用缺省 0.5。
+    若观测里将来出现 combat.enemies / enemies（带 hp、maxHp），就按全部敌人的剩余生命和 / 最大生命和计。"""
+    if not log or log.get("encounter_class") != "boss":
+        return None, None
+    for src, holder in (("observation.combat", (obs.get("combat") or {})), ("observation", obs), ("combat_log", log)):
+        ens = holder.get("enemies") if isinstance(holder, dict) else None
+        if isinstance(ens, list) and ens and all(isinstance(e, dict) and "maxHp" in e for e in ens):
+            mh = sum(max(0, e.get("maxHp") or 0) for e in ens)
+            if mh > 0:
+                return round(sum(max(0, e.get("hp") or 0) for e in ens) / mh, 4), src
+    return None, None
+
+
 class PointError(Exception):
     def __init__(self, code, msg):
         super().__init__(f"{code}: {msg}")
@@ -718,19 +980,36 @@ class PointError(Exception):
 
 
 class RunCfg:
-    def __init__(self, points=POINTS_PER_RUN, max_options=MAX_OPTIONS, on_failure=None):
+    def __init__(self, points=POINTS_PER_RUN, max_options=MAX_OPTIONS, on_failure=None, ref=None):
         self.points = points
         self.max_options = max_options
         self.on_failure = on_failure or (lambda r: None)
+        self.only_points = None  # 可选：{(局, 决策点编号)} 再缩小到这些点
+        self.ref = ref          # {(局, 决策点编号): 参照批次的 ok 记录}；给了就只跑这些点、沿用它们的选项集合
+
+
+def load_ref(ref_dir):
+    """参照批次（如 v0-a）里 status == ok 的决策点：{(局, 决策点编号): 记录}（不分策略；同一点多策略取最后一条）。"""
+    out = {}
+    for (run, _pol, pid), r in read_raw(os.path.join(ref_dir, "decisions.raw.jsonl")).items():
+        if r["status"] == "ok":
+            out[(run, pid)] = r
+    return out
 
 
 def process_run(holder, run, policy, hcat, catalog_data, cfg, done, emit, stop):
     """一局：按抽样次序处理候选，直到有效点数达到 cfg.points（已处理过的点跳过、计入）。"""
     order = order_candidates(candidates(run), run["seed"], run["character"])
+    if cfg.ref is not None:
+        order = [c for c in order if (run["key"], c["point_id"]) in cfg.ref]
+        if cfg.only_points is not None:
+            order = [c for c in order if (run["key"], c["point_id"]) in cfg.only_points]
     rn = Runner(holder, run, policy, hcat, catalog_data, cfg)
     valid = attempts = 0
     for cand in order:
-        if valid >= cfg.points or attempts >= cfg.points * MAX_ATTEMPT_FACTOR or stop():
+        if cfg.ref is None and (valid >= cfg.points or attempts >= cfg.points * MAX_ATTEMPT_FACTOR):
+            break
+        if stop():
             break
         attempts += 1
         k = (run["key"], policy, cand["point_id"])
@@ -756,7 +1035,7 @@ def game_running():
 
 
 def run_batch(beam_roots, out, points=POINTS_PER_RUN, policies=("Balanced",), workers=2, max_options=MAX_OPTIONS, seeds=None,
-              weights=None, margin=MARGIN, retry_failed=False):
+              weights=None, margin=None, retry_failed=False, ref_dir=None, score=DEFAULT_SCORE):
     from ..host_client import guard
     from ..policies.heuristic import Catalog
     out = os.path.abspath(out)
@@ -786,7 +1065,7 @@ def run_batch(beam_roots, out, points=POINTS_PER_RUN, policies=("Balanced",), wo
         return stop.reason is not None or os.path.exists(os.path.join(out, "STOP"))
     stop.reason = None
 
-    cfg = RunCfg(points, max_options, on_failure)
+    cfg = RunCfg(points, max_options, on_failure, load_ref(ref_dir) if ref_dir else None)
     t0 = time.time()
     tasks = queue.Queue()
     for rd in run_dirs:
@@ -831,12 +1110,12 @@ def run_batch(beam_roots, out, points=POINTS_PER_RUN, policies=("Balanced",), wo
         for t in ths:
             t.join()
     batch = {"beam_roots": [os.path.abspath(r) for r in beam_roots], "runs": len(run_dirs), "policies": list(policies),
-             "points": points, "workers": workers, "max_options": max_options, "wall_s": round(time.time() - t0, 1),
+             "points": points, "ref": os.path.abspath(ref_dir) if ref_dir else None, "workers": workers, "max_options": max_options, "wall_s": round(time.time() - t0, 1),
              "guard_ok": g.ok, "guard": g.report, "stopped": stop.reason, "shell_restarts": sum(h.restarts for h in holders),
              "results": sorted(results, key=lambda r: (r["run"], r["policy"]))}
     with open(os.path.join(out, "batches.jsonl"), "a") as f:
         f.write(json.dumps(batch, ensure_ascii=False) + "\n")
-    summ, tsum = export(out, weights, margin)
+    summ, tsum = export(out, weights, margin, score)
     print(json.dumps({"summary": summ, "timing": tsum, "wall_s": batch["wall_s"], "guard_ok": g.ok, "stopped": stop.reason},
                      ensure_ascii=False, indent=1))
     return 0 if g.ok and stop.reason is None else 99
@@ -880,13 +1159,18 @@ def main(argv=None):
     r.add_argument("--workers", type=int, default=2)
     r.add_argument("--max-options", type=int, default=MAX_OPTIONS)
     r.add_argument("--seeds", default=None, help="只跑这些种子（逗号分隔）")
-    r.add_argument("--margin", type=float, default=MARGIN)
+    r.add_argument("--margin", type=float, default=None, help="分化阈值（缺省 v0 为 75、v1 为 6）")
+    r.add_argument("--score", choices=SCORE_VERSIONS, default=DEFAULT_SCORE)
     r.add_argument("--weights", default=None, help="JSON，覆盖 SCORE_WEIGHTS 的部分键")
     r.add_argument("--retry-failed", action="store_true", help="断点续跑时重做记为失败的点（缺省跳过）")
+    r.add_argument("--points-from", default=None, help="参照批次目录：只跑它的有效决策点、沿用它的选项集合（判别实验）")
     e = sub.add_parser("export")
     e.add_argument("out")
-    e.add_argument("--margin", type=float, default=MARGIN)
+    e.add_argument("--margin", type=float, default=None, help="分化阈值（缺省 v0 为 75、v1 为 6）")
     e.add_argument("--weights", default=None)
+    e.add_argument("--score", choices=SCORE_VERSIONS, default=DEFAULT_SCORE, help="终点打分版本（缺省 v1）")
+    e.add_argument("--v1-values", choices=("absolute", "delta"), default="absolute", help="v1 的药水 / 遗物 / 金币项口径")
+    e.add_argument("--name", default="export", help="导出子目录名（缺省 export；另起名不覆盖原导出）")
     c = sub.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
@@ -894,9 +1178,11 @@ def main(argv=None):
     if a.cmd == "run":
         seeds = set(a.seeds.split(",")) if a.seeds else None
         return run_batch(a.beam, a.out, a.points, tuple(a.policy.split(",")), a.workers, a.max_options, seeds,
-                         json.loads(a.weights) if a.weights else None, a.margin, a.retry_failed)
+                         json.loads(a.weights) if a.weights else None, a.margin, a.retry_failed, a.points_from, a.score)
     if a.cmd == "export":
-        summ, tsum = export(a.out, json.loads(a.weights) if a.weights else None, a.margin)
+        global V1_VALUES
+        V1_VALUES = a.v1_values
+        summ, tsum = export(a.out, json.loads(a.weights) if a.weights else None, a.margin, a.score, a.name)
         print(json.dumps({"summary": summ, "timing": tsum}, ensure_ascii=False, indent=1))
         return 0
     return compare(a.a, a.b)

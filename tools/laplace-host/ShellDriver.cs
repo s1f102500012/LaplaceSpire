@@ -91,7 +91,8 @@ internal sealed partial class ShellDriver : IDisposable
     public bool Replaying;
     internal static bool CaptureEntry;
 
-    public readonly Dictionary<string, List<double>> Timings = new(StringComparer.Ordinal);
+    /// <summary>各类操作的计时汇总（次数、总毫秒）。只留汇总不留逐次列表：束搜索 / 续跑的进程长期只 restore 不 reset，逐次列表会一直长。</summary>
+    public readonly Dictionary<string, (int N, double Total)> Timings = new(StringComparer.Ordinal);
 
     // ---- 开过战的战斗（CombatManager.CombatBegan / CombatEnded 记下）：判断「进了战斗房却没开战」用 ----
     readonly HashSet<CombatState> _combatBegan = new(ReferenceEqualityComparer.Instance);
@@ -134,8 +135,8 @@ internal sealed partial class ShellDriver : IDisposable
         try { f(); }
         finally
         {
-            if (!Timings.TryGetValue(key, out List<double>? l)) Timings[key] = l = [];
-            l.Add(sw.Elapsed.TotalMilliseconds);
+            Timings.TryGetValue(key, out (int N, double Total) t);
+            Timings[key] = (t.N + 1, t.Total + sw.Elapsed.TotalMilliseconds);
         }
     }
 
@@ -157,6 +158,7 @@ internal sealed partial class ShellDriver : IDisposable
         }
         catch (Exception ex) { Console.Error.WriteLine($"[shell] 清理整局时出错：{ex.GetType().Name}: {ex.Message}"); }
         ShellDecisions.Reset();
+        ShellScreens.ForgetOptions();
         _rewards.Clear();
         _shopLeft.Clear();
         _restLeft.Clear();

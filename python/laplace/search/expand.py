@@ -11,9 +11,11 @@ import collections
 
 from ..host_client.client import ShellError
 from ..policies.heuristic import HeuristicPolicy, PARAMS, event_banned, event_option_score
-from .scoring import card_val, combat_cache_key, rank_map_options
+from .scoring import ENCHANT_BONUS, card_val, combat_cache_key, rank_map_options
 
 MAX_ROOM_STEPS = 400
+REST_HEAL_BELOW = 0.85      # 休息处：生命比例低于它才把「回血」放进分叉候选（命令行 --rest-heal-below）
+CARD_FORK_TOP = 2           # 卡牌奖励：按 card_val 取前几张牌进分叉候选（命令行 --card-fork-top）
 
 
 import os as _os
@@ -49,13 +51,18 @@ def _dump_repro(task, cls, resp):
 
 class RoomCfg:
     def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
-                 game_mode="Standard"):
+                 game_mode="Standard", rest_heal_below=REST_HEAL_BELOW, card_fork_top=CARD_FORK_TOP,
+                 enchant_bonus=ENCHANT_BONUS, card_fork_keep_skip=False):
         self.max_room_children = max_room_children
         self.card_reward_fork = card_reward_fork
         self.event_cap = event_cap
         self.preset = preset
         self.map_limit = map_limit
         self.game_mode = game_mode
+        self.rest_heal_below = rest_heal_below
+        self.card_fork_top = card_fork_top
+        self.enchant_bonus = enchant_bonus
+        self.card_fork_keep_skip = card_fork_keep_skip
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -117,6 +124,24 @@ class Branch:
         self.fork_log = []
 
 
+def fork_cap(screen, cfg, cap):
+    """本分叉点生效的房内叶子上限。--card-fork-keep-skip 打开时，只对卡牌奖励把上限临时放到 max(原上限, K+1)，
+    让 [牌1..牌K, 跳过] 都能展开；其它分叉照旧用原上限。"""
+    if getattr(cfg, "card_fork_keep_skip", False) and screen == "card_reward":
+        return max(cap, cfg.card_fork_top + 1)
+    return cap
+
+
+def siblings_to_push(n_cands, used, cap):
+    """取第 1 个候选时要压进队列的兄弟候选下标：used = 已有叶子 + 队列长度，压到 used + 已压 + 1 达到 cap 为止。"""
+    out = []
+    for j in range(1, n_cands):
+        if used + len(out) + 1 >= cap:
+            break
+        out.append(j)
+    return out
+
+
 def fork_candidates(resp, br, cfg, cat, peek):
     """白名单分叉界面的候选 [(标签, 动作键或宏策略名, 启发式打分或 None)]（确定性排序）；不是分叉界面或只有一个候选时返回 []。
     有副作用：记下「本房第一个商店 / 事件界面已经看过」（之后的页不再分叉）。"""
@@ -130,8 +155,10 @@ def fork_candidates(resp, br, cfg, cat, peek):
             return []
         cards = scr.get("cards") or []
         picks = [a for a in by.get("card_reward_pick", []) if a["index"] < len(cards)]
-        picks = sorted(picks, key=lambda a: (-card_val(cards[a["index"]], cat), a["index"]))[:2]
-        out = [("pick", a["key"], round(card_val(cards[a["index"]], cat), 4)) for a in picks]
+        eb = cfg.enchant_bonus
+        picks = sorted(picks, key=lambda a: (-card_val(cards[a["index"]], cat, enchant_bonus=eb), a["index"]))
+        picks = picks[:cfg.card_fork_top]
+        out = [("pick", a["key"], round(card_val(cards[a["index"]], cat, enchant_bonus=eb), 4)) for a in picks]
         out += [("skip", a["key"], None) for a in by.get("card_reward_alt", []) if a.get("option") == "Skip"][:1]
         return out if len(out) >= 2 else []
     if screen == "rest_site":
@@ -140,11 +167,11 @@ def fork_candidates(resp, br, cfg, cat, peek):
         opts = collections.OrderedDict((a["optionId"], a) for a in by.get("rest", []))
         hp = _hp_frac(obs)
         out = []
-        if hp < 0.85 and "HEAL" in opts:
+        if hp < cfg.rest_heal_below and "HEAL" in opts:
             out.append(("HEAL", opts["HEAL"]["key"], None))
         if "SMITH" in opts and upgradable(obs, cat):
             out.append(("SMITH", opts["SMITH"]["key"], None))
-        if hp >= 0.85:
+        if hp >= 0.85:      # 特殊选项的门槛固定 0.85，不随 rest_heal_below 变
             special = [o for o in opts if o not in ("HEAL", "SMITH")]
             if special:
                 out.append((special[0], opts[special[0]]["key"], None))
@@ -180,8 +207,10 @@ def fork_candidates(resp, br, cfg, cat, peek):
     if screen == "choose_bundle":
         bundles = scr.get("bundles") or []
         picks = [a for a in by.get("bundle_pick", []) if a["index"] < len(bundles)]
-        picks = sorted(picks, key=lambda a: (-sum(card_val(c, cat) for c in bundles[a["index"]]), a["index"]))
-        out = [("bundle", a["key"], round(sum(card_val(c, cat) for c in bundles[a["index"]]), 4)) for a in picks[:2]]
+        eb = cfg.enchant_bonus
+        picks = sorted(picks, key=lambda a: (-sum(card_val(c, cat, enchant_bonus=eb) for c in bundles[a["index"]]), a["index"]))
+        out = [("bundle", a["key"], round(sum(card_val(c, cat, enchant_bonus=eb) for c in bundles[a["index"]]), 4))
+               for a in picks[:2]]
         if len(out) < 2:
             out += [("skip", a["key"], None) for a in by.get("bundle_skip", [])][:1]
         return out if len(out) >= 2 else []
@@ -190,6 +219,21 @@ def fork_candidates(resp, br, cfg, cat, peek):
         out = [("pick", a["key"], None) for a in picks[:2]]
         return out if len(out) >= 2 else []
     return []
+
+
+def forced_rest_smith(resp, cfg, cat):
+    """--rest-heal-below 取非缺省值时：休息处生命比例不低于阈值、可以锻造、且没有形成分叉时，直接锻造（不交给启发式，
+    免得启发式按它自己的回血阈值回血）。缺省阈值、没有可锻造的牌、已离开休息处时返回 None（照旧）。"""
+    if cfg.rest_heal_below == REST_HEAL_BELOW or resp["screen"] != "rest_site":
+        return None
+    by = _by(resp["legal_actions"])
+    if by.get("rest_leave"):
+        return None
+    opts = {a["optionId"]: a for a in by.get("rest", [])}
+    obs = resp["observation"]
+    if "SMITH" in opts and _hp_frac(obs) >= cfg.rest_heal_below and upgradable(obs, cat):
+        return opts["SMITH"]["key"]
+    return None
 
 
 def default_action(resp, br, peek):
@@ -333,12 +377,10 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                         pick = cands[min(j, len(cands) - 1)]
                         fork_no += 1
                         mode = "replayed"          # 这条分支是在这个分叉点上被压出来的（或其前缀）
-                    elif len(leaves) + len(queue) + 1 < cap:
+                    elif len(leaves) + len(queue) + 1 < fork_cap(screen, cfg, cap):
                         pick = cands[0]
                         mode = "first"
-                        for j in range(1, len(cands)):
-                            if len(leaves) + len(queue) + 1 >= cap:
-                                break
+                        for j in siblings_to_push(len(cands), len(leaves) + len(queue), fork_cap(screen, cfg, cap)):
                             queue.append(tuple(taken) + (j,))
                             branched = True
                         taken.append(0)
@@ -353,7 +395,7 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                         if screen == "card_reward" and pick[0] == "skip":
                             br.pol.card_skipped.add(br.pol._pending_card_reward)
                 else:
-                    key = default_action(resp, br, peek)
+                    key = forced_rest_smith(resp, cfg, cat) or default_action(resp, br, peek)
                 if len(cands) >= 2:
                     # 房内决策明细：白名单分叉界面（含名额用完、没有展开的）
                     br.fork_log.append({

@@ -8,7 +8,7 @@
 |---|---|
 | 项目现在到哪一步、内核交付了什么 | [`plan/kernel-readiness-checklist.md`](plan/kernel-readiness-checklist.md) |
 | 整局外壳要做成什么样 | [`plan/step1-plan.md`](plan/step1-plan.md)、[`host/protocol.md`](host/protocol.md) |
-| 训练局外模型与动态定价的方案 | [`plan/route-search-first.md`](plan/route-search-first.md)（最新路线）、[`plan/route-followup-2.md`](plan/route-followup-2.md)（第二次协商：数据计划、代理模型曲线、局外标签）、[`plan/step2-design.md`](plan/step2-design.md) |
+| 训练局外模型、整局束搜索与动态定价的方案 | [`plan/route-search-first.md`](plan/route-search-first.md)（搜索先行路线）、[`plan/route-followup-6.md`](plan/route-followup-6.md)（最新协商：单角色攻坚与路线调整）、[`plan/laplace-oracle-v1-spec.md`](plan/laplace-oracle-v1-spec.md)（局外估值模型 v1 规格）、[`plan/macro-beam-v0-results.md`](plan/macro-beam-v0-results.md)（束搜索实测与开关）、[`plan/step2-design.md`](plan/step2-design.md) |
 | 命令行怎么用 | [`reference/cli.md`](reference/cli.md) |
 | 从别的进程调用求解器 | [`reference/ffi-resident-handle.md`](reference/ffi-resident-handle.md)、[`reference/resource-pricing.md`](reference/resource-pricing.md) |
 | 还有哪些已知的问题 | [`known-issues.md`](known-issues.md) |
@@ -24,12 +24,19 @@
 | [`plan/step1-plan.md`](plan/step1-plan.md) | Step 1（外壳与内核贯通）的约定 |
 | [`plan/step2-design.md`](plan/step2-design.md) | Step 2 设计方案（局外模型、战斗代理模型、动态定价） |
 | [`plan/route-search-first.md`](plan/route-search-first.md) | 路线调整：先做不带神经网络的整局束搜索、再训练模型；各阶段的止损线 |
+| [`plan/route-followup-2.md`](plan/route-followup-2.md) | 第二次路线协商：数据计划、代理模型曲线、局外标签 |
+| [`plan/route-followup-3.md`](plan/route-followup-3.md) | 第三次路线协商：续跑标签、束搜索 v0.1、数据次序 |
+| [`plan/route-followup-4.md`](plan/route-followup-4.md) | 第四次路线协商：判别实验结果、续跑打分 v1.1 与双策略融合、束搜索 v0.2 |
+| [`plan/route-followup-5.md`](plan/route-followup-5.md) | 第五次路线协商：代理模型加束搜索数据后的读数、v0.1 与 v0 打平、续跑权重修正 |
+| [`plan/route-followup-6.md`](plan/route-followup-6.md) | 第六次路线协商：外部参考之后的差距读法与故障机器人单角色攻坚路线调整 |
+| [`plan/laplace-oracle-v1-spec.md`](plan/laplace-oracle-v1-spec.md) | 规格 3：局外规划模型 `laplace-oracle v1` 与神经引导 `macro-beam v1`（实现与 v1.1/v1.2 记录在分支 `python/laplace-oracle-v1`） |
 | [`plan/macro-beam-v0-spec.md`](plan/macro-beam-v0-spec.md) | 整局束搜索 v0 的规格：束节点与层推进、各界面的分支白名单、粗估值与小生境配额、预算、输出格式、验收 |
 | [`plan/combat-oracle-v1-spec.md`](plan/combat-oracle-v1-spec.md) | 战斗代理模型 v1 的规格：日志到张量的映射、词表、切分、模型结构与损失、流程冒烟、评测报表、推理接口 |
 | [`plan/combat-oracle-v1-impl.md`](plan/combat-oracle-v1-impl.md) | 战斗代理模型 v1 的实现：怎么跑、与规格的差异、第 8 节核对结论、流程冒烟数字、希望日志补的字段、束搜索数据的接入（去重 / 切分 / 降权 / 按来源统计，第 10 节） |
-| [`plan/macro-beam-v0-results.md`](plan/macro-beam-v0-results.md) | 整局束搜索 v0 的实现与第一批结果：4 个不确定项的核对、与规格的对应及偏离、外壳新增（cached_route 等）与修的外壳问题、与四种贪心启发式的对照、确定性核对 |
+| [`plan/macro-beam-v0-results.md`](plan/macro-beam-v0-results.md) | 整局束搜索 v0 的实现与结果：与规格对照、四种启发式对比、确定性核对、局外策略与选牌分叉对照开关（`--card-fork-top` / `--card-fork-keep-skip` 等） |
 | [`plan/counterfactual-rollouts-v0.md`](plan/counterfactual-rollouts-v0.md) | 续跑对比 v0：从束搜索快照出发把关键决策点的每个选项各续跑一次、导出成对标签；抽样规则、打分、分化判定、输出格式、第一批实跑数字（分化比例、耗时、确定性） |
-| [`plan/integration-night-1202.md`](plan/integration-night-1202.md) | 集成预演 night-1202：内核回合结束分段、外壳第二轮、续跑对比、束搜索数据接入四个分支合到一起的完整验证（与 main 参考逐项相同）与合入后要做的事 |
+| [`plan/integration-night-1202.md`](plan/integration-night-1202.md) | 集成预演 night-1202：内核回合结束分段、外壳第二轮、续跑对比、束搜索数据接入四个分支合到一起的完整验证与合入后要做的事 |
+| [`plan/integration-dec02.md`](plan/integration-dec02.md) | 集成 dec02：代码审计各条核实与修复（第 48 层双首领判定、常驻内存上限、restore 步号与 peek 清理、战斗日志补齐、数据管线去重与分簇）的完整验证 |
 | [`plan/step2-followup.md`](plan/step2-followup.md) | Step 2 方案的补充：恐惧模式下的调整、启发式规则、前瞻打分与规划器预算 |
 | [`plan/step2-m0-heuristics.md`](plan/step2-m0-heuristics.md) | Step 2 · M0：四种启发式局外策略的实现与进阶 10 基线 |
 | [`plan/kernel-readiness-audit.md`](plan/kernel-readiness-audit.md) | 作为整局系统「战斗内脏」的就绪度审计 |
@@ -64,6 +71,7 @@
 | [`host/dread-mode-audit.md`](host/dread-mode-audit.md) | 恐惧模式（Dread）只读审计 |
 | [`host/event-sweep.md`](host/event-sweep.md) | 事件逐项走查：全部事件每个选项各走一遍，找抛错、卡住、坏状态与跨 `reset` 泄漏 |
 | [`host/cloud-collect.md`](host/cloud-collect.md) | 搬到租用的 Linux 机器上批量采数据：可行性、最小文件清单、打包、上机自检、分片驱动与吞吐估算、束搜索任务与直接调用目录的校验（7.4） |
+| [`host/shell-silent-exit.md`](host/shell-silent-exit.md) | 整局外壳「静默退出」排查：内核死循环吃光内存被系统杀掉、批跑不再因外壳死掉丢局（2026-12-02） |
 
 ## `fidelity/` 规则保真
 

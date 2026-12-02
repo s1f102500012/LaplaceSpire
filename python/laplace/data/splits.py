@@ -8,6 +8,9 @@
 - 束搜索的样本（`source` 为 beam_final / beam_other）走同一套：同一局所有分支同一颗种子 → 同一个组、同一侧；
   同一局同一幕同一遭遇的兄弟分支战斗落在同一个簇里，受同一个每簇上限与降权。按来源的计数记在
   `stats["src:<来源>:<项>"]`，含束搜索样本的簇数 `beam:clusters`、其中被上限截过的簇数 `beam:clusters_capped`。
+- 每簇上限按来源分别计（缺省，`per_source=True`，2026-12-02 起）：贪心（greedy）与束搜索（beam_final + beam_other）
+  各自最多 K_MAX 条，所以一个混了两种来源的簇最多留 2·K_MAX 条，权重仍按这个簇实际留下的条数 m 算。
+  原来两种来源共用一个上限，束搜索的兄弟分支会把同簇的贪心样本挤掉；要旧行为传 `per_source=False`。
 """
 from __future__ import annotations
 
@@ -76,8 +79,13 @@ def _src(s: dict) -> str:
     return s.get("source") or "greedy"
 
 
+def _src_family(s: dict) -> str:
+    """每簇上限的分组：贪心一组，束搜索（最终轨迹 + 其它分支）一组。"""
+    return "greedy" if _src(s) == "greedy" else "beam"
+
+
 def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_max: int = K_MAX,
-                     stats: Counter | None = None) -> dict[str, list[dict]]:
+                     stats: Counter | None = None, per_source: bool = True) -> dict[str, list[dict]]:
     """返回 {train, val, test}，每条样本加 split / group / cluster / w / w_cw / m_kept 字段。"""
     stats = stats if stats is not None else Counter()
     holdout_seeds = holdout_seeds or set()
@@ -99,7 +107,16 @@ def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_ma
                 continue
             seen[sig] = s
         uniq = list(seen.values())
-        kept = uniq if len(uniq) <= k_max else _pick_cluster(uniq, k_max)
+        if per_source:
+            fam = defaultdict(list)
+            for s in uniq:
+                fam[_src_family(s)].append(s)
+            kept = []
+            for fk in sorted(fam):
+                g = fam[fk]
+                kept += g if len(g) <= k_max else _pick_cluster(g, k_max)
+        else:
+            kept = uniq if len(uniq) <= k_max else _pick_cluster(uniq, k_max)
         stats["cap_dropped"] += len(uniq) - len(kept)
         kept_ids = {id(s) for s in kept}
         for s in uniq:

@@ -20,14 +20,40 @@ class ShellError(Exception):
         self.resp = resp
 
 
+class ShellDied(RuntimeError):
+    """外壳进程没了（读到 EOF、写入时管道断开、进程已退出）。rc 是退出码（被信号杀掉时为负的信号号），
+    stderr_tail 是外壳标准错误日志末尾几行（去掉刷屏的 [write-guard] 行）。是 RuntimeError 的子类，旧的捕获写法照样接得住。"""
+
+    def __init__(self, rc, stderr_tail, where=""):
+        super().__init__(f"外壳进程退出了（rc={rc}{'，' + where if where else ''}）")
+        self.rc = rc
+        self.stderr_tail = stderr_tail
+
+
+def stderr_tail(path, n=12, skip=("[write-guard]",), width=300):
+    """读标准错误日志末尾 n 行（只读最后 64KB），跳过刷屏的行，每行截到 width 字。读不到返回空列表。"""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - 65536))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return []
+    keep = [x for x in lines if x.strip() and not any(x.startswith(k) for k in skip)]
+    return [x if len(x) <= width else x[:width] + "…" for x in keep[-n:]]
+
+
 class Shell:
-    def __init__(self, stderr_path, logs_dir=None, dll=DLL, lib=LIB, repo=REPO):
+    def __init__(self, stderr_path, logs_dir=None, dll=DLL, lib=LIB, repo=REPO, cmd=None):
+        """cmd：测试用，给了就用它代替 dotnet 外壳命令（如一个假外壳脚本）。"""
         if guard.game_running():
             raise RuntimeError("游戏本体 Slay the Spire 2 正在运行，不启动宿主")
         os.makedirs(os.path.dirname(os.path.abspath(stderr_path)), exist_ok=True)
+        self.stderr_path = stderr_path
         self._err = open(stderr_path, "ab")
-        args = ["dotnet", dll, "serve", "--lib", lib, "--repo", repo]
-        if logs_dir:
+        args = list(cmd) if cmd else ["dotnet", dll, "serve", "--lib", lib, "--repo", repo]
+        if logs_dir and not cmd:
             args += ["--logs", logs_dir]
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._err,
                                      cwd=os.path.dirname(os.path.abspath(stderr_path)))
@@ -42,17 +68,37 @@ class Shell:
             raise RuntimeError(f"外壳没有就绪：{ready}")
         self.boot_ms = ready.get("bootMs")
 
+    def alive(self):
+        return self.proc.poll() is None
+
+    def _died(self, where):
+        try:
+            rc = self.proc.wait(timeout=10)  # EOF 之后进程可能还没被回收，等一下拿到真实退出码
+        except subprocess.TimeoutExpired:
+            rc = None
+        try:
+            self._err.flush()
+        except (OSError, ValueError):
+            pass
+        return ShellDied(rc, stderr_tail(self.stderr_path), where)
+
     def _read(self):
         line = self.proc.stdout.readline()
         self.last_resp_bytes = len(line)
         if not line:
-            raise RuntimeError(f"外壳进程退出了（rc={self.proc.poll()}）")
+            raise self._died("读响应时 EOF")
         return json.loads(line)
+
+    def _write(self, data):
+        try:
+            self.proc.stdin.write(data)
+            self.proc.stdin.flush()
+        except (BrokenPipeError, ConnectionResetError, ValueError) as e:
+            raise self._died(f"写请求时 {type(e).__name__}") from e
 
     def raw(self, line):
         """发一行原样文本（协议健壮性自检用）。"""
-        self.proc.stdin.write(line.encode() + b"\n")
-        self.proc.stdin.flush()
+        self._write(line.encode() + b"\n")
         return self._read()
 
     def call(self, cmd, check=True, **kw):
@@ -63,8 +109,7 @@ class Shell:
         if self._trace:
             self._trace.write(data.decode())
             self._trace.flush()
-        self.proc.stdin.write(data)
-        self.proc.stdin.flush()
+        self._write(data)
         resp = self._read()
         if resp.get("id") != self._id:
             raise RuntimeError(f"响应编号不对：{resp.get('id')} != {self._id}")
@@ -80,7 +125,16 @@ class Shell:
                 self.proc.wait(timeout=30)
         except Exception:
             self.proc.kill()
-        self._err.close()
+            try:
+                self.proc.wait(timeout=10)
+            except Exception:
+                pass
+        for f in (self.proc.stdin, self.proc.stdout, self._err, self._trace):
+            try:
+                if f:
+                    f.close()
+            except Exception:
+                pass
         return self.proc.returncode
 
     def __enter__(self):

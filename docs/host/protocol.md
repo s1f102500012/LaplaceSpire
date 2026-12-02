@@ -55,6 +55,7 @@
 | `snapshot` | `slot`?、`export`?（true 时把快照序列化成 `data` 返回） | `slot`、`bytes`、`snapshotMs`、`data`? |
 | `restore` | `slot`，或 `data`（另一个外壳进程导出的快照，可以在没 reset 过的新进程里直接恢复）、`run_id`?、`include_save`?（同 reset；不给就沿用，没 reset 过的进程缺省 true） | 新的观测与合法动作、`restoreMs` |
 | `drop` | `slot` | `slot` |
+| `close_logs` | —（2026-12-02 起，第 16 节） | `closed`（之前是否开着日志） |
 | `peek` | `queries`：数组，每项 `{"kind":…}`，见第 6 节 | `results`、`restoredIdentical`、`peekMs` |
 | `observe` / `legal_actions` | — | `observation` / `legal_actions`、`screen` |
 | `fingerprint` | — | 整份存档指纹（自检用） |
@@ -175,6 +176,8 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 ## 7. 日志
 
 `reset` 给了 `log_dir` 才写；每局两份，复现材料在 `<log_dir>/repro/<战斗编号>-seg<段>-<类>/`（`root.json`、`route.json`、`info.json`、`rust-last.json`）。
+
+调试开关（2026-12-02 补）：外壳进程的环境变量 `LAPLACE_DUMP_PENDING_SOLVE=<目录>` 给了时，每次调内核求解之前把根与策略覆盖写到 `<目录>/pending-solve/`（`root.json`、`policy.json`、`info.json`）。求解里外壳死掉或卡住时，留下的就是那一次的根，可直接交给 `sts2 solve`（见 [`shell-silent-exit.md`](shell-silent-exit.md)）。
 
 **战斗日志** `<run_id>.combat.jsonl`，每场一条：`combat_id`、`run_id`、`macro_step`（局外步序号）、`seed`、`character`、`ascension`、`game_mode`、`act`、`floor`、`act_floor`、`room_type`、`encounter`、`encounter_class`（weak / normal / elite / boss）、`parent_room`（事件战）、`next_room_types`（下一层可达房型）、`start`（完整牌组 / 遗物 / 药水 / 生命 / 最大生命 / 金币；牌与遗物条目与观测同一写法，见下）、**`dominion` / `act_dominion`**（2026-12-01 补，见下）、`preset`、`policy`（实际用的整份策略）、`pricing`、`solver_claim` / `solver_hp_lost` / `solver_nodes` / `solver_termination` / `solver_ms`、`segments`（每段：根指纹、求解状态、节点、路线步数、回放状态、执行步数、重解标记）、`live_outcome` / `live_won` / `kernel_outcome`、`kernel_terminal`、`terminal_summary_ok`、`terminal_diffs`、`mismatch`（类）、**`at_combat_end`（真游戏 `Hook.AfterCombatEnd` 那一刻的生命 / 最大生命 / 金币）**与 **`afterPostCombat`（原版走完战后段、奖励已生成之后的实际数值）**、`start_potion_slots` / `end_potion_slots` / `potions_used`（逐开战槽位是否被用掉）、`divergence`、`resolves`、`lost_continuations`、`abort`、`t`（抓根 / 求解 / 回放 / 真游戏执行 / 内核取步 / 战后泵 / 合计）。
 
@@ -361,3 +364,16 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 **自检（本分支最后构建，同机有重负载）**：`event_sweep` 全量 62 个事件、152/152 ok（145 条路径 + 场景，155 s、69 个进程）；`stale_decision` 通过；`protocol_robustness` 26/26；`snapshot_consistency --boundaries 20` 进程内与跨进程都 20/20 逐字相同；`peek_consistency` 40 次：地图 30/30、战斗奖励 15/15（1 场实打死亡跳过）、事件 10/10、peek 后存档 40/40 逐字相同；`combat_not_started` 5/5；`python/tests` 96 项通过（27 项因缺 torch 跳过）。
 
 **存档比对**：本轮所有外壳运行都经保护层，前后存档目录 5308 项、mods 目录 503 项、模组用户目录 75 项。只有一次有差异：`push` 模式 A/B 小批运行期间，**另一个任务**从离线拷贝的游戏程序起了无界面的 `Slay the Spire 2` 进程（不是本任务起的，没有碰它），保护层报存档目录 `logs/` 下 godot 日志轮转（新增 2 个、删除 2 个日志文件，时间与那个进程启动一致），运行结束时也检测到游戏进程在跑；随后的 `pause` 批被保护层拒绝启动。没有还原任何文件；等那个进程退出后重跑 `pause` 批与全部自检，比对均无差异。
+
+## 16. 集成 dec02 的外壳改动（2026-12-02，分支 `integration/dec02`）
+
+核实与验证数字见 [`../plan/integration-dec02.md`](../plan/integration-dec02.md)。原有字段与命令语义不变，下面只列新增与行为变化。
+
+- **第三幕双首领的第一只**：外壳照原版模组 `ActEndingBossPolicy.ResolveHpRelief` + `SolverController`（`IsNonFinalAct3Boss`）的同一判定——首领房、`actIndex ≥ 2`、最后一幕、这一幕有第二只首领、当前遭遇不是第二只——在发给常驻句柄的策略里填 `isNonFinalAct3Boss: true`。调用方在 `solve_combat` 的 `policy` 里显式给了这个键就不覆盖。按遭遇判定，所以 `debug_enter_room Boss` 进去解第一只首领同样成立。因为写在策略里，这一场的 `policy` / `policy_sha` 也跟着变（旧构建解出的这类场次的 `cached_route` 会被拒绝、重新求解）。战斗日志新增 `is_non_final_act3_boss`（实际发给内核的值）与 `is_non_final_act3_boss_auto`（外壳自己的判定）。
+- **战斗日志新增**：`start_enemy_max_hp`（开战时全部敌人的最大生命合计）、`end_enemies`（战斗结束 / 中止那一刻还在战斗里的敌人，每项 `{id, hp, maxHp, alive}`；死掉的敌人已被游戏移出，打赢时通常为空数组）、`end_enemy_hp` / `end_enemy_max_hp`（`end_enemies` 的合计）、`end_enemy_hp_ratio`（`end_enemy_hp` ÷（`start_enemy_max_hp` + 战斗中新出现、结束时还在的敌人的最大生命），没有敌人时 0）、`turns_played`（`CombatState.RoundNumber`）。取不到时 `end_enemies` 为 null 并多一个 `end_enemies_error`。
+- **`restore`**：清掉上一条分支 `peek` 的记录（原来会记进恢复后第一步的 `peek` 字段）；快照带步号时把步号还原（观测 `step`、轨迹记录 `step` 从快照那一步接着数），旧快照 / 旧导出数据没有步号时沿用进程里的值（同旧行为）；`restore data` 恢复成角色 / 种子 / 模式 / 进阶不同的另一局时，先写尾记并关掉旧局的日志，之后不写日志，直到下一次带 `log_dir` 的 `reset`。
+- **`snapshot export`** 的 `data` 多一个 `stepNo`（`formatVersion` 仍是 1；旧外壳读到它会忽略）。
+- **`close_logs`**：写尾记（还没写过的话）并关掉本局的两份日志；调用方要把日志文件改名 / 搬走之前先调（束搜索最终轨迹重走 `beam.trajectory_replay` 已经这么做，旧外壳报 `unknown_command` 时照旧）。
+- **常驻句柄的建句柄配置**：缺省 `{"maxPooledResourceSets":1,"retainNodeLimit":30000}`（单次求解展开超过 3 万节点就在求解结束后释放留着的搜索资源），`reset` 时再 `Trim` 一次。只影响资源复用，不影响结果。环境变量 `LAPLACE_SHELL_RESIDENT_CONFIG` 可改：给一段 JSON 原样传给句柄，给 `none` = 旧行为（不封顶）。`stats.handle` 里能看到 `config` / `trims` / `autoTrims`。
+- `stats.timings` 的格式不变（`n`、`total`），内部只留汇总不留逐次列表。
+

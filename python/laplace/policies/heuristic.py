@@ -4,6 +4,8 @@
 四种策略共用这一套确定性代码，只是参数（PARAMS）不同：
 
 - 同分一律按合法动作下标最小打破；不用全局随机数。EpsilonExplore 的扰动由 (种子, 观测步号, 用途) 的 sha256 驱动。
+- 带参数的策略名「底层策略@扰动概率」（如 GreedyElite@0.15）：底层策略的参数 + 同一套扰动（见 policy_params）。
+  观测步号由外壳在 reset 时清零、restore 时还原，所以同一种子同一策略名的整局可复现。
 - 只用外壳的观测、合法动作与 peek；卡牌费用与遗物稀有度来自外壳的静态目录（catalog 命令）。
 - 规格没覆盖的界面 / 动作种类走明确的兜底，并在 self.stats 里按原因计数（运行汇总里能看到）。
 """
@@ -33,6 +35,26 @@ PARAMS = {
                      elite_hp=0.60, max_elites=(2, 2, 1), shop_removal="always", dup_penalty=0.3, rest_special="COOK"),
     "EpsilonExplore": dict(_BASE, eps=0.25),
 }
+
+POLICY_SEP = "@"
+
+
+def policy_params(name):
+    """策略名 → 参数表。旧四个名字照 PARAMS；带参数的写法「底层策略@扰动概率」（如 GreedyElite@0.15、Balanced@0.20）
+    = 底层策略的参数、只把 eps 换成 @ 后的概率（0~1）。扰动点与随机数和 EpsilonExplore 完全相同（u01(种子, 观测步号, 用途)）。"""
+    if name in PARAMS:
+        return dict(PARAMS[name])
+    base, sep, prob = (name or "").partition(POLICY_SEP)
+    if not sep or base not in PARAMS:
+        raise ValueError(f"不认识的策略 {name}（可用 {', '.join(PARAMS)}，或 底层策略@扰动概率，如 GreedyElite@0.15）")
+    try:
+        eps = float(prob)
+    except ValueError:
+        raise ValueError(f"策略 {name}：@ 后要是 0~1 的扰动概率") from None
+    if not 0.0 <= eps <= 1.0:
+        raise ValueError(f"策略 {name}：扰动概率 {eps} 不在 0~1")
+    return dict(PARAMS[base], eps=eps)
+
 
 # ---------------------------------------------------------------- 单卡粗评分
 
@@ -297,10 +319,8 @@ def select_polarity(ctx):
 
 class HeuristicPolicy:
     def __init__(self, name, catalog, seed="", empirical=None, params=None):
-        if params is None and name not in PARAMS:
-            raise ValueError(f"不认识的策略 {name}")
         self.name = name
-        self.p = dict(params or PARAMS[name])
+        self.p = dict(params) if params else policy_params(name)
         self.cat = catalog if isinstance(catalog, Catalog) else Catalog(catalog)
         self.seed = seed
         self.empirical = empirical
@@ -665,7 +685,7 @@ class HeuristicPolicy:
 
 
 def make_policy(name, catalog=None, seed="", empirical=None):
-    """按名字造策略：simple（对照）或四种启发式之一。"""
+    """按名字造策略：simple（对照）、四种启发式之一，或「底层策略@扰动概率」（见 policy_params）。"""
     if name in ("simple", "simple-v1"):
         from .simple import SimplePolicy
         return SimplePolicy()
