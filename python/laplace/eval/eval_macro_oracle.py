@@ -128,6 +128,8 @@ def baseline_scores(S: dict, train_mask_of, test_mask_of, folds_iter, label: str
         srcs = sorted(set(S["source"]))
         sr = np.stack([(S["source"] == x).astype(float) for x in srcs], 1)
         feats["lin_full"] = np.hstack([S["x_lin"], ch, sr])
+        if S.get("x_tel") is not None:
+            feats["lin_full_tel"] = np.hstack([S["x_lin"], S["x_tel"], ch, sr])
     y, w = S[label], S["w"]
     out = {k: np.full(n, np.nan) for k in feats}
     for k in folds_iter:
@@ -160,6 +162,7 @@ def sample_arrays(cache) -> dict:
         "version": np.array([runs[s["run"]]["version"] for s in smp]),
         "source": np.array([s.get("source", "") for s in smp]),
         "x_lin": np.stack([s["x_lin"] for s in smp]).astype(np.float64) if "x_lin" in smp[0] else None,
+        "x_tel": np.stack([s["x_tel"] for s in smp]).astype(np.float64) if "x_tel" in smp[0] else None,
     }
     for lab in AUX.values():
         S[lab] = np.array([s.get(lab, np.nan) for s in smp], dtype=float)
@@ -267,6 +270,22 @@ def evaluate(cache, runs: list[tuple[str, str, str]], n_folds: int = 5, characte
     slices = [(f, sk, SEGMENTS[sk], None) for f in ("beam", "greedy") for sk in SEGMENTS]
     slices += [(f, a, None, ACTS[a]) for f in ("beam", "greedy") for a in ACTS]
     fold_arr = S["fold"]
+    _std_cache = {}
+
+    def fold_std(score):
+        """折外预测按折标准化（每折在本次评测范围内减均值除标准差）后再拼接：去掉各折模型的整体偏移 / 尺度差。"""
+        key = id(score)
+        if key not in _std_cache:
+            z = np.full(n, np.nan)
+            for k in range(n_folds):
+                mk = m_eval & (fold_arr == k) & np.isfinite(score)
+                if mk.sum() > 1:
+                    v = score[mk].astype(np.float64)
+                    lv = np.log(np.clip(v, 1e-6, 1 - 1e-6) / np.clip(1 - v, 1e-6, 1)) if (v.min() >= 0 and v.max() <= 1) else v
+                    z[mk] = (lv - lv.mean()) / max(lv.std(), 1e-9)
+            _std_cache[key] = z
+        return _std_cache[key]
+
     for fam, sname, seg, act in slices:
         m0 = m_eval & (S["family"] == fam)
         if seg is not None:
@@ -286,6 +305,8 @@ def evaluate(cache, runs: list[tuple[str, str, str]], n_folds: int = 5, characte
             cand["LR(hp+floor+char)"] = (base[lab]["lr_hp_floor_char"], base[lab]["lr_hp_floor_char"])
             if "lin_full" in base[lab]:
                 cand["LR(线性项全集)"] = (base[lab]["lin_full"], base[lab]["lin_full"])
+            if "lin_full_tel" in base[lab]:
+                cand["LR(线性项全集+遥测)"] = (base[lab]["lin_full_tel"], base[lab]["lin_full_tel"])
             for name, (score, prob) in cand.items():
                 m = m0 & np.isfinite(score)
                 if prob is not None:
@@ -297,6 +318,7 @@ def evaluate(cache, runs: list[tuple[str, str, str]], n_folds: int = 5, characte
                 r = {"family": fam, "slice": sname, "label": lab, "method": name, "n": int(m.sum()),
                      "seeds": int(len(np.unique(S["seed_key"][m]))), "pos_seeds": int(len(np.unique(S["seed_key"][m][y > 0.5]))),
                      "auroc": weighted_auroc(score[m], y, w),
+                     "auroc_foldstd": weighted_auroc(fold_std(score)[m], y, w) if split == "oof" else None,
                      "auroc_within_floor": within_floor_auroc(score[m], y, w, S["floor"][m]),
                      "ece": ece(prob[m], y, w) if prob is not None else None}
                 fa = []
@@ -333,10 +355,11 @@ def fmt(x, nd=3):
 
 def to_markdown(res: dict, label: str, slices=None) -> str:
     rows = [r for r in res["rows"] if r["label"] == label and (slices is None or r["slice"] in slices)]
-    out = ["| 来源 | 切片 | 方法 | 状态数 | 种子(正) | AUROC | 折均±标准差 | 同层内 AUROC | ECE |", "|---|---|---|---:|---:|---:|---:|---:|---:|"]
+    out = ["| 来源 | 切片 | 方法 | 状态数 | 种子(正) | AUROC | 按折标准化后合并 | 折均±标准差 | 同层内 AUROC | ECE |",
+           "|---|---|---|---:|---:|---:|---:|---:|---:|---:|"]
     for r in rows:
         fm = "—" if r["fold_mean"] is None else f"{r['fold_mean']:.3f}±{fmt(r['fold_std'])}"
-        out.append(f"| {r['family']} | {r['slice']} | {r['method']} | {r['n']} | {r['seeds']}({r['pos_seeds']}) | {fmt(r['auroc'])} | {fm} | "
+        out.append(f"| {r['family']} | {r['slice']} | {r['method']} | {r['n']} | {r['seeds']}({r['pos_seeds']}) | {fmt(r['auroc'])} | {fmt(r.get('auroc_foldstd'))} | {fm} | "
                    f"{fmt(r['auroc_within_floor'])} | {fmt(r['ece'])} |")
     return "\n".join(out)
 

@@ -306,6 +306,26 @@ class AuxPairTest(unittest.TestCase):
         self.assertTrue(np.isnan(t["y_boss_loss"]) and np.isnan(t["y_next_loss"]))
         self.assertTrue(np.isnan(aux_targets(None, 0, 1, end)["y_boss_loss"]))
 
+    def test_telemetry_no_future(self):
+        from laplace.data.macro_dataset import telemetry
+
+        comb = [{"step": 3, "act": 1, "floor": 3, "room": "Monster", "loss": 0.0, "won": True, "potions": 1},
+                {"step": 8, "act": 1, "floor": 9, "room": "Elite", "loss": 0.3, "won": True, "potions": 0},
+                {"step": 12, "act": 1, "floor": 17, "room": "Boss", "loss": 0.2, "won": True, "potions": 2},
+                {"step": 20, "act": 2, "floor": 20, "room": "Elite", "loss": 1.2, "won": False, "potions": 0}]
+        t = telemetry(comb, 9, 1)  # 只看到前两场
+        self.assertAlmostEqual(float(t[0]), 0.15, places=5)
+        self.assertEqual((float(t[1]), float(t[3])), (1.0, 0.0))
+        self.assertAlmostEqual(float(t[4]), 0.1)
+        self.assertAlmostEqual(float(t[5]), 0.1)
+        self.assertAlmostEqual(float(t[6]), 0.5)
+        t = telemetry(comb, 13, 2)  # 进第二幕：本幕还没打，上一场首领 0.2
+        self.assertEqual(float(t[1]), 0.0)
+        self.assertAlmostEqual(float(t[2]), 0.2, places=5)
+        self.assertEqual(float(t[3]), 1.0)
+        self.assertTrue(np.all(telemetry(comb, 3, 1) == 0))  # 当前步那场不算
+        self.assertTrue(np.all(telemetry(None, 9, 1) == 0))
+
     def test_sibling_pairs_excludes_beam_cut(self):
         from laplace.data.macro_dataset import sibling_pairs
 

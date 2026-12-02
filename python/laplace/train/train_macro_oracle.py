@@ -32,7 +32,7 @@ from ..data.catalog import Catalog
 from ..data.macro_dataset import assert_folds_no_leak, assert_split_no_leak, assign, fold_split, load_cache
 from ..data.vocab import UNK
 from ..eval.calibration import weighted_auroc
-from ..models.macro_features import F_LIN, G_CAT_SOURCE, CardTable, build_macro_vocab, collate_states, omni_slot_ids
+from ..models.macro_features import F_LIN, F_TEL, G_CAT_SOURCE, CardTable, build_macro_vocab, collate_states, omni_slot_ids
 from ..models.macro_oracle import (AUX_HEADS, BINARY_HEADS, HEADS, SMOKE_OVERRIDES, MacroConfig, MacroOracleNet, load_member,
                                    save_member, write_json)
 from .losses import fit_temperature
@@ -54,7 +54,11 @@ def pick_device(name: str | None = None):
 class Opts:
     """一次训练里批处理相关的开关。"""
 
-    def __init__(self, omni_ids=None, omni_dropout=0.0, use_source=True, aux_weight=0.3, pair_weight=0.5):
+    def __init__(self, omni_ids=None, omni_dropout=0.0, use_source=True, aux_weight=0.3, pair_weight=0.1, use_tel=True,
+                 lin_lr_mult=0.05, pair_mode="epoch"):
+        self.use_tel = use_tel
+        self.lin_lr_mult = lin_lr_mult
+        self.pair_mode = pair_mode  # epoch = v1.2 每轮每对至多一遍；batch16 = v1.1 每批抽 16 对
         self.omni_ids = omni_ids
         self.omni_dropout = omni_dropout
         self.use_source = use_source
@@ -67,6 +71,8 @@ def batch_of(items, ctab, opts: Opts, dev, gen=None, rng=None, weight_key="w"):
     b = collate_states(items, ctab, omni_ids=opts.omni_ids, omni_dropout=opts.omni_dropout if train else 0.0, rng=rng)
     if not opts.use_source:
         b["g_cat"][:, G_CAT_SOURCE] = 0
+    if not opts.use_tel:
+        b["x_tel"] = torch.zeros_like(b["x_tel"])
     if train:
         for k, vk in (("c_id", "c_valid"), ("r_id", "r_valid"), ("p_id", "p_valid")):
             m = (torch.rand(b[k].shape, generator=gen) < UNK_MASK_P) & b[vk]
@@ -158,8 +164,10 @@ def lr_factory(total, warm_frac=0.05, lr=1e-3, lr_min=1e-5):
 # ---------------------------------------------------------------- 残差基线：线性项初始化
 
 
-def _design(samples, n_char, n_src, use_source):
+def _design(samples, n_char, n_src, use_source, use_tel=False):
     X = np.stack([s["x_lin"] for s in samples]).astype(np.float64)
+    if use_tel:
+        X = np.hstack([X, np.stack([s.get("x_tel", np.zeros(F_TEL, np.float32)) for s in samples]).astype(np.float64)])
     ch = np.zeros((len(samples), n_char))
     ch[np.arange(len(samples)), [int(s["g_cat"][0]) for s in samples]] = 1
     sr = np.zeros((len(samples), n_src))
@@ -168,18 +176,21 @@ def _design(samples, n_char, n_src, use_source):
     return np.hstack([X, ch, sr])
 
 
-def init_linear(model: MacroOracleNet, train, use_source=True, l2=1e-2) -> dict:
+def init_linear(model: MacroOracleNet, train, use_source=True, l2=1e-2, use_tel=False) -> dict:
     """在训练折上拟合各路线性项：二分类头用带权逻辑回归，v_prog 用 logit 空间岭回归，辅助头用掩码岭回归。"""
     from ..eval.eval_macro_oracle import fit_logreg
 
     cfg = model.cfg
-    X = _design(train, cfg.n_character, cfg.n_source, use_source)
+    X = _design(train, cfg.n_character, cfg.n_source, use_source, use_tel)
     w = np.array([s["w"] for s in train])
     info = {}
     nl, nc = F_LIN, cfg.n_character
 
+    nt = F_TEL if use_tel else 0
+
     def put(head, beta):
-        model.set_linear(head, beta[:nl], beta[nl:nl + nc], beta[nl + nc:-1], beta[-1])
+        model.set_linear(head, beta[:nl], beta[nl + nt:nl + nt + nc], beta[nl + nt + nc:-1], beta[-1],
+                         w_tel=beta[nl:nl + nt] if nt else None)
 
     def ridge(Xm, y, wm):
         A = np.hstack([Xm, np.ones((len(Xm), 1))])
@@ -204,6 +215,8 @@ def val_score(pv, val) -> float:
     """束搜索与贪心各自按种子等权的 V_win AUROC 的平均（只有一个来源时就是它）。"""
     from ..eval.eval_macro_oracle import seed_equal_weights
 
+    if not val:
+        return 0.0
     fam = np.array([s["family"] for s in val])
     y = np.array([s["y_win"] for s in val])
     sk = np.array([s["seed_key"] for s in val])
@@ -219,19 +232,34 @@ def val_score(pv, val) -> float:
 
 
 def train_one(cfg, train, val, pairs_train, ctab, opts: Opts, dev, seed, epochs, bs, patience, wd, steps, tag="",
-              max_minutes=None, use_residual_init=True, lr=1e-3):
+              max_minutes=None, use_residual_init=True, lr=1e-3, init_state=None):
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     gen = torch.Generator().manual_seed(seed)
     model = MacroOracleNet(cfg).to("cpu")
-    lin_info = init_linear(model, train, opts.use_source) if (cfg.residual and use_residual_init) else {}
+    if init_state is not None:  # 微调：从预训结果续训，不再重拟合线性项
+        model.load_state_dict(init_state)
+        lin_info = {"init": "pretrained"}
+    else:
+        lin_info = init_linear(model, train, opts.use_source, use_tel=opts.use_tel) if (cfg.residual and use_residual_init) else {}
     model = model.to(dev)
     by = {}
     for s in train:
         by.setdefault(s["run"], []).append(s)
     by_run = [by[k] for k in sorted(by)]
     n_ep = len(epoch_samples(by_run, np.random.default_rng(0), steps))
-    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=wd)
+    # v1.2：线性项单独一组，权重衰减 0、学习率 = 主干 × lin_lr_mult（0 即冻结）；lin_lr_mult < 0 表示 v1.1 口径（同组）
+    lin_params = [p for n, p in model.named_parameters() if n.startswith("lin")]
+    body_params = [p for n, p in model.named_parameters() if not n.startswith("lin")]
+    if opts.lin_lr_mult < 0:
+        groups = [{"params": list(model.parameters()), "lr": lr, "weight_decay": wd}]
+    else:
+        for p_ in lin_params:
+            p_.requires_grad_(opts.lin_lr_mult > 0)
+        groups = [{"params": body_params, "lr": lr, "weight_decay": wd}]
+        if opts.lin_lr_mult > 0:
+            groups.append({"params": lin_params, "lr": lr * opts.lin_lr_mult, "weight_decay": 0.0})
+    opt = torch.optim.AdamW(groups, lr=lr)
     spe = math.ceil(n_ep / bs)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lr_factory(spe * epochs, lr=lr, lr_min=lr / 100))
     pv = predict(model, val, ctab, opts, dev)
@@ -243,11 +271,19 @@ def train_one(cfg, train, val, pairs_train, ctab, opts: Opts, dev, seed, epochs,
         model.train()
         tot, n, pl = 0.0, 0, 0.0
         ep_s = epoch_samples(by_run, rng, steps)
-        for items in iter_batches(ep_s, bs, rng):
+        n_b = max(1, math.ceil(len(ep_s) / bs))
+        porder = rng.permutation(len(pairs_train)) if pairs_train else np.zeros(0, int)
+        per_b = math.ceil(len(porder) / n_b) if len(porder) else 0
+        for bi, items in enumerate(iter_batches(ep_s, bs, rng)):
             b = batch_of(items, ctab, opts, dev, gen, rng, weight_key=wkey)
             loss, parts = value_loss(model(b), b, opts.aux_weight)
-            if pairs_train and opts.pair_weight > 0:
+            if opts.pair_mode == "epoch":
+                pi = porder[bi * per_b:(bi + 1) * per_b]  # 每轮每对至多一遍，均摊到各小批
+            elif pairs_train:
                 pi = rng.choice(len(pairs_train), size=min(16, len(pairs_train)), replace=False)
+            else:
+                pi = []
+            if len(pi) and opts.pair_weight > 0:
                 pa = [pairs_train[i]["a"] for i in pi]
                 pb = [pairs_train[i]["b"] for i in pi]
                 ba = batch_of(pa, ctab, opts, dev, gen, rng, weight_key="_none")
@@ -329,7 +365,7 @@ def _save_preds(path, idx, pt, t_win):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="训练局外估值头（按种子 K 折，v1.1）")
+    ap = argparse.ArgumentParser(description="训练局外估值头（按种子 K 折，v1.2）")
     ap.add_argument("--cache", required=True)
     ap.add_argument("--catalog", required=True)
     ap.add_argument("--out", required=True)
@@ -342,7 +378,14 @@ def main(argv=None):
     ap.add_argument("--no-source", action="store_true")
     ap.add_argument("--no-residual", action="store_true")
     ap.add_argument("--aux-weight", type=float, default=0.3)
-    ap.add_argument("--pair-weight", type=float, default=0.5)
+    ap.add_argument("--pair-weight", type=float, default=0.1)
+    ap.add_argument("--lin-lr-mult", type=float, default=0.05, help="线性项学习率 = 主干 × 此值，权重衰减 0；0 = 冻结")
+    ap.add_argument("--no-telemetry", action="store_true", help="战斗遥测特征置 0（线性项与 GLOBAL 都不用）")
+    ap.add_argument("--v11-compat", action="store_true",
+                    help="复现 v1.1：线性项与主干同组、每批抽 16 对成对（权 0.5）、不用遥测")
+    ap.add_argument("--finetune-character", default=None, help="全角色预训到早停后，只用该角色训练折续训（早停看该角色验证折）")
+    ap.add_argument("--ft-lr-mult", type=float, default=0.2)
+    ap.add_argument("--ft-epochs", type=int, default=15)
     ap.add_argument("--greedy-weight", type=float, default=0.25)
     ap.add_argument("--character", default=None, help="只用这个角色训练与评测，如 DEFECT")
     ap.add_argument("--holdout-seeds", default=None, help="文本文件，一行一个种子名；这些种子不进任何折")
@@ -405,7 +448,12 @@ def main(argv=None):
             sp = {kk: v[: (1024 if kk == "train" else 256)] for kk, v in sp.items()}
             ptrain = ptrain[:64]
         for mode in a.omni.split(","):
-            opts = Opts(omni_slot_ids(vocab, mode), a.omni_dropout, not a.no_source, a.aux_weight, a.pair_weight)
+            if a.v11_compat:
+                opts = Opts(omni_slot_ids(vocab, mode), a.omni_dropout, not a.no_source, a.aux_weight, 0.5, use_tel=False,
+                            lin_lr_mult=-1, pair_mode="batch16")
+            else:
+                opts = Opts(omni_slot_ids(vocab, mode), a.omni_dropout, not a.no_source, a.aux_weight, a.pair_weight,
+                            use_tel=not a.no_telemetry, lin_lr_mult=a.lin_lr_mult, pair_mode="epoch")
             tag = f"fold{k}/{mode}"
             model, t_win, info = train_one(cfg, sp["train"], sp["val"], ptrain, ctab, opts, dev, a.seed, epochs,
                                            a.batch_size, a.patience, a.weight_decay, steps, tag, a.max_minutes, lr=a.lr)
@@ -422,10 +470,27 @@ def main(argv=None):
                 info["reload"] = reload_check(path, model, sp["val"], ctab, opts, dev)
                 log("保存 / 重载", info["reload"])
             report["members"].append(info)
+            if a.finetune_character:
+                fc = a.finetune_character
+                sub = {kk: [x for x in v if x["character"] == fc] for kk, v in sp.items()}
+                pft = [x for x in ptrain if x["character"] == fc]
+                state = {kk: v.detach().cpu() for kk, v in model.state_dict().items()}
+                ft, t_ft, info_ft = train_one(cfg, sub["train"], sub["val"], pft, ctab, opts, dev, a.seed + 1, a.ft_epochs,
+                                              a.batch_size, a.patience, a.weight_decay, steps, tag + "/ft-" + fc, a.max_minutes,
+                                              lr=a.lr * a.ft_lr_mult, init_state=state)
+                save_member(os.path.join(a.out, f"member_fold{k}_{mode}_ft.pt"), ft, t_ft,
+                            {"fold": k, "omni": mode, "finetune": fc})
+                _save_preds(os.path.join(a.out, f"oof_fold{k}_{mode}_ft.npz"), [s["_i"] for s in sp["test"]],
+                            predict(ft, sp["test"], ctab, opts, dev), t_ft)
+                if sp["holdout"]:
+                    _save_preds(os.path.join(a.out, f"hold_fold{k}_{mode}_ft.npz"), [s["_i"] for s in sp["holdout"]],
+                                predict(ft, sp["holdout"], ctab, opts, dev), t_ft)
+                info_ft.update({"fold": k, "omni": mode + "_ft", "n_train": len(sub["train"]), "n_val": len(sub["val"])})
+                report["members"].append(info_ft)
             write_json(os.path.join(a.out, "train_report.json"), report)
     report["sec"] = round(time.time() - t0, 1)
     if a.smoke:
-        ok = report["overfit"]["ok"] and all(m["reload"]["ok"] for m in report["members"])
+        ok = report["overfit"]["ok"] and all(m["reload"]["ok"] for m in report["members"] if "reload" in m)
         report["smoke_ok"] = ok
         log("冒烟", "通过" if ok else "未通过")
     write_json(os.path.join(a.out, "train_report.json"), report)

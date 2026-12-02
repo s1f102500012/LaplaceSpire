@@ -165,7 +165,7 @@ def read_combats(path: str) -> list[dict] | None:
                 won = (end.get("hp") or 0) > 0
             loss = DEATH_LOSS if not won else float(np.clip(((st.get("hp") or 0) - (end.get("hp") or 0)) / mhp, -0.5, 1.0))
             out.append({"step": r.get("macro_step"), "act": r.get("act"), "floor": r.get("floor"), "room": r.get("room_type"),
-                        "loss": loss, "won": bool(won)})
+                        "loss": loss, "won": bool(won), "potions": len(r.get("potions_used") or [])})
     return out
 
 
@@ -188,6 +188,34 @@ def aux_targets(combats: list[dict] | None, step: int, act: int, end: dict) -> d
     el = [c["loss"] for c in rem if c["room"] == "Elite"]
     ye = float(np.mean(el)) if el else nan
     return {"y_boss_loss": yb, "y_next_loss": yn, "y_elite_loss": ye}
+
+
+F_TEL = 7
+TEL_NAMES = ["act_mean_loss", "has_act_combat", "last_boss_loss", "has_boss", "elites_cum", "potions_cum", "zero_loss_frac"]
+
+
+def telemetry(combats: list[dict] | None, step: int, act: int) -> np.ndarray:
+    """战斗遥测（v1.2）：只用 macro_step < 当前步的战斗，不看未来。
+    本幕到目前场均掉血、本幕是否已有战斗、最近一场首领战掉血（无则 0）与掩码位、累计精英场数 / 10、累计用药数 / 10、零掉血战斗比例。
+    没有战斗日志（或兄弟成对的近似状态）时全 0（两个掩码位为 0）。"""
+    out = np.zeros(F_TEL, np.float32)
+    if not combats:
+        return out
+    past = [c for c in combats if c["step"] is not None and c["step"] < step]
+    if not past:
+        return out
+    cur = [c["loss"] for c in past if c["act"] == act]
+    if cur:
+        out[0] = float(np.mean(cur))
+        out[1] = 1.0
+    boss = [c for c in past if c["room"] == "Boss"]
+    if boss:
+        out[2] = boss[-1]["loss"]
+        out[3] = 1.0
+    out[4] = sum(1 for c in past if c["room"] == "Elite") / 10.0
+    out[5] = sum(c.get("potions", 0) for c in past) / 10.0
+    out[6] = sum(1 for c in past if c["loss"] <= 0) / len(past)
+    return out
 
 
 def _split_up(x: str):
@@ -317,6 +345,7 @@ def extract_run(item: dict, cap: int, with_pairs: bool = True) -> dict:
             e = encode_state(obs, cat, vocab, table, source=source, v0=sc)
             e.update(labels_of(end, act))
             e.update(aux_targets(combats, step, act, end))
+            e["x_tel"] = telemetry(combats, step, act)
             e.update({
                 "act": act, "floor": int(run.get("floor") or 0), "screen": obs.get("screenKind"), "step": step,
                 "hp_frac": float((p.get("hp") or 0) / max(1, p.get("maxHp") or 1)),

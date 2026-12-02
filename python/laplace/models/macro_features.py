@@ -50,6 +50,8 @@ G_CAT_SOURCE = 6
 LIN_NAMES = ["hp_frac", "floor", "act2", "act3", "deck_size", "upgraded_frac", "attack_frac", "skill_frac", "power_frac",
              "curse_cnt", "avg_cost", "relic_cnt", "max_hp", "gold", "v0_deck", "v0_total"]
 F_LIN = len(LIN_NAMES)
+# 战斗遥测（v1.2，见 data/macro_dataset.telemetry）：只用当前步以前的战斗
+F_TEL = 7
 
 
 def build_macro_vocab(cat: Catalog, dominions: list[str] | None = None, sources: list[str] | None = None) -> Vocab:
@@ -375,8 +377,9 @@ def collate_states(items: list[dict], ctab: dict, omni_ids: set[int] | None = No
                 keep &= rng.random(n) >= omni_dropout
             o_valid[i, :n] = keep
     x_lin = np.stack([e["x_lin"] if "x_lin" in e else np.zeros(F_LIN, np.float32) for e in items])
+    x_tel = np.stack([e["x_tel"] if "x_tel" in e else np.zeros(F_TEL, np.float32) for e in items])
     out = {
-        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin,
+        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin, "x_tel": x_tel,
         "p_id": np.stack([e["p_id"] for e in items]).astype(np.int64),
         "p_rar": np.stack([e["p_rar"] for e in items]).astype(np.int64),
         "p_cont": np.stack([e["p_cont"] for e in items]),

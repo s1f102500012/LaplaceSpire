@@ -22,7 +22,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .combat_oracle import PreLNTransformerBlock, RMSNorm, mlp
-from .macro_features import F_LIN, F_MACRO_GLOBAL, F_POT, F_RELIC, G_CAT_SOURCE, N_POT
+from .macro_features import F_LIN, F_MACRO_GLOBAL, F_TEL, F_POT, F_RELIC, G_CAT_SOURCE, N_POT
 
 
 @dataclass
@@ -101,9 +101,11 @@ class MacroOracleNet(nn.Module):
         self.heads = nn.ModuleDict({k: mlp(d, 128, 1) for k in HEADS})
         nh = len(HEADS)
         self.lin = nn.Linear(F_LIN, nh)
+        self.lin_tel = nn.Linear(F_TEL, nh, bias=False)  # v1.2 战斗遥测的线性项
+        self.tel_proj = nn.Linear(F_TEL, d)  # v1.2 战斗遥测进 GLOBAL token
         self.lin_char = nn.Embedding(cfg.n_character, nh)
         self.lin_src = nn.Embedding(cfg.n_source, nh)
-        for m in (self.lin, self.lin_char, self.lin_src):
+        for m in (self.lin, self.lin_char, self.lin_src, self.lin_tel):
             nn.init.zeros_(m.weight)
         nn.init.zeros_(self.lin.bias)
         if cfg.residual:
@@ -116,7 +118,7 @@ class MacroOracleNet(nn.Module):
         gc = b["g_cat"]
         g = (self.character(gc[:, 0]) + self.game_mode(gc[:, 1]) + self.screen_kind(gc[:, 2]) + self.dominion(gc[:, 3])
              + self.entity_emb(gc[:, 4]) + self.entity_emb(gc[:, 5]) + self.source(gc[:, G_CAT_SOURCE]) + self.g_proj(b["g_cont"])
-             + tt[0])
+             + self.tel_proj(b["x_tel"]) + tt[0])
         slots = torch.arange(N_POT, device=gc.device)
         p = self.entity_emb(b["p_id"]) + self.rarity(b["p_rar"]) + self.pot_slot(slots)[None] + self.p_proj(b["p_cont"]) + tt[1]
         c = (self.entity_emb(b["c_id"]) + self.card_type(b["c_type"]) + self.rarity(b["c_rar"]) + self.entity_emb(b["c_ench"])
@@ -137,7 +139,7 @@ class MacroOracleNet(nn.Module):
         h = self.final_norm(h)
         z = F.silu(self.z_norm(self.z_proj(torch.cat([h[:, 0], self.pool(h, valid)], dim=-1))))
         gc = b["g_cat"]
-        base = self.lin(b["x_lin"]) + self.lin_char(gc[:, 0]) + self.lin_src(gc[:, G_CAT_SOURCE])
+        base = self.lin(b["x_lin"]) + self.lin_tel(b["x_tel"]) + self.lin_char(gc[:, 0]) + self.lin_src(gc[:, G_CAT_SOURCE])
         if not self.cfg.residual:
             base = base * 0.0
         return {k: self.heads[k](z).squeeze(-1) + base[:, i] for i, k in enumerate(HEADS)}
@@ -145,13 +147,15 @@ class MacroOracleNet(nn.Module):
     def linear_only(self, b):
         """只有线性基线（对照 / 诊断用）。"""
         gc = b["g_cat"]
-        base = self.lin(b["x_lin"]) + self.lin_char(gc[:, 0]) + self.lin_src(gc[:, G_CAT_SOURCE])
+        base = self.lin(b["x_lin"]) + self.lin_tel(b["x_tel"]) + self.lin_char(gc[:, 0]) + self.lin_src(gc[:, G_CAT_SOURCE])
         return {k: base[:, i] for i, k in enumerate(HEADS)}
 
     @torch.no_grad()
-    def set_linear(self, head: str, w_lin, w_char, w_src, bias: float):
+    def set_linear(self, head: str, w_lin, w_char, w_src, bias: float, w_tel=None):
         i = HEADS.index(head)
         self.lin.weight[i] = torch.as_tensor(w_lin, dtype=torch.float32)
+        if w_tel is not None:
+            self.lin_tel.weight[i] = torch.as_tensor(w_tel, dtype=torch.float32)
         self.lin.bias[i] = float(bias)
         self.lin_char.weight[:, i] = torch.as_tensor(w_char, dtype=torch.float32)
         self.lin_src.weight[:, i] = torch.as_tensor(w_src, dtype=torch.float32)
