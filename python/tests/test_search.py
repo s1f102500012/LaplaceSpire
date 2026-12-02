@@ -316,6 +316,13 @@ class KnobsTest(unittest.TestCase):
             self.assertEqual(s["total"], tot)
             self.assertEqual(s["scale"], 60.09)
             self.assertEqual(s, S.node_scores(self._obs(act), CAT, 1.6, 1.5))
+            self.assertEqual(s, S.node_scores(self._obs(act), CAT, surv_coef=1.0))
+
+    def test_surv_coef_only_total(self):
+        base = S.node_scores(self._obs(2), CAT)
+        s = S.node_scores(self._obs(2), CAT, surv_coef=0.5)
+        self.assertEqual((s["surv"], s["scale"], s["tempo"]), (base["surv"], base["scale"], base["tempo"]))
+        self.assertAlmostEqual(base["total"] - s["total"], 0.40 * 0.5 * base["surv"])
 
     def test_node_scores_coefs_apply(self):
         base = S.node_scores(self._obs(), CAT)
@@ -349,3 +356,5 @@ class KnobsTest(unittest.TestCase):
         self.assertEqual(BeamConfig(rest_heal_below=0.85, relic_coef=1.6, deck_coef=1.5).knobs(), {})
         self.assertEqual(BeamConfig(rest_heal_below=0.55).knobs(), {"rest_heal_below": 0.55})
         self.assertEqual(BeamConfig(relic_coef=0.4, deck_coef=3.0).knobs(), {"relic_coef": 0.4, "deck_coef": 3.0})
+        self.assertEqual(BeamConfig(surv_coef=1.0).knobs(), {})
+        self.assertEqual(BeamConfig(surv_coef=0.5).knobs(), {"surv_coef": 0.5})

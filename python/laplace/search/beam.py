@@ -20,7 +20,7 @@ from ..host_client.client import Shell, ShellError
 from ..policies.heuristic import Catalog
 from .cache import CombatCache
 from .expand import REST_HEAL_BELOW, RoomCfg, expand_task
-from .scoring import (DECK_COEF, RELIC_COEF, Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
+from .scoring import (DECK_COEF, RELIC_COEF, SURV_COEF, Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
                       select_by_niches, state_summary)
 
 MAX_DEPTH = 70
@@ -154,12 +154,14 @@ class Node:
 
 # ---------------------------------------------------------------- 一颗种子
 
-KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "deck_coef": DECK_COEF}
+KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "deck_coef": DECK_COEF,
+                 "surv_coef": SURV_COEF}
 
 
 class BeamConfig:
     def __init__(self, beam_width=4, max_combats=None, preset="auto", workers=3, spec_exact=True, max_depth=MAX_DEPTH,
-                 rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF):
+                 rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF,
+                 surv_coef=SURV_COEF):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -169,6 +171,7 @@ class BeamConfig:
         self.rest_heal_below = rest_heal_below
         self.relic_coef = relic_coef
         self.deck_coef = deck_coef
+        self.surv_coef = surv_coef
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -226,7 +229,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                          state_before=t.get("state_before"))
                 order_counter[0] += 1
                 if n.obs:
-                    n.scores = node_scores(n.obs, cat, cfg.relic_coef, cfg.deck_coef)
+                    n.scores = node_scores(n.obs, cat, cfg.relic_coef, cfg.deck_coef, cfg.surv_coef)
                     n.state_after = state_summary(n.obs)
                     if n.status == "map":
                         n.dedup = dedup_key(n.obs)
