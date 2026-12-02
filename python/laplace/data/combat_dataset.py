@@ -80,8 +80,24 @@ def _count_lines(p: str) -> int:
         return sum(1 for _ in f)
 
 
+def _first_run_key(p: str) -> tuple:
+    """文件第一条记录的 (run_id, seed, character, game_mode, ascension)；读不到时 (路径,)（不与任何文件合并）。"""
+    try:
+        with open(p) as f:
+            for line in f:
+                if line.strip():
+                    r = json.loads(line)
+                    return (r.get("run_id"), r.get("seed"), r.get("character"), r.get("game_mode"), r.get("ascension"))
+    except (OSError, ValueError):
+        pass
+    return (p,)
+
+
 def dedup_log_files(paths: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
     """同名日志（同一局在不同批次目录里重跑）只留行数最多的一份（同数取路径字典序最小）。
+
+    「同名」= 文件名相同且第一条记录的局（run_id、种子、角色、模式、进阶）相同：文件名本身不带局的通用名字
+    （例如不在可认出的束搜索目录里的 `best_trajectory.combat.jsonl`）不会把不同种子的文件合掉。
 
     束搜索的文件不在这里按文件去重（每局目录里文件名都一样）：全部原样保留，由 `load_records` 按「模式/角色/种子」
     把同一局的各个目录（例如同一颗种子跑过束宽 4 与束宽 6、或重跑过）合起来、按开战根去重。
@@ -92,9 +108,9 @@ def dedup_log_files(paths: list[str]) -> tuple[list[str], list[tuple[str, str]]]
         if beam_role(p):
             beam.append(p)
         else:
-            by_name[os.path.basename(p)].append(p)
+            by_name[(os.path.basename(p),) + _first_run_key(p)].append(p)
     keep, dropped = [], []
-    for name in sorted(by_name):
+    for name in sorted(by_name, key=lambda k: tuple(str(x) for x in k)):
         ps = by_name[name]
         if len(ps) == 1:
             keep.append(ps[0])
