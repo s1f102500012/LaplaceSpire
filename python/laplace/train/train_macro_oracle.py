@@ -55,7 +55,8 @@ class Opts:
     """一次训练里批处理相关的开关。"""
 
     def __init__(self, omni_ids=None, omni_dropout=0.0, use_source=True, aux_weight=0.3, pair_weight=0.1, use_tel=True,
-                 lin_lr_mult=0.05, pair_mode="epoch"):
+                 lin_lr_mult=0.05, pair_mode="epoch", boss_alive_only=False):
+        self.boss_alive_only = boss_alive_only  # 首领掉血辅助目标只对活着打完的样本回归（战死 1.2 掩掉）
         self.use_tel = use_tel
         self.lin_lr_mult = lin_lr_mult
         self.pair_mode = pair_mode  # epoch = v1.2 每轮每对至多一遍；batch16 = v1.1 每批抽 16 对
@@ -86,7 +87,7 @@ def batch_of(items, ctab, opts: Opts, dev, gen=None, rng=None, weight_key="w"):
     return {k: v.to(dev) for k, v in b.items()}
 
 
-def value_loss(out, b, aux_weight=0.3):
+def value_loss(out, b, aux_weight=0.3, boss_alive_only=False):
     w = b["w"]
     W = w.sum().clamp_min(1e-8)
     l_win = F.binary_cross_entropy_with_logits(out["v_win_logit"], b["y_win"], reduction="none")
@@ -99,6 +100,8 @@ def value_loss(out, b, aux_weight=0.3):
         for h, lab in AUX_HEADS.items():
             y = b[lab]
             m = torch.isfinite(y)
+            if boss_alive_only and h == "a_boss":
+                m = m & (y < 1.2 - 1e-6)
             la = F.huber_loss(out[h], torch.where(m, y, torch.zeros_like(y)), delta=0.1, reduction="none") * m
             per = per + aux_weight * la
             parts[h] = float((w * la).sum().detach() / (w * m).sum().clamp_min(1e-8))
@@ -176,7 +179,7 @@ def _design(samples, n_char, n_src, use_source, use_tel=False):
     return np.hstack([X, ch, sr])
 
 
-def init_linear(model: MacroOracleNet, train, use_source=True, l2=1e-2, use_tel=False) -> dict:
+def init_linear(model: MacroOracleNet, train, use_source=True, l2=1e-2, use_tel=False, boss_alive_only=False) -> dict:
     """在训练折上拟合各路线性项：二分类头用带权逻辑回归，v_prog 用 logit 空间岭回归，辅助头用掩码岭回归。"""
     from ..eval.eval_macro_oracle import fit_logreg
 
@@ -205,7 +208,21 @@ def init_linear(model: MacroOracleNet, train, use_source=True, l2=1e-2, use_tel=
     for head, lab in AUX_HEADS.items():
         y = np.array([s.get(lab, np.nan) for s in train], dtype=np.float64)
         m = np.isfinite(y)
-        if m.sum() > X.shape[1]:
+        if boss_alive_only and head == "a_boss":
+            m &= y < 1.2 - 1e-6
+        if head == "a_boss" and cfg.lin_boss and m.sum() > X.shape[1]:
+            ids = np.array([int(s["g_cat"][4]) for s in train])
+            u = sorted(set(ids[m].tolist()))
+            oh = np.zeros((len(train), len(u)))
+            oh[np.arange(len(train)), [u.index(i) if i in u else 0 for i in ids]] = np.isin(ids, u)
+            beta = ridge(np.hstack([X, oh])[m], y[m], w[m])
+            nb = len(u)
+            put(head, np.concatenate([beta[:X.shape[1]], beta[-1:]]))
+            with torch.no_grad():
+                for j, eid in enumerate(u):
+                    model.lin_boss.weight[eid, 0] = float(beta[X.shape[1] + j])
+            info["lin_boss_n"] = nb
+        elif m.sum() > X.shape[1]:
             put(head, ridge(X[m], y[m], w[m]))
         info[head + "_n"] = int(m.sum())
     return info
@@ -241,7 +258,8 @@ def train_one(cfg, train, val, pairs_train, ctab, opts: Opts, dev, seed, epochs,
         model.load_state_dict(init_state)
         lin_info = {"init": "pretrained"}
     else:
-        lin_info = init_linear(model, train, opts.use_source, use_tel=opts.use_tel) if (cfg.residual and use_residual_init) else {}
+        lin_info = (init_linear(model, train, opts.use_source, use_tel=opts.use_tel, boss_alive_only=opts.boss_alive_only)
+                    if (cfg.residual and use_residual_init) else {})
     model = model.to(dev)
     by = {}
     for s in train:
@@ -276,7 +294,7 @@ def train_one(cfg, train, val, pairs_train, ctab, opts: Opts, dev, seed, epochs,
         per_b = math.ceil(len(porder) / n_b) if len(porder) else 0
         for bi, items in enumerate(iter_batches(ep_s, bs, rng)):
             b = batch_of(items, ctab, opts, dev, gen, rng, weight_key=wkey)
-            loss, parts = value_loss(model(b), b, opts.aux_weight)
+            loss, parts = value_loss(model(b), b, opts.aux_weight, opts.boss_alive_only)
             if opts.pair_mode == "epoch":
                 pi = porder[bi * per_b:(bi + 1) * per_b]  # 每轮每对至多一遍，均摊到各小批
             elif pairs_train:
@@ -383,6 +401,8 @@ def main(argv=None):
     ap.add_argument("--no-telemetry", action="store_true", help="战斗遥测特征置 0（线性项与 GLOBAL 都不用）")
     ap.add_argument("--v11-compat", action="store_true",
                     help="复现 v1.1：线性项与主干同组、每批抽 16 对成对（权 0.5）、不用遥测")
+    ap.add_argument("--aux-lin-boss", action="store_true", help="首领掉血辅助头线性项加本幕首领独热（缺省关）")
+    ap.add_argument("--boss-aux-alive-only", action="store_true", help="首领掉血辅助目标只对活着打完的样本回归（缺省关）")
     ap.add_argument("--finetune-character", default=None, help="全角色预训到早停后，只用该角色训练折续训（早停看该角色验证折）")
     ap.add_argument("--ft-lr-mult", type=float, default=0.2)
     ap.add_argument("--ft-epochs", type=int, default=15)
@@ -423,7 +443,7 @@ def main(argv=None):
     leak = assert_folds_no_leak(samples)
     log(f"样本 {len(samples)}（参与 {sum(s['fold'] >= -1 for s in samples)}），成对 {len(pairs)}，种子 {leak['seeds']}，设备 {dev}")
     cfg = MacroConfig.from_vocab(vocab, d_model=a.d_model, n_layers=a.n_layers, n_heads=4, d_ff=3 * a.d_model,
-                                 dropout=a.dropout, residual=not a.no_residual)
+                                 dropout=a.dropout, residual=not a.no_residual, lin_boss=a.aux_lin_boss)
     epochs = a.epochs
     if a.smoke:
         for k, v in SMOKE_OVERRIDES.items():
@@ -453,7 +473,8 @@ def main(argv=None):
                             lin_lr_mult=-1, pair_mode="batch16")
             else:
                 opts = Opts(omni_slot_ids(vocab, mode), a.omni_dropout, not a.no_source, a.aux_weight, a.pair_weight,
-                            use_tel=not a.no_telemetry, lin_lr_mult=a.lin_lr_mult, pair_mode="epoch")
+                            use_tel=not a.no_telemetry, lin_lr_mult=a.lin_lr_mult, pair_mode="epoch",
+                            boss_alive_only=a.boss_aux_alive_only)
             tag = f"fold{k}/{mode}"
             model, t_win, info = train_one(cfg, sp["train"], sp["val"], ptrain, ctab, opts, dev, a.seed, epochs,
                                            a.batch_size, a.patience, a.weight_decay, steps, tag, a.max_minutes, lr=a.lr)

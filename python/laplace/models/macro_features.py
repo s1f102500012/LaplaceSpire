@@ -51,7 +51,7 @@ LIN_NAMES = ["hp_frac", "floor", "act2", "act3", "deck_size", "upgraded_frac", "
              "curse_cnt", "avg_cost", "relic_cnt", "max_hp", "gold", "v0_deck", "v0_total"]
 F_LIN = len(LIN_NAMES)
 # 战斗遥测（v1.2，见 data/macro_dataset.telemetry）：只用当前步以前的战斗
-F_TEL = 7
+F_TEL = 8
 
 
 def build_macro_vocab(cat: Catalog, dominions: list[str] | None = None, sources: list[str] | None = None) -> Vocab:

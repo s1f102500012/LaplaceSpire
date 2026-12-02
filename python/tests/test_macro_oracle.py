@@ -325,6 +325,20 @@ class AuxPairTest(unittest.TestCase):
         self.assertEqual(float(t[3]), 1.0)
         self.assertTrue(np.all(telemetry(comb, 3, 1) == 0))  # 当前步那场不算
         self.assertTrue(np.all(telemetry(None, 9, 1) == 0))
+        self.assertAlmostEqual(float(telemetry(comb, 9, 1)[7]), 2 / 20)  # 已打 2 场
+
+    def test_read_combats_potions_by_slot(self):
+        from laplace.data.macro_dataset import read_combats
+
+        rec = {"kind": "combat", "macro_step": 4, "act": 1, "floor": 3, "room_type": "Elite", "live_won": True,
+               "start": {"hp": 50, "maxHp": 80}, "kernel_terminal": {"hp": 40, "maxHp": 80}, "potions_used": [False, True, None]}
+        with tempfile.TemporaryDirectory() as td:
+            p = os.path.join(td, "x.combat.jsonl")
+            with open(p, "w") as f:
+                f.write(json.dumps(rec) + "\n")
+            c = read_combats(p)
+        self.assertEqual(c[0]["potions"], 1)  # [false,true,null] 记 1，不是槽位数 3
+        self.assertAlmostEqual(c[0]["loss"], 10 / 80)
 
     def test_sibling_pairs_excludes_beam_cut(self):
         from laplace.data.macro_dataset import sibling_pairs

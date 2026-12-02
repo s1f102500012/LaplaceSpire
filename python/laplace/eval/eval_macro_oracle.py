@@ -129,7 +129,11 @@ def baseline_scores(S: dict, train_mask_of, test_mask_of, folds_iter, label: str
         sr = np.stack([(S["source"] == x).astype(float) for x in srcs], 1)
         feats["lin_full"] = np.hstack([S["x_lin"], ch, sr])
         if S.get("x_tel") is not None:
-            feats["lin_full_tel"] = np.hstack([S["x_lin"], S["x_tel"], ch, sr])
+            xt = S["x_tel"]
+            feats["lin_full_tel"] = np.hstack([S["x_lin"], xt, ch, sr])
+            if xt.shape[1] >= 8:  # v1.2 修正后：第 5 维真用药数、第 7 维已打战斗场数，各去掉一维看贡献
+                feats["lin_full_tel_nopot"] = np.hstack([S["x_lin"], np.delete(xt, 5, 1), ch, sr])
+                feats["lin_full_tel_nocomb"] = np.hstack([S["x_lin"], np.delete(xt, 7, 1), ch, sr])
     y, w = S[label], S["w"]
     out = {k: np.full(n, np.nan) for k in feats}
     for k in folds_iter:
@@ -307,6 +311,9 @@ def evaluate(cache, runs: list[tuple[str, str, str]], n_folds: int = 5, characte
                 cand["LR(线性项全集)"] = (base[lab]["lin_full"], base[lab]["lin_full"])
             if "lin_full_tel" in base[lab]:
                 cand["LR(线性项全集+遥测)"] = (base[lab]["lin_full_tel"], base[lab]["lin_full_tel"])
+            for kk, nm in (("lin_full_tel_nopot", "LR(+遥测 去用药数)"), ("lin_full_tel_nocomb", "LR(+遥测 去战斗场数)")):
+                if kk in base[lab]:
+                    cand[nm] = (base[lab][kk], base[lab][kk])
             for name, (score, prob) in cand.items():
                 m = m0 & np.isfinite(score)
                 if prob is not None:
@@ -414,5 +421,94 @@ def main(argv=None):
     print("\n".join(md))
 
 
+
+
+# ---------------------------------------------------------------- 辅助头线性探针（v1.2 修正后，Gemini 的两条建议）
+
+
+def aux_probe(cache, n_folds: int = 5, character: str | None = None, l2: float = 1e-2) -> list[dict]:
+    """只用线性项（岭回归，训练折拟合、测试折预测）看三路辅助目标的折外 Pearson：
+    基线 = 线性项（x_lin + 角色 + 来源）；+遥测；+遥测+本幕首领独热（建议 a）。
+    首领掉血另报「只对活着打完该首领的样本回归」（建议 b：y = 1.2 的战死样本掩掉）。
+    两种口径：全部状态；每局每幕只取首领战前最后一个状态（该幕有首领目标的样本里步号最大的一条）。"""
+    from ..models.macro_features import G_CAT_SOURCE
+
+    assign(cache, n_folds, character=character)
+    smp = [s for s in cache["samples"] if s["fold"] >= 0]
+    fold = np.array([s["fold"] for s in smp])
+    w = np.array([s["w"] for s in smp])
+    fam = np.array([s["family"] for s in smp])
+    xl = np.stack([s["x_lin"] for s in smp]).astype(np.float64)
+    xt = np.stack([s["x_tel"] for s in smp]).astype(np.float64)
+
+    def onehot(v):
+        u = {x: i for i, x in enumerate(sorted(set(v)))}
+        o = np.zeros((len(v), len(u)))
+        o[np.arange(len(v)), [u[x] for x in v]] = 1
+        return o
+
+    ch = onehot([int(s["g_cat"][0]) for s in smp])
+    sr = onehot([int(s["g_cat"][G_CAT_SOURCE]) for s in smp])
+    boss = onehot([int(s["g_cat"][4]) for s in smp])
+    designs = {"线性项": np.hstack([xl, ch, sr]), "+遥测": np.hstack([xl, xt, ch, sr]),
+               "+遥测+首领独热(a)": np.hstack([xl, xt, ch, sr, boss])}
+    # 首领战前最后一个状态
+    last = np.zeros(len(smp), bool)
+    best = {}
+    for i, s in enumerate(smp):
+        if np.isfinite(s.get("y_boss_loss", np.nan)):
+            k = (s["run"], s["act"])
+            if k not in best or s["step"] > smp[best[k]]["step"]:
+                best[k] = i
+    last[list(best.values())] = True
+    targets = {lab: np.array([s.get(lab, np.nan) for s in smp], dtype=np.float64) for lab in AUX.values()}
+    yb = targets["y_boss_loss"].copy()
+    yb[yb >= 1.2 - 1e-9] = np.nan
+    targets["y_boss_loss(活着打完,b)"] = yb
+    rows = []
+    for lab, y in targets.items():
+        for dn, X in designs.items():
+            pred = np.full(len(smp), np.nan)
+            for k in range(n_folds):
+                tr = (fold != k) & np.isfinite(y)
+                te = fold == k
+                if tr.sum() <= X.shape[1] or not te.any():
+                    continue
+                A = np.hstack([X[tr], np.ones((tr.sum(), 1))])
+                H = (A * w[tr][:, None]).T @ A + l2 * np.eye(A.shape[1])
+                beta = np.linalg.solve(H, (A * w[tr][:, None]).T @ y[tr])
+                pred[te] = np.hstack([X[te], np.ones((te.sum(), 1))]) @ beta
+            for scope, ms in (("全部状态", np.ones(len(smp), bool)), ("首领战前最后一状态", last)):
+                for f in ("beam", "greedy"):
+                    m = ms & (fam == f) & np.isfinite(y) & np.isfinite(pred)
+                    if m.sum() < 10:
+                        continue
+                    rows.append({"target": lab, "design": dn, "scope": scope, "family": f, "n": int(m.sum()),
+                                 "pearson": float(np.corrcoef(y[m], pred[m])[0, 1])})
+    return rows
+
+
+def aux_probe_main(argv=None):
+    ap = argparse.ArgumentParser(description="辅助目标的线性探针（折外 Pearson）")
+    ap.add_argument("--cache", required=True)
+    ap.add_argument("--character", default=None)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args(argv)
+    rows = aux_probe(load_cache(a.cache), character=a.character)
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, "aux_probe.json"), "w") as f:
+        json.dump(rows, f, ensure_ascii=False, indent=1)
+    out = ["| 目标 | 线性输入 | 口径 | 来源 | 状态数 | Pearson |", "|---|---|---|---|---:|---:|"]
+    out += [f"| {r['target']} | {r['design']} | {r['scope']} | {r['family']} | {r['n']} | {r['pearson']:.3f} |" for r in rows]
+    with open(os.path.join(a.out, "aux_probe.md"), "w") as f:
+        f.write("\n".join(out) + "\n")
+    print("\n".join(out))
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+
+    if len(sys.argv) > 1 and sys.argv[1] == "aux-probe":
+        aux_probe_main(sys.argv[2:])
+    else:
+        main()

@@ -40,6 +40,7 @@ class MacroConfig:
     n_slot_type: int = 2
     n_source: int = 2
     residual: bool = True
+    lin_boss: bool = False  # v1.2 开关（缺省关）：首领掉血辅助头的线性项加「本幕首领」独热
     n_card_type: int = 2
     n_rarity: int = 2
     n_card_feats: int = 37
@@ -103,6 +104,9 @@ class MacroOracleNet(nn.Module):
         self.lin = nn.Linear(F_LIN, nh)
         self.lin_tel = nn.Linear(F_TEL, nh, bias=False)  # v1.2 战斗遥测的线性项
         self.tel_proj = nn.Linear(F_TEL, d)  # v1.2 战斗遥测进 GLOBAL token
+        if cfg.lin_boss:
+            self.lin_boss = nn.Embedding(cfg.n_entity, 1)
+            nn.init.zeros_(self.lin_boss.weight)
         self.lin_char = nn.Embedding(cfg.n_character, nh)
         self.lin_src = nn.Embedding(cfg.n_source, nh)
         for m in (self.lin, self.lin_char, self.lin_src, self.lin_tel):
@@ -142,7 +146,10 @@ class MacroOracleNet(nn.Module):
         base = self.lin(b["x_lin"]) + self.lin_tel(b["x_tel"]) + self.lin_char(gc[:, 0]) + self.lin_src(gc[:, G_CAT_SOURCE])
         if not self.cfg.residual:
             base = base * 0.0
-        return {k: self.heads[k](z).squeeze(-1) + base[:, i] for i, k in enumerate(HEADS)}
+        out = {k: self.heads[k](z).squeeze(-1) + base[:, i] for i, k in enumerate(HEADS)}
+        if self.cfg.lin_boss:
+            out["a_boss"] = out["a_boss"] + self.lin_boss(gc[:, 4]).squeeze(-1)
+        return out
 
     def linear_only(self, b):
         """只有线性基线（对照 / 诊断用）。"""
