@@ -158,3 +158,22 @@ class PerturbTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UndoTest(unittest.TestCase):
+    def test_cancel_removed_both_ends(self):
+        scr = {"options": [card("STRIKE"), card("ZAP")], "inCombat": False,
+               "context": {"kind": "FromDeckForUpgrade", "cancelable": True}}
+        legal = [{"kind": "card_select_pick", "index": 0, "card": "STRIKE", "key": "card_select:pick:0:STRIKE"},
+                 {"kind": "card_select_pick", "index": 1, "card": "ZAP", "key": "card_select:pick:1:ZAP"},
+                 {"kind": "card_select_none", "key": "card_select:cancel"}]
+        (keys, _, raw2i), _ = P.decision_view("card_select", scr, legal)
+        self.assertEqual(len(keys), 2)
+        self.assertNotIn("card_select:cancel", raw2i)
+        # 只剩一张可选：不是策略步
+        self.assertEqual(P.decision_view("card_select", scr, legal[:1] + legal[2:]), (None, "drop_single"))
+        # 不可取消界面里的「不选」照旧保留
+        scr2 = {"options": [card("A"), card("B")], "inCombat": False, "context": {"kind": "FromChooseACardScreen", "cancelable": False}}
+        legal2 = [{"kind": "card_select_pick", "index": i, "card": c, "key": f"card_select:pick:{i}:{c}"} for i, c in enumerate("AB")]
+        legal2.append({"kind": "card_select_none", "key": "card_select:none"})
+        self.assertIn("card_select:none", P.decision_view("card_select", scr2, legal2)[0][0])

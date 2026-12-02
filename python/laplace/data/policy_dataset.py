@@ -126,6 +126,16 @@ def canon_legal(legal, scr):
     return keys, fields, raw2i
 
 
+def is_undo(a, scr):
+    """「取消」类动作：可取消的选牌界面（休息处锻造、商店删牌等进来的 FromDeckForUpgrade / FromDeckForRemoval，context.cancelable）
+    里的 card_select_none（键 card_select:cancel）。它只是退回上一个界面、状态不变，选了就会在「锻造 → 取消 → 锻造」之间打转；
+    老师轨迹里从没选过（九组 + 贪心 1 万多次可选、0 次选）。训练端与采样端都把它从候选里去掉。"""
+    if a.get("kind") != "card_select_none":
+        return False
+    ctx = scr.get("context") if isinstance(scr.get("context"), dict) else {}
+    return a.get("key") == "card_select:cancel" or bool(ctx.get("cancelable"))
+
+
 def decision_view(screen, scr, legal):
     """训练与采样两端共用的过滤 + 规范化。返回 ((规范化键, 字段, 原始键 → 规范化下标), None)；
     不是策略步时返回 (None, 原因)：drop_screen（不在 6 类决策界面）、drop_in_combat（战斗内选牌）、drop_single（规范化后 ≤ 1 个动作）。"""
@@ -133,6 +143,7 @@ def decision_view(screen, scr, legal):
         return None, "drop_screen"
     if screen == "card_select" and (scr or {}).get("inCombat"):
         return None, "drop_in_combat"
+    legal = [a for a in legal if not is_undo(a, scr or {})]
     keys, fields, raw2i = canon_legal(legal, scr or {})
     if len(keys) <= 1:
         return None, "drop_single"
