@@ -156,13 +156,14 @@ class Node:
 
 KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "deck_coef": DECK_COEF,
                  "surv_coef": SURV_COEF, "dedup_by_total": False, "card_fork_top": CARD_FORK_TOP,
-                 "enchant_bonus": ENCHANT_BONUS}
+                 "enchant_bonus": ENCHANT_BONUS, "card_fork_keep_skip": False}
 
 
 class BeamConfig:
     def __init__(self, beam_width=4, max_combats=None, preset="auto", workers=3, spec_exact=True, max_depth=MAX_DEPTH,
                  rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF,
-                 surv_coef=SURV_COEF, dedup_by_total=False, card_fork_top=CARD_FORK_TOP, enchant_bonus=ENCHANT_BONUS):
+                 surv_coef=SURV_COEF, dedup_by_total=False, card_fork_top=CARD_FORK_TOP, enchant_bonus=ENCHANT_BONUS,
+                 card_fork_keep_skip=False):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -176,6 +177,7 @@ class BeamConfig:
         self.dedup_by_total = dedup_by_total
         self.card_fork_top = card_fork_top
         self.enchant_bonus = enchant_bonus
+        self.card_fork_keep_skip = card_fork_keep_skip
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -293,7 +295,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     # ---- 第 0 层：开局先古之民展开 ----
     rcfg = RoomCfg(max_room_children=3, card_reward_fork=True, event_cap=3, preset=cfg.preset, game_mode=game_mode,
                    rest_heal_below=cfg.rest_heal_below,
-                   card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus)
+                   card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
+                   card_fork_keep_skip=cfg.card_fork_keep_skip)
     root_task = {"idx": 0, "depth": 0, "kind": "root", "seed": seed, "run_id": f"{run_tag}-d0",
                  "reset": {"character": character, "seed": seed, "ascension": ascension, "game_mode": game_mode},
                  "repro_dir": repro, "parent": None, "state_before": None}
@@ -318,7 +321,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         b_cur, map_cap, crf, mrc = layer_plan(B, stage, cfg.spec_exact)
         rcfg = RoomCfg(max_room_children=mrc, card_reward_fork=crf, event_cap=2, preset=cfg.preset, game_mode=game_mode,
                    rest_heal_below=cfg.rest_heal_below,
-                   card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus)
+                   card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
+                   card_fork_keep_skip=cfg.card_fork_keep_skip)
         tasks = []
         for parent_rank, node in enumerate(beam):
             for act_rank, (key, coord, rtype, score) in enumerate((node.map_options or [])[:map_cap]):

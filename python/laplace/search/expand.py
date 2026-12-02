@@ -52,7 +52,7 @@ def _dump_repro(task, cls, resp):
 class RoomCfg:
     def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
                  game_mode="Standard", rest_heal_below=REST_HEAL_BELOW, card_fork_top=CARD_FORK_TOP,
-                 enchant_bonus=ENCHANT_BONUS):
+                 enchant_bonus=ENCHANT_BONUS, card_fork_keep_skip=False):
         self.max_room_children = max_room_children
         self.card_reward_fork = card_reward_fork
         self.event_cap = event_cap
@@ -62,6 +62,7 @@ class RoomCfg:
         self.rest_heal_below = rest_heal_below
         self.card_fork_top = card_fork_top
         self.enchant_bonus = enchant_bonus
+        self.card_fork_keep_skip = card_fork_keep_skip
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -121,6 +122,24 @@ class Branch:
         self.shop_seen = False
         self.event_seen = False
         self.fork_log = []
+
+
+def fork_cap(screen, cfg, cap):
+    """本分叉点生效的房内叶子上限。--card-fork-keep-skip 打开时，只对卡牌奖励把上限临时放到 max(原上限, K+1)，
+    让 [牌1..牌K, 跳过] 都能展开；其它分叉照旧用原上限。"""
+    if getattr(cfg, "card_fork_keep_skip", False) and screen == "card_reward":
+        return max(cap, cfg.card_fork_top + 1)
+    return cap
+
+
+def siblings_to_push(n_cands, used, cap):
+    """取第 1 个候选时要压进队列的兄弟候选下标：used = 已有叶子 + 队列长度，压到 used + 已压 + 1 达到 cap 为止。"""
+    out = []
+    for j in range(1, n_cands):
+        if used + len(out) + 1 >= cap:
+            break
+        out.append(j)
+    return out
 
 
 def fork_candidates(resp, br, cfg, cat, peek):
@@ -358,12 +377,10 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                         pick = cands[min(j, len(cands) - 1)]
                         fork_no += 1
                         mode = "replayed"          # 这条分支是在这个分叉点上被压出来的（或其前缀）
-                    elif len(leaves) + len(queue) + 1 < cap:
+                    elif len(leaves) + len(queue) + 1 < fork_cap(screen, cfg, cap):
                         pick = cands[0]
                         mode = "first"
-                        for j in range(1, len(cands)):
-                            if len(leaves) + len(queue) + 1 >= cap:
-                                break
+                        for j in siblings_to_push(len(cands), len(leaves) + len(queue), fork_cap(screen, cfg, cap)):
                             queue.append(tuple(taken) + (j,))
                             branched = True
                         taken.append(0)
