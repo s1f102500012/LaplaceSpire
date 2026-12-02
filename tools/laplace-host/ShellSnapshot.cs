@@ -23,6 +23,9 @@ internal sealed record RunSnapshot(
     List<MapCoord> CantModify,
     string ProgressJson)
 {
+    /// <summary>取快照时外壳的步号（ShellDriver.StepNo）；restore 时还原。旧数据没有这个字段时为 null（恢复时沿用进程里的值）。</summary>
+    public int? StepNo { get; init; }
+
     static string ProgressToJson() => JsonSerializer.Serialize(SaveManager.Instance.Progress.ToSerializable(),
         JsonSerializationUtility.GetTypeInfo<SerializableProgress>());
 
@@ -54,7 +57,7 @@ internal sealed record RunSnapshot(
         string screen = d.Screen();
         if (screen != "map" || ShellDriver.S.CurrentRoom is not MapRoom)
             throw new ShellError("illegal_snapshot_point", $"快照只能在离开房间之后的地图界面取（当前界面 {screen}，房间 {ShellDriver.S.CurrentRoom?.GetType().Name}）");
-        return TakeRaw();
+        return TakeRaw() with { StepNo = d.StepNo };
     }
 
     public void Restore(ShellDriver d, bool reenterRoom)
@@ -111,6 +114,7 @@ internal sealed record RunSnapshot(
         ["mapGenerationCount"] = MapGenerationCount,
         ["cantModify"] = new JsonArray(CantModify.Select(c => (JsonNode)new JsonArray(c.col, c.row)).ToArray()),
         ["progress"] = ProgressJson,
+        ["stepNo"] = StepNo,
     };
 
     public static RunSnapshot FromData(JsonObject o)
@@ -124,7 +128,7 @@ internal sealed record RunSnapshot(
             o["rewardIds"]!.AsArray().Select(x => x!.GetValue<int>()).ToList(),
             o["mapGenerationCount"]!.GetValue<int>(),
             o["cantModify"]!.AsArray().Select(x => new MapCoord(x![0]!.GetValue<int>(), x[1]!.GetValue<int>())).ToList(),
-            o["progress"]!.GetValue<string>());
+            o["progress"]!.GetValue<string>()) { StepNo = o["stepNo"]?.GetValue<int>() };
     }
 
     /// <summary>当前整局的指纹：官方存档 JSON（去掉时间、重载次数）+ 同步编号 + 地图生成次数 + 进度哈希。逐字比较用。</summary>
