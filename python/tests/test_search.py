@@ -313,8 +313,8 @@ class KnobsTest(unittest.TestCase):
         golden = {1: 87.3307829508566, 2: 83.90686262298365, 3: 80.48294229511069}
         for act, tot in golden.items():
             s = S.node_scores(self._obs(act), CAT)
-            self.assertEqual(s["total"], tot)
-            self.assertEqual(s["scale"], 60.09)
+            self.assertAlmostEqual(s["total"], tot, places=9)      # 容差比较：带 numpy 的解释器上末位会差
+            self.assertAlmostEqual(s["scale"], 60.09, places=9)
             self.assertEqual(s, S.node_scores(self._obs(act), CAT, 1.6, 1.5))
             self.assertEqual(s, S.node_scores(self._obs(act), CAT, surv_coef=1.0))
 
