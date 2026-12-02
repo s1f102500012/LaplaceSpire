@@ -16,6 +16,8 @@ from .scoring import ENCHANT_BONUS, card_val, combat_cache_key, rank_map_options
 
 MAX_ROOM_STEPS = 400
 REST_HEAL_BELOW = 0.85      # 休息处：生命比例低于它才把「回血」放进分叉候选（命令行 --rest-heal-below）
+SHOP_MODES = ("legacy", "remove-then-buy", "three-way")
+SHOP_MODE = "legacy"        # 商店宏策略（命令行 --shop-mode / --shop-remove-then-buy），见 strategy_action
 CARD_FORK_TOP = 2           # 卡牌奖励：按 card_val 取前几张牌进分叉候选（命令行 --card-fork-top）
 
 
@@ -53,7 +55,7 @@ def _dump_repro(task, cls, resp):
 class RoomCfg:
     def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
                  game_mode="Standard", rest_heal_below=REST_HEAL_BELOW, card_fork_top=CARD_FORK_TOP,
-                 enchant_bonus=ENCHANT_BONUS, card_fork_keep_skip=False):
+                 enchant_bonus=ENCHANT_BONUS, card_fork_keep_skip=False, shop_mode=SHOP_MODE):
         self.max_room_children = max_room_children
         self.card_reward_fork = card_reward_fork
         self.event_cap = event_cap
@@ -64,6 +66,7 @@ class RoomCfg:
         self.card_fork_top = card_fork_top
         self.enchant_bonus = enchant_bonus
         self.card_fork_keep_skip = card_fork_keep_skip
+        self.shop_mode = shop_mode
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -101,7 +104,7 @@ def shop_remove_action(resp, buy_kind):
     """宏策略 ②：买得起删牌且牌组有诅咒 / 基础牌就删，否则直接离开。"""
     obs = resp["observation"]
     by = _by(resp["legal_actions"])
-    leave = "shop:leave" if buy_kind == "shop_buy" else "fake_merchant:leave"
+    leave = _shop_leave(buy_kind)
     deck = (obs.get("player") or {}).get("deck") or []
     junk = any(c.get("type") in ("Curse", "Status") or c.get("rarity") == "Basic" for c in deck)
     shelf = {e.get("entry"): e for e in (obs.get("screen") or {}).get("shop") or []}
@@ -115,7 +118,8 @@ def shop_remove_action(resp, buy_kind):
 class Branch:
     """一条分支的运行状态（每条分支从房间起点重走时新建）。"""
 
-    def __init__(self, hcat, seed):
+    def __init__(self, hcat, seed, shop_mode=SHOP_MODE):
+        self.shop_mode = shop_mode
         self.pol = HeuristicPolicy("Balanced", hcat, seed=seed)
         self.pol_buy = HeuristicPolicy("Balanced", self.pol.cat, seed=seed,
                                        params=dict(PARAMS["Balanced"], shop_removal="off"))
@@ -184,9 +188,15 @@ def fork_candidates(resp, br, cfg, cat, peek):
         buy_kind = "shop_buy" if screen == "shop" else "fake_merchant_buy"
         a1 = br.pol_buy.act(resp, peek=peek)
         a2 = shop_remove_action(resp, buy_kind)
+        leave = _shop_leave(buy_kind)
+        if br.shop_mode != "legacy" and a2 == leave:
+            a2 = a1                    # 删不了：「先删后买」就是「只买」
         if a1 == a2:
             return []
-        return [("buy", "@shop:buy", None), ("remove", "@shop:remove", None)]
+        out = [("buy", "@shop:buy", None), ("remove", "@shop:remove", None)]
+        if br.shop_mode == "three-way" and a1 != leave:
+            out.append(("buy_remove", "@shop:buy_remove", None))   # 先买后删：只在「能删」且「先买会买东西」时与前两条不同
+        return out
     if screen == "event":
         if br.event_seen:
             return []
@@ -245,12 +255,26 @@ def default_action(resp, br, peek):
     return br.pol.act(resp, peek=peek)
 
 
+def _shop_leave(buy_kind):
+    return "shop:leave" if buy_kind == "shop_buy" else "fake_merchant:leave"
+
+
 def strategy_action(resp, br, peek):
+    """商店宏策略的单步动作。buy：交给 pol_buy（Balanced、不删牌）。remove：legacy = 能删就删、否则离开（删完一张就走）；
+    remove-then-buy / three-way = 能删就先删一张，之后交给 pol_buy 继续买、它要离开时才离开。
+    buy_remove（three-way 才有）：先交给 pol_buy 买到它要离开，再能删就删一张，然后离开。"""
     screen = resp["screen"]
     buy_kind = "shop_buy" if screen == "shop" else "fake_merchant_buy"
+    leave = _shop_leave(buy_kind)
     if br.shop_strategy == "buy":
         return br.pol_buy.act(resp, peek=peek)
-    return shop_remove_action(resp, buy_kind)
+    if br.shop_strategy == "buy_remove":
+        a = br.pol_buy.act(resp, peek=peek)
+        return shop_remove_action(resp, buy_kind) if a == leave else a
+    a = shop_remove_action(resp, buy_kind)
+    if a == leave and br.shop_mode != "legacy":
+        return br.pol_buy.act(resp, peek=peek)
+    return a
 
 
 # ---------------------------------------------------------------- 一个任务
@@ -295,7 +319,7 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
         choices = queue.popleft()
         leaf_no = run_no
         run_no += 1
-        br = Branch(hcat, task["seed"])
+        br = Branch(hcat, task["seed"], getattr(cfg, "shop_mode", SHOP_MODE))
         actions, combats = [], []
         fork_no = 0
         taken = list(choices)      # 本分支在每个分叉序号上实际取的候选下标（压兄弟分支时用）

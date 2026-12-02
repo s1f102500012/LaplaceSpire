@@ -5,6 +5,7 @@ python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:
     [--rest-heal-below 0.85] [--relic-coef 1.6] [--deck-coef 1.5] [--surv-coef 1.0] [--dedup-by-total]
     [--card-fork-top 2] [--card-fork-keep-skip] [--enchant-bonus 1.0]
     [--card-prior FILE[@act2]] [--card-prior-weight 1] [--relic-prior FILE] [--relic-prior-weight 1] [--rarity-fix] [--stage2-keep-scale]
+    [--shop-mode legacy|remove-then-buy|three-way] [--shop-remove-then-buy]
     [--oracle EXPORT.npz --oracle-mode lin|full --oracle-blend 1.0]       # 局外估值头排序（缺省关；见 search/oracle.py）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
@@ -45,7 +46,8 @@ def cmd_run(a):
                      enchant_bonus=a.enchant_bonus, card_fork_keep_skip=a.card_fork_keep_skip,
                      oracle=a.oracle, oracle_mode=a.oracle_mode, oracle_blend=a.oracle_blend,
                      card_prior=a.card_prior, card_prior_weight=a.card_prior_weight, relic_prior=a.relic_prior,
-                     relic_prior_weight=a.relic_prior_weight, rarity_fix=a.rarity_fix, stage2_keep_scale=a.stage2_keep_scale)
+                     relic_prior_weight=a.relic_prior_weight, rarity_fix=a.rarity_fix, stage2_keep_scale=a.stage2_keep_scale,
+                     shop_mode="remove-then-buy" if a.shop_remove_then_buy and a.shop_mode == "legacy" else a.shop_mode)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -240,6 +242,9 @@ def main():
     r.add_argument("--card-prior-weight", type=float, default=1.0, help="card_val += w × 20 × 收缩增量（缺省 1.0）")
     r.add_argument("--relic-prior", default=None, help="遗物经验先验（同上的文件格式）")
     r.add_argument("--relic-prior-weight", type=float, default=1.0, help="遗物分 += w × 100 × 收缩增量（缺省 1.0）")
+    r.add_argument("--shop-mode", default="legacy", choices=["legacy", "remove-then-buy", "three-way"],
+                   help="商店宏策略：legacy = 只买 / 删一张就走（缺省）；remove-then-buy = 删一张后继续买；three-way = 再加一条先买后删")
+    r.add_argument("--shop-remove-then-buy", action="store_true", help="等于 --shop-mode remove-then-buy")
     r.add_argument("--rarity-fix", action="store_true", help="card_val 的稀有度表补上先古 3.0 / 事件 2.0")
     r.add_argument("--stage2-keep-scale", action="store_true", help="降级 2 档时留总分与成长分各 1（缺省总分与生存分）")
     r.add_argument("--enchant-bonus", type=float, default=ENCHANT_BONUS,

@@ -19,7 +19,7 @@ import traceback
 from ..host_client.client import Shell, ShellError
 from ..policies.heuristic import Catalog
 from .cache import CombatCache
-from .expand import CARD_FORK_TOP, REST_HEAL_BELOW, RoomCfg, expand_task
+from .expand import CARD_FORK_TOP, REST_HEAL_BELOW, SHOP_MODE, SHOP_MODES, RoomCfg, expand_task
 from .scoring import (DECK_COEF, ENCHANT_BONUS, RELIC_COEF, SURV_COEF, Cat, apply_valuation_knobs, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
                       select_by_niches, state_summary)
 
@@ -159,7 +159,7 @@ KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "
                  "enchant_bonus": ENCHANT_BONUS, "card_fork_keep_skip": False,
                  "oracle": None, "oracle_mode": "lin", "oracle_blend": 1.0,
                  "card_prior": None, "card_prior_weight": 1.0, "relic_prior": None, "relic_prior_weight": 1.0,
-                 "rarity_fix": False, "stage2_keep_scale": False}
+                 "rarity_fix": False, "stage2_keep_scale": False, "shop_mode": SHOP_MODE}
 
 
 class BeamConfig:
@@ -167,7 +167,8 @@ class BeamConfig:
                  rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF,
                  surv_coef=SURV_COEF, dedup_by_total=False, card_fork_top=CARD_FORK_TOP, enchant_bonus=ENCHANT_BONUS,
                  card_fork_keep_skip=False, oracle=None, oracle_mode="lin", oracle_blend=1.0, card_prior=None,
-                 card_prior_weight=1.0, relic_prior=None, relic_prior_weight=1.0, rarity_fix=False, stage2_keep_scale=False):
+                 card_prior_weight=1.0, relic_prior=None, relic_prior_weight=1.0, rarity_fix=False, stage2_keep_scale=False,
+                 shop_mode=SHOP_MODE):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -192,6 +193,9 @@ class BeamConfig:
         self.relic_prior_weight = relic_prior_weight
         self.rarity_fix = rarity_fix
         self.stage2_keep_scale = stage2_keep_scale
+        if shop_mode not in SHOP_MODES:
+            raise ValueError(f"shop_mode 只能是 {SHOP_MODES}")
+        self.shop_mode = shop_mode
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -325,7 +329,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     rcfg = RoomCfg(max_room_children=3, card_reward_fork=True, event_cap=3, preset=cfg.preset, game_mode=game_mode,
                    rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
-                   card_fork_keep_skip=cfg.card_fork_keep_skip)
+                   card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode)
     root_task = {"idx": 0, "depth": 0, "kind": "root", "seed": seed, "run_id": f"{run_tag}-d0",
                  "reset": {"character": character, "seed": seed, "ascension": ascension, "game_mode": game_mode},
                  "repro_dir": repro, "parent": None, "state_before": None}
@@ -351,7 +355,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         rcfg = RoomCfg(max_room_children=mrc, card_reward_fork=crf, event_cap=2, preset=cfg.preset, game_mode=game_mode,
                    rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
-                   card_fork_keep_skip=cfg.card_fork_keep_skip)
+                   card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode)
         tasks = []
         for parent_rank, node in enumerate(beam):
             for act_rank, (key, coord, rtype, score) in enumerate((node.map_options or [])[:map_cap]):
