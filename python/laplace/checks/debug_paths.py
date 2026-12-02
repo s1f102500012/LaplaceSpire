@@ -136,6 +136,7 @@ SCENARIOS = [
     ("卡牌奖励重抽 DRIFTWOOD", [("debug_grant_relic", {"relic": "DRIFTWOOD"}), ("debug_offer_rewards", {"rewards": [{"kind": "card"}]})], reroll_rules),
     ("逐张多选 EMPTY_CAGE", [("debug_grant_relic", {"relic": "EMPTY_CAGE"})], multi_rules),
     ("逐张多选 ASTROLABE", [("debug_grant_relic", {"relic": "ASTROLABE"})], multi_rules),
+    ("加牌 ECHO_FORM+1", [("debug_grant_card", {"card": "ECHO_FORM", "upgrades": 1})], lambda: {}),   # 留在地图；牌组多一张升级过的回响形态
 ]
 
 
@@ -223,6 +224,15 @@ def run_scenario(sh, resp, name, cmds, rules):
     row["screens"] = screens
     deck = [c["id"] for c in r1["observation"]["player"]["deck"]]
     row["deck_after"] = deck
+    if name.startswith("加牌 "):
+        # debug_grant_card：牌组正好多一张指定的牌，升级次数照参数
+        kw = cmds[0][1]
+        before = [c["id"] for c in resp["observation"]["player"]["deck"]]
+        got = [c for c in r1["observation"]["player"]["deck"] if c["id"] == kw["card"]]
+        if len(deck) != len(before) + 1 or len(got) != before.count(kw["card"]) + 1:
+            row.setdefault("enumeration_issues", []).append(f"牌组没有正好多一张 {kw['card']}")
+        elif max(c.get("upgrades") or 0 for c in got) != kw.get("upgrades", 0):
+            row.setdefault("enumeration_issues", []).append(f"升级次数不对：{[c.get('upgrades') for c in got]}")
     row["relics_after"] = [x if isinstance(x, str) else x.get("id") for x in r1["observation"]["player"]["relics"]]
     if r1["screen"] != "map":
         row["error"] = f"没有回到地图（停在 {r1['screen']}）"

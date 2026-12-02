@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rewards;
@@ -65,6 +66,23 @@ internal sealed partial class ShellDriver
                 RelicModel relic = ModelDb.AllRelics.FirstOrDefault(x => x.Id.Entry == id) ?? throw new ShellError("bad_request", $"没有遗物 {id}");
                 Time("调试", () => Pump(RelicCmd.Obtain(relic.ToMutable(), Me), $"debug_grant_relic {id}"));
                 r["relic"] = id;
+                break;
+            }
+            case "debug_grant_card":
+            {
+                // 与事件 / 遗物往牌组加牌同一条路：RunState.CreateCard（从规范牌建可变实例）→ CardPileCmd.Add(…, PileType.Deck)；
+                // 要升级时再走 CardCmd.Upgrade（休息处锻造同一条路）。只改内存。
+                string id = Req(req, "card");
+                int ups = req["upgrades"]?.GetValue<int>() ?? 0;
+                if (ups < 0) throw new ShellError("bad_request", "upgrades 不能为负");
+                CardModel canon = ModelDb.AllCards.FirstOrDefault(c => c.Id.Entry == id) ?? throw new ShellError("bad_request", $"没有牌 {id}");
+                CardModel card = st.CreateCard(canon, Me);
+                Time("调试", () => Pump(CardPileCmd.Add(card, PileType.Deck), $"debug_grant_card {id}"));
+                for (int i = 0; i < ups && card.IsUpgradable; i++)
+                    CardCmd.Upgrade(card);
+                r["card"] = id;
+                r["upgrades"] = card.CurrentUpgradeLevel;
+                r["deckSize"] = PileType.Deck.GetPile(Me).Cards.Count;
                 break;
             }
             case "debug_grant_gold":
