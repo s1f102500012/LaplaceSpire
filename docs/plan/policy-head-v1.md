@@ -154,3 +154,26 @@ python -m laplace.host_client.runner --out <OUT> --runs DEFECT:<种子>,... --po
 
 推理约 1.6 ms / 策略步。最明显的偏差：离开商店时平均剩 150~170 金币（GreedyElite 61、Balanced 45），每局购买 2.3~2.6 次（GreedyElite 3.3）。
 100 颗种子、约 660 局胜局训的模型，只当第一次读数。
+
+## 14. v1.1：商店机会成本、老师坏样本、早停口径、多检查点、选型脚本（2026-12-02）
+
+- **新口径重抽**：九组用含「去掉可取消选牌的取消」的 `policy_dataset` 重抽到 `target/policy/knobs9-v2`（1317 局、95358 步；选牌界面平均候选
+  13.02 → 12.45）。之前三个检查点的候选口径与此不同，不再沿用。
+- **离店的机会成本**（`policy_features.shop_opportunity`，训练端、采样端、坏样本判定、商店指标共用）：给 `shop_leave` / `fake_merchant_leave`
+  加 4 维（连续特征扩到 16 维的第 12~15 维）：货架上买得起的遗物数 / 2、买得起且 card_val ≥ 2.5 的牌数 / 3、是否买得起删牌、(48 − 层数) / 48。
+  只看 stocked 的条目，价格 ≤ 当前金币算买得起。NumPy 导出与一致性测试照旧（形状由配置带过去）。
+- **老师的坏离店样本**：「离店时 ≥ 200 金币且货架上有买得起的遗物」的 `shop_leave`。九组里 1140 步，占全部离店步 2535 的 45.0%。
+  `--bad-leave mask`（缺省，这一步不算行为克隆与优势加权模仿损失）/ `down`（乘 `--bad-leave-weight`，缺省 0.25）/ `keep`。
+- **早停**：验证分 = 成对正确率（胜对负）+ card_reward / map / event / rest_site 四类各自平均对数概率的平均；不含 shop。
+- **检查点**：每次训练留最佳轮与其前两轮，`policy_ep<N>.pt` 并各自导出 `np_ep<N>.npz/.json`，`train_report.json` 的 `checkpoints` 列出；
+  `policy.pt` 仍是最佳轮。
+- **商店行为指标**（验证集，所有能离店的商店步）：策略给 `shop_leave` 的平均概率与老师实际离店率，分「买得起遗物」「什么都买不起」两种状态
+  （`history[*].val._shop_leave`）。
+- **选型脚本** `python -m laplace.eval.select_policy`：给一组导出前缀，在 `LDV-DEFECT-001..100`（`--n` 取前 n 颗）上各跑一个 `tau=0` 的
+  runner 批，外加 GreedyElite，出表 `select.md` / `select.json`（通关、到 17 / 33 / 48 层、离店金币、每店购买次数、与 GreedyElite 同种子配对）。
+  ```
+  python -m laplace.eval.select_policy --out ../target/policy-select/<名字> --catalog <catalog-v2.json> --procs 3 \
+      --model p010e9=<训练输出>/np_ep9 --model p010e8=<训练输出>/np_ep8 ...
+  python -m laplace.eval.select_policy --out ../target/policy-select/<名字> --report-only --model p010e9=... # 只重出表
+  ```
+  冒烟：2 颗种子、1 个外壳，经 runner 存档保护（比对无差异），能跑通出表。
