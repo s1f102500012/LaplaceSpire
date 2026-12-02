@@ -176,6 +176,8 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 
 `reset` 给了 `log_dir` 才写；每局两份，复现材料在 `<log_dir>/repro/<战斗编号>-seg<段>-<类>/`（`root.json`、`route.json`、`info.json`、`rust-last.json`）。
 
+调试开关（2026-12-02 补）：外壳进程的环境变量 `LAPLACE_DUMP_PENDING_SOLVE=<目录>` 给了时，每次调内核求解之前把根与策略覆盖写到 `<目录>/pending-solve/`（`root.json`、`policy.json`、`info.json`）。求解里外壳死掉或卡住时，留下的就是那一次的根，可直接交给 `sts2 solve`（见 [`shell-silent-exit.md`](shell-silent-exit.md)）。
+
 **战斗日志** `<run_id>.combat.jsonl`，每场一条：`combat_id`、`run_id`、`macro_step`（局外步序号）、`seed`、`character`、`ascension`、`game_mode`、`act`、`floor`、`act_floor`、`room_type`、`encounter`、`encounter_class`（weak / normal / elite / boss）、`parent_room`（事件战）、`next_room_types`（下一层可达房型）、`start`（完整牌组 / 遗物 / 药水 / 生命 / 最大生命 / 金币；牌与遗物条目与观测同一写法，见下）、**`dominion` / `act_dominion`**（2026-12-01 补，见下）、`preset`、`policy`（实际用的整份策略）、`pricing`、`solver_claim` / `solver_hp_lost` / `solver_nodes` / `solver_termination` / `solver_ms`、`segments`（每段：根指纹、求解状态、节点、路线步数、回放状态、执行步数、重解标记）、`live_outcome` / `live_won` / `kernel_outcome`、`kernel_terminal`、`terminal_summary_ok`、`terminal_diffs`、`mismatch`（类）、**`at_combat_end`（真游戏 `Hook.AfterCombatEnd` 那一刻的生命 / 最大生命 / 金币）**与 **`afterPostCombat`（原版走完战后段、奖励已生成之后的实际数值）**、`start_potion_slots` / `end_potion_slots` / `potions_used`（逐开战槽位是否被用掉）、`divergence`、`resolves`、`lost_continuations`、`abort`、`t`（抓根 / 求解 / 回放 / 真游戏执行 / 内核取步 / 战后泵 / 合计）。
 
 **2026-12-01 补的日志字段**（分支 `python/macro-beam`）：

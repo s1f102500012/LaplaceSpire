@@ -11,7 +11,7 @@ import multiprocessing as mp
 import os
 import time
 
-from .client import Shell, ShellError
+from .client import Shell, ShellDied, ShellError
 from . import guard
 from ..policies.heuristic import HeuristicPolicy, make_policy
 
@@ -60,8 +60,8 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None, pol
                     break
                 try:
                     key = pol.act(resp, peek=peek) if isinstance(pol, HeuristicPolicy) else pol.act(resp)
-                except ShellError:
-                    raise
+                except (ShellError, ShellDied):
+                    raise  # peek 里外壳报错 / 外壳死掉不算策略异常
                 except Exception as e:
                     err = f"policy_error: {e!r}"
                     break
@@ -100,34 +100,72 @@ def load_catalog(sh, out, path=None):
         return json.load(f)
 
 
+def _new_shell(out, idx):
+    return Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
+
+
+def _close_quietly(sh):
+    if sh is None:
+        return None
+    try:
+        return sh.close()
+    except Exception:
+        return None
+
+
 def worker(args):
+    """顺序跑分到的局。外壳进程中途没了（ShellDied：EOF / 管道断开 / 进程退出）时，这一局记为 crash
+    （带 shell_exit_code 与 shell_stderr_tail），换一个新外壳接着跑剩下的局；不再丢局、不再让进程池在结束时抛错。"""
     idx, runs, out, asc, mode, cat_path, emp_path, solve_kw = args
     res = []
-    sh = Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
+
+    def record(r):
+        res.append(r)
+        with open(os.path.join(out, f"runs-{idx}.jsonl"), "a") as f:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        print(json.dumps(r, ensure_ascii=False), flush=True)
+
+    sh = None
+    catalog = None
+    need_catalog = any(p != "simple" for _, _, p in runs)
+    empirical = json.load(open(emp_path))["scores"] if emp_path else None
     try:
-        catalog = load_catalog(sh, out, cat_path) if any(p != "simple" for _, _, p in runs) else None
-        empirical = json.load(open(emp_path))["scores"] if emp_path else None
-        for ch, seed, pol in runs:
+        for n, (ch, seed, pol) in enumerate(runs):
+            try:
+                if sh is None:
+                    sh = _new_shell(out, idx)
+                if need_catalog and catalog is None:
+                    catalog = load_catalog(sh, out, cat_path)
+            except Exception as e:
+                # 起不来新外壳（如游戏本体开着、外壳启动即退出）：剩下的局都记为 crash，不再硬试
+                for ch2, seed2, pol2 in runs[n:]:
+                    record({"character": ch2, "seed": seed2, "mode": mode, "policy": pol2,
+                            "crash": f"shell_start_failed: {e!r}", "rss_mb": None})
+                break
             try:
                 r = run_one(sh, ch, seed, asc, mode, os.path.join(out, "logs"), solve_kw=solve_kw,
                             policy=pol, catalog=catalog, empirical=empirical)
+            except ShellDied as e:
+                r = {"character": ch, "seed": seed, "mode": mode, "policy": pol, "crash": repr(e),
+                     "shell_exit_code": e.rc, "shell_stderr_tail": e.stderr_tail}
             except Exception as e:
                 r = {"character": ch, "seed": seed, "mode": mode, "policy": pol, "crash": repr(e)}
-            st = sh.call("stats", check=False)
+            st = {}
+            if sh.alive():
+                try:
+                    st = sh.call("stats", check=False)
+                except Exception:
+                    st = {}
             r["rss_mb"] = st.get("rssMB")
-            res.append(r)
-            with open(os.path.join(out, f"runs-{idx}.jsonl"), "a") as f:
-                f.write(json.dumps(r, ensure_ascii=False) + "\n")
-            print(json.dumps(r, ensure_ascii=False), flush=True)
-            if r.get("crash"):
-                break
-            if r.get("error") or r.get("aborted"):
+            record(r)
+            if r.get("crash") or r.get("error") or r.get("aborted") or not sh.alive():
                 # 非正常结束的局之后换一个新的外壳进程：试跑里见过一局卡住之后，同一进程里后面每一局都不再打战斗
-                # （状态跨 reset 泄漏，见 docs/plan/step2-m0-heuristics.md 第 7 节），新进程不受影响
-                sh.close()
-                sh = Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
+                # （状态跨 reset 泄漏，见 docs/plan/step2-m0-heuristics.md 第 7 节），新进程不受影响。
+                # crash（外壳死掉或客户端异常）同样换新外壳继续，见 docs/host/shell-silent-exit.md
+                _close_quietly(sh)
+                sh = None
     finally:
-        sh.close()
+        _close_quietly(sh)
     return res
 
 

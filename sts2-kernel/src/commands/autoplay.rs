@@ -84,6 +84,7 @@ pub fn from_prepaid_card(
     if card_pile::card_has_keyword(state, content, card_handle, CardKeywords::UNPLAYABLE)?
         || !hooks::should_play(state, content, card_handle)?
     {
+        count_unplayed_autoplay(state, card_handle)?;
         card_pile::add_sync(state, card_handle, PileType::Play, CardPilePosition::Bottom);
         CombatEngine::move_to_result_pile_without_playing(state, content, card_handle)?;
         return Ok(StepOutcome::Completed);
@@ -124,6 +125,7 @@ pub fn from_prepaid_card(
             .copied();
     }
     if target.is_none() && matches!(target_type, TargetType::AnyEnemy | TargetType::AnyAlly) {
+        count_unplayed_autoplay(state, card_handle)?;
         card_pile::add_sync(state, card_handle, PileType::Play, CardPilePosition::Bottom);
         CombatEngine::move_to_result_pile_without_playing(state, content, card_handle)?;
         return Ok(StepOutcome::Completed);
@@ -219,6 +221,14 @@ pub fn from_top_of_draw_pile_with_upgrade(
     )
 }
 
+/// 自动出牌「没打出去」（不能打出 / ShouldPlay 拒绝 / 没有目标，直接进结果牌堆）也计入单个动作的自动出牌上限
+/// （`engine::action_chain`）。只在真正打出时计数的话，像「HellraiserPower 自动打出抽到的打击、
+/// ChainsOfBindingPower 让它打不出直接进弃牌堆、Pillage 继续抽、弃牌堆洗回」这样的连锁永远碰不到上限，
+/// 内核死循环、抽牌记录无限增长，外壳被系统按内存杀掉（docs/host/shell-silent-exit.md）。
+fn count_unplayed_autoplay(state: &BattleState, card_handle: CardHandle) -> Result<(), KernelError> {
+    crate::engine::action_chain::count_autoplay(state, card_handle)
+}
+
 /// 原版 `CardCmd.MoveToResultPileWithoutPlaying`：先放进打出区，再按不打出处理。
 fn move_to_play_then_result_pile(
     state: &mut BattleState,
@@ -305,6 +315,7 @@ fn play_cards_core(
         if card_pile::card_has_keyword(state, content, card_handle, CardKeywords::UNPLAYABLE)?
             || !hooks::should_play(state, content, card_handle)?
         {
+            count_unplayed_autoplay(state, card_handle)?;
             move_to_play_then_result_pile(state, content, card_handle)?;
             continue;
         }
@@ -365,6 +376,7 @@ fn play_cards_core(
                     .copied()
             };
             let Some(resolved) = chosen else {
+                count_unplayed_autoplay(state, card_handle)?;
                 move_to_play_then_result_pile(state, content, card_handle)?;
                 continue;
             };

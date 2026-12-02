@@ -251,6 +251,7 @@ internal static partial class RustLockstepFuzzer
             }
 
             // ---- 求解 ----
+            if (cseg == null) DumpPendingSolve(combatId, segNo, rootText, policyText);
             sw.Restart();
             KernelSolveResult r = cseg != null ? CachedResult(cseg)
                 : d.Host.Bridge!.Solve(BuildShellRequest($"{combatId}/s{segNo}", rootText, policyText, opt.Dop, opt.VictoryPool, opt.VictoryPoolLimit));
@@ -587,6 +588,22 @@ internal static partial class RustLockstepFuzzer
         }
         sb.Append('}');
         return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// 调试用：环境变量 LAPLACE_DUMP_PENDING_SOLVE 给了目录时，每次调内核求解之前把根与策略写到
+    /// &lt;目录&gt;/pending-solve/（root.json、policy.json、info.json，覆盖上一次）。外壳在求解里死掉 / 卡住时，
+    /// 这里留着的就是那一次的根，可直接交给 <c>sts2 solve</c> 复现（见 docs/host/shell-silent-exit.md）。不给就什么都不做。
+    /// </summary>
+    static void DumpPendingSolve(string combatId, int segNo, string rootText, string policyText)
+    {
+        string? root = Environment.GetEnvironmentVariable("LAPLACE_DUMP_PENDING_SOLVE");
+        if (string.IsNullOrEmpty(root)) return;
+        string dir = Path.Combine(root, "pending-solve");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "root.json"), rootText);
+        File.WriteAllText(Path.Combine(dir, "policy.json"), policyText);
+        File.WriteAllText(Path.Combine(dir, "info.json"), new JsonObject { ["combatId"] = combatId, ["seg"] = segNo, ["at"] = DateTime.Now.ToString("O") }.ToJsonString());
     }
 
     static void SaveShellRepro(SolveOptions opt, string combatId, int segNo, string cls, string rootText, string? actionsText, JsonObject info, JsonObject? rustLast = null)
