@@ -105,9 +105,9 @@ def boss_targets(pos, obs):
     return [(b, ac, "current" if ac == pos["act"] else "future") for b, ac, k in real if ac >= pos["act"]]
 
 
-def probe_position(sh, pos, cards, repeat=(), log=None, noise_cards=(), noise_orders=(), done=frozenset()):
+def probe_position(sh, pos, cards, repeat=(), log=None, noise_cards=(), noise_orders=(), done=frozenset(), mode="probe", orders=(0,)):
     """一个局面上探所有候选 × 所有目标首领。返回 (记录列表, 墙钟, 局面观测)。repeat：再探一遍的候选（核对逐字相同）。"""
-    snap = next(s for s in load_snapshots(pos["run_dir"]) if s["depth"] == pos["depth"] and s["branch_id"] == pos["branch_id"])
+    snap = pos if pos.get("data") else next(s for s in load_snapshots(pos["run_dir"]) if s["depth"] == pos["depth"] and s["branch_id"] == pos["branch_id"])
     t0 = time.time()
     r = sh.call("restore", data=snap["data"], run_id=f"probe-{os.path.basename(pos['run_dir'])}-{pos['kind']}", include_save=False)
     if r.get("screen") != "map":
@@ -117,9 +117,14 @@ def probe_position(sh, pos, cards, repeat=(), log=None, noise_cards=(), noise_or
     pos["targets"] = targets
     sh.call("snapshot", slot="p0")
     recs = []
-    jobs = [(c, 0, False) for c in [None] + list(cards)] + [(c, 0, True) for c in repeat]
-    if pos["kind"] in ("pre_boss3", "pre_boss3b"):
-        jobs += [(c, k, False) for c in [None] + list(noise_cards) for k in noise_orders]
+    if mode == "screen":            # 筛局面：只打「不加牌」
+        jobs = [(None, 0, False)]
+    elif mode == "table":           # 离线表：「不加牌」一次 + 每张牌 × 每种抽牌顺序
+        jobs = [(None, 0, False)] + [(c, k, False) for c in cards for k in orders]
+    else:
+        jobs = [(c, 0, False) for c in [None] + list(cards)] + [(c, 0, True) for c in repeat]
+        if pos["kind"] in ("pre_boss3", "pre_boss3b"):
+            jobs += [(c, k, False) for c in [None] + list(noise_cards) for k in noise_orders]
     run = os.path.basename(pos["run_dir"])
     for card, shuffle, is_rep in jobs:
         base = {"pos": pos["kind"], "run": run, "act": pos["act"], "floor": pos["floor"],
@@ -173,7 +178,7 @@ def probe_position(sh, pos, cards, repeat=(), log=None, noise_cards=(), noise_or
     return recs, round(time.time() - t0, 1), obs0
 
 
-def run(out, positions, cards, shells=3, repeat=(), noise_cards=(), noise_orders=()):
+def run(out, positions, cards, shells=3, repeat=(), noise_cards=(), noise_orders=(), mode="probe", orders=(0,)):
     from ..host_client import guard
     from ..host_client.client import Shell
     os.makedirs(out, exist_ok=True)
@@ -212,7 +217,7 @@ def run(out, positions, cards, shells=3, repeat=(), noise_cards=(), noise_orders
                     sh = Shell(os.path.join(out, f"shell-{i}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
                 t = time.time()
                 try:
-                    _, wall, obs0 = probe_position(sh, pos, cards, repeat, log, noise_cards, noise_orders, frozenset(done))
+                    _, wall, obs0 = probe_position(sh, pos, cards, repeat, log, noise_cards, noise_orders, frozenset(done), mode, orders)
                     info = {k: pos[k] for k in ("kind", "act", "floor", "branch_id", "targets")}
                     info.update(run=os.path.basename(pos["run_dir"]), wall_s=wall, hp=(obs0.get("player") or {}).get("hp"),
                                 max_hp=(obs0.get("player") or {}).get("maxHp"), deck=len((obs0.get("player") or {}).get("deck") or []))
@@ -248,12 +253,67 @@ def run(out, positions, cards, shells=3, repeat=(), noise_cards=(), noise_orders
     return summ
 
 
+def prep_positions(run_dirs, out, kinds=("pre_boss3", "pre_boss3b"), source=""):
+    """把若干束搜索局目录里指定类别的地图边界快照抽成一个自包含的局面文件（jsonl.gz，每行带快照 data），给云上放量用。"""
+    n = 0
+    with gzip.open(out, "at") as f:
+        for d in run_dirs:
+            snaps = {(s["depth"], s["branch_id"]): s for s in load_snapshots(d)}
+            for p in pick_positions(d, kinds):
+                s = snaps[(p["depth"], p["branch_id"])]
+                f.write(json.dumps({"run": os.path.basename(os.path.normpath(d)), "source": source, "kind": p["kind"], "act": p["act"],
+                                    "floor": p["floor"], "depth": p["depth"], "branch_id": p["branch_id"],
+                                    "upcoming_boss": s.get("upcoming_boss"), "data": s["data"]}, ensure_ascii=False) + "\n")
+                n += 1
+    return n
+
+
+def load_positions_file(path):
+    out = []
+    with gzip.open(path, "rt") as f:
+        for l in f:
+            x = json.loads(l)
+            x["run_dir"] = f"{x.get('source') or 'pos'}/{x['run']}"     # 只用来取种子名（basename）
+            out.append(x)
+    return out
+
+
+def screen_keep(screen_probes, low=0.15):
+    """筛局面：每个局面「不加牌 × 三种第三幕首领」各一场；截断战损（赢 = 掉血/最大生命，输 = 1）三种都小于 low（稳赢几乎不掉血）
+    或三种都输的局面丢掉。返回保留的 (种子, 类别) 集合与各局面的读数。"""
+    by = {}
+    for l in open(screen_probes):
+        r = json.loads(l)
+        if r.get("card") is None and not r.get("error"):
+            t = (r["hp_lost"] or 0) / max(1, r["max_hp"] or 1) if r.get("won") else 1.0
+            by.setdefault((r["run"], r["pos"]), {})[r["boss"]] = (t, bool(r.get("won")))
+    keep = {k for k, v in by.items() if len(v) >= 3 and not all(t < low for t, _ in v.values()) and any(w for _, w in v.values())}
+    return keep, by
+
+
 def main(argv=None):
+    import sys
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "prep":
+        ap = argparse.ArgumentParser(description="首领探针：抽局面文件")
+        ap.add_argument("--out", required=True)
+        ap.add_argument("--source", default="")
+        ap.add_argument("--kinds", default="pre_boss3,pre_boss3b")
+        ap.add_argument("runs", nargs="+")
+        a = ap.parse_args(argv[1:])
+        print(prep_positions(a.runs, a.out, tuple(a.kinds.split(",")), a.source))
+        return
     ap = argparse.ArgumentParser(description="首领探针")
     ap.add_argument("--out", required=True)
     ap.add_argument("--cards", required=True, help="牌表 json（fosk5 格式，取 cards 的键）")
     ap.add_argument("--runs", nargs="*", default=[], help="束搜索局目录（含 best_snapshots.jsonl.gz），每个取 --kinds 里的局面")
     ap.add_argument("--pos", nargs="*", default=[], help="按给定次序排队的局面：<局目录>:<类别>（先于 --runs）")
+    ap.add_argument("--positions-file", default=None, help="prep 抽出的自包含局面文件（jsonl.gz）")
+    ap.add_argument("--mode", default="probe", choices=["probe", "screen", "table"],
+                    help="probe = 本机试验；screen = 只打「不加牌」筛局面；table = 「不加牌」一次 + 每张牌 × --orders")
+    ap.add_argument("--orders", default="0,1,2", help="table 模式的抽牌顺序（shuffle_advance）")
+    ap.add_argument("--screen-probes", default=None, help="table 模式：只跑这个筛选结果里保留的局面（screen 模式的 probes.jsonl）")
+    ap.add_argument("--screen-low", type=float, default=0.15)
     ap.add_argument("--kinds", default="act1mid,pre_boss1,pre_boss2,pre_boss3")
     ap.add_argument("--shells", type=int, default=3)
     ap.add_argument("--limit-cards", type=int, default=0)
@@ -267,8 +327,15 @@ def main(argv=None):
     kinds = tuple(a.kinds.split(","))
     positions = [p for x in a.pos for p in pick_positions(x.rsplit(":", 1)[0], (x.rsplit(":", 1)[1],))]
     positions += [p for d in a.runs for p in pick_positions(d, kinds)]
+    if a.positions_file:
+        positions += load_positions_file(a.positions_file)
+    if a.screen_probes:
+        keep, by = screen_keep(a.screen_probes, a.screen_low)
+        positions = [p for p in positions if (os.path.basename(p["run_dir"]), p["kind"]) in keep]
+        print(json.dumps({"screened": len(by), "kept": len(positions)}, ensure_ascii=False), flush=True)
     run(a.out, positions, cards, a.shells, tuple(x for x in a.repeat.split(",") if x),
-        tuple(x for x in a.noise_cards.split(",") if x), tuple(int(x) for x in a.noise_orders.split(",") if x))
+        tuple(x for x in a.noise_cards.split(",") if x), tuple(int(x) for x in a.noise_orders.split(",") if x),
+        a.mode, tuple(int(x) for x in a.orders.split(",") if x))
 
 
 if __name__ == "__main__":
