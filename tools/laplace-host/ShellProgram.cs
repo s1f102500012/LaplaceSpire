@@ -318,8 +318,13 @@ internal sealed class ShellServer
                     if (!_slots.TryGetValue(slot, out snap)) throw new ShellError("no_such_slot", $"没有快照槽位 {slot}");
                 }
                 Stopwatch sw = Stopwatch.StartNew();
+                string prevRun = _d.InProgress ? $"{_d.Character}|{_d.Seed}|{_d.Mode}|{_d.Ascension}" : "";
                 if (!_d.InProgress) ShellHost.RestoreBootProgress();
                 snap.Restore(_d, reenterRoom: false);
+                // 上一条分支 peek 的结果不能记到恢复后的第一步上
+                _peeksSinceStep = [];
+                // 步号随快照还原（旧快照 / 旧数据没有这个字段时沿用进程里的值，同旧行为）
+                if (snap.StepNo is int sn) _d.StepNo = sn;
                 if (req["data"] != null)
                 {
                     RunState rs = ShellDriver.S;
@@ -329,6 +334,12 @@ internal sealed class ShellServer
                     _d.Ascension = rs.AscensionLevel;
                     if (req["run_id"]?.GetValue<string>() is { } rid) _d.RunId = rid;
                     else if (_d.RunId.Length == 0) _d.RunId = $"{_d.Character}-{_d.Seed}-{_d.Mode}-A{_d.Ascension}";
+                    // 恢复成另一局（角色 / 种子 / 模式 / 进阶不同）：上一局的日志到此为止，关掉，不让新局的记录写进旧文件
+                    if (_logs != null && prevRun != $"{_d.Character}|{_d.Seed}|{_d.Mode}|{_d.Ascension}")
+                    {
+                        _logs.Close(_d);
+                        _logs = null;
+                    }
                 }
                 _d.AbortReason = null;
                 _d.AbortCategory = null;
@@ -336,6 +347,15 @@ internal sealed class ShellServer
                 _d.AfterAction();
                 _logs?.Event(_d, "restore", new JsonObject { ["slot"] = slot });
                 return State(new JsonObject { ["slot"] = slot, ["restoreMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3) });
+            }
+            case "close_logs":
+            {
+                // 写尾记（还没写过的话）并关掉本局的日志文件；之后本进程不再写日志，直到下一次带 log_dir 的 reset。
+                // 调用方要把日志文件改名 / 搬走之前先调这个（束搜索最终轨迹重走）。没有打开的日志时什么都不做。
+                bool had = _logs != null;
+                _logs?.Close(_d);
+                _logs = null;
+                return new JsonObject { ["closed"] = had };
             }
             case "drop":
             {
