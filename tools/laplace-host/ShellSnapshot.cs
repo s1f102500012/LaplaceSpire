@@ -26,6 +26,10 @@ internal sealed record RunSnapshot(
     /// <summary>取快照时外壳的步号（ShellDriver.StepNo）；restore 时还原。旧数据没有这个字段时为 null（恢复时沿用进程里的值）。</summary>
     public int? StepNo { get; init; }
 
+    /// <summary>取快照时这一局是否用过调试命令（ShellDriver.DebugUsed）；restore 时还原。只在为真时写进导出数据（缺省数据逐字不变），
+    /// 没有这个字段即为假。束搜索的侦察（--scout-route）在快照上用 debug_win_combat，恢复正式快照后尾记不应带上侦察的痕迹。</summary>
+    public bool DebugUsedAt { get; init; }
+
     static string ProgressToJson() => JsonSerializer.Serialize(SaveManager.Instance.Progress.ToSerializable(),
         JsonSerializationUtility.GetTypeInfo<SerializableProgress>());
 
@@ -57,7 +61,7 @@ internal sealed record RunSnapshot(
         string screen = d.Screen();
         if (screen != "map" || ShellDriver.S.CurrentRoom is not MapRoom)
             throw new ShellError("illegal_snapshot_point", $"快照只能在离开房间之后的地图界面取（当前界面 {screen}，房间 {ShellDriver.S.CurrentRoom?.GetType().Name}）");
-        return TakeRaw() with { StepNo = d.StepNo };
+        return TakeRaw() with { StepNo = d.StepNo, DebugUsedAt = d.DebugUsed };
     }
 
     public void Restore(ShellDriver d, bool reenterRoom)
@@ -94,6 +98,7 @@ internal sealed record RunSnapshot(
         // 地图生成次数（只用于联机投票的新旧判断）：读档后从 1 数起，第二幕以后会与不经存取的局面不同；摸底的指纹包含它但恢复时没设回。
         rm.MapSelectionSynchronizer.MapGenerationCount = MapGenerationCount;
         d.InProgress = true;
+        d.DebugUsed = DebugUsedAt;
         if (reenterRoom)
         {
             ShellDriver.CaptureEntry = false;
@@ -103,8 +108,10 @@ internal sealed record RunSnapshot(
     }
 
     /// <summary>序列化成一段数据（跨进程：进程 A 导出、进程 B 恢复出同一局）。</summary>
-    public JsonObject ToData() => new()
+    public JsonObject ToData()
     {
+        JsonObject o = new()
+        {
         ["formatVersion"] = 1,
         ["save"] = SaveJson,
         ["nextActionId"] = NextActionId,
@@ -115,7 +122,10 @@ internal sealed record RunSnapshot(
         ["cantModify"] = new JsonArray(CantModify.Select(c => (JsonNode)new JsonArray(c.col, c.row)).ToArray()),
         ["progress"] = ProgressJson,
         ["stepNo"] = StepNo,
-    };
+        };
+        if (DebugUsedAt) o["debugUsed"] = true;
+        return o;
+    }
 
     public static RunSnapshot FromData(JsonObject o)
     {
@@ -128,7 +138,7 @@ internal sealed record RunSnapshot(
             o["rewardIds"]!.AsArray().Select(x => x!.GetValue<int>()).ToList(),
             o["mapGenerationCount"]!.GetValue<int>(),
             o["cantModify"]!.AsArray().Select(x => new MapCoord(x![0]!.GetValue<int>(), x[1]!.GetValue<int>())).ToList(),
-            o["progress"]!.GetValue<string>()) { StepNo = o["stepNo"]?.GetValue<int>() };
+            o["progress"]!.GetValue<string>()) { StepNo = o["stepNo"]?.GetValue<int>(), DebugUsedAt = o["debugUsed"]?.GetValue<bool>() ?? false };
     }
 
     /// <summary>当前整局的指纹：官方存档 JSON（去掉时间、重载次数）+ 同步编号 + 地图生成次数 + 进度哈希。逐字比较用。</summary>

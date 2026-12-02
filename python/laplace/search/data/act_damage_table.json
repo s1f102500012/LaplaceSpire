@@ -1,0 +1,20 @@
+{
+ "note": "按幕 × 遭遇类别的平均掉血（束搜索战斗记录：m2arms-full/x 七组与 knobs-partial 九组的 combats.jsonl，约 28 万场；掉血 = 开战生命 − 战末生命，输了按战末 0）。--scout-route 估路线期望战损用。",
+ "table": {
+  "1": {
+   "weak": 3.0,
+   "normal": 5.9,
+   "elite": 15.1
+  },
+  "2": {
+   "weak": 5.5,
+   "normal": 7.7,
+   "elite": 19.0
+  },
+  "3": {
+   "weak": 6.6,
+   "normal": 7.5,
+   "elite": 17.7
+  }
+ }
+}

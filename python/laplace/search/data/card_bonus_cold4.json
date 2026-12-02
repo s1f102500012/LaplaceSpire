@@ -1,0 +1,29 @@
+{
+ "note": "冷启动盲区补丁：首领探针里稳居前列、而经验先验样本太少学不到的牌。来源：首领探针第三幕成型牌组（4 颗 r55f3 种子、进第 48 / 49 层首领前，截断战损按（局面, 首领, 抽牌顺序）组内去中心化，三首领均值 mean3）与经验先验 defect-v0-won.json 的 combined 样本量 n。筛选条件：n < 150 且 mean3 < -0.05，恰好命中四张。加分 = 14 × (-mean3)（card_val 一档稀有度约 1 分）。用法：--card-bonus 本文件 [--card-bonus-weight w]，加在 card_val 上，与经验先验并列。",
+ "scale": 14.0,
+ "filter": "prior n < 150 and probe mean3 < -0.05",
+ "cards": {
+  "ECHO_FORM": 2.51,
+  "CREATIVE_AI": 2.01,
+  "ICE_LANCE": 1.02,
+  "FLAK_CANNON": 0.93
+ },
+ "source_values": {
+  "ECHO_FORM": {
+   "mean3": -0.179,
+   "prior_n": 146
+  },
+  "CREATIVE_AI": {
+   "mean3": -0.143,
+   "prior_n": 94
+  },
+  "ICE_LANCE": {
+   "mean3": -0.073,
+   "prior_n": 97
+  },
+  "FLAK_CANNON": {
+   "mean3": -0.066,
+   "prior_n": 144
+  }
+ }
+}

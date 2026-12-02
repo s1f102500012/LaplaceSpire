@@ -23,6 +23,7 @@ class Cat:
         self.rarity_fix = False
         self.card_prior, self.card_prior_weight, self.card_prior_merge = None, 0.0, (True, True)
         self.relic_prior, self.relic_prior_weight = None, 0.0
+        self.card_bonus, self.card_bonus_weight = None, 0.0
 
 
 # ---------------------------------------------------------------- 单卡粗分
@@ -49,7 +50,7 @@ def load_prior(spec):
 
 
 def apply_valuation_knobs(cat, rarity_fix=False, card_prior=None, card_prior_weight=1.0, relic_prior=None,
-                          relic_prior_weight=1.0):
+                          relic_prior_weight=1.0, card_bonus=None, card_bonus_weight=1.0):
     """把 --rarity-fix / --card-prior / --relic-prior 装到 Cat 上（card_val 与遗物分从 cat 读）。全缺省时什么都不读、不改。"""
     cat.rarity_fix = bool(rarity_fix)
     if card_prior:
@@ -58,6 +59,13 @@ def apply_valuation_knobs(cat, rarity_fix=False, card_prior=None, card_prior_wei
     if relic_prior:
         _, relics, _ = load_prior(relic_prior)
         cat.relic_prior, cat.relic_prior_weight = relics, relic_prior_weight
+    if card_bonus:
+        # --card-bonus：{牌 id: 加分}（文件里 cards 字段，或整个文件就是这个字典），card_val += w × 加分
+        with open(card_bonus) as f:
+            d = json.load(f)
+        cat.card_bonus = dict(d.get("cards", d)) if isinstance(d, dict) else {}
+        cat.card_bonus = {k: float(v) for k, v in cat.card_bonus.items() if isinstance(v, (int, float))}
+        cat.card_bonus_weight = card_bonus_weight
     return cat
 
 
@@ -156,6 +164,8 @@ def card_val(c, cat, cards_mult=1.0, enchant_bonus=ENCHANT_BONUS):
         s += 0.5
     if getattr(cat, "card_prior", None):
         s += cat.card_prior_weight * CARD_PRIOR_SCALE * cat.card_prior.get(prior_card_key(c, cat.card_prior_merge), 0.0)
+    if getattr(cat, "card_bonus", None):
+        s += cat.card_bonus_weight * cat.card_bonus.get(c.get("id"), 0.0)
     return s
 
 

@@ -159,7 +159,9 @@ KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "
                  "enchant_bonus": ENCHANT_BONUS, "card_fork_keep_skip": False,
                  "oracle": None, "oracle_mode": "lin", "oracle_blend": 1.0,
                  "card_prior": None, "card_prior_weight": 1.0, "relic_prior": None, "relic_prior_weight": 1.0,
-                 "rarity_fix": False, "stage2_keep_scale": False, "shop_mode": SHOP_MODE}
+                 "rarity_fix": False, "stage2_keep_scale": False, "shop_mode": SHOP_MODE,
+                 "card_bonus": None, "card_bonus_weight": 1.0,
+                 "scout_route": 0.0, "scout_thr": 4.3, "scout_lambda": 0.05, "scout_per_cand": 3, "scout_max_routes": 10}
 
 
 class BeamConfig:
@@ -168,7 +170,8 @@ class BeamConfig:
                  surv_coef=SURV_COEF, dedup_by_total=False, card_fork_top=CARD_FORK_TOP, enchant_bonus=ENCHANT_BONUS,
                  card_fork_keep_skip=False, oracle=None, oracle_mode="lin", oracle_blend=1.0, card_prior=None,
                  card_prior_weight=1.0, relic_prior=None, relic_prior_weight=1.0, rarity_fix=False, stage2_keep_scale=False,
-                 shop_mode=SHOP_MODE):
+                 shop_mode=SHOP_MODE, card_bonus=None, card_bonus_weight=1.0, scout_route=0.0, scout_thr=4.3,
+                 scout_lambda=0.05, scout_per_cand=3, scout_max_routes=10):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -196,6 +199,13 @@ class BeamConfig:
         if shop_mode not in SHOP_MODES:
             raise ValueError(f"shop_mode 只能是 {SHOP_MODES}")
         self.shop_mode = shop_mode
+        self.card_bonus = card_bonus                # --card-bonus：{牌: 加分} 文件
+        self.card_bonus_weight = card_bonus_weight
+        self.scout_route = scout_route              # --scout-route W：选路侦察加分的权重（0 = 关）
+        self.scout_thr = scout_thr
+        self.scout_lambda = scout_lambda
+        self.scout_per_cand = scout_per_cand
+        self.scout_max_routes = scout_max_routes
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -205,6 +215,11 @@ class BeamConfig:
             out.pop("card_prior_weight", None)
         if not self.relic_prior:
             out.pop("relic_prior_weight", None)
+        if not self.card_bonus:
+            out.pop("card_bonus_weight", None)
+        if not self.scout_route:
+            for k in ("scout_thr", "scout_lambda", "scout_per_cand", "scout_max_routes"):
+                out.pop(k, None)
         return out
 
 
@@ -217,7 +232,9 @@ def _write_jsonl(path, rows):
 def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out_root):
     t0 = time.time()
     cat = apply_valuation_knobs(Cat(catalog_data), cfg.rarity_fix, cfg.card_prior, cfg.card_prior_weight,
-                                cfg.relic_prior, cfg.relic_prior_weight)
+                                cfg.relic_prior, cfg.relic_prior_weight, cfg.card_bonus, cfg.card_bonus_weight)
+    scout_stats = {"nodes": 0, "routes": 0, "changes": 0, "errors": 0}
+    scout_ms = 0
     hcat = Catalog(catalog_data)
     out = os.path.join(out_root, game_mode, character, seed)
     if os.path.isdir(out):
@@ -356,6 +373,31 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                    rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
                    card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode)
+        if cfg.scout_route:
+            # --scout-route：候选下一格多于要展开的格数时，侦察各候选格的路线、按侦察分重排（见 search/scout_route.py）
+            from .scout_route import rerank, scout_node
+            need = [n for n in beam if n.map_options and len(n.map_options) > map_cap]
+            if need:
+                ts = time.time()
+                sres = pool.run([{"idx": i} for i in range(len(need))],
+                                lambda sh, t: scout_node(sh, need[t["idx"]].data, need[t["idx"]].map_options, cat, catalog_data,
+                                                         cfg.scout_thr, cfg.scout_lambda, cfg.scout_per_cand, cfg.scout_max_routes))
+                scout_ms += round((time.time() - ts) * 1000)
+                for n, r in zip(need, sres):
+                    r = r or {}
+                    scout_stats["nodes"] += 1
+                    scout_stats["routes"] += r.get("routes", 0)
+                    bonus = r.get("bonus") or {}
+                    new = rerank(n.map_options, bonus, cfg.scout_route) if bonus else list(n.map_options)
+                    changed = {o[1] for o in new[:map_cap]} != {o[1] for o in n.map_options[:map_cap]}
+                    scout_stats["changes"] += int(changed)
+                    if r.get("error") or "bonus" not in r:
+                        scout_stats["errors"] += 1
+                    _write_jsonl(os.path.join(out, "scout.jsonl"), [{
+                        "depth": depth, "branch_id": n.branch_id, "options": [o[1] for o in n.map_options],
+                        "bonus": bonus, "routes": r.get("routes", 0), "new_order": [o[1] for o in new], "changed": changed,
+                        **({"error": r.get("error") or r.get("trace", "")[:300]} if (r.get("error") or "bonus" not in r) else {})}])
+                    n.map_options = new
         tasks = []
         for parent_rank, node in enumerate(beam):
             for act_rank, (key, coord, rtype, score) in enumerate((node.map_options or [])[:map_cap]):
@@ -412,6 +454,9 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     }
     if cfg.knobs():
         summary["knobs"] = cfg.knobs()
+    if cfg.scout_route:
+        summary["scout"] = scout_stats
+        summary["timing"]["scout_ms"] = scout_ms
     if oracle is not None:
         st_o = oracle.stats()
         summary["timing"]["oracle_infer_ms"] = st_o.pop("infer_ms")  # 耗时放进 timing，摘要其余部分保持确定性
