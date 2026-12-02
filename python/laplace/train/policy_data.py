@@ -94,11 +94,11 @@ def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_
                     continue
                 r = json.loads(raw)
                 obs, legal = r["observation"], r.get("legal_actions") or []
-                dv, _ = decision_view(r.get("screen") or obs.get("screenKind"), obs.get("screen") or {}, legal)
-                if dv is None or dv[0] != s["legal"]:
+                view, _ = decision_view(r.get("screen") or obs.get("screenKind"), obs.get("screen") or {}, legal)
+                if view is None or view[0] != s["legal"]:
                     st["legal_mismatch"] += 1
                     continue
-                ck, fields, _ = dv
+                ck, fields, _ = view
                 act = int(((obs.get("run") or {}).get("act")) or 1)
                 tel = telemetry(combats, r.get("step"), act)
                 with warnings.catch_warnings():

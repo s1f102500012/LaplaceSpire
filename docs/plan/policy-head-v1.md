@@ -47,7 +47,7 @@
   `pairs.jsonl.gz`（`pos` / `neg` 的 traj / step / action、`win_vs_loss`、`tie`）、`stats.json`（`roots`）。
 - 完整观测按 `roots[root] / macro` 的第 `line` 行回查（只解析需要的行），用抽取模块的 `canon_legal` 规范化原始合法动作，要求与样本的 `legal`
   逐个相同（对不上的计 `legal_mismatch` 并跳过）；每个规范化动作取第一次出现的原始动作条目做特征。产物换机器后可用参数覆盖 roots（代码已留）。
-- 遥测：样本没带 `x_tel`，暂时全 0。**待补**：抽取或回查时按 `search/oracle_tel.py` 从同局战斗日志算（口径与估值头一致）。
+- 遥测：回查时从同局战斗日志（`X.macro.jsonl` → `X.combat.jsonl`）算，见第 7 节。
 - 另有 `--records`（手造样例 / 测试用的平铺 jsonl，字段见训练脚本文件头）。
 
 ## 5. 门槛
@@ -56,21 +56,26 @@
 
 ## 6. 留出集护栏（`laplace/data/holdout.py`）
 
-写死前缀 `LHO-`（比只拦 001..200 更保守）。训练脚本（策略头、估值头）、数据抽取入口（`macro_dataset.discover`，以及本训练脚本读
-策略数据时）、采集计划生成（`collect/plan.py`，种子与前缀两道）命中即抛 `HoldoutError`；评测入口 `eval_macro_oracle` 要带 `--allow-holdout`
-才放行。抽取模块 `policy_dataset.py` 本身还没接（另一位实现方的文件，留待合并后加一行 `holdout.check`）。
+写死前缀 `LHO-`（比只拦 001..200 更保守）。命中即抛 `HoldoutError`、评测时显式放行：
+- 训练：策略头（读数据时逐条）、估值头训练脚本；
+- 数据抽取：`policy_dataset.build`（`--allow-holdout`）、`macro_dataset.discover`；
+- 采样 / 采集：`host_client.runner --runs`（`--allow-holdout`）、`collect/plan.py` 计划生成（种子与前缀两道；评测计划写 `"allow_holdout": true`）；
+- 评测：`eval_macro_oracle --allow-holdout`。各有单元测试。
 
-## 7. 导出与推理（`laplace/models/macro_policy_np.py`，不 import torch）
+## 7. 导出与推理（`laplace/models/policy_np.py`，不 import torch；全仓唯一的策略推理入口）
 
 ```
-python -m laplace.models.macro_policy_np export --ckpt <训练输出>/policy.pt --out <前缀>   # 写 <前缀>.npz + <前缀>.json
+python -m laplace.models.policy_np export --ckpt <训练输出>/policy.pt --out <前缀>   # 写 <前缀>.npz + <前缀>.json
 ```
 ```python
-pol = NpMacroPolicy(<前缀>, catalog_data)
-probs = pol.action_probs(obs, legal_actions, tel=None)      # 原始合法动作 → 等长概率；同义动作平分；非决策步 None
-keys, probs = pol.canonical_probs(obs, legal_actions)      # 规范化动作键与概率
+scorer = load_policy(<前缀>, catalog=静态目录 dict)          # 运行器 policies/neural.py 的 load_scorer 调它
+probs = scorer(obs, screen, keys, fields, tel=None)        # keys / fields = policy_dataset.decision_view 的规范化动作
 ```
-状态编码器的前向借 `NpMacroOracle.trunk`（与估值头同一份代码）；交叉注意力开关同样支持。测试：训练端与 NumPy 端对同一步的对数概率误差 < 1e-5。
+- 返回与 keys 等长、和为 1 的原始概率（温度在采样端加）；非六类界面或单选步返回 None；确定性。
+- 动作特征只用规范化字段（`policy_features.fields_to_action`），训练端与采样端同一条路径；状态编码器的前向借 `NpMacroOracle.trunk`。
+- 战斗遥测：训练端回查观测时从同局战斗日志按 `search/oracle_tel.py` 算「当前步之前」的 8 维；采样端 `NeuralPolicy` 每打完一场战斗由
+  runner 调 `observe_combat(combat_log)` 在线累计（`scorer.wants_tel = True` 时把遥测传进去）。两端同一份口径代码，测试在一局真实束搜索
+  轨迹上逐步核对相等。
 
 ## 8. 之后「策略当束搜索先验」的接线（只写设计，这一版不动 `expand.py`）
 
@@ -85,3 +90,27 @@ keys, probs = pol.canonical_probs(obs, legal_actions)      # 规范化动作键�
 
 掩码与过滤（补齐槽位概率与梯度严格为 0、被过滤步贡献严格为 0）；优势对称与零方差；训练端 / 推理端对数概率一致（含交叉注意力）；
 单种子一胜一负过拟合（分歧步胜方动作概率 > 0.95）；留出集护栏（含采集计划）。第五条监控曲线属于在线阶段，不在这一版。
+
+## 10. 端到端联调（2026-12-02，真宿主，经 runner 存档保护，1 个外壳，种子 E2E-DEFECT-01）
+
+用九组 30 局训 1 轮的小策略头（带遥测）导出后，`Neural:<前缀>@tau=1#s=0` 跑整局：第一幕首领（第 17 层）战败，81 步，其中策略步 26
+（选牌 8、地图 5、商店 4、休息处 4、选牌界面 3、事件 2），整局约 1.8 秒，推理总耗时 43 ms。同一命令再跑两遍：逐步日志除耗时字段（`ms`、战斗的
+`t` / `segments` 里的耗时）与日志目录外逐字相同。`policy_dataset` 读回 26 个策略步、规范化对不上 0；把每个策略步喂给 PyTorch 模型重算
+（温度 1），与日志 `extra.pol.logp` 的最大绝对误差 1.5e-7。`tau=0` 整局打到第 8 层（休息处与选牌界面各有 30 次重复选择触发了运行器的
+防打转回退，说明这个没训好的模型在取最大时会反复选同一个不推进的动作）。单局只说明接通。
+
+## 11. 明早命令
+
+```
+cd python
+# 抽取（新束搜索 + 九组；只用束搜索做模仿）
+python3 -m laplace.data.policy_dataset --out ../target/policy/<名字> --character DEFECT --workers 6 <新束搜索目录...> <九组目录>
+# 训练（带 torch 的解释器；同时最多 2 个）
+python -m laplace.train.train_macro_policy --policy-dir ../target/policy/<名字> --catalog <catalog-v2.json> \
+    --oracle-ckpt <估值头训练目录>/member_fold0_boss.pt --out ../target/policy-model/v1 --epochs 25 --patience 4 --batch-size 128
+# 导出
+python -m laplace.models.policy_np export --ckpt ../target/policy-model/v1/policy.pt --out ../target/policy-model/v1-np
+# 采样（需要 numpy；留出集评测加 --allow-holdout）
+python -m laplace.host_client.runner --out <OUT> --runs DEFECT:<种子>,... --policy "Neural:<导出前缀绝对路径>@tau=1#s=0" --procs 3 \
+    --catalog <catalog-v2.json>
+```

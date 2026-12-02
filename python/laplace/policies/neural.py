@@ -20,6 +20,7 @@ chosen（下标）、logp（温度后分布上所选动作的对数概率）、p
 from __future__ import annotations
 
 import collections
+import time
 import math
 import re
 
@@ -173,10 +174,12 @@ class NeuralPolicy:
                 dv = None
         if dv is not None:
             keys, fields, raw2i = dv
+            t_inf = time.perf_counter()
             if getattr(self.scorer, "wants_tel", False):
                 probs = self.scorer(obs, screen, keys, fields, tel=self.telemetry(obs))
             else:
                 probs = self.scorer(obs, screen, keys, fields)
+            self.stats["infer_us"] += int((time.perf_counter() - t_inf) * 1e6)   # 推理耗时（只进 runs 记录，不进逐步日志）
             if probs is not None:
                 probs = [float(x) for x in probs]
                 if len(probs) != len(keys) or abs(sum(probs) - 1.0) > 1e-6 or min(probs) < 0:
