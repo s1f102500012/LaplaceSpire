@@ -246,13 +246,13 @@ def aux_fit(S, preds: dict, m_eval) -> list[dict]:
 
 
 def evaluate(cache, runs: list[tuple[str, str, str]], n_folds: int = 5, character: str | None = None, split: str = "oof",
-             holdout_seeds: set | None = None) -> dict:
+             holdout_seeds: set | None = None, only_folds: list[int] | None = None) -> dict:
     assign(cache, n_folds, holdout_seeds=holdout_seeds, character=character)
     S = sample_arrays(cache)
     n = len(S["floor"])
     if split == "oof":
-        m_eval = S["fold"] >= 0
-        folds_iter = range(n_folds)
+        m_eval = (S["fold"] >= 0) if not only_folds else np.isin(S["fold"], only_folds)
+        folds_iter = only_folds or range(n_folds)
         train_mask_of = lambda k: (S["fold"] >= 0) & (S["fold"] != k)
         test_mask_of = lambda k: S["fold"] == k
         prefix = "oof"
@@ -394,6 +394,7 @@ def main(argv=None):
     ap.add_argument("--character", default=None)
     ap.add_argument("--split", default="oof", choices=["oof", "holdout"])
     ap.add_argument("--holdout-seeds", default=None)
+    ap.add_argument("--only-folds", default=None, help="逗号分隔：只评这些折（训练没跑完全部折时用，对照也只在这些折上算）")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     cache = load_cache(a.cache)
@@ -401,7 +402,8 @@ def main(argv=None):
     if a.holdout_seeds:
         with open(a.holdout_seeds) as f:
             hold = {x.strip() for x in f if x.strip()}
-    res = evaluate(cache, [_parse_run(x) for x in a.run], a.folds, a.character, a.split, hold)
+    of = [int(x) for x in a.only_folds.split(",")] if a.only_folds else None
+    res = evaluate(cache, [_parse_run(x) for x in a.run], a.folds, a.character, a.split, hold, of)
     os.makedirs(a.out, exist_ok=True)
     with open(os.path.join(a.out, "eval_macro.json"), "w") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
