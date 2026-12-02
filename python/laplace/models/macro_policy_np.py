@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import os
-import sys
+from collections import defaultdict
 
 import numpy as np
 
@@ -97,13 +97,36 @@ class NpMacroPolicy:
         logp = logits - m - np.log(np.exp(logits - m).sum(-1, keepdims=True))
         return {"logits": logits, "logp": logp}
 
-    def action_probs(self, obs, legal, tel=None):
-        """非六类决策界面或单选步返回 None；否则返回与 legal 等长的概率列表。"""
+    def canonical_probs(self, obs, legal, tel=None):
+        """原始合法动作 → 抽取模块的规范化动作（同义动作合并）→ (规范化键列表, 概率列表)。非决策步返回 None。"""
+        from ..data.policy_dataset import canon_legal
+
         if not is_policy_step(obs, legal):
             return None
-        st, acts = self.encode(obs, legal, tel)
-        lp = self.forward(self.batch([st], [acts]))["logp"][0, :len(legal)]
-        return [float(x) for x in np.exp(lp.astype(np.float64))]
+        ck, _, raw2i = canon_legal(legal, obs.get("screen") or {})
+        if len(ck) < 2:
+            return None
+        first = {}
+        for a in legal:
+            first.setdefault(raw2i[a.get("key")], a)
+        st, acts = self.encode(obs, [first[i] for i in range(len(ck))], tel)
+        lp = self.forward(self.batch([st], [acts]))["logp"][0, :len(ck)]
+        return ck, [float(x) for x in np.exp(lp.astype(np.float64))]
+
+    def action_probs(self, obs, legal, tel=None):
+        """给观测与原始合法动作列表：非六类决策界面或（规范化后）单选步返回 None；否则返回与 legal 等长的概率列表
+        （同义动作平分它们共同的规范化动作的概率）。"""
+        from ..data.policy_dataset import canon_legal
+
+        res = self.canonical_probs(obs, legal, tel)
+        if res is None:
+            return None
+        ck, probs = res
+        _, _, raw2i = canon_legal(legal, obs.get("screen") or {})
+        cnt = defaultdict(int)
+        for a in legal:
+            cnt[raw2i[a.get("key")]] += 1
+        return [probs[raw2i[a.get("key")]] / cnt[raw2i[a.get("key")]] for a in legal]
 
 
 def export(ckpt: str, out: str, source: str = "beam") -> dict:

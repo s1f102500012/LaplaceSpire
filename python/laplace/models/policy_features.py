@@ -22,7 +22,7 @@ from .macro_features import CardTable, card_key, map_summary
 
 POLICY_SCREENS = ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select")
 ACTION_KINDS = ["card_reward_pick", "card_reward_alt", "card_select_pick", "card_select_add", "card_select_confirm",
-                "card_select_none", "event", "map", "rest", "shop_buy", "shop_remove", "shop_leave", "fake_merchant_buy",
+                "card_select_none", "event", "map", "rest", "rest_leave", "shop_buy", "shop_remove", "shop_leave", "fake_merchant_buy",
                 "fake_merchant_leave"]
 META_TOKENS = (["pt:" + x for x in ("Monster", "Elite", "Unknown", "RestSite", "Shop", "Treasure", "Boss", "Ancient")]
                + ["rest:" + x for x in ("HEAL", "SMITH", "RESTORE", "LIFT", "DIG", "CLONE", "RECALL", "TOKE", "COOK")]
@@ -138,7 +138,7 @@ def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, sca
     elif kind == "event":
         event = vocab.lookup("a_event", a.get("event"))
         meta = m("proceed") if a.get("proceed") else m(f"opt:{min(int(a.get('option') or 0), 7)}")
-    if kind in ("card_reward_alt", "card_select_confirm", "card_select_none", "shop_leave", "fake_merchant_leave"):
+    if kind in ("card_reward_alt", "card_select_confirm", "card_select_none", "shop_leave", "fake_merchant_leave", "rest_leave"):
         cont[6] = len(deck) / 40.0
         cont[7] = gold / 300.0
     for k in ("index", "option", "entry"):

@@ -189,18 +189,21 @@ def evaluate(model, steps, pairs, ctab, omni_ids, dev, bs=256) -> dict:
         items = pairs[i:i + bs]
         lp = model(batch_of(items, ctab, omni_ids, dev))["logp"].cpu().numpy()
         for it, row in zip(items, lp):
-            d = per[it["screen"]]
-            d["pairs"] += 1
-            d["pair_ok"] += float(row[it["pos"]] > row[it["neg"]])
+            ok = float(row[it["pos"]] > row[it["neg"]])
+            for key in (it["screen"], f"act{it.get('act')}", f"{it['screen']}@act{it.get('act')}"):
+                d = per[key]
+                d["pairs"] += 1
+                d["pair_ok"] += ok
     res = {}
     for sk, d in per.items():
         res[sk] = {"n": d["n"], "top1": d["top1"] / d["n"] if d["n"] else None, "mean_logp": d["logp"] / d["n"] if d["n"] else None,
                    "pairs": d["pairs"], "pair_acc": d["pair_ok"] / d["pairs"] if d["pairs"] else None}
-    n = sum(d["n"] for d in per.values())
-    npr = sum(d["pairs"] for d in per.values())
-    res["_all"] = {"n": n, "top1": sum(d["top1"] for d in per.values()) / n if n else None,
-                   "mean_logp": sum(d["logp"] for d in per.values()) / n if n else None, "pairs": npr,
-                   "pair_acc": sum(d["pair_ok"] for d in per.values()) / npr if npr else None}
+    scr = [d for k, d in per.items() if not k.startswith("act") and "@" not in k]  # 只按界面汇总，免得按幕的桶重复计
+    n = sum(d["n"] for d in scr)
+    npr = sum(d["pairs"] for d in scr)
+    res["_all"] = {"n": n, "top1": sum(d["top1"] for d in scr) / n if n else None,
+                   "mean_logp": sum(d["logp"] for d in scr) / n if n else None, "pairs": npr,
+                   "pair_acc": sum(d["pair_ok"] for d in scr) / npr if npr else None}
     return res
 
 
@@ -272,7 +275,10 @@ def load_records(paths):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="训练局外动作策略头（阶段 A）")
-    ap.add_argument("--records", action="append", required=True, help="策略数据抽取输出的 jsonl（可多次）")
+    ap.add_argument("--records", action="append", default=[], help="（测试 / 手造样例用）记录 jsonl，字段见文件头")
+    ap.add_argument("--policy-dir", action="append", default=[], help="data/policy_dataset.py 的产物目录（可多次；主入口）")
+    ap.add_argument("--pairs", default="win_vs_loss", choices=["win_vs_loss", "all", "none"], help="成对样本取哪些（缺省只用胜对负）")
+    ap.add_argument("--max-runs", type=int, default=None, help="每个产物目录最多读多少条轨迹（冒烟用）")
     ap.add_argument("--catalog", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--oracle-ckpt", default=None, help="估值头检查点：初始化状态编码器（词表原有各表须一致）")
@@ -280,7 +286,7 @@ def main(argv=None):
     ap.add_argument("--cross-attn", action="store_true", help="候选动作对状态序列的一层交叉注意力（缺省关）")
     ap.add_argument("--include-greedy-bc", action="store_true", help="贪心胜局也进 BC（权 0.25，缺省关）")
     ap.add_argument("--w-bc", type=float, default=1.0)
-    ap.add_argument("--w-pref", type=float, default=1.0)
+    ap.add_argument("--w-pref", type=float, default=0.25, help="成对偏好权重（缺省保守：分歧后整条轨迹都不同，胜负不能全归因于这一步）")
     ap.add_argument("--w-awr", type=float, default=1.0)
     ap.add_argument("--beta", type=float, default=1.0)
     ap.add_argument("--val-fold", type=int, default=0)
@@ -318,6 +324,22 @@ def main(argv=None):
             skipped += 1
             continue
         (pairs if s["type"] == "pair" else steps).append(s)
+    if a.policy_dir:
+        from ..search.scoring import node_scores
+        from .policy_data import load_policy_dir
+
+        def enc(obs, reps, tel):
+            st = encode_state(obs, cat, vocab, table, source="beam", v0=node_scores(obs, scat))
+            st["x_tel"] = np.asarray(tel or np.zeros(8), np.float32)
+            return st, [action_features(x, obs, cat, vocab, table, scat) for x in reps]
+
+        for d in a.policy_dir:
+            s_, p_, st_ = load_policy_dir(d, enc, include_greedy=a.include_greedy_bc, pairs_mode=a.pairs, max_runs=a.max_runs, log=log)
+            log(f"{d}: {st_}")
+            steps += s_
+            pairs += [] if a.pairs == "none" else p_
+            seeds |= {s["seed"] for s in s_}
+        holdout.check(seeds, "训练 train_macro_policy")
     log(f"决策步 {len(steps)}，分歧对 {len(pairs)}，过滤 {skipped}，种子 {len(seeds)}")
     wst = assign_weights(steps, a.include_greedy_bc)
     log("权重", wst)
