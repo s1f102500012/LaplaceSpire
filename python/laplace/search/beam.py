@@ -161,7 +161,9 @@ KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "
                  "card_prior": None, "card_prior_weight": 1.0, "relic_prior": None, "relic_prior_weight": 1.0,
                  "rarity_fix": False, "stage2_keep_scale": False, "shop_mode": SHOP_MODE,
                  "card_bonus": None, "card_bonus_weight": 1.0,
-                 "scout_route": 0.0, "scout_thr": 4.3, "scout_lambda": 0.05, "scout_per_cand": 3, "scout_max_routes": 10}
+                 "scout_route": 0.0, "scout_thr": 3.5, "scout_lambda": 0.02, "scout_per_cand": 3, "scout_max_routes": 10,
+                 "scout_cap": 2.0, "scout_agg": "blend", "scout_gamma": 0.85,
+                 "rest_heal_mid": None, "rest_heal_preboss": None}
 
 
 class BeamConfig:
@@ -170,8 +172,9 @@ class BeamConfig:
                  surv_coef=SURV_COEF, dedup_by_total=False, card_fork_top=CARD_FORK_TOP, enchant_bonus=ENCHANT_BONUS,
                  card_fork_keep_skip=False, oracle=None, oracle_mode="lin", oracle_blend=1.0, card_prior=None,
                  card_prior_weight=1.0, relic_prior=None, relic_prior_weight=1.0, rarity_fix=False, stage2_keep_scale=False,
-                 shop_mode=SHOP_MODE, card_bonus=None, card_bonus_weight=1.0, scout_route=0.0, scout_thr=4.3,
-                 scout_lambda=0.05, scout_per_cand=3, scout_max_routes=10):
+                 shop_mode=SHOP_MODE, card_bonus=None, card_bonus_weight=1.0, scout_route=0.0, scout_thr=3.5,
+                 scout_lambda=0.02, scout_per_cand=3, scout_max_routes=10, scout_cap=2.0, scout_agg="blend", scout_gamma=0.85,
+                 rest_heal_mid=None, rest_heal_preboss=None):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -206,6 +209,11 @@ class BeamConfig:
         self.scout_lambda = scout_lambda
         self.scout_per_cand = scout_per_cand
         self.scout_max_routes = scout_max_routes
+        self.scout_cap = scout_cap
+        self.scout_agg = scout_agg
+        self.scout_gamma = scout_gamma
+        self.rest_heal_mid = rest_heal_mid          # --rest-heal-mid / --rest-heal-preboss：分档的休息血线
+        self.rest_heal_preboss = rest_heal_preboss
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -218,7 +226,7 @@ class BeamConfig:
         if not self.card_bonus:
             out.pop("card_bonus_weight", None)
         if not self.scout_route:
-            for k in ("scout_thr", "scout_lambda", "scout_per_cand", "scout_max_routes"):
+            for k in ("scout_thr", "scout_lambda", "scout_per_cand", "scout_max_routes", "scout_cap", "scout_agg", "scout_gamma"):
                 out.pop(k, None)
         return out
 
@@ -346,7 +354,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     rcfg = RoomCfg(max_room_children=3, card_reward_fork=True, event_cap=3, preset=cfg.preset, game_mode=game_mode,
                    rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
-                   card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode)
+                   card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode,
+                   rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss)
     root_task = {"idx": 0, "depth": 0, "kind": "root", "seed": seed, "run_id": f"{run_tag}-d0",
                  "reset": {"character": character, "seed": seed, "ascension": ascension, "game_mode": game_mode},
                  "repro_dir": repro, "parent": None, "state_before": None}
@@ -372,7 +381,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         rcfg = RoomCfg(max_room_children=mrc, card_reward_fork=crf, event_cap=2, preset=cfg.preset, game_mode=game_mode,
                    rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
-                   card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode)
+                   card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode,
+                   rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss)
         if cfg.scout_route:
             # --scout-route：候选下一格多于要展开的格数时，侦察各候选格的路线、按侦察分重排（见 search/scout_route.py）
             from .scout_route import rerank, scout_node
@@ -392,7 +402,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                 ts = time.time()
                 sres = pool.run([{"idx": i} for i in range(len(need))],
                                 lambda sh, t: scout_node(sh, need[t["idx"]][0].data, need[t["idx"]][1], cat, catalog_data,
-                                                         cfg.scout_thr, cfg.scout_lambda, cfg.scout_per_cand, cfg.scout_max_routes))
+                                                         cfg.scout_thr, cfg.scout_lambda, cfg.scout_per_cand, cfg.scout_max_routes,
+                                                         cfg.scout_cap, cfg.scout_agg, cfg.scout_gamma))
                 scout_ms += round((time.time() - ts) * 1000)
                 for (n, cands), r in zip(need, sres):
                     r = r or {}

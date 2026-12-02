@@ -6,7 +6,8 @@ python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:
     [--card-fork-top 2] [--card-fork-keep-skip] [--enchant-bonus 1.0]
     [--card-prior FILE[@act2]] [--card-prior-weight 1] [--relic-prior FILE] [--relic-prior-weight 1] [--rarity-fix] [--stage2-keep-scale]
     [--shop-mode legacy|remove-then-buy|three-way] [--shop-remove-then-buy]
-    [--card-bonus FILE [--card-bonus-weight 1]] [--scout-route W [--scout-thr 4.3 --scout-lambda 0.05 --scout-per-cand 3 --scout-max-routes 10]]
+    [--card-bonus FILE [--card-bonus-weight 1]] [--scout-route W [--scout-thr 3.5 --scout-lambda 0.02 --scout-cap 2 --scout-agg blend --scout-gamma 0.85 --scout-per-cand 3 --scout-max-routes 10]]
+    [--rest-heal-mid X] [--rest-heal-preboss Y]
     [--oracle EXPORT.npz --oracle-mode lin|full --oracle-blend 1.0]       # 局外估值头排序（缺省关；见 search/oracle.py）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
@@ -51,7 +52,8 @@ def cmd_run(a):
                      shop_mode="remove-then-buy" if a.shop_remove_then_buy and a.shop_mode == "legacy" else a.shop_mode,
                      card_bonus=a.card_bonus, card_bonus_weight=a.card_bonus_weight, scout_route=a.scout_route,
                      scout_thr=a.scout_thr, scout_lambda=a.scout_lambda, scout_per_cand=a.scout_per_cand,
-                     scout_max_routes=a.scout_max_routes)
+                     scout_max_routes=a.scout_max_routes, scout_cap=a.scout_cap, scout_agg=a.scout_agg, scout_gamma=a.scout_gamma,
+                     rest_heal_mid=a.rest_heal_mid, rest_heal_preboss=a.rest_heal_preboss)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -251,8 +253,14 @@ def main():
     r.add_argument("--card-bonus-weight", type=float, default=1.0, help="--card-bonus 加分的倍数（缺省 1）")
     r.add_argument("--scout-route", type=float, default=0.0,
                    help="选路侦察加分的权重 W（缺省 0 = 关）；用到外壳的 debug_win_combat（见 search/scout_route.py）")
-    r.add_argument("--scout-thr", type=float, default=4.3, help="侦察：选牌奖励最高 card_val 超过这个门槛的部分计分（缺省 4.3）")
-    r.add_argument("--scout-lambda", type=float, default=0.05, help="侦察：期望战损的系数 λ（缺省 0.05 / 点生命）")
+    r.add_argument("--scout-thr", type=float, default=3.5, help="侦察：选牌奖励最高 card_val 超过这个门槛的部分计分（缺省 3.5）")
+    r.add_argument("--scout-lambda", type=float, default=0.02, help="侦察：期望战损的系数 λ（缺省 0.02 / 点生命）")
+    r.add_argument("--scout-cap", type=float, default=2.0, help="侦察：单次选牌的超额封顶（缺省 2.0；0 = 不封顶）")
+    r.add_argument("--scout-agg", default="blend", choices=["max", "mean", "blend"],
+                   help="侦察：经过同一候选格的几条路线怎么合（缺省 blend = 0.5 最好 + 0.5 平均）")
+    r.add_argument("--scout-gamma", type=float, default=0.85, help="侦察：离当前格 k 步的选牌得分乘 gamma^k（缺省 0.85；战损不衰减）")
+    r.add_argument("--rest-heal-mid", type=float, default=None, help="幕中篝火的回血门槛（给了就覆盖 --rest-heal-below）")
+    r.add_argument("--rest-heal-preboss", type=float, default=None, help="离本幕首领不超过 2 层的篝火的回血门槛（给了就覆盖 --rest-heal-below）")
     r.add_argument("--scout-per-cand", type=int, default=3, help="侦察：每个候选格最多几条路线（缺省 3）")
     r.add_argument("--scout-max-routes", type=int, default=10, help="侦察：每个决策点最多几条路线（缺省 10）")
     r.add_argument("--shop-mode", default="legacy", choices=["legacy", "remove-then-buy", "three-way"],

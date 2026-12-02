@@ -53,3 +53,47 @@ class ScoutRouteTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Round2Test(unittest.TestCase):
+    def test_route_score_cap_gamma_and_agg(self):
+        from laplace.search.scout_route import aggregate
+        cat = S.apply_valuation_knobs(S.Cat(CAT), card_bonus=BONUS)
+        echo = {"id": "ECHO_FORM", "up": 0, "rarity": "Rare", "type": "Power"}
+        v = S.card_val(echo | {"upgrades": 0}, cat)
+        floors = [{"encounter": None, "card_rewards": [[echo]]}, {"encounter": "X_NORMAL", "card_rewards": [[echo]]}]
+        s, g, l = route_score(floors, 1, cat, thr=v - 3.0, lam=0.0, cap=2.0, gamma=0.5)
+        self.assertAlmostEqual(g, 2.0 + 0.5 * 2.0)                 # 超额 3 封顶 2；第二层乘 0.5
+        s0, g0, _ = route_score(floors, 1, cat, thr=v - 3.0, lam=0.0, cap=0, gamma=1.0)
+        self.assertAlmostEqual(g0, 6.0)                            # cap 0 = 不封顶、gamma 1 = 不衰减（第一版行为）
+        self.assertEqual(aggregate([1.0, 3.0], "max"), 3.0)
+        self.assertEqual(aggregate([1.0, 3.0], "mean"), 2.0)
+        self.assertEqual(aggregate([1.0, 3.0], "blend"), 2.5)
+        self.assertIsNone(aggregate([], "blend"))
+
+    def test_rest_tiers(self):
+        from laplace.search.expand import RoomCfg, fork_candidates, rest_threshold, steps_to_boss, forced_rest_smith
+        nodes = [{"col": 0, "row": r, "type": "RestSite" if r in (5, 13) else "Monster", "children": [f"0,{r+1}"]} for r in range(1, 15)]
+        def obs(row, hp):
+            return {"player": {"hp": hp, "maxHp": 100, "deck": [{"id": "STRIKE", "upgrades": 0}]},
+                    "map": {"nodes": nodes, "current": f"0,{row}", "boss": "0,15"}, "screen": {}}
+        self.assertEqual(steps_to_boss(obs(13, 50)), 2)
+        self.assertEqual(steps_to_boss(obs(5, 50)), 10)
+        d, t = RoomCfg(), RoomCfg(rest_heal_mid=0.45, rest_heal_preboss=0.70)
+        self.assertEqual(rest_threshold(obs(5, 50), d), 0.85)
+        self.assertEqual(rest_threshold(obs(5, 50), t), 0.45)
+        self.assertEqual(rest_threshold(obs(13, 50), t), 0.70)
+        self.assertEqual(rest_threshold(obs(13, 50), RoomCfg(rest_heal_mid=0.45)), 0.85)   # 只给幕中：首领前仍用 rest_heal_below
+        cat = S.Cat({"cards": [{"id": "STRIKE", "type": "Attack", "rarity": "Basic", "maxUpgrades": 1}]})
+        legal = [{"kind": "rest", "optionId": o, "key": f"rest:{o}"} for o in ("HEAL", "SMITH")]
+        fc = lambda o, cfg: [c[0] for c in fork_candidates({"screen": "rest_site", "legal_actions": legal, "observation": o}, None, cfg, cat, None)]
+        self.assertEqual(fc(obs(5, 60), d), ["HEAL", "SMITH"])        # 缺省：生命 0.60 < 0.85 → 分叉
+        self.assertEqual(fc(obs(5, 60), t), [])                       # 幕中 0.45：只剩锻造，不分叉
+        self.assertEqual(fc(obs(13, 60), t), ["HEAL", "SMITH"])       # 首领前 0.70：分叉
+        resp = lambda o: {"screen": "rest_site", "legal_actions": legal, "observation": o}
+        self.assertIsNone(forced_rest_smith(resp(obs(5, 60)), d, cat))          # 缺省不强制
+        self.assertEqual(forced_rest_smith(resp(obs(5, 60)), t, cat), "rest:SMITH")
+        self.assertIsNone(forced_rest_smith(resp(obs(13, 60)), t, cat))         # 首领前低于 0.70：照旧分叉
+        self.assertEqual(BeamConfig(rest_heal_mid=0.45).knobs(), {"rest_heal_mid": 0.45})
+        self.assertEqual(BeamConfig(scout_cap=1.0, scout_agg="max").knobs(), {})              # 侦察没开：不算
+        self.assertEqual(BeamConfig(scout_route=1.0, scout_agg="max").knobs(), {"scout_route": 1.0, "scout_agg": "max"})

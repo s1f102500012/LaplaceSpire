@@ -4,9 +4,10 @@
 总数最多 max_routes 条；路线来自 eval/scout_audit 的枚举：多打精英 / 多进商店 / 多走问号 / 多篝火各一条，再按列号补），逐条侦察：
 战斗 debug_win_combat 强制判胜，其余界面交给 Balanced 启发式（与摸底相同，保证路线之间可比）。
 
-一条路线的分 = Σ 每次选牌奖励里最高 card_val（含经验先验与 --card-bonus 补丁）超过门槛 thr 的部分 − λ × 期望战损
-（按幕 × 遭遇类别的平均掉血表，search/data/act_damage_table.json）。候选格的分取经过它的路线里最好的一条；乘 W 加到原来的路线分上，
-重排候选，再取前 map_cap 个展开。精英数不单独奖励。
+一条路线的分 = Σ_k gamma^k × min(cap, 第 k 层选牌奖励里最高 card_val（含经验先验与 --card-bonus 补丁）超过门槛 thr 的部分)
+− λ × 期望战损（按幕 × 遭遇类别的平均掉血表，search/data/act_damage_table.json；战损不衰减）。候选格的分按 agg 合并经过它的几条路线
+（max / mean / blend = 0.5 最好 + 0.5 平均）；乘 W 加到原来的路线分上，重排候选，再取前 map_cap 个展开。精英数不单独奖励。
+缺省 thr 3.5、cap 2.0、λ 0.02、blend、gamma 0.85；第一版的行为用 --scout-thr 4.3 --scout-lambda 0.05 --scout-agg max --scout-gamma 1 --scout-cap 0 复现。
 
 确定性：侦察用固定种子的 Balanced、路线按固定规则选，同一快照重跑逐字相同。侦察失败（异常、路线走不通）就这个节点不加分并记日志。
 调试命令的痕迹：侦察在恢复出来的快照上进行；正式的分支每次都从自己的快照恢复，外壳的 RunSnapshot 记着「取快照时是否用过调试命令」，
@@ -58,20 +59,36 @@ def routes_for_candidates(mp, here, cand_coords, per_cand=3, max_routes=10):
     return out
 
 
-def route_score(floors, act, cat, thr, lam):
+def route_score(floors, act, cat, thr, lam, cap=None, gamma=1.0):
+    """路线分 = Σ_k gamma^k × min(cap, max(0, 第 k 层选牌奖励里最高 card_val − thr)) − lam × 期望战损（战损不衰减）。
+    k 是这一层离当前格的步数减一（候选格本身 k = 0）；cap ≤ 0 或 None = 不封顶。"""
     from .scoring import card_val
     dmg = damage_table().get(act, damage_table()[3])
     gain = 0.0
-    for fl in floors:
+    for k, fl in enumerate(floors):
         for cr in fl.get("card_rewards") or []:
             best = max((card_val({"id": c["id"], "upgrades": c.get("up") or 0, "rarity": c.get("rarity"), "type": c.get("type")}, cat)
                         for c in cr), default=0.0)
-            gain += max(0.0, best - thr)
+            x = max(0.0, best - thr)
+            if cap is not None and cap > 0:
+                x = min(cap, x)
+            gain += (gamma ** k) * x
     loss = sum(dmg.get(enc_class(fl.get("encounter")), 0.0) for fl in floors if fl.get("encounter"))
     return gain - lam * loss, gain, loss
 
 
-def scout_node(sh, data, options, cat, catalog, thr=4.3, lam=0.05, per_cand=3, max_routes=10):
+def aggregate(scores, agg="blend"):
+    """经过同一候选格的几条路线的分怎么合：max = 最好一条；mean = 平均；blend = 0.5 × 最好 + 0.5 × 平均。"""
+    if not scores:
+        return None
+    if agg == "max":
+        return max(scores)
+    if agg == "mean":
+        return sum(scores) / len(scores)
+    return 0.5 * max(scores) + 0.5 * sum(scores) / len(scores)
+
+
+def scout_node(sh, data, options, cat, catalog, thr=3.5, lam=0.02, per_cand=3, max_routes=10, cap=2.0, agg="blend", gamma=0.85):
     """一个束节点：恢复它的快照，侦察各候选格的路线。返回 {"bonus": {坐标串: 分}, "routes": n, "ms": 耗时, "error"?}。"""
     from ..eval.scout_audit import scout_route as _scout
     from ..policies.heuristic import HeuristicPolicy
@@ -86,16 +103,15 @@ def scout_node(sh, data, options, cat, catalog, thr=4.3, lam=0.05, per_cand=3, m
         rs = routes_for_candidates(mp, here, cands, per_cand, max_routes)
         bonus, n, detail = {}, 0, {}
         for c, routes in rs.items():
-            best = None
+            scores = []
             for r in routes:
                 pol = HeuristicPolicy("Balanced", catalog, seed="scout")
                 floors, end = _scout(sh, pol, {"data": data}, r)
                 n += 1
                 if end.get("error"):
                     continue
-                s, g, l = route_score(floors, act, cat, thr, lam)
-                if best is None or s > best:
-                    best = s
+                scores.append(route_score(floors, act, cat, thr, lam, cap, gamma)[0])
+            best = aggregate(scores, agg)
             key = f"{c[0]},{c[1]}"
             bonus[key] = round(best, 4) if best is not None else 0.0
         return {"bonus": bonus, "routes": n, "ms": round((time.time() - t0) * 1000)}

@@ -55,7 +55,8 @@ def _dump_repro(task, cls, resp):
 class RoomCfg:
     def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
                  game_mode="Standard", rest_heal_below=REST_HEAL_BELOW, card_fork_top=CARD_FORK_TOP,
-                 enchant_bonus=ENCHANT_BONUS, card_fork_keep_skip=False, shop_mode=SHOP_MODE):
+                 enchant_bonus=ENCHANT_BONUS, card_fork_keep_skip=False, shop_mode=SHOP_MODE, rest_heal_mid=None,
+                 rest_heal_preboss=None):
         self.max_room_children = max_room_children
         self.card_reward_fork = card_reward_fork
         self.event_cap = event_cap
@@ -67,6 +68,8 @@ class RoomCfg:
         self.enchant_bonus = enchant_bonus
         self.card_fork_keep_skip = card_fork_keep_skip
         self.shop_mode = shop_mode
+        self.rest_heal_mid = rest_heal_mid          # --rest-heal-mid：幕中篝火的回血门槛（给了就覆盖 rest_heal_below）
+        self.rest_heal_preboss = rest_heal_preboss  # --rest-heal-preboss：离本幕首领不超过 2 层的篝火
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -84,6 +87,41 @@ def _by(legal):
 def _hp_frac(obs):
     p = obs.get("player") or {}
     return (p.get("hp") or 0) / max(1, p.get("maxHp") or 1)
+
+
+PREBOSS_STEPS = 2
+
+
+def steps_to_boss(obs):
+    """地图上从当前格到本幕首领格的最短步数（沿 children）；取不到返回 None。"""
+    mp = obs.get("map") or {}
+    boss, cur = mp.get("boss"), mp.get("current")
+    if not boss or not cur:
+        return None
+    kids = {f"{n['col']},{n['row']}": n.get("children") or [] for n in mp.get("nodes") or []}
+    frontier, seen, d = [cur], {cur}, 0
+    while frontier and d < 30:
+        if boss in frontier:
+            return d
+        nxt = []
+        for k in frontier:
+            for ch in kids.get(k, []):
+                if ch not in seen:
+                    seen.add(ch)
+                    nxt.append(ch)
+        frontier, d = nxt, d + 1
+    return None
+
+
+def rest_threshold(obs, cfg):
+    """本篝火的回血门槛：--rest-heal-preboss（离本幕首领不超过 2 层）/ --rest-heal-mid（其余）给了就覆盖 --rest-heal-below。"""
+    mid, pre = getattr(cfg, "rest_heal_mid", None), getattr(cfg, "rest_heal_preboss", None)
+    if mid is None and pre is None:
+        return cfg.rest_heal_below
+    d = steps_to_boss(obs)
+    if d is not None and d <= PREBOSS_STEPS:
+        return pre if pre is not None else cfg.rest_heal_below
+    return mid if mid is not None else cfg.rest_heal_below
 
 
 def upgradable(obs, cat):
@@ -172,7 +210,7 @@ def fork_candidates(resp, br, cfg, cat, peek):
         opts = collections.OrderedDict((a["optionId"], a) for a in by.get("rest", []))
         hp = _hp_frac(obs)
         out = []
-        if hp < cfg.rest_heal_below and "HEAL" in opts:
+        if hp < rest_threshold(obs, cfg) and "HEAL" in opts:
             out.append(("HEAL", opts["HEAL"]["key"], None))
         if "SMITH" in opts and upgradable(obs, cat):
             out.append(("SMITH", opts["SMITH"]["key"], None))
@@ -235,14 +273,15 @@ def fork_candidates(resp, br, cfg, cat, peek):
 def forced_rest_smith(resp, cfg, cat):
     """--rest-heal-below 取非缺省值时：休息处生命比例不低于阈值、可以锻造、且没有形成分叉时，直接锻造（不交给启发式，
     免得启发式按它自己的回血阈值回血）。缺省阈值、没有可锻造的牌、已离开休息处时返回 None（照旧）。"""
-    if cfg.rest_heal_below == REST_HEAL_BELOW or resp["screen"] != "rest_site":
+    tiered = getattr(cfg, "rest_heal_mid", None) is not None or getattr(cfg, "rest_heal_preboss", None) is not None
+    if (cfg.rest_heal_below == REST_HEAL_BELOW and not tiered) or resp["screen"] != "rest_site":
         return None
     by = _by(resp["legal_actions"])
     if by.get("rest_leave"):
         return None
     opts = {a["optionId"]: a for a in by.get("rest", [])}
     obs = resp["observation"]
-    if "SMITH" in opts and _hp_frac(obs) >= cfg.rest_heal_below and upgradable(obs, cat):
+    if "SMITH" in opts and _hp_frac(obs) >= rest_threshold(obs, cfg) and upgradable(obs, cat):
         return opts["SMITH"]["key"]
     return None
 
