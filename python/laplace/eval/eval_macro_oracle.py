@@ -123,6 +123,11 @@ def baseline_scores(S: dict, train_mask_of, test_mask_of, folds_iter, label: str
     ch = np.stack([(S["character"] == c).astype(float) for c in CHARS], 1)
     feats = {"hp": hp[:, None], "floor": fl[:, None], "lr_hp_floor_char": np.hstack([hp[:, None], fl[:, None], ch]),
              "v0_platt": (v0[:, None] - 100.0) / 50.0, "v0deck_platt": S["v0_deck"][:, None] / 50.0}
+    if S.get("x_lin") is not None:
+        # v1.1 残差基线的线性项全集（生命、层数、幕、牌组汇总、V_0 牌组分与总分、角色、来源）单独拟合：看网络残差到底加了多少
+        srcs = sorted(set(S["source"]))
+        sr = np.stack([(S["source"] == x).astype(float) for x in srcs], 1)
+        feats["lin_full"] = np.hstack([S["x_lin"], ch, sr])
     y, w = S[label], S["w"]
     out = {k: np.full(n, np.nan) for k in feats}
     for k in folds_iter:
@@ -153,6 +158,8 @@ def sample_arrays(cache) -> dict:
         "character": np.array([runs[s["run"]]["character"] for s in smp]),
         "run": np.array([s["run"] for s in smp]),
         "version": np.array([runs[s["run"]]["version"] for s in smp]),
+        "source": np.array([s.get("source", "") for s in smp]),
+        "x_lin": np.stack([s["x_lin"] for s in smp]).astype(np.float64) if "x_lin" in smp[0] else None,
     }
     for lab in AUX.values():
         S[lab] = np.array([s.get(lab, np.nan) for s in smp], dtype=float)
@@ -277,6 +284,8 @@ def evaluate(cache, runs: list[tuple[str, str, str]], n_folds: int = 5, characte
             cand["hp_only"] = (raw["hp"], base[lab]["hp"])
             cand["floor_only"] = (raw["floor"], base[lab]["floor"])
             cand["LR(hp+floor+char)"] = (base[lab]["lr_hp_floor_char"], base[lab]["lr_hp_floor_char"])
+            if "lin_full" in base[lab]:
+                cand["LR(线性项全集)"] = (base[lab]["lin_full"], base[lab]["lin_full"])
             for name, (score, prob) in cand.items():
                 m = m0 & np.isfinite(score)
                 if prob is not None:
@@ -311,6 +320,8 @@ def evaluate(cache, runs: list[tuple[str, str, str]], n_folds: int = 5, characte
                 rows.append(r)
     curve_scores = {k: v["y_win"] for k, v in methods.items()}
     curve_scores.update({"V0": raw["v0"], "V0_deck": raw["v0_deck"], "LR(hp+floor+char)": base["y_win"]["lr_hp_floor_char"]})
+    if "lin_full" in base["y_win"]:
+        curve_scores["LR(线性项全集)"] = base["y_win"]["lin_full"]
     return {"rows": rows, "n_samples": int(m_eval.sum()), "character": character, "split": split,
             "version_pairs": version_pairs(S, curve_scores, m_eval), "floor_curve": floor_curve(S, curve_scores, m_eval),
             "aux_fit": aux_fit(S, preds, m_eval)}
