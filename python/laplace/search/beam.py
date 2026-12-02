@@ -19,8 +19,8 @@ import traceback
 from ..host_client.client import Shell, ShellError
 from ..policies.heuristic import Catalog
 from .cache import CombatCache
-from .expand import REST_HEAL_BELOW, RoomCfg, expand_task
-from .scoring import (DECK_COEF, RELIC_COEF, SURV_COEF, Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
+from .expand import CARD_FORK_TOP, REST_HEAL_BELOW, RoomCfg, expand_task
+from .scoring import (DECK_COEF, ENCHANT_BONUS, RELIC_COEF, SURV_COEF, Cat, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
                       select_by_niches, state_summary)
 
 MAX_DEPTH = 70
@@ -155,13 +155,14 @@ class Node:
 # ---------------------------------------------------------------- 一颗种子
 
 KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "deck_coef": DECK_COEF,
-                 "surv_coef": SURV_COEF, "dedup_by_total": False}
+                 "surv_coef": SURV_COEF, "dedup_by_total": False, "card_fork_top": CARD_FORK_TOP,
+                 "enchant_bonus": ENCHANT_BONUS}
 
 
 class BeamConfig:
     def __init__(self, beam_width=4, max_combats=None, preset="auto", workers=3, spec_exact=True, max_depth=MAX_DEPTH,
                  rest_heal_below=REST_HEAL_BELOW, relic_coef=RELIC_COEF, deck_coef=DECK_COEF,
-                 surv_coef=SURV_COEF, dedup_by_total=False):
+                 surv_coef=SURV_COEF, dedup_by_total=False, card_fork_top=CARD_FORK_TOP, enchant_bonus=ENCHANT_BONUS):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -173,6 +174,8 @@ class BeamConfig:
         self.deck_coef = deck_coef
         self.surv_coef = surv_coef
         self.dedup_by_total = dedup_by_total
+        self.card_fork_top = card_fork_top
+        self.enchant_bonus = enchant_bonus
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -230,7 +233,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                          state_before=t.get("state_before"))
                 order_counter[0] += 1
                 if n.obs:
-                    n.scores = node_scores(n.obs, cat, cfg.relic_coef, cfg.deck_coef, cfg.surv_coef)
+                    n.scores = node_scores(n.obs, cat, cfg.relic_coef, cfg.deck_coef, cfg.surv_coef, cfg.enchant_bonus)
                     n.state_after = state_summary(n.obs)
                     if n.status == "map":
                         n.dedup = dedup_key(n.obs)
@@ -289,7 +292,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
 
     # ---- 第 0 层：开局先古之民展开 ----
     rcfg = RoomCfg(max_room_children=3, card_reward_fork=True, event_cap=3, preset=cfg.preset, game_mode=game_mode,
-                   rest_heal_below=cfg.rest_heal_below)
+                   rest_heal_below=cfg.rest_heal_below,
+                   card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus)
     root_task = {"idx": 0, "depth": 0, "kind": "root", "seed": seed, "run_id": f"{run_tag}-d0",
                  "reset": {"character": character, "seed": seed, "ascension": ascension, "game_mode": game_mode},
                  "repro_dir": repro, "parent": None, "state_before": None}
@@ -313,7 +317,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
             stage = new_stage
         b_cur, map_cap, crf, mrc = layer_plan(B, stage, cfg.spec_exact)
         rcfg = RoomCfg(max_room_children=mrc, card_reward_fork=crf, event_cap=2, preset=cfg.preset, game_mode=game_mode,
-                   rest_heal_below=cfg.rest_heal_below)
+                   rest_heal_below=cfg.rest_heal_below,
+                   card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus)
         tasks = []
         for parent_rank, node in enumerate(beam):
             for act_rank, (key, coord, rtype, score) in enumerate((node.map_options or [])[:map_cap]):
