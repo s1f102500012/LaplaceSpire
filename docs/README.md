@@ -26,8 +26,10 @@
 | [`plan/route-search-first.md`](plan/route-search-first.md) | 路线调整：先做不带神经网络的整局束搜索、再训练模型；各阶段的止损线 |
 | [`plan/macro-beam-v0-spec.md`](plan/macro-beam-v0-spec.md) | 整局束搜索 v0 的规格：束节点与层推进、各界面的分支白名单、粗估值与小生境配额、预算、输出格式、验收 |
 | [`plan/combat-oracle-v1-spec.md`](plan/combat-oracle-v1-spec.md) | 战斗代理模型 v1 的规格：日志到张量的映射、词表、切分、模型结构与损失、流程冒烟、评测报表、推理接口 |
-| [`plan/combat-oracle-v1-impl.md`](plan/combat-oracle-v1-impl.md) | 战斗代理模型 v1 的实现：怎么跑、与规格的差异、第 8 节核对结论、流程冒烟数字、希望日志补的字段 |
+| [`plan/combat-oracle-v1-impl.md`](plan/combat-oracle-v1-impl.md) | 战斗代理模型 v1 的实现：怎么跑、与规格的差异、第 8 节核对结论、流程冒烟数字、希望日志补的字段、束搜索数据的接入（去重 / 切分 / 降权 / 按来源统计，第 10 节） |
 | [`plan/macro-beam-v0-results.md`](plan/macro-beam-v0-results.md) | 整局束搜索 v0 的实现与第一批结果：4 个不确定项的核对、与规格的对应及偏离、外壳新增（cached_route 等）与修的外壳问题、与四种贪心启发式的对照、确定性核对 |
+| [`plan/counterfactual-rollouts-v0.md`](plan/counterfactual-rollouts-v0.md) | 续跑对比 v0：从束搜索快照出发把关键决策点的每个选项各续跑一次、导出成对标签；抽样规则、打分、分化判定、输出格式、第一批实跑数字（分化比例、耗时、确定性） |
+| [`plan/integration-night-1202.md`](plan/integration-night-1202.md) | 集成预演 night-1202：内核回合结束分段、外壳第二轮、续跑对比、束搜索数据接入四个分支合到一起的完整验证（与 main 参考逐项相同）与合入后要做的事 |
 | [`plan/step2-followup.md`](plan/step2-followup.md) | Step 2 方案的补充：恐惧模式下的调整、启发式规则、前瞻打分与规划器预算 |
 | [`plan/step2-m0-heuristics.md`](plan/step2-m0-heuristics.md) | Step 2 · M0：四种启发式局外策略的实现与进阶 10 基线 |
 | [`plan/kernel-readiness-audit.md`](plan/kernel-readiness-audit.md) | 作为整局系统「战斗内脏」的就绪度审计 |
@@ -61,7 +63,8 @@
 | [`host/offline-run-fidelity-audit.md`](host/offline-run-fidelity-audit.md) | 离线整局与正式游戏的保真度审计（v0.114.0，2026-12-01） |
 | [`host/dread-mode-audit.md`](host/dread-mode-audit.md) | 恐惧模式（Dread）只读审计 |
 | [`host/event-sweep.md`](host/event-sweep.md) | 事件逐项走查：全部事件每个选项各走一遍，找抛错、卡住、坏状态与跨 `reset` 泄漏 |
-| [`host/cloud-collect.md`](host/cloud-collect.md) | 搬到租用的 Linux 机器上批量采数据：可行性、最小文件清单、打包、上机自检、分片驱动与吞吐估算 |
+| [`host/cloud-collect.md`](host/cloud-collect.md) | 搬到租用的 Linux 机器上批量采数据：可行性、最小文件清单、打包、上机自检、分片驱动与吞吐估算、束搜索任务与直接调用目录的校验（7.4） |
+| [`host/shell-silent-exit.md`](host/shell-silent-exit.md) | 整局外壳「静默退出」排查：内核死循环吃光内存被系统杀掉、批跑不再因外壳死掉丢局（2026-12-02） |
 
 ## `fidelity/` 规则保真
 
@@ -84,6 +87,7 @@
 | [`fidelity/fork-fixes-round7.md`](fidelity/fork-fixes-round7.md) | 分叉后第七轮修复：对拍器查出的 4 个规则错、Jackpot 终局一例与清单余项 |
 | [`fidelity/fork-fixes-round8.md`](fidelity/fork-fixes-round8.md) | 第八轮规则修复：整局冒烟的 5 类对不上与「战斗正在结束」审计 |
 | [`fidelity/fork-fixes-round9.md`](fidelity/fork-fixes-round9.md) | 第九轮规则修复：整局正式验收的 4 类对不上（余烬降级、Simpleton 随机数、外壳选牌次序、事件战特殊卡牌奖励） |
+| [`fidelity/outer-unwind-frame.md`](fidelity/outer-unwind-frame.md) | 回合结束 / 敌方回合途中留下的待选项：`unsupported_outer_unwind_frame` 的定位与修复 |
 | [`fidelity/hooks-audit.md`](fidelity/hooks-audit.md) | 战斗钩子覆盖对照审计 |
 | [`fidelity/lockstep-freerun.md`](fidelity/lockstep-freerun.md) | 锁步对拍：连走模式与 A/B/C/G 四类差异的定性 |
 | [`fidelity/lockstep-pick-mapping.md`](fidelity/lockstep-pick-mapping.md) | 锁步对拍器：选牌按身份映射 |

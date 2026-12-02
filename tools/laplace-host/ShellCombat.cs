@@ -33,6 +33,44 @@ internal sealed class SolveOptions
     public JsonObject? CachedRoute;
     /// <summary>战斗日志里带回可回放的路线（route：策略指纹 + 每段的根指纹与动作序列）。</summary>
     public bool ReturnRoute;
+    /// <summary>
+    /// 回放时路线里的选择怎么交给真游戏："pause"（缺省）= 本地选牌器（CardSelectorStack.UseLocalSelector，暂时摘掉外壳的测试选牌器），
+    /// 选牌命令走正式游戏界面选择的分支：先 ReserveChoiceId + SignalPlayerChoiceBegun（暂停），回合开始的选择因此排在同回合
+    /// AfterSideTurnStart 之后（与正式游戏、内核同一次序，fork-fixes-round9 第 3 节）；"push" = 旧做法（PushSelector，选牌器同步返回、不暂停）。
+    /// 缺省值可用环境变量 LAPLACE_SHELL_SELECT_MODE 改。
+    /// </summary>
+    public string SelectMode = DefaultSelectMode;
+    public static readonly string DefaultSelectMode = Environment.GetEnvironmentVariable("LAPLACE_SHELL_SELECT_MODE") is "push" ? "push" : "pause";
+}
+
+/// <summary>
+/// 回放用的「本地选牌器」作用域：摘掉静态测试选牌器（外壳的 ShellCardSelector），装上 RouteCardSelector 作为 LocalSelector。
+/// 这样 GetSelector 为空，CardSelectCmd.FromXxx 走正式分支（预留选择编号、发暂停信号），最后在 ShouldSelectLocalCard 分支里
+/// 由本地选牌器给出路线里的选择（不经界面、不同步给别的玩家）。
+/// </summary>
+internal sealed class ShellOnDispose(Action a) : IDisposable
+{
+    public void Dispose() => a();
+}
+
+internal sealed class ShellPauseSelectScope : IDisposable
+{
+    readonly IDisposable? _suspend;
+    readonly IDisposable _local;
+
+    public ShellPauseSelectScope(MegaCrit.Sts2.Core.TestSupport.ICardSelector selector)
+    {
+        _suspend = MegaCrit.Sts2.Core.CardSelection.CardSelectorStack._testSelector != null
+            ? MegaCrit.Sts2.Core.CardSelection.CardSelectorStack.SuspendTestSelector() : null;
+        try { _local = RunManager.Instance.CardSelectorStack.UseLocalSelector(selector); }
+        catch { _suspend?.Dispose(); throw; }
+    }
+
+    public void Dispose()
+    {
+        _local.Dispose();
+        _suspend?.Dispose();
+    }
 }
 
 internal sealed partial class ShellDriver
@@ -115,6 +153,10 @@ internal static partial class RustLockstepFuzzer
             ["dominion"] = rs.Dominion?.Id.Entry,
             ["act_dominion"] = ActDominion(rs),
         };
+        // 开战时的敌人（end_enemy_hp_ratio 的分母要算上战斗中死掉 / 被移出的敌人）
+        List<(object Who, int MaxHp)> startEnemies = [];
+        try { foreach (var e in combat.Enemies) startEnemies.Add((e, e.MaxHp)); } catch (Exception) { }
+        log["start_enemy_max_hp"] = startEnemies.Sum(x => x.MaxHp);
         JsonObject t = new();
         log["t"] = t;
         JsonArray segs = [];
@@ -134,10 +176,44 @@ internal static partial class RustLockstepFuzzer
         finally
         {
             _endWatchPlayer = null;
-            log["mismatch"] = new JsonArray(mismatch.Distinct().Select(m => (JsonNode)m).ToArray());
+            EndEnemies(combat, log, startEnemies);
+            log["mismatch"] =new JsonArray(mismatch.Distinct().Select(m => (JsonNode)m).ToArray());
             log["divergence"] = (log["resolves"]?.GetValue<int>() ?? 0) > 0 || log["abort"] != null;
         }
         return log;
+    }
+
+    /// <summary>
+    /// 战斗结束（或中止）时真游戏一侧的敌人与回合数（protocol.md 第 9 节）：end_enemies = 这一刻还在战斗里的每个敌人的
+    /// 生命 / 最大生命（死掉的敌人已被移出战斗，打赢时通常为空）；end_enemy_hp / end_enemy_max_hp 是它们的合计；
+    /// end_enemy_hp_ratio = end_enemy_hp / （开战时全部敌人的最大生命 + 战斗中新出现、结束时还在的敌人的最大生命），没有敌人时 0；
+    /// turns_played = CombatState.RoundNumber。取不到时写 null，不影响其它字段。
+    /// </summary>
+    static void EndEnemies(CombatState combat, JsonObject log, List<(object Who, int MaxHp)> startEnemies)
+    {
+        try
+        {
+            JsonArray arr = [];
+            int hp = 0, max = 0, denom = startEnemies.Sum(x => x.MaxHp);
+            foreach (var e in combat.Enemies)
+            {
+                int h = Math.Max(0, e.CurrentHp);
+                arr.Add(new JsonObject { ["id"] = e.Monster?.Id.Entry, ["hp"] = h, ["maxHp"] = e.MaxHp, ["alive"] = e.IsAlive });
+                hp += h;
+                max += e.MaxHp;
+                if (!startEnemies.Any(x => ReferenceEquals(x.Who, e))) denom += e.MaxHp;
+            }
+            log["end_enemies"] = arr;
+            log["end_enemy_hp"] = hp;
+            log["end_enemy_max_hp"] = max;
+            log["end_enemy_hp_ratio"] = denom > 0 ? Math.Round((double)hp / denom, 4) : 0.0;
+            log["turns_played"] = combat.RoundNumber;
+        }
+        catch (Exception ex)
+        {
+            log["end_enemies"] = null;
+            log["end_enemies_error"] = $"{ex.GetType().Name}: {Trim(ex.Message, 120)}";
+        }
     }
 
     static void FightSegments(ShellDriver d, CombatRoom room, CombatState combat, Player player, SolveOptions opt, Func<string, JsonObject?> policyLoader,
@@ -153,9 +229,17 @@ internal static partial class RustLockstepFuzzer
             : policyLoader(preset) ?? throw new ShellError("bad_request", $"没有策略文件 {preset}.json");
         if (opt.Policy != null && opt.Preset != "custom") foreach (var kv in opt.Policy) policy[kv.Key] = kv.Value?.DeepClone();
         if (opt.Pricing != null) policy["pricing"] = opt.Pricing.DeepClone();
+        // 第三幕双首领的第一只：照原版模组 ActEndingBossPolicy.ResolveHpRelief + SolverController（IsNonFinalAct3Boss）的同一判定，
+        // 告诉内核这一战不是整局最后一战（生命 / 药水照普通战定价，见 docs/plan/integration-dec02.md 第 A 条）。
+        // 调用方在 policy 里显式给了 isNonFinalAct3Boss 就不覆盖。写进策略，所以策略指纹（cached_route 的防误用）也跟着区分。
+        bool nonFinalAct3Boss = IsNonFinalAct3Boss(room);
+        if (!policy.ContainsKey("isNonFinalAct3Boss") && nonFinalAct3Boss) policy["isNonFinalAct3Boss"] = true;
+        log["is_non_final_act3_boss"] = policy["isNonFinalAct3Boss"]?.GetValue<bool>() ?? false;
+        log["is_non_final_act3_boss_auto"] = nonFinalAct3Boss;
         string policyText = policy.ToJsonString();
         string policySha = ShellUtil.Sha(policyText);
         log["preset"] = preset;
+        log["select_mode"] = opt.SelectMode;
         log["policy_sha"] = policySha;
         JsonArray? routeSegs = opt.ReturnRoute ? [] : null;
         if (routeSegs != null) log["route"] = new JsonObject { ["policySha"] = policySha, ["segments"] = routeSegs };
@@ -212,6 +296,7 @@ internal static partial class RustLockstepFuzzer
             }
 
             // ---- 求解 ----
+            if (cseg == null) DumpPendingSolve(combatId, segNo, rootText, policyText);
             sw.Restart();
             KernelSolveResult r = cseg != null ? CachedResult(cseg)
                 : d.Host.Bridge!.Solve(BuildShellRequest($"{combatId}/s{segNo}", rootText, policyText, opt.Dop, opt.VictoryPool, opt.VictoryPoolLimit));
@@ -296,7 +381,7 @@ internal static partial class RustLockstepFuzzer
             string status = "completed";
             bool combatGone = false;
             string? stop = null;
-            int executed = 0;
+            int executed = 0, liveWindows = 0;
             Stopwatch replaySw = Stopwatch.StartNew();
             double liveMs = 0, stepParse = 0;
             for (int k = 0; k < actions.Count; k++)
@@ -312,7 +397,8 @@ internal static partial class RustLockstepFuzzer
                 Stopwatch lsw = Stopwatch.StartNew();
                 try
                 {
-                    using (RunManager.Instance.CardSelectorStack.PushSelector(player, selector))
+                    using var countWindows = new ShellOnDispose(() => liveWindows += selector.LiveWindows.Count);
+                    using (opt.SelectMode == "push" ? RunManager.Instance.CardSelectorStack.PushSelector(player, selector) : new ShellPauseSelectScope(selector))
                         live = RealCombatDriver.RunRealCombatAction(d.Loop, combat, la.Value, externalErrorProbe: () => selector.LastError);
                 }
                 catch (Exception ex)
@@ -359,6 +445,7 @@ internal static partial class RustLockstepFuzzer
             if (status == "completed" && live == HotCombatOutcome.Ongoing && !combatGone) status = rustEnded ? "rust_ended_live_ongoing" : "route_unfinished";
             seg["replay"] = status;
             seg["executed"] = executed;
+            seg["choiceWindows"] = liveWindows;
             seg["replayMs"] = Math.Round(replaySw.Elapsed.TotalMilliseconds, 3);
             if (stop != null) seg["stop"] = Trim(stop, 400);
 
@@ -531,6 +618,19 @@ internal static partial class RustLockstepFuzzer
         return o;
     }
 
+    /// <summary>
+    /// 首领房、第三幕及以后（actIndex ≥ 2，内核只在这里区分）、是最后一幕、这一幕有第二只首领、且当前遭遇不是第二只
+    /// = 双首领的第一只（原版 ActEndingBossPolicy.ResolveHpRelief 返回 None 的首领战）。按遭遇判定而不是按地图格，
+    /// 调试进房（debug_enter_room Boss）解第一只首领时同样成立。
+    /// </summary>
+    internal static bool IsNonFinalAct3Boss(CombatRoom room)
+    {
+        if (room.RoomType != RoomType.Boss) return false;
+        RunState rs = ShellDriver.S;
+        if (rs.CurrentActIndex < 2 || rs.CurrentActIndex < rs.Acts.Count - 1) return false;
+        return rs.Act.SecondBossEncounter is { } second && second.Id != room.Encounter.Id;
+    }
+
     static byte[] BuildShellRequest(string requestId, string rootText, string policyText, int dop, bool victoryPool = false, int? victoryPoolLimit = null)
     {
         StringBuilder sb = new(rootText.Length + policyText.Length + 256);
@@ -546,6 +646,22 @@ internal static partial class RustLockstepFuzzer
         }
         sb.Append('}');
         return Encoding.UTF8.GetBytes(sb.ToString());
+    }
+
+    /// <summary>
+    /// 调试用：环境变量 LAPLACE_DUMP_PENDING_SOLVE 给了目录时，每次调内核求解之前把根与策略写到
+    /// &lt;目录&gt;/pending-solve/（root.json、policy.json、info.json，覆盖上一次）。外壳在求解里死掉 / 卡住时，
+    /// 这里留着的就是那一次的根，可直接交给 <c>sts2 solve</c> 复现（见 docs/host/shell-silent-exit.md）。不给就什么都不做。
+    /// </summary>
+    static void DumpPendingSolve(string combatId, int segNo, string rootText, string policyText)
+    {
+        string? root = Environment.GetEnvironmentVariable("LAPLACE_DUMP_PENDING_SOLVE");
+        if (string.IsNullOrEmpty(root)) return;
+        string dir = Path.Combine(root, "pending-solve");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "root.json"), rootText);
+        File.WriteAllText(Path.Combine(dir, "policy.json"), policyText);
+        File.WriteAllText(Path.Combine(dir, "info.json"), new JsonObject { ["combatId"] = combatId, ["seg"] = segNo, ["at"] = DateTime.Now.ToString("O") }.ToJsonString());
     }
 
     static void SaveShellRepro(SolveOptions opt, string combatId, int segNo, string cls, string rootText, string? actionsText, JsonObject info, JsonObject? rustLast = null)

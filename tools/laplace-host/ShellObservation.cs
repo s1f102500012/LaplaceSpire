@@ -37,6 +37,13 @@ internal static class ShellObservation
             ["floor"] = st.TotalFloor, ["actFloor"] = st.ActFloor, ["dominion"] = st.Dominion?.Id.Entry, ["room"] = st.CurrentRoom?.GetType().Name, ["roomType"] = st.CurrentRoom?.RoomType.ToString(),
         };
         o["player"] = PlayerJson(me);
+        // 通关后活的生命恒为 0（WinRun 剧情杀死玩家）：观测里的生命改成被杀之前那一刻的值，原值记 hpAfterWinRun
+        if (d.EndInfo?["hpSource"]?.GetValue<string>() == "before_win_run_kill" && o["player"] is JsonObject pj)
+        {
+            pj["hpAfterWinRun"] = pj["hp"]?.DeepClone();
+            pj["hp"] = d.EndInfo["hp"]!.DeepClone();
+            pj["maxHp"] = d.EndInfo["maxHp"]!.DeepClone();
+        }
         o["map"] = MapJson(st);
         o["rng"] = RngJson(st, me);
         o["omniscient"] = Omniscient(st);
@@ -224,7 +231,7 @@ internal static class ShellObservation
         return a;
     }
 
-    static JsonObject ScreenJson(ShellDriver d, string screen)
+    public static JsonObject ScreenJson(ShellDriver d, string screen)
     {
         JsonObject o = new() { ["kind"] = screen };
         try
@@ -272,7 +279,7 @@ internal static class ShellObservation
                     o["options"] = new JsonArray(p.Options.Select(c => (JsonNode)CardJson(c)).ToArray());
                     o["min"] = p.Min;
                     o["max"] = p.Max;
-                    o["context"] = new JsonObject { ["kind"] = p.Ctx.Kind, ["cancelable"] = p.Ctx.Cancelable, ["canSkip"] = p.Ctx.CanSkip, ["prompt"] = p.Ctx.Prompt };
+                    o["context"] = new JsonObject { ["kind"] = p.Ctx.Kind, ["cancelable"] = p.Ctx.Cancelable, ["canSkip"] = p.Ctx.CanSkip, ["prompt"] = p.Ctx.Prompt, ["source"] = p.Ctx.Source };
                     o["chosen"] = d.SelectChosenJson();
                     o["inCombat"] = MegaCrit.Sts2.Core.Combat.CombatManager.Instance.IsInProgress;
                     break;

@@ -11,7 +11,7 @@ import multiprocessing as mp
 import os
 import time
 
-from .client import Shell, ShellError
+from .client import Shell, ShellDied, ShellError
 from . import guard
 from ..policies.heuristic import HeuristicPolicy, make_policy
 
@@ -60,8 +60,8 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None, pol
                     break
                 try:
                     key = pol.act(resp, peek=peek) if isinstance(pol, HeuristicPolicy) else pol.act(resp)
-                except ShellError:
-                    raise
+                except (ShellError, ShellDied):
+                    raise  # peek 里外壳报错 / 外壳死掉不算策略异常
                 except Exception as e:
                     err = f"policy_error: {e!r}"
                     break
@@ -100,34 +100,80 @@ def load_catalog(sh, out, path=None):
         return json.load(f)
 
 
-def worker(args):
-    idx, runs, out, asc, mode, cat_path, emp_path, solve_kw = args
-    res = []
-    sh = Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
+def _new_shell(out, idx):
+    return Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
+
+
+def _close_quietly(sh):
+    if sh is None:
+        return None
     try:
-        catalog = load_catalog(sh, out, cat_path) if any(p != "simple" for _, _, p in runs) else None
-        empirical = json.load(open(emp_path))["scores"] if emp_path else None
-        for ch, seed, pol in runs:
+        return sh.close()
+    except Exception:
+        return None
+
+
+def worker(args):
+    """顺序跑分到的局。外壳进程中途没了（ShellDied：EOF / 管道断开 / 进程退出）时，这一局记为 crash
+    （带 shell_exit_code 与 shell_stderr_tail），换一个新外壳接着跑剩下的局；不再丢局、不再让进程池在结束时抛错。
+    recycle_every > 0 时，每用同一个外壳跑完这么多局就关掉换新（长驻外壳的实际内存占用随时间涨，见 docs/host/cloud-collect.md 第 9 节）。"""
+    idx, runs, out, asc, mode, cat_path, emp_path, solve_kw = args[:8]
+    recycle_every = args[8] if len(args) > 8 else 0
+    res = []
+
+    def record(r):
+        res.append(r)
+        with open(os.path.join(out, f"runs-{idx}.jsonl"), "a") as f:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        print(json.dumps(r, ensure_ascii=False), flush=True)
+
+    sh = None
+    sh_runs = 0  # 当前外壳已跑的局数
+    catalog = None
+    need_catalog = any(p != "simple" for _, _, p in runs)
+    empirical = json.load(open(emp_path))["scores"] if emp_path else None
+    try:
+        for n, (ch, seed, pol) in enumerate(runs):
+            try:
+                if sh is None:
+                    sh = _new_shell(out, idx)
+                    sh_runs = 0
+                if need_catalog and catalog is None:
+                    catalog = load_catalog(sh, out, cat_path)
+            except Exception as e:
+                # 起不来新外壳（如游戏本体开着、外壳启动即退出）：剩下的局都记为 crash，不再硬试
+                for ch2, seed2, pol2 in runs[n:]:
+                    record({"character": ch2, "seed": seed2, "mode": mode, "policy": pol2,
+                            "crash": f"shell_start_failed: {e!r}", "rss_mb": None})
+                break
             try:
                 r = run_one(sh, ch, seed, asc, mode, os.path.join(out, "logs"), solve_kw=solve_kw,
                             policy=pol, catalog=catalog, empirical=empirical)
+            except ShellDied as e:
+                r = {"character": ch, "seed": seed, "mode": mode, "policy": pol, "crash": repr(e),
+                     "shell_exit_code": e.rc, "shell_stderr_tail": e.stderr_tail}
             except Exception as e:
                 r = {"character": ch, "seed": seed, "mode": mode, "policy": pol, "crash": repr(e)}
-            st = sh.call("stats", check=False)
+            st = {}
+            if sh.alive():
+                try:
+                    st = sh.call("stats", check=False)
+                except Exception:
+                    st = {}
             r["rss_mb"] = st.get("rssMB")
-            res.append(r)
-            with open(os.path.join(out, f"runs-{idx}.jsonl"), "a") as f:
-                f.write(json.dumps(r, ensure_ascii=False) + "\n")
-            print(json.dumps(r, ensure_ascii=False), flush=True)
-            if r.get("crash"):
-                break
-            if r.get("error") or r.get("aborted"):
+            sh_runs += 1
+            if recycle_every and sh_runs >= recycle_every:
+                r["shell_recycled"] = True
+            record(r)
+            if r.get("crash") or r.get("error") or r.get("aborted") or not sh.alive() or r.get("shell_recycled"):
                 # 非正常结束的局之后换一个新的外壳进程：试跑里见过一局卡住之后，同一进程里后面每一局都不再打战斗
-                # （状态跨 reset 泄漏，见 docs/plan/step2-m0-heuristics.md 第 7 节），新进程不受影响
-                sh.close()
-                sh = Shell(os.path.join(out, f"shell-{idx}.stderr.log"), logs_dir=os.path.join(out, "gamelogs"))
+                # （状态跨 reset 泄漏，见 docs/plan/step2-m0-heuristics.md 第 7 节），新进程不受影响。
+                # crash（外壳死掉或客户端异常）同样换新外壳继续，见 docs/host/shell-silent-exit.md
+                # shell_recycled：按 --recycle-shells-every 定期换新
+                _close_quietly(sh)
+                sh = None
     finally:
-        sh.close()
+        _close_quietly(sh)
     return res
 
 
@@ -142,6 +188,8 @@ def main():
     ap.add_argument("--policy", default="simple", help="simple / Balanced / GreedyElite / ThinDeck / EpsilonExplore（--runs 里写了第三段就按那一段）")
     ap.add_argument("--catalog", default=None, help="现成的静态目录文件（缺省由外壳导出到 OUT/catalog.json）")
     ap.add_argument("--empirical", default=None, help="经验分数据文件（叠加到粗评分）")
+    ap.add_argument("--recycle-shells-every", type=int, default=0,
+                    help="每个外壳跑完 N 局就关掉换新（缺省 0 = 不换；长驻外壳内存会涨）")
     a = ap.parse_args()
     solve_kw = {"victory_pool": True} if a.victory_pool else None
     runs = []
@@ -149,15 +197,18 @@ def main():
         if x:
             parts = x.split(":")
             runs.append((parts[0], parts[1], parts[2] if len(parts) > 2 else a.policy))
-    summary = run_batch(a.out, runs, a.procs, a.ascension, a.mode, a.catalog, a.empirical, solve_kw=solve_kw)
+    summary = run_batch(a.out, runs, a.procs, a.ascension, a.mode, a.catalog, a.empirical, solve_kw=solve_kw,
+                        recycle_every=a.recycle_shells_every)
     return 0 if summary["guard_ok"] else 99
 
 
-def run_batch(out, runs, procs=1, asc=10, mode="Standard", catalog=None, empirical=None, solve_kw=None):
-    """runs: [(角色, 种子, 策略名)]。返回批次摘要（含存档比对是否无差异 guard_ok）。"""
+def run_batch(out, runs, procs=1, asc=10, mode="Standard", catalog=None, empirical=None, solve_kw=None, recycle_every=0):
+    """runs: [(角色, 种子, 策略名)]。返回批次摘要（含存档比对是否无差异 guard_ok）。
+    recycle_every > 0：每个外壳跑完这么多局换新（0 = 不换）。"""
     out = os.path.abspath(out)
     os.makedirs(out, exist_ok=True)
-    chunks = [(i, runs[i::procs], out, asc, mode, catalog, empirical, solve_kw) for i in range(procs)]
+    chunks = [(i, runs[i::procs], out, asc, mode, catalog, empirical, solve_kw)
+              + ((recycle_every,) if recycle_every else ()) for i in range(procs)]
     t0 = time.time()
     with guard.Guard(f"runner {out}") as g:
         if procs == 1:
@@ -168,6 +219,8 @@ def run_batch(out, runs, procs=1, asc=10, mode="Standard", catalog=None, empiric
     wall = time.time() - t0
     summary = {"runs": len(allr), "wall_s": round(wall, 1), "runs_per_hour": round(len(allr) / wall * 3600, 1) if wall else None,
                "guard_ok": g.ok, "procs": procs, "ascension": asc, "mode": mode}
+    if recycle_every:
+        summary["recycle_shells_every"] = recycle_every
     with open(os.path.join(out, "batch-summary.json"), "w") as f:
         json.dump({"summary": summary, "runs": allr, "guard": g.report}, f, ensure_ascii=False, indent=1)
     print(json.dumps(summary, ensure_ascii=False))

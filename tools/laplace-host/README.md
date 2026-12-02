@@ -26,6 +26,8 @@ python3 -m laplace.checks.snapshot_consistency --out ../target/laplace-host/chk-
 python3 -m laplace.checks.peek_consistency --out ../target/laplace-host/chk-peek
 # 小样没走到的界面（用只供测试的 debug_* 命令造出来，见 protocol.md 第 8.1 节）
 python3 -m laplace.checks.debug_paths --out ../target/laplace-host/chk-debug
+# 「进了战斗房却没开战」/「旧回合循环没结束」时明确中止（用 debug_stall_turn_loop 模拟，见 protocol.md 第 6.1 节）
+python3 -m laplace.checks.combat_not_started --out ../target/laplace-host/chk-cns
 ```
 
 协议客户端：`python/laplace/host_client/client.py`（`Shell` 类）；存档保护：`guard.py`；简单策略：`python/laplace/policies/simple.py`。

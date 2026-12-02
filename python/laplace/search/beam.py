@@ -102,6 +102,11 @@ class ShellPool:
             t.join()
         return results
 
+    def recycle(self):
+        """关掉全部外壳；下一次取用时各自起新进程（定期换新，长驻外壳的内存会涨）。不计入 restarts。"""
+        self.close()
+        self.recycles = getattr(self, "recycles", 0) + 1
+
     def close(self):
         for i, s in enumerate(self.shells):
             if s is not None:
@@ -408,6 +413,9 @@ def trajectory_replay(pool, final, character, seed, game_mode, ascension, cfg, o
                     r = sh.call("step", action=key, extra={"policy": "macro-beam-v0", "branch": n.branch_id})
         got = state_summary(r["observation"])
         want = final.state_after
+        # 改名之前先让外壳写尾记并关掉日志文件（否则外壳的日志流还开着，之后的记录会写进改名后的文件）；
+        # 旧外壳没有 close_logs 命令，报 unknown_command 时照旧
+        sh.call("close_logs", check=False)
         return {"ok": got == want, "screen": r["screen"], "cached_used": used, "resolved": solved,
                 "diff": None if got == want else {k: [want.get(k), got.get(k)] for k in got if got.get(k) != (want or {}).get(k)},
                 "ms": round((time.time() - t0) * 1000)}

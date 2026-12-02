@@ -5,6 +5,12 @@
   跨角色共享地图与部分局外结构（设计方意见，`docs/plan/route-followup-2.md`）。
 - 簇 `(game_mode, character, seed, act, encounter)`：精确去重 → 每簇最多 K_MAX 条 → 权重 1/sqrt(m_kept)；
   另给 `w_cw = 1/m_kept`（每簇总权 1），验证报表的 cluster_weighted 口径用它。
+- 束搜索的样本（`source` 为 beam_final / beam_other）走同一套：同一局所有分支同一颗种子 → 同一个组、同一侧；
+  同一局同一幕同一遭遇的兄弟分支战斗落在同一个簇里，受同一个每簇上限与降权。按来源的计数记在
+  `stats["src:<来源>:<项>"]`，含束搜索样本的簇数 `beam:clusters`、其中被上限截过的簇数 `beam:clusters_capped`。
+- 每簇上限按来源分别计（缺省，`per_source=True`，2026-12-02 起）：贪心（greedy）与束搜索（beam_final + beam_other）
+  各自最多 K_MAX 条，所以一个混了两种来源的簇最多留 2·K_MAX 条，权重仍按这个簇实际留下的条数 m 算。
+  原来两种来源共用一个上限，束搜索的兄弟分支会把同簇的贪心样本挤掉；要旧行为传 `per_source=False`。
 """
 from __future__ import annotations
 
@@ -69,8 +75,17 @@ def _pick_cluster(items: list[dict], k: int) -> list[dict]:
     return keep
 
 
+def _src(s: dict) -> str:
+    return s.get("source") or "greedy"
+
+
+def _src_family(s: dict) -> str:
+    """每簇上限的分组：贪心一组，束搜索（最终轨迹 + 其它分支）一组。"""
+    return "greedy" if _src(s) == "greedy" else "beam"
+
+
 def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_max: int = K_MAX,
-                     stats: Counter | None = None) -> dict[str, list[dict]]:
+                     stats: Counter | None = None, per_source: bool = True) -> dict[str, list[dict]]:
     """返回 {train, val, test}，每条样本加 split / group / cluster / w / w_cw / m_kept 字段。"""
     stats = stats if stats is not None else Counter()
     holdout_seeds = holdout_seeds or set()
@@ -88,11 +103,32 @@ def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_ma
             sig = dedup_signature(s)
             if sig in seen:
                 stats["dedup_exact"] += 1
+                stats[f"src:{_src(s)}:dedup_exact"] += 1
                 continue
             seen[sig] = s
         uniq = list(seen.values())
-        kept = uniq if len(uniq) <= k_max else _pick_cluster(uniq, k_max)
+        if per_source:
+            fam = defaultdict(list)
+            for s in uniq:
+                fam[_src_family(s)].append(s)
+            kept = []
+            for fk in sorted(fam):
+                g = fam[fk]
+                kept += g if len(g) <= k_max else _pick_cluster(g, k_max)
+        else:
+            kept = uniq if len(uniq) <= k_max else _pick_cluster(uniq, k_max)
         stats["cap_dropped"] += len(uniq) - len(kept)
+        kept_ids = {id(s) for s in kept}
+        for s in uniq:
+            if id(s) not in kept_ids:
+                stats[f"src:{_src(s)}:cap_dropped"] += 1
+        for s in kept:
+            stats[f"src:{_src(s)}:kept"] += 1
+        stats["clusters"] += 1
+        if any(_src(s) != "greedy" for s in items):
+            # 束搜索的簇：含束搜索样本的簇数、其中触发每簇上限的簇数
+            stats["beam:clusters"] += 1
+            stats["beam:clusters_capped"] += len(uniq) > len(kept)
         m = len(kept)
         gk = (ck[0], ck[2])  # 簇 (模式, 角色, 种子, 幕, 遭遇) → 组 (模式, 种子)
         sp = split_of_bucket(group_bucket(*gk))
@@ -107,7 +143,21 @@ def split_and_weight(samples: list[dict], holdout_seeds: set | None = None, k_ma
     for k in SPLIT_NAMES:
         stats[f"n_{k}"] = len(out[k])
         stats[f"groups_{k}"] = len({s["group"] for s in out[k]})
+        for s in out[k]:
+            stats[f"src:{_src(s)}:n_{k}"] += 1
     return out
+
+
+def source_table(stats: Counter) -> list[dict]:
+    """把 stats 里 `src:<来源>:<项>` 的计数整理成每个来源一行（数据集统计与文档用）。"""
+    rows = []
+    for o in ("greedy", "beam_final", "beam_other"):
+        r = {"source": o}
+        for k in ("records", "kept_after_filter", "dedup_exact", "cap_dropped", "kept", "n_train", "n_val", "n_test"):
+            r[k] = stats.get(f"src:{o}:{k}", 0)
+        if any(v for k, v in r.items() if k != "source"):
+            rows.append(r)
+    return rows
 
 
 def assert_no_leak(splits: dict[str, list[dict]]):

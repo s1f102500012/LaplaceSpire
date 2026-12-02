@@ -51,11 +51,26 @@ internal static class ShellProgram
         }
         if (mode != "serve") throw new ArgumentException("用法：serve --lib PATH --repo DIR | catalog --out PATH");
         if (!File.Exists(lib)) throw new ArgumentException($"找不到动态库 {lib}（--lib）");
-        host.Bridge = new RustKernelBridge(lib, null);
+        host.Bridge = new RustKernelBridge(lib, ResidentConfig());
         Console.Error.WriteLine($"[kernel] 已加载 {host.Bridge.LibraryPath}（{host.Bridge.LibraryStamp()}）ABI={host.Bridge.AbiVersion} residentAbi={host.Bridge.ResidentAbiVersion} routeTrace={host.Bridge.RouteTraceVersion}");
         ShellServer server = new(host, proto, boot.Elapsed.TotalMilliseconds);
         return server.Run(Console.OpenStandardInput());
     }
+
+    /// <summary>
+    /// 常驻句柄的建句柄配置（sts2-ffi/src/resident.rs ResidentHandleConfig）。缺省：求解后最多留 1 套搜索资源（与句柄缺省相同），
+    /// 某次求解展开超过 30000 个节点就在求解结束后释放留着的资源（retainNodeLimit：资源块大小随单次求解的节点数增长、之后不缩，
+    /// 不设时一场大首领战之后整个进程都占着那么大）。只影响资源复用，不影响搜索结果（每次取出资源都 reset_for_new_solve）。
+    /// 环境变量 LAPLACE_SHELL_RESIDENT_CONFIG 可改：给一段 JSON 原样传给句柄；给 "none" 传空（旧行为：不封顶）。
+    /// </summary>
+    internal const string DefaultResidentConfig = "{\"maxPooledResourceSets\":1,\"retainNodeLimit\":30000}";
+
+    static string? ResidentConfig() => Environment.GetEnvironmentVariable("LAPLACE_SHELL_RESIDENT_CONFIG") switch
+    {
+        null or "" => DefaultResidentConfig,
+        "none" => null,
+        string s => s,
+    };
 }
 
 /// <summary>协议循环：一问一答，带请求编号；每个命令的错误都变成结构化错误响应，进程不崩。</summary>
@@ -159,6 +174,11 @@ internal sealed class ShellServer
         resp["legal_actions"] = _lastLegal;
         resp["screen"] = _d.Screen();
         resp["obsMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+        if (_d.AbortReason != null)
+        {
+            resp["aborted"] = _d.AbortReason;
+            resp["abort_category"] = _d.AbortCategory;
+        }
         return resp;
     }
 
@@ -198,6 +218,8 @@ internal sealed class ShellServer
                 _peeksSinceStep = [];
                 _d.Reset(ch, seed, asc, mode, runId);
                 _runs++;
+                // 新的一局：把常驻句柄留着的搜索资源放掉（只影响内存复用，不影响结果）
+                _host.Bridge?.Trim();
                 if (req["log_dir"]?.GetValue<string>() is { Length: > 0 } dir) _logs = new ShellLogs(Path.GetFullPath(dir), runId);
                 _logs?.Start(_d, req);
                 return State(new JsonObject { ["run_id"] = runId, ["runsInProcess"] = _runs });
@@ -247,6 +269,9 @@ internal sealed class ShellServer
                         _ => throw new ShellError("bad_request", "cached_route 要是对象（上一次 return_route 返回的 combat_log.route）"),
                     },
                     ReturnRoute = req["return_route"]?.GetValue<bool>() ?? false,
+                    SelectMode = req["select_mode"]?.GetValue<string>() is { } sm
+                        ? (sm is "pause" or "push" ? sm : throw new ShellError("bad_request", $"select_mode 只支持 pause / push（{sm}）"))
+                        : SolveOptions.DefaultSelectMode,
                 };
                 JsonObject? obs = _lastObs;
                 JsonArray? legal = _lastLegal;
@@ -293,8 +318,13 @@ internal sealed class ShellServer
                     if (!_slots.TryGetValue(slot, out snap)) throw new ShellError("no_such_slot", $"没有快照槽位 {slot}");
                 }
                 Stopwatch sw = Stopwatch.StartNew();
+                string prevRun = _d.InProgress ? $"{_d.Character}|{_d.Seed}|{_d.Mode}|{_d.Ascension}" : "";
                 if (!_d.InProgress) ShellHost.RestoreBootProgress();
                 snap.Restore(_d, reenterRoom: false);
+                // 上一条分支 peek 的结果不能记到恢复后的第一步上
+                _peeksSinceStep = [];
+                // 步号随快照还原（旧快照 / 旧数据没有这个字段时沿用进程里的值，同旧行为）
+                if (snap.StepNo is int sn) _d.StepNo = sn;
                 if (req["data"] != null)
                 {
                     RunState rs = ShellDriver.S;
@@ -304,6 +334,12 @@ internal sealed class ShellServer
                     _d.Ascension = rs.AscensionLevel;
                     if (req["run_id"]?.GetValue<string>() is { } rid) _d.RunId = rid;
                     else if (_d.RunId.Length == 0) _d.RunId = $"{_d.Character}-{_d.Seed}-{_d.Mode}-A{_d.Ascension}";
+                    // 恢复成另一局（角色 / 种子 / 模式 / 进阶不同）：上一局的日志到此为止，关掉，不让新局的记录写进旧文件
+                    if (_logs != null && prevRun != $"{_d.Character}|{_d.Seed}|{_d.Mode}|{_d.Ascension}")
+                    {
+                        _logs.Close(_d);
+                        _logs = null;
+                    }
                 }
                 _d.AbortReason = null;
                 _d.AbortCategory = null;
@@ -311,6 +347,15 @@ internal sealed class ShellServer
                 _d.AfterAction();
                 _logs?.Event(_d, "restore", new JsonObject { ["slot"] = slot });
                 return State(new JsonObject { ["slot"] = slot, ["restoreMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3) });
+            }
+            case "close_logs":
+            {
+                // 写尾记（还没写过的话）并关掉本局的日志文件；之后本进程不再写日志，直到下一次带 log_dir 的 reset。
+                // 调用方要把日志文件改名 / 搬走之前先调这个（束搜索最终轨迹重走）。没有打开的日志时什么都不做。
+                bool had = _logs != null;
+                _logs?.Close(_d);
+                _logs = null;
+                return new JsonObject { ["closed"] = had };
             }
             case "drop":
             {
@@ -329,7 +374,7 @@ internal sealed class ShellServer
                 JsonObject r = _d.Peek(q);
                 r["peekMs"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
                 _peeksSinceStep.Add(new JsonObject { ["queries"] = q.DeepClone(), ["result"] = r.DeepClone() });
-                if (_d.AbortReason != null) r["aborted"] = _d.AbortReason;
+                if (_d.AbortReason != null) { r["aborted"] = _d.AbortReason; r["abort_category"] = _d.AbortCategory; }
                 return r;
             }
             case "resolve_combat_skip":
@@ -346,8 +391,8 @@ internal sealed class ShellServer
                 p.Refresh();
                 bool gc = req["gc"]?.GetValue<bool>() ?? false;
                 JsonObject timings = new();
-                foreach ((string k, List<double> v) in _d.Timings)
-                    timings[k] = new JsonObject { ["n"] = v.Count, ["total"] = Math.Round(v.Sum(), 3) };
+                foreach ((string k, (int n, double total)) in _d.Timings)
+                    timings[k] = new JsonObject { ["n"] = n, ["total"] = Math.Round(total, 3) };
                 return new JsonObject
                 {
                     ["rssMB"] = Math.Round(p.WorkingSet64 / 1048576.0, 1),
@@ -356,7 +401,7 @@ internal sealed class ShellServer
                     ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits, ["abandonedDecisions"] = ShellDriver.AbandonedDecisions,
                 };
             }
-            case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_gold" or "debug_offer_rewards":
+            case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_gold" or "debug_offer_rewards" or "debug_stall_turn_loop":
             {
                 // 只用于测试的调试命令（ShellDebug.cs）：不在正常流程里使用，用过之后尾记 debug_used 为真
                 RequireRun();

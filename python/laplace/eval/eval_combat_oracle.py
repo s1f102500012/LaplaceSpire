@@ -19,7 +19,10 @@ from . import calibration as C
 GROUPINGS = [("encounter_class", ["weak", "normal", "elite", "boss"]),
              ("game_mode", ["Standard", "Dread"]),
              ("character", ["IRONCLAD", "SILENT", "DEFECT", "REGENT", "NECROBINDER", "FOOL"]),
-             ("act", [1, 2, 3])]
+             ("act", [1, 2, 3]),
+             ("source", ["greedy", "beam_final", "beam_other"])]
+# 旧的 samples.pkl 里没有 source 字段（当时只有贪心启发式数据）：按 greedy 计
+GROUP_DEFAULTS = {"source": "greedy"}
 
 # 数据量判据（设计方给的中途判据，`docs/plan/route-followup-2.md`；门槛只在这里写一处）。
 # 指标：验证集 cluster_weighted 口径下胜场掉血 MAE 相对 GlobalOnly 基线的改善百分比（mae_gain%）。
@@ -188,7 +191,7 @@ def build_report(samples: list[dict], pred: dict, base: dict | None, title: str 
                "cluster_weighted": row_metrics(all_idx, lab, pred, base, True)}
     strata = {}
     for key, order in GROUPINGS:
-        vals = [s.get(key) for s in samples]
+        vals = [s.get(key, GROUP_DEFAULTS.get(key)) for s in samples]
         keys = list(order) + sorted({v for v in vals if v not in order}, key=str)
         strata[key] = {}
         for k in keys:
@@ -248,7 +251,8 @@ def to_markdown(rep: dict) -> str:
         return out
 
     L += ["## 总表", ""] + table([("raw", rep["overall"]["raw"]), ("cluster_weighted", rep["overall"]["cluster_weighted"])]) + [""]
-    names = {"encounter_class": "按遭遇类别", "game_mode": "按模式", "character": "按角色", "act": "按幕"}
+    names = {"encounter_class": "按遭遇类别", "game_mode": "按模式", "character": "按角色", "act": "按幕",
+             "source": "按样本来源（贪心启发式 / 束搜索最终分支 / 束搜索其它分支）"}
     for key, rows in rep["strata"].items():
         L += [f"## {names.get(key, key)}（cluster_weighted）", ""] + table(list(rows.items())) + [""]
     cal = rep["calibration_win"]

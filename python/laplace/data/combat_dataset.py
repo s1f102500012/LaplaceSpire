@@ -34,12 +34,40 @@ HP_LO, HP_HI = -0.20, 1.00
 # ---------------------------------------------------------------- 读文件
 
 
+# 整局束搜索（laplace.search）每局一个目录 <out>/<模式>/<角色>/<种子>/：
+#   combats.jsonl                   本局所有分支（含被淘汰的）真解的战斗，每个开战根一条（同战缓存命中不重复写）
+#   best_trajectory.combat.jsonl    最终分支在新进程里照动作键重走时外壳写的标准日志（全部走缓存路线，与上面重复）
+#   summary.json / layers.jsonl     摘要 / 逐层记录；没有 summary.json 的目录是没跑完的半截局
+BEAM_COMBATS = "combats.jsonl"
+BEAM_TRAJ = "best_trajectory.combat.jsonl"
+SOURCES = ("greedy", "beam_final", "beam_other")   # 样本来源：贪心启发式 / 束搜索最终分支 / 束搜索其它分支
+
+
+def is_beam_seed_dir(d: str) -> bool:
+    return os.path.isfile(os.path.join(d, "layers.jsonl")) or os.path.isfile(os.path.join(d, "summary.json"))
+
+
+def beam_role(p: str) -> str | None:
+    """束搜索一局目录里的战斗文件 → "combats" / "traj"；其它文件 None。"""
+    name = os.path.basename(p)
+    if name not in (BEAM_COMBATS, BEAM_TRAJ) or not is_beam_seed_dir(os.path.dirname(p) or "."):
+        return None
+    return "combats" if name == BEAM_COMBATS else "traj"
+
+
+def beam_seed_key(d: str) -> str:
+    """一局目录 → "模式/角色/种子"（目录的最后三级）。同一局在两个批次目录里各有一份时按它去重。"""
+    parts = os.path.normpath(os.path.abspath(d)).split(os.sep)
+    return "/".join(parts[-3:])
+
+
 def expand_log_paths(inputs: list[str], exclude: tuple[str, ...] = ("poisoned",)) -> list[str]:
-    """目录递归找 `*.combat.jsonl`；文件原样。路径里含 exclude 子串的跳过。"""
+    """目录递归找 `*.combat.jsonl`，以及束搜索一局目录里的 `combats.jsonl`；文件原样。路径里含 exclude 子串的跳过。"""
     out = []
     for p in inputs:
         if os.path.isdir(p):
             out += glob.glob(os.path.join(p, "**", "*.combat.jsonl"), recursive=True)
+            out += [q for q in glob.glob(os.path.join(p, "**", BEAM_COMBATS), recursive=True) if beam_role(q)]
         elif os.path.isfile(p):
             out.append(p)
         else:
@@ -47,25 +75,50 @@ def expand_log_paths(inputs: list[str], exclude: tuple[str, ...] = ("poisoned",)
     return sorted({p for p in out if not any(x in p for x in exclude)})
 
 
+def _count_lines(p: str) -> int:
+    with open(p) as f:
+        return sum(1 for _ in f)
+
+
+def _first_run_key(p: str) -> tuple:
+    """文件第一条记录的 (run_id, seed, character, game_mode, ascension)；读不到时 (路径,)（不与任何文件合并）。"""
+    try:
+        with open(p) as f:
+            for line in f:
+                if line.strip():
+                    r = json.loads(line)
+                    return (r.get("run_id"), r.get("seed"), r.get("character"), r.get("game_mode"), r.get("ascension"))
+    except (OSError, ValueError):
+        pass
+    return (p,)
+
+
 def dedup_log_files(paths: list[str]) -> tuple[list[str], list[tuple[str, str]]]:
-    """同名日志（同一局在不同批次目录里重跑）只留行数最多的一份（同数取路径字典序最小）。"""
+    """同名日志（同一局在不同批次目录里重跑）只留行数最多的一份（同数取路径字典序最小）。
+
+    「同名」= 文件名相同且第一条记录的局（run_id、种子、角色、模式、进阶）相同：文件名本身不带局的通用名字
+    （例如不在可认出的束搜索目录里的 `best_trajectory.combat.jsonl`）不会把不同种子的文件合掉。
+
+    束搜索的文件不在这里按文件去重（每局目录里文件名都一样）：全部原样保留，由 `load_records` 按「模式/角色/种子」
+    把同一局的各个目录（例如同一颗种子跑过束宽 4 与束宽 6、或重跑过）合起来、按开战根去重。
+    """
     by_name = defaultdict(list)
+    beam = []
     for p in paths:
-        by_name[os.path.basename(p)].append(p)
+        if beam_role(p):
+            beam.append(p)
+        else:
+            by_name[(os.path.basename(p),) + _first_run_key(p)].append(p)
     keep, dropped = [], []
-    for name in sorted(by_name):
+    for name in sorted(by_name, key=lambda k: tuple(str(x) for x in k)):
         ps = by_name[name]
         if len(ps) == 1:
             keep.append(ps[0])
             continue
-        counts = []
-        for p in ps:
-            with open(p) as f:
-                counts.append((-sum(1 for _ in f), p))
-        counts.sort()
+        counts = sorted((-_count_lines(p), p) for p in ps)
         keep.append(counts[0][1])
         dropped += [(p, counts[0][1]) for _, p in counts[1:]]
-    return keep, dropped
+    return keep + sorted(beam), dropped
 
 
 def _macro_combat_steps(macro_path: str, wanted: set[int]) -> dict[int, dict]:
@@ -141,21 +194,118 @@ def enrich_from_macro(records: list[dict], macro_path: str, stats: Counter):
                 stats["macro_join:relic_mismatch"] += 1
 
 
+def _read_jsonl(p: str) -> list[dict]:
+    with open(p) as f:
+        return [json.loads(l) for l in f if l.strip()]
+
+
+def root_sha(r: dict) -> str | None:
+    """战斗日志的开战根指纹（第一段的 rootSha）。同一个根 = 同一场战斗（外壳的同战缓存也按它裁决）。"""
+    segs = r.get("segments") or []
+    return (segs[0] or {}).get("rootSha") if segs else None
+
+
+def load_beam_seed(dirs: dict, macro_join: bool, stats: Counter) -> list[dict]:
+    """束搜索的一局（同一个「模式/角色/种子」的一个或多个目录，{目录: {role: path}}）→ 去重后的战斗记录，
+    每条标 `_origin`（beam_final / beam_other）。
+
+    - 以 combats.jsonl 为准（真解、带分支号与层号）；同一个开战根只留第一条（目录按路径排序，目录内按文件次序
+      = 层号、任务号次序）。同一颗种子的多个目录（重跑、换束宽）按开战根合并。
+    - best_trajectory.combat.jsonl 只用来标「最终分支」：根落在（任一目录的）最终轨迹里的记 beam_final，其余
+      beam_other；它自己的记录与 combats.jsonl 同根，丢掉不重复计（万一有 combats.jsonl 里没有的根，才作为
+      beam_final 收进来，并照旧从同名 .macro.jsonl 补字段）。
+    - `combat_id` 改成「<角色>-<种子>-<模式>-A<进阶>-beam<束宽>[#目录序号]/<束搜索编号>」（束搜索编号只在一个
+      目录内唯一），原值存 `beam_combat_id`。
+    - 没有 summary.json 的目录（没跑完 / 崩溃的半截局）整个跳过。
+    """
+    out, seen, extra = [], {}, []
+    final_roots = set()
+    loaded = []
+    for d in sorted(dirs):
+        sp = os.path.join(d, "summary.json")
+        if not os.path.isfile(sp):
+            stats["beam:incomplete_seed_dirs"] += 1
+            continue
+        with open(sp) as f:
+            summ = json.load(f)
+        stats["beam:seed_dirs"] += 1
+        tag = (f"{summ.get('character')}-{summ.get('seed')}-{summ.get('game_mode')}-A{summ.get('ascension')}"
+               f"-beam{summ.get('beam_width')}" + (f"#{len(loaded)}" if loaded else ""))
+        traj = _read_jsonl(dirs[d]["traj"]) if dirs[d].get("traj") else []
+        if not traj:
+            stats["beam:seed_dirs_without_trajectory"] += 1
+        final_roots |= {root_sha(t) for t in traj} - {None}
+        loaded.append((d, tag, traj))
+    if len(loaded) > 1:
+        stats["beam:seeds_merged_from_several_dirs"] += 1
+    for d, tag, _ in loaded:
+        key = beam_seed_key(d)
+        for r in (_read_jsonl(dirs[d]["combats"]) if dirs[d].get("combats") else []):
+            rt = root_sha(r)
+            if rt is not None and rt in seen:
+                stats["beam:root_dup_dropped"] += 1
+                continue
+            if rt is None:
+                stats["beam:no_root_sha"] += 1
+            r["_source"] = f"{key}/{BEAM_COMBATS}"
+            r["_beam_tag"] = tag
+            r["_beam_root"] = rt
+            if rt is not None:
+                seen[rt] = r
+            out.append(r)
+    for d, tag, traj in loaded:
+        mine = []
+        for t in traj:
+            rt = root_sha(t)
+            if rt is not None and rt in seen:
+                stats["beam:traj_dup_dropped"] += 1
+                continue
+            if rt is None:
+                stats["beam:traj_no_root_dropped"] += 1
+                continue
+            t["_source"] = f"{beam_seed_key(d)}/{BEAM_TRAJ}"
+            t["_beam_tag"] = tag
+            t["_beam_root"] = rt
+            seen[rt] = t
+            mine.append(t)
+        if mine:
+            stats["beam:traj_only"] += len(mine)
+            if macro_join:
+                enrich_from_macro(mine, dirs[d]["traj"][: -len(".combat.jsonl")] + ".macro.jsonl", stats)
+        extra += mine
+    out += extra
+    for r in out:
+        r["_origin"] = "beam_final" if r["_beam_root"] in final_roots else "beam_other"
+        r["beam_combat_id"] = r.get("combat_id")
+        r["combat_id"] = f"{r.pop('_beam_tag')}/{r.get('combat_id')}"
+    return out
+
+
 def load_records(inputs: list[str], macro_join: bool = True, stats: Counter | None = None) -> list[dict]:
-    """读入全部战斗记录（未过滤）。每条附 `_source`（文件名，不含目录）。"""
+    """读入全部战斗记录（未过滤）。每条附 `_source`（文件名，不含目录；束搜索为「模式/角色/种子/文件名」）
+    与 `_origin`（样本来源，见 SOURCES）。贪心启发式的日志照旧逐文件读；束搜索一局目录见 `load_beam_seed`。"""
     stats = stats if stats is not None else Counter()
     paths, dropped = dedup_log_files(expand_log_paths(inputs))
     stats["files"] += len(paths)
     stats["files_dup_dropped"] += len(dropped)
     out = []
+    beam_seeds = defaultdict(lambda: defaultdict(dict))   # 模式/角色/种子 → 目录 → {role: path}
     for p in paths:
-        with open(p) as f:
-            recs = [json.loads(l) for l in f if l.strip()]
+        role = beam_role(p)
+        if role:
+            beam_seeds[beam_seed_key(os.path.dirname(p))][os.path.dirname(p)][role] = p
+            continue
+        recs = _read_jsonl(p)
         for r in recs:
             r["_source"] = os.path.basename(p)
+            r["_origin"] = "greedy"
         if macro_join:
             enrich_from_macro(recs, p[: -len(".combat.jsonl")] + ".macro.jsonl", stats)
         out += recs
+    for key in sorted(beam_seeds):
+        out += load_beam_seed(beam_seeds[key], macro_join, stats)
+    for r in out:
+        stats[f"src:{r['_origin']}:records"] += 1
     stats["records"] += len(out)
     return out
 
@@ -250,6 +400,9 @@ def normalize_record(r: dict) -> dict:
         "run_id": r.get("run_id"),
         "seed": r.get("seed"),
         "dominion_known": "dominion" in r,
+        "source": r.get("_origin", "greedy"),
+        "branch_id": r.get("branch_id"),
+        "beam_depth": r.get("depth") if r.get("_origin", "greedy") != "greedy" else None,
     }
 
 
@@ -263,6 +416,8 @@ def prepare(records: list[dict], stats: Counter | None = None) -> list[dict]:
             continue
         out.append(normalize_record(r))
     stats["kept_after_filter"] += len(out)
+    for s in out:
+        stats[f"src:{s['source']}:kept_after_filter"] += 1
     return out
 
 

@@ -39,8 +39,13 @@ def cmd_run(a):
     with guard.Guard(f"macro-beam {out}") as g:
         cat = load_catalog(out)
         pool = ShellPool(a.workers, out)
+        every = getattr(a, "recycle_shells_every", 0) or 0
+        done = 0
         try:
             for ch, seed in runs:
+                if every and done and done % every == 0:
+                    pool.recycle()  # 每跑完 N 局把这一批的外壳全部关掉，下一局用新进程
+
                 if os.path.exists(os.path.join(out, "STOP")):
                     # 在 OUT 下建一个 STOP 文件就在下一颗种子之前停（存档比对照常做）
                     print("STOP 文件：停止", flush=True)
@@ -51,6 +56,7 @@ def cmd_run(a):
                     import traceback
                     s = {"character": ch, "seed": seed, "crash": f"{type(e).__name__}: {e}", "trace": traceback.format_exc()[-3000:]}
                 rows.append(s)
+                done += 1
                 brief = {k: s.get(k) for k in ("character", "seed", "won", "best_act", "best_floor", "total_combats_solved",
                                                "cache_hits", "degrade_stage", "crash")}
                 brief["wall_s"] = round((s.get("timing") or {}).get("wall_ms", 0) / 1000, 1)
@@ -61,6 +67,8 @@ def cmd_run(a):
             pool.close()
     batch = {"runs": len(rows), "wall_s": round(time.time() - t0, 1), "guard_ok": g.ok, "guard": g.report,
              "beam": a.beam, "workers": a.workers, "mode": a.mode, "ascension": a.ascension}
+    if every:
+        batch["recycle_shells_every"] = every
     with open(os.path.join(out, "batch-summary.json"), "w") as f:
         json.dump(batch, f, ensure_ascii=False, indent=1)
     print(json.dumps({k: v for k, v in batch.items() if k != "guard"}, ensure_ascii=False))
@@ -197,6 +205,8 @@ def main():
     r.add_argument("--mode", default="Standard")
     r.add_argument("--ascension", type=int, default=10)
     r.add_argument("--max-combats", type=int, default=None)
+    r.add_argument("--recycle-shells-every", type=int, default=0,
+                   help="每跑完 N 局把这一批的外壳全部关掉重开（缺省 0 = 不换；长驻外壳内存会涨）")
     r.add_argument("--no-spec-exact", action="store_true", help="启用实现者对规格的修正（见 docs/plan/macro-beam-v0-results.md）")
     c = sp.add_parser("compare")
     c.add_argument("a")

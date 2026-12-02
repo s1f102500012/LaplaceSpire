@@ -23,6 +23,12 @@ use crate::powers::batch_a_m::{
     crimson_mantle_increment_self_damage, inferno_increment_self_damage,
 };
 
+/// `Pillage` 一次打出最多抽几次牌（保险）。正常结束只需 手牌上限 + 抽牌堆与弃牌堆大小 次左右，
+/// 超过这个数只可能是「抽到的攻击牌被立刻移出手牌、弃牌堆洗回再抽」的死循环（原版同样不会结束）。
+/// 牌是被自动出牌移走的，先碰到 `engine::action_chain` 的单动作自动出牌上限（1000）；这里兜的是
+/// 不经自动出牌就把牌移出手牌的情形。
+pub const PILLAGE_MAX_DRAWS: usize = 10_000;
+
 static IRONCLAD_META_TABLE: LazyLock<[CardMeta; CardId::COUNT]> = LazyLock::new(|| {
     let mut table = CARD_META_TABLE;
     let mut i = 0usize;
@@ -1112,7 +1118,17 @@ pub fn on_play(
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 9 } else { 6 });
             attack_single(state, content, owner, ctx, target, dmg, 1)?;
+            let mut draws = 0usize;
             loop {
+                // 原版这个循环没有上限：抽到的攻击牌若被立刻移出手牌，弃牌堆洗回再抽，永远停不下来。
+                // 内核里它会无限循环并让抽牌记录无限增长（外壳被系统按内存杀掉，见
+                // docs/host/shell-silent-exit.md）。超过上限按非法处理，让搜索丢掉这条线。
+                draws += 1;
+                if draws > PILLAGE_MAX_DRAWS {
+                    return Err(KernelError::InvalidState(format!(
+                        "Pillage draw loop exceeded {PILLAGE_MAX_DRAWS} draws (never terminates in the original game either)"
+                    )));
+                }
                 let drawn = card_pile::draw(state, content, 1, false)?;
                 let Some(&dh) = drawn.first() else {
                     break;
