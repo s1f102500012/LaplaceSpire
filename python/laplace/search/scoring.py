@@ -107,6 +107,11 @@ W_R = {"Boss": 18, "Rare": 14, "Uncommon": 10, "Event": 10, "Ancient": 10, "Shop
 W_P = {"Rare": 10, "Uncommon": 7, "Common": 5}
 DECK_SOFT = (18, 23, 27)
 ACT_W = {1: (0.45, 0.40, 0.15), 2: (0.40, 0.45, 0.15), 3: (0.35, 0.50, 0.15)}
+# 规模分 S_scale 里遗物分、牌组分的系数（缺省即规格初值；命令行 --relic-coef / --deck-coef 可改，只影响局外排序）
+RELIC_COEF = 1.6
+DECK_COEF = 1.5
+# 生存分 S_surv 进总分时的整体乘数（命令行 --surv-coef）；只改它在 S_total 里的权重，S_surv 本身与按它排的小生境名额不变
+SURV_COEF = 1.0
 
 
 def _dom(obs):
@@ -119,8 +124,10 @@ def dominion_flags(obs):
     return ("INSATIABLE" in d or "QUEEN" in d), ("AEONGLASS" in d or "SOULFYSH" in d)
 
 
-def node_scores(obs, cat):
-    """返回 {total, surv, scale, tempo} 与中间量。只用观测与静态目录。"""
+def node_scores(obs, cat, relic_coef=RELIC_COEF, deck_coef=DECK_COEF, surv_coef=SURV_COEF):
+    """返回 {total, surv, scale, tempo} 与中间量。只用观测与静态目录。
+    relic_coef / deck_coef：S_scale 里遗物分、牌组分的系数（S_tempo 里牌组分的 2.0 不受影响）。
+    surv_coef：S_surv 进 S_total 时的乘数（返回的 surv 仍是原始生存分）。"""
     run = obs.get("run") or {}
     p = obs.get("player") or {}
     act = max(1, min(3, run.get("act") or 1))
@@ -149,10 +156,10 @@ def node_scores(obs, cat):
     surv = (130.0 if dread else 100.0) * hpw + 0.6 * mhp + 1.5 * potion_score
     if surv_dom:
         surv += 15.0 * hpw
-    scale = 1.6 * relic_score + 1.5 * deck_score + 0.08 * gold
+    scale = relic_coef * relic_score + deck_coef * deck_score + 0.08 * gold
     tempo = 2.0 * deck_score - 1.5 * n_deck + 0.12 * gold + 0.8 * potion_score
     a, b, c = ACT_W[act]
-    total = a * surv + b * scale + c * tempo
+    total = a * surv_coef * surv + b * scale + c * tempo
     return {"total": total, "surv": surv, "scale": scale, "tempo": tempo,
             "_deck_score": deck_score, "_relic_score": relic_score, "_potion_score": potion_score}
 
@@ -182,14 +189,15 @@ def key_text(k):
     return json.dumps(k, ensure_ascii=False, separators=(",", ":"))
 
 
-def deduplicate(nodes):
-    """nodes：按任务次序排好的候选（每个有 .obs、.scores、.order）。碰撞时按 (hp, gold, S_total, -order) 保留最优。
-    返回 (保留的, 被去重的)，保留的维持原次序。"""
+def deduplicate(nodes, by_total=False):
+    """nodes：按任务次序排好的候选（每个有 .obs、.scores、.order）。碰撞时按 (hp, gold, S_total, -order) 保留最优；
+    by_total（--dedup-by-total）为真时改按 (S_total, hp, gold, -order)。返回 (保留的, 被去重的)，保留的维持原次序。"""
     best = {}
     for n in nodes:
         k = key_text(n.dedup)
         p = n.obs.get("player") or {}
-        rank = (p.get("hp") or 0, p.get("gold") or 0, n.scores["total"], -n.order)
+        hp, gold = p.get("hp") or 0, p.get("gold") or 0
+        rank = (n.scores["total"], hp, gold, -n.order) if by_total else (hp, gold, n.scores["total"], -n.order)
         if k not in best or rank > best[k][0]:
             best[k] = (rank, n)
     keep_ids = {id(v[1]) for v in best.values()}

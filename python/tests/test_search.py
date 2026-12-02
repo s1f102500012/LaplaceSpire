@@ -297,3 +297,97 @@ class MapOptionsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KnobsTest(unittest.TestCase):
+    """估值开关（--rest-heal-below / --relic-coef / --deck-coef）：缺省值下输出与改动前逐值相同，非缺省值生效。"""
+
+    DECK = [card("HEAVY", "Rare", "Attack", up=1), card("STRIKE", "Basic", "Attack"), card("DEFEND", "Basic", "Skill"),
+            card("DRAW", "Uncommon", "Skill"), card("CURSE", "Curse", "Curse")]
+
+    def _obs(self, act=1):
+        return obs_of(self.DECK, hp=37, mhp=77, gold=213, relics=("R1", "R2", "R3"), pots=("P1", "P2", None), act=act)
+
+    def test_node_scores_default_golden(self):
+        # 金值由改动前（main b3e91dd）的 node_scores 算出
+        golden = {1: 87.3307829508566, 2: 83.90686262298365, 3: 80.48294229511069}
+        for act, tot in golden.items():
+            s = S.node_scores(self._obs(act), CAT)
+            self.assertEqual(s["total"], tot)
+            self.assertEqual(s["scale"], 60.09)
+            self.assertEqual(s, S.node_scores(self._obs(act), CAT, 1.6, 1.5))
+            self.assertEqual(s, S.node_scores(self._obs(act), CAT, surv_coef=1.0))
+
+    def test_surv_coef_only_total(self):
+        base = S.node_scores(self._obs(2), CAT)
+        s = S.node_scores(self._obs(2), CAT, surv_coef=0.5)
+        self.assertEqual((s["surv"], s["scale"], s["tempo"]), (base["surv"], base["scale"], base["tempo"]))
+        self.assertAlmostEqual(base["total"] - s["total"], 0.40 * 0.5 * base["surv"])
+
+    def test_node_scores_coefs_apply(self):
+        base = S.node_scores(self._obs(), CAT)
+        s = S.node_scores(self._obs(), CAT, relic_coef=0.4, deck_coef=3.0)
+        self.assertAlmostEqual(s["scale"], 0.4 * 24 + 3.0 * base["_deck_score"] + 0.08 * 213)
+        self.assertEqual((s["surv"], s["tempo"]), (base["surv"], base["tempo"]))
+        self.assertAlmostEqual(s["total"] - base["total"], 0.40 * (s["scale"] - base["scale"]))
+
+    def _rest(self, hp, cfg):
+        from laplace.search.expand import fork_candidates
+        cat = S.Cat({"cards": [{"id": "STRIKE", "type": "Attack", "rarity": "Basic", "maxUpgrades": 1}]})
+        legal = [{"kind": "rest", "optionId": o, "key": f"rest:{o}"} for o in ("HEAL", "SMITH", "LIFT")]
+        resp = {"screen": "rest_site", "legal_actions": legal,
+                "observation": {"player": {"hp": hp, "maxHp": 100, "deck": [card("STRIKE", "Basic", "Attack")]}, "screen": {}}}
+        return [c[0] for c in fork_candidates(resp, None, cfg, cat, None)]
+
+    def test_rest_heal_threshold(self):
+        from laplace.search.expand import RoomCfg
+        d, lo = RoomCfg(), RoomCfg(rest_heal_below=0.55)
+        self.assertEqual(d.rest_heal_below, 0.85)
+        self.assertEqual(self._rest(70, d), ["HEAL", "SMITH"])
+        self.assertEqual(self._rest(84, d), ["HEAL", "SMITH"])
+        self.assertEqual(self._rest(90, d), ["SMITH", "LIFT"])
+        self.assertEqual(self._rest(70, lo), [])          # 只剩锻造一个候选：不分叉，交给缺省策略
+        self.assertEqual(self._rest(50, lo), ["HEAL", "SMITH"])
+        self.assertEqual(self._rest(90, lo), ["SMITH", "LIFT"])   # 特殊选项门槛仍是 0.85
+
+    def _forced(self, hp, cfg, deck_up=0, opts=("HEAL", "SMITH", "LIFT")):
+        from laplace.search.expand import forced_rest_smith
+        cat = S.Cat({"cards": [{"id": "STRIKE", "type": "Attack", "rarity": "Basic", "maxUpgrades": 1}]})
+        legal = [{"kind": "rest", "optionId": o, "key": f"rest:{o}"} for o in opts]
+        resp = {"screen": "rest_site", "legal_actions": legal,
+                "observation": {"player": {"hp": hp, "maxHp": 100, "deck": [card("STRIKE", "Basic", "Attack", up=deck_up)]}}}
+        return forced_rest_smith(resp, cfg, cat)
+
+    def test_forced_smith_above_threshold(self):
+        from laplace.search.expand import RoomCfg
+        d, lo = RoomCfg(), RoomCfg(rest_heal_below=0.35)
+        for hp in (20, 40, 70, 90):
+            self.assertIsNone(self._forced(hp, d))                 # 缺省阈值：从不强制，照旧交给分叉 / 启发式
+        self.assertEqual(self._forced(40, lo), "rest:SMITH")
+        self.assertEqual(self._forced(35, lo), "rest:SMITH")
+        self.assertIsNone(self._forced(34, lo))                    # 阈值以下：照旧（分叉 [HEAL, SMITH]）
+        self.assertIsNone(self._forced(40, lo, deck_up=1))         # 没有可锻造的牌
+        self.assertIsNone(self._forced(40, lo, opts=("HEAL", "LIFT")))   # 没有锻造选项
+
+    def test_beam_config_knobs(self):
+        from laplace.search.beam import BeamConfig
+        self.assertEqual(BeamConfig().knobs(), {})
+        self.assertEqual(BeamConfig(rest_heal_below=0.85, relic_coef=1.6, deck_coef=1.5).knobs(), {})
+        self.assertEqual(BeamConfig(rest_heal_below=0.55).knobs(), {"rest_heal_below": 0.55})
+        self.assertEqual(BeamConfig(relic_coef=0.4, deck_coef=3.0).knobs(), {"relic_coef": 0.4, "deck_coef": 3.0})
+        self.assertEqual(BeamConfig(surv_coef=1.0).knobs(), {})
+        self.assertEqual(BeamConfig(surv_coef=0.5).knobs(), {"surv_coef": 0.5})
+        self.assertEqual(BeamConfig(dedup_by_total=False).knobs(), {})
+        self.assertEqual(BeamConfig(dedup_by_total=True).knobs(), {"dedup_by_total": True})
+
+    def test_dedup_by_total(self):
+        def mk(order, hp, total):
+            n = FakeNode(order, total=total)
+            n.obs = obs_of(self.DECK, hp=hp, gold=100)
+            n.dedup = ["same"]
+            n.branch_id = f"b{order}"
+            return n
+        kept, _ = S.deduplicate([mk(0, 60, 50.0), mk(1, 40, 80.0)])
+        self.assertEqual([n.order for n in kept], [0])            # 缺省：生命高的留下
+        kept, _ = S.deduplicate([mk(0, 60, 50.0), mk(1, 40, 80.0)], by_total=True)
+        self.assertEqual([n.order for n in kept], [1])            # 打开：总分高的留下
