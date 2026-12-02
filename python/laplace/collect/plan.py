@@ -63,8 +63,11 @@ def normalize(plan):
         pols = it.get("policies") or [it.get("policy", "Balanced")]
         if task == "heuristic":
             from ..policies.heuristic import policy_params
+            from ..policies.neural import is_neural, parse_name
             for p in pols:
-                if p not in ("simple", "simple-v1"):
+                if is_neural(p):
+                    parse_name(p)      # 策略采样 Neural:<模型>@tau=..#g=G（一个作业 = 一颗种子 G 条，见 policies/neural.py）
+                elif p not in ("simple", "simple-v1"):
                     policy_params(p)   # 策略名写错（含「底层策略@扰动概率」写法）在生成计划时就报错
         if task == "beam" and not (tasks.get("beam") or {}).get("command"):
             from .beam import beam_width

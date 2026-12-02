@@ -138,3 +138,70 @@ event / potion_discard），扰动选哪一个是 `u01(种子, 步号, 用途:pi
   一胜一负的点按界面：card_reward 160、event 120、map 70、rest_site 64、shop 6；按幕 342 / 75 / 3。
   每颗种子最早分歧层：第 1 层 78 颗（先古之民事件）、第 2 层 23、第 3 层 19、第 4 层 11、第 5~8 层 17、第 11~30 层 8。
 - base 与 dedupT 两组的轨迹逐局相同（去重平局在这批种子上没起作用），它们之间不产生分歧点，但在去重权重里会互相合并。
+
+## 8. 采样端（策略驱动整局，`python/laplace/policies/neural.py`）
+
+### 策略名
+
+```
+Neural:<模型>[@tau=<温度>,base=<启发式底座>][#g=<G> | #s=<K>]
+```
+
+- `<模型>`：`stub-uniform`（均匀随机桩）、`stub-cardval`（按 `card_val` 做 softmax 的启发式桩，只为有非平凡分布可测），或模型导出文件前缀
+  （`load_scorer` 调 `laplace.models.policy_np.load_policy(前缀, catalog=...)`，由模型实现方提供）。
+- `tau`：温度，缺省 1.0；`tau=0` 取最大（同概率取下标最小）。采样分布 = p_i^(1/τ) 归一化（等价于 logits / τ）。
+- `base`：非策略步交给的启发式，缺省 Balanced，可选 GreedyElite / ThinDeck（写法同 `policy_params`；底座的扰动率按它自己的参数）。
+- `#g=G`：一颗种子跑 G 条，采样编号 0..G-1（runner / collect 展开，一个作业 = 一颗种子的 G 条，同一外壳依次跑）；`#s=K`：只跑采样编号 K（缺省 0）。
+- 日志文件名 / run_id 用短标签 `Neural_<模型文件名>_t<温度>_<底座>_s<采样编号>`；每步 `extra.policy` 是带 `#s=K` 的完整策略名。
+
+### 哪些步由策略决定
+
+与训练端同一份代码：`policy_dataset.decision_view(界面, observation.screen, legal_actions)`（6 类界面、战斗内选牌除外、规范化后 > 1 个动作）。
+打分函数返回 None 时、同一层同一（界面, 合法动作集合）出现超过 30 次时（防在可反复选的事件里打转）、以及「不许跳过的奖励组被迫重开的卡牌奖励」，
+交给启发式底座。战斗照旧交给求解器。
+
+采样到规范化动作 i 后映射回原始键：`policy_dataset.raw_key_for` = 外壳给的 `legal_actions` 次序里第一个规范化到 i 的动作。
+策略替启发式跳过卡牌奖励时，补记启发式的「已跳过」状态（与 `search/expand.py` 的做法相同），避免奖励组里反复重开。
+
+### 随机数
+
+无状态：`u ← u01(种子, 观测步号 observation.step, "neural:<采样编号>")`（`heuristic.u01`，sha256 散列），在温度后的分布上按累积和取下标
+（`policy_dataset.sample_index`）。同一（种子、采样编号、策略、温度、模型）重跑逐字相同；不同采样编号互相独立。前提：打分函数确定性。
+
+### 逐步日志字段
+
+每个非战斗步的 `extra.pol`：`policy_step`（是否策略步）、`sample`、`tau`；策略步另有 `keys`（规范化键列表，等于训练端 `legal`）、
+`chosen`（下标，等于训练端 `chosen`）、`logp`（温度后分布上所选动作的 log；取最大时为 0）、`probs`（打分函数给的原始概率，未加温度）。
+从 `probs` + `tau` + `chosen` 可以还原 `logp`（`policy_dataset.policy_logp`）。
+
+### 训练端读回
+
+`policy_dataset` 读到 `extra.pol` 时，样本另带 `policy_step`、`sample_id`、`logp`、`probs`、`tau`；采样端与训练端的规范化对不上时标
+`policy_mismatch`（不应出现）。能读三种目录：collect 批（index.jsonl；一颗种子多份日志逐个读）、束搜索批、`host_client.runner` 的输出目录
+（runs-*.jsonl + logs/，来源名 `run:<去掉 #s=K 的策略名>`）。同一颗种子的 G 条轨迹轨迹标识不同（run_id 带采样编号）、`seed` 相同，
+分歧点与去重自然按种子归组。
+
+一致性：单元测试 `tests/test_neural_policy.py` 用桩策略生成一条轨迹、写成宿主日志格式、经 `policy_dataset` 读回，从日志里的观测重新打分算出的
+对数概率与记下的逐值相差 < 1e-9。模型那边的 1e-5 一致性测试（训练端 PyTorch 前向 vs 采样端 NumPy 推理）由模型实现方做。
+
+### 与模型的接口假设
+
+`load_policy(前缀, catalog=静态目录 dict)` 返回可调用对象 `scorer(obs, screen, keys, fields) -> list[float] | None`：obs 是完整观测，
+screen 是界面类别，keys / fields 是 `decision_view` 给的规范化键与结构化字段；返回与 keys 等长、非负、和为 1（容差 1e-6）的概率，
+非六类界面或单选步返回 None。必须确定性。
+
+### 运行
+
+```
+# 直接用 runner：每颗种子 8 条
+python3 -m laplace.host_client.runner --out OUT --runs DEFECT:S1,DEFECT:S2 --policy "Neural:<前缀>@tau=0.85#g=8" --procs 3
+# collect 计划：一个作业 = 一颗种子的 G 条
+{"name": "grpo-r0", "seed_prefix": "GRA", "shard_size": 4,
+ "items": [{"task": "heuristic", "characters": "DEFECT", "policies": ["Neural:<前缀>@tau=0.85#g=8"], "runs": 32}]}
+```
+
+### 冒烟（2026-12-02，本机，经保护层，1 个外壳）
+
+种子 `PSMOKE01`、`Neural:stub-cardval@tau=1`：采样编号 0 跑两遍，宏观日志去掉耗时字段后逐字相同（45 行）；采样编号 1 从第 2 步起动作不同。
+两局都在第 9 层战败（启发式桩只为测通链路），每局约 0.8 s、43 步、6 场战斗；策略步 15 / 18 步，其余 22 / 19 个非战斗步交给 Balanced。
+`policy_dataset` 读回无规范化不一致，从日志观测重算的对数概率与记下的差为 0。存档比对无差异。

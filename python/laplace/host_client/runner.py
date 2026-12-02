@@ -19,6 +19,8 @@ from ..policies.heuristic import HeuristicPolicy, make_policy
 def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None, policy="simple", catalog=None, empirical=None):
     pol = make_policy(policy, catalog, seed=seed, empirical=empirical)
     pname = pol.name
+    tag = getattr(pol, "run_tag", pname)          # 策略采样：run_id 用不含特殊字符的短标签（带采样编号）
+    step_extra = getattr(pol, "step_extra", None)
     peek_ms = [0.0]
 
     def peek(queries):
@@ -28,7 +30,7 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None, pol
 
     t0 = time.time()
     resp = sh.call("reset", character=ch, seed=seed, ascension=asc, game_mode=mode, log_dir=log_dir, include_save=False,
-                   run_id=f"{ch}-{seed}-{mode}-A{asc}-{pname}")
+                   run_id=f"{ch}-{seed}-{mode}-A{asc}-{tag}")
     steps = combats = mismatch = divergent = solver_err = 0
     solve_ms = replay_ms = 0.0
     macro_ms = 0.0
@@ -59,13 +61,16 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None, pol
                     err = f"no_legal_actions: 界面 {screen}、局外步 {resp.get('observation', {}).get('step')}"
                     break
                 try:
-                    key = pol.act(resp, peek=peek) if isinstance(pol, HeuristicPolicy) else pol.act(resp)
+                    key = pol.act(resp, peek=peek) if isinstance(pol, HeuristicPolicy) or step_extra else pol.act(resp)
                 except (ShellError, ShellDied):
                     raise  # peek 里外壳报错 / 外壳死掉不算策略异常
                 except Exception as e:
                     err = f"policy_error: {e!r}"
                     break
-                r = sh.call("step", action=key, extra={"policy": pname})
+                extra = {"policy": pname}
+                if step_extra:
+                    extra.update(step_extra())    # 策略采样的逐步记录（extra.pol，见 policies/neural.py）
+                r = sh.call("step", action=key, extra=extra)
                 macro_ms += r.get("ms", 0)
         except ShellError as e:
             err = f"{e.code}: {e.message}"
@@ -88,6 +93,26 @@ def run_one(sh, ch, seed, asc, mode, log_dir, max_steps=4000, solve_kw=None, pol
         "wall_s": round(time.time() - t0, 3), "solve_ms": round(solve_ms, 1), "replay_ms": round(replay_ms, 1),
         "macro_ms": round(macro_ms, 1),
     }
+
+
+def run_samples(sh, ch, seed, asc, mode, log_dir, policy="simple", **kw):
+    """一颗种子按策略名跑一条或多条：Neural:…#g=G 展开成采样编号 0..G-1 依次跑（同一外壳），合成一条结果记录：
+    顶层字段取各条的汇总（有一条出错就记错误），每条的明细在 samples 里。其余策略名照旧跑一条。"""
+    from ..policies.neural import is_neural, sample_names
+    names = sample_names(policy) if is_neural(policy) else [policy]
+    if len(names) == 1:
+        r = run_one(sh, ch, seed, asc, mode, log_dir, policy=names[0], **kw)
+        if names[0] != policy:
+            r["policy"] = policy
+        return r
+    subs = [run_one(sh, ch, seed, asc, mode, log_dir, policy=n, **kw) for n in names]
+    r = dict(subs[0])
+    r.update(policy=policy, samples=subs, won=any(x["won"] for x in subs), wins=sum(x["won"] for x in subs),
+             wall_s=round(sum(x["wall_s"] for x in subs), 3), combats=sum(x["combats"] for x in subs),
+             mismatch_combats=sum(x["mismatch_combats"] for x in subs),
+             error=next((x["error"] for x in subs if x.get("error")), None),
+             aborted=next((x["aborted"] for x in subs if x.get("aborted")), None))
+    return r
 
 
 def load_catalog(sh, out, path=None):
@@ -147,8 +172,8 @@ def worker(args):
                             "crash": f"shell_start_failed: {e!r}", "rss_mb": None})
                 break
             try:
-                r = run_one(sh, ch, seed, asc, mode, os.path.join(out, "logs"), solve_kw=solve_kw,
-                            policy=pol, catalog=catalog, empirical=empirical)
+                r = run_samples(sh, ch, seed, asc, mode, os.path.join(out, "logs"), solve_kw=solve_kw,
+                                policy=pol, catalog=catalog, empirical=empirical)
             except ShellDied as e:
                 r = {"character": ch, "seed": seed, "mode": mode, "policy": pol, "crash": repr(e),
                      "shell_exit_code": e.rc, "shell_stderr_tail": e.stderr_tail}
@@ -196,7 +221,7 @@ def main():
     runs = []
     for x in a.runs.split(","):
         if x:
-            parts = x.split(":")
+            parts = x.split(":", 2)      # 第三段是策略名，可以含冒号（Neural:<模型>…）
             runs.append((parts[0], parts[1], parts[2] if len(parts) > 2 else a.policy))
     summary = run_batch(a.out, runs, a.procs, a.ascension, a.mode, a.catalog, a.empirical, solve_kw=solve_kw,
                         recycle_every=a.recycle_shells_every)

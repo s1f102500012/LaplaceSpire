@@ -689,4 +689,7 @@ def make_policy(name, catalog=None, seed="", empirical=None):
     if name in ("simple", "simple-v1"):
         from .simple import SimplePolicy
         return SimplePolicy()
+    if name.startswith("Neural:"):
+        from .neural import NeuralPolicy      # 策略头采样（Neural:<模型>@tau=..#s=K，见 policies/neural.py）
+        return NeuralPolicy(name, catalog, seed=seed, empirical=empirical)
     return HeuristicPolicy(name, catalog, seed=seed, empirical=empirical)
