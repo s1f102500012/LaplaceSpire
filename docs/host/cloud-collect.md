@@ -272,6 +272,18 @@ python3 -m laplace.data.dataset_stats --logs ../target/cloud/beam-out --json ../
 - 束搜索的吞吐另量（按 `route-followup-2.md` 是中位约 75 秒一局、长尾重，比启发式慢一个量级以上）。
 - `batch_bench` 自检语料在 3 并发下约 70 s，整局 2 局约 30 s；每台机器开采前跑一次。
 
+### 9.1 外壳定期换新（`--recycle-shells-every N`）
+
+长驻外壳的**实际**内存占用会随运行时间涨：束搜索批里跑了几小时的外壳每个 1.5~8 GB（单场慢战斗时临时更高），刚起的外壳约 1 GB。
+`ps` 的 RSS 看不出来（被压缩 / 换出的部分不算），要看 macOS 的 `top -l 1 -pid <pid> -stats mem`（MEM 列）或 `footprint <pid>`，Linux 看 `/proc/<pid>/status` 的 `VmRSS` + `VmSwap`。
+几十个外壳并发时这会把整机内存吃满、卡死。
+
+- 束搜索：`python3 -m laplace.search.cli run ... --recycle-shells-every N`，每跑完 N 局把这一批的全部外壳关掉，下一局各自起新进程。
+- 贪心启发式：`python3 -m laplace.host_client.runner ... --recycle-shells-every N`；经分片驱动时 `tools/cloud/run_shard.sh <计划目录> <结果根> ... --recycle-shells-every N`（参数原样传给 `laplace.collect.shard`，只作用于 `heuristic` 任务；命令模板任务每局本来就是新进程）。换新的那一局在记录里带 `"shell_recycled": true`。
+- 缺省 0 = 不换，行为与之前相同。换新不改结果（每局开头本来就 reset），代价只是外壳启动（几秒）与静态目录重载。
+- 建议值：束搜索 `1`（一局几十秒到几分钟，外壳启动成本可以忽略）；贪心启发式 `20` 左右（一局中位十几秒）。
+- **并发数要按实测的单外壳峰值占用来算**，不要按刚起的外壳算：开采前先用小分片带换新跑一轮，期间定时采各外壳的 MEM，取峰值 × 1.3 作为每进程预留，进程数 = min(物理核数, 可用内存 / 每进程预留)。上面「按每进程 2.5 GB 留」只适用于带换新的贪心启发式批。
+
 ## 10. 已知风险与没验证的部分
 
 - **x86_64 Linux 没有实测**（本机只能跑 arm64 容器）。读码判断风险低；上机自检逐根比对语料与 2 局整局，不过就不开采。特别要看的：`0Harmony.dll` 是 Mega Crit 自己构建的 MonoMod 版本（字符串里有 `release_net9.0\arm64\macos.dylib`），Linux x86_64 的绕过补丁能不能装上，只有上机才知道——装不上会在外壳启动时报错，自检第 2 步就会失败。
