@@ -9,7 +9,8 @@
       "shard_size": 40,                  # 每个分片的局数
       "items": [
         {"task": "heuristic", "characters": "ALL", "policies": ["Balanced", "GreedyElite", "ThinDeck", "EpsilonExplore"],
-         "mode": "Standard", "ascension": 10, "runs": 104},         # 每个（角色, 策略）跑 runs 局
+         "mode": "Standard", "ascension": 10, "runs": 104},         # 每个（角色, 策略）跑 runs 局；
+                                                                     # 策略也可写「底层策略@扰动概率」，如 GreedyElite@0.15
         {"task": "beam", "characters": "ALL", "policies": ["beam4"], "mode": "Standard", "ascension": 10, "runs": 35,
          "extra": {"max_combats": 140}}                               # 内置束搜索任务（collect/beam.py），策略名 beam<束宽>
       ],
@@ -53,11 +54,18 @@ def normalize(plan):
         if task not in TASKS_BUILTIN and task not in tasks:
             raise ValueError(f"第 {i} 项：任务类型 {task} 既不是内置的 {TASKS_BUILTIN}，也没有在 tasks 里给命令模板")
         chars = it.get("characters", "ALL")
+        if isinstance(chars, str) and chars != "ALL":
+            chars = [chars]   # 只写一个角色名的字符串（"DEFECT"）也按一个角色算，不拆成字母
         chars = list(CHARACTERS) if chars == "ALL" else [c.upper() for c in chars]
         bad = [c for c in chars if c not in CHARACTERS]
         if bad:
             raise ValueError(f"第 {i} 项：不认识的角色 {bad}")
         pols = it.get("policies") or [it.get("policy", "Balanced")]
+        if task == "heuristic":
+            from ..policies.heuristic import policy_params
+            for p in pols:
+                if p not in ("simple", "simple-v1"):
+                    policy_params(p)   # 策略名写错（含「底层策略@扰动概率」写法）在生成计划时就报错
         if task == "beam" and not (tasks.get("beam") or {}).get("command"):
             from .beam import beam_width
             for p in pols:

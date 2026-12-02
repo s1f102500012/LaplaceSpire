@@ -69,6 +69,28 @@ class PlanTest(unittest.TestCase):
                 P.build(bad)
         P.build({**PLAN, "items": [{"task": "beam", "runs": 1}], "tasks": {"beam": {"command": "true"}}})
 
+    def test_single_character_string_and_param_policies(self):
+        plan = {"name": "eps", "seed_prefix": "TE", "shard_size": 4,
+                "items": [{"task": "heuristic", "characters": "DEFECT", "policies": ["GreedyElite@0.15", "Balanced@0.20"],
+                           "mode": "Standard", "ascension": 10, "runs": 5}]}
+        _, jobs, shards = P.build(plan)
+        self.assertEqual(len(jobs), 10)
+        self.assertEqual({j["character"] for j in jobs}, {"DEFECT"})
+        self.assertEqual(sorted(j["policy"] for j in jobs).count("GreedyElite@0.15"), 5)
+        self.assertEqual(sum(len(s["jobs"]) for s in shards), 10)
+        bad = json.loads(json.dumps(plan))
+        bad["items"][0]["policies"] = ["GreedyElite@2"]
+        with self.assertRaises(ValueError):
+            P.build(bad)
+
+    def test_repo_plan_defect_eps(self):
+        with open(os.path.join(C.REPO, "tools", "cloud", "plans", "defect-eps-a10.json")) as f:
+            plan, jobs, _ = P.build(json.load(f))
+        self.assertEqual({(j["character"], j["mode"], j["ascension"]) for j in jobs}, {("DEFECT", "Standard", 10)})
+        pols = [j["policy"] for j in jobs]
+        self.assertEqual(pols.count("GreedyElite@0.15"), pols.count("Balanced@0.20"))
+        self.assertEqual(len(pols), 18000)
+
     def test_plan_dir_refuses_other_plan(self):
         d = tempfile.mkdtemp()
         try:
