@@ -114,6 +114,8 @@ def probe_position(sh, pos, cards, repeat=(), log=None, noise_cards=(), noise_or
         raise RuntimeError(f"快照恢复后不在地图界面：{r.get('screen')}")
     obs0 = r["observation"]
     targets = boss_targets(pos, obs0)
+    if pos.get("only_boss"):        # 放量时按 (局面, 首领) 切工作单元，负载更匀
+        targets = [t for t in targets if t[0] == pos["only_boss"]]
     pos["targets"] = targets
     sh.call("snapshot", slot="p0")
     recs = []
@@ -195,8 +197,8 @@ def run(out, positions, cards, shells=3, repeat=(), noise_cards=(), noise_orders
         for l in open(pos_log0):
             x = json.loads(l)
             if not x.get("error"):
-                pos_done.add((x["run"], x["kind"]))
-    todo = [p for p in positions if (os.path.basename(p["run_dir"]), p["kind"]) not in pos_done]
+                pos_done.add((x["run"], x["kind"], x.get("only_boss")))
+    todo = [p for p in positions if (os.path.basename(p["run_dir"]), p["kind"], p.get("only_boss")) not in pos_done]
     def log(rec):
         with lock:
             with open(res_path, "a") as f:
@@ -219,6 +221,8 @@ def run(out, positions, cards, shells=3, repeat=(), noise_cards=(), noise_orders
                 try:
                     _, wall, obs0 = probe_position(sh, pos, cards, repeat, log, noise_cards, noise_orders, frozenset(done), mode, orders)
                     info = {k: pos[k] for k in ("kind", "act", "floor", "branch_id", "targets")}
+                    if pos.get("only_boss"):
+                        info["only_boss"] = pos["only_boss"]
                     info.update(run=os.path.basename(pos["run_dir"]), wall_s=wall, hp=(obs0.get("player") or {}).get("hp"),
                                 max_hp=(obs0.get("player") or {}).get("maxHp"), deck=len((obs0.get("player") or {}).get("deck") or []))
                 except Exception as ex:
@@ -314,6 +318,7 @@ def main(argv=None):
     ap.add_argument("--orders", default="0,1,2", help="table 模式的抽牌顺序（shuffle_advance）")
     ap.add_argument("--screen-probes", default=None, help="table 模式：只跑这个筛选结果里保留的局面（screen 模式的 probes.jsonl）")
     ap.add_argument("--screen-low", type=float, default=0.15)
+    ap.add_argument("--split-boss", action="store_true", help="第三幕局面按 (局面, 首领) 切成三个工作单元（放量时负载更匀）")
     ap.add_argument("--kinds", default="act1mid,pre_boss1,pre_boss2,pre_boss3")
     ap.add_argument("--shells", type=int, default=3)
     ap.add_argument("--limit-cards", type=int, default=0)
@@ -329,6 +334,8 @@ def main(argv=None):
     positions += [p for d in a.runs for p in pick_positions(d, kinds)]
     if a.positions_file:
         positions += load_positions_file(a.positions_file)
+    if a.split_boss:
+        positions = [dict(p, only_boss=b) for p in positions for b in ACT3_BOSSES]
     if a.screen_probes:
         keep, by = screen_keep(a.screen_probes, a.screen_low)
         positions = [p for p in positions if (os.path.basename(p["run_dir"]), p["kind"]) in keep]
