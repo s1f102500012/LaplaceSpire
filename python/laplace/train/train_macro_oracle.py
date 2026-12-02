@@ -210,6 +210,10 @@ def main(argv=None):
     ap.add_argument("--batch-size", type=int, default=128)
     ap.add_argument("--seed", type=int, default=101)
     ap.add_argument("--max-minutes", type=float, default=None, help="每个模型的时限")
+    ap.add_argument("--d-model", type=int, default=128, help="小档 128 / 标准档 192")
+    ap.add_argument("--n-layers", type=int, default=3)
+    ap.add_argument("--dropout", type=float, default=0.12)
+    ap.add_argument("--weight-decay", type=float, default=3e-2)
     ap.add_argument("--device", default=None)
     ap.add_argument("--smoke", action="store_true")
     a = ap.parse_args(argv)
@@ -227,7 +231,8 @@ def main(argv=None):
         s["_i"] = i
     leak = assert_folds_no_leak(samples)
     log(f"样本 {len(samples)}，种子 {leak['seeds']}，牌键 {len(table)}，设备 {dev}")
-    cfg = MacroConfig.from_vocab(vocab)
+    cfg = MacroConfig.from_vocab(vocab, d_model=a.d_model, n_layers=a.n_layers, n_heads=4, d_ff=3 * a.d_model,
+                                 dropout=a.dropout)
     epochs, bs = a.epochs, a.batch_size
     if a.smoke:
         for k, v in SMOKE_OVERRIDES.items():
@@ -251,7 +256,7 @@ def main(argv=None):
             use_omni = var != "no_omni"
             tag = f"fold{k}/{var}"
             model, t_win, info = train_one(cfg, sp["train"], sp["val"], ctab, use_omni, dev, a.seed, epochs, bs,
-                                           a.patience, 3e-2, tag, a.max_minutes)
+                                           a.patience, a.weight_decay, tag, a.max_minutes)
             path = os.path.join(a.out, f"member_fold{k}_{var}.pt")
             save_member(path, model, t_win, {"fold": k, "variant": var})
             pt = predict(model, sp["test"], ctab, use_omni, dev)
