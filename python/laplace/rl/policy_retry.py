@@ -199,6 +199,13 @@ def summarize(results, max_dev):
     out["avg_routes"] = round(sum(len(r.get("routes") or []) for r in ok) / max(len(ok), 1), 2)
     out["total_wall_s"] = round(sum(r.get("wall_s") or 0 for r in results), 1)
     out["route_wall_s"] = round(sum(x.get("wall_s") or 0 for r in ok for x in r.get("routes") or []), 1)
+    routes = [x for r in results for x in r.get("routes") or []]
+    out["route_errors"] = sum(1 for x in routes if x.get("error"))
+    out["prefix_mismatches"] = sum(1 for x in routes if x.get("prefix_mismatch"))
+    out["restore_fallbacks"] = sum(1 for x in routes if (x.get("start") or {}).get("fallback"))
+    out["restore_from_disk"] = sum(1 for x in routes if (x.get("start") or {}).get("via") == "data")
+    out["seed_error_list"] = [{"seed": r["seed"], "routes": len(r.get("routes") or []), "error": r["error"]}
+                              for r in results if r.get("error")]
     return out
 
 
@@ -272,11 +279,54 @@ def _shared_objs(pol, inner):
 
 
 class SeedRunner:
-    def __init__(self, sh, seed, prefix, catalog, inner, a):
+    """一颗种子的路线执行。快照双份保存：外壳进程里的槽位（快）+ 导出数据落盘（snap_dir/<槽位>.json.gz）。
+    外壳的 reset 会清空全部槽位（ShellProgram.cs 的 reset 分支 _slots.Clear()），外壳换新时槽位也全丢；
+    这时按槽位恢复报 no_such_slot，改用盘上的导出数据恢复（restore data=…，并以同名槽位重新登记）。
+    两样都失败时这条路线退回从头重放（start.fallback 记原因），不连累整颗种子。"""
+
+    def __init__(self, sh, seed, prefix, catalog, inner, a, snap_dir=None):
         self.sh, self.seed, self.prefix, self.catalog, self.inner, self.a = sh, seed, prefix, catalog, inner, a
         self.run_id = f"DEFECT-{seed}-{a.mode}-A{a.asc}-retry"
         self.snaps = {}          # 路线号 → {策略步序号 n: (槽位, RunState)}（n = 取快照时已走的策略步数）
         self.slots = []
+        self.snap_dir = snap_dir
+        self.snap_bytes = 0
+        self.reimports = 0
+
+    def _snap_path(self, slot):
+        return os.path.join(self.snap_dir, f"{slot}.json.gz")
+
+    def take_snapshot(self, slot):
+        """在外壳里取快照；有 snap_dir 时同时导出落盘。不在可取快照的点时抛 ShellError。"""
+        import gzip
+        r = self.sh.call("snapshot", slot=slot, export=self.snap_dir is not None)
+        self.slots.append(slot)
+        if self.snap_dir is not None:
+            os.makedirs(self.snap_dir, exist_ok=True)
+            p = self._snap_path(slot)
+            with gzip.open(p + ".tmp", "wt", encoding="utf-8") as f:
+                json.dump(r["data"], f, separators=(",", ":"))
+            os.replace(p + ".tmp", p)
+            self.snap_bytes += os.path.getsize(p)
+
+    def restore_snapshot(self, slot):
+        """按槽位恢复；槽位没了（no_such_slot）就用盘上的导出数据恢复。返回 (resp, 方式 slot|data)。失败抛异常。"""
+        import gzip
+        from ..host_client.client import ShellError
+        try:
+            return self.sh.call("restore", slot=slot, run_id=self.run_id, include_save=False), "slot"
+        except ShellError as e:
+            if e.code != "no_such_slot" or self.snap_dir is None or not os.path.exists(self._snap_path(slot)):
+                raise
+        with gzip.open(self._snap_path(slot), "rt", encoding="utf-8") as f:
+            data = json.load(f)
+        resp = self.sh.call("restore", data=data, slot=slot, run_id=self.run_id, include_save=False)
+        self.reimports += 1
+        return resp, "data"
+
+    def reset_game(self):
+        return self.sh.call("reset", character="DEFECT", seed=self.seed, ascension=self.a.asc, game_mode=self.a.mode,
+                            include_save=False, run_id=self.run_id)
 
     def fresh_state(self):
         from ..policies.neural import NeuralPolicy
@@ -294,21 +344,28 @@ class SeedRunner:
             ok = [n for n in table if n <= k]
             if ok:
                 src = max(ok)
+        start = None
         if src is not None:
             slot, st0 = self.snaps[route["parent"]][src]
-            st = st0.clone(_shared_objs(st0.pol, self.inner))
-            resp = self.sh.call("restore", slot=slot, run_id=self.run_id, include_save=False)
-            start = {"kind": "fork", "n_done": src, "floor": (resp["observation"].get("run") or {}).get("floor")}
-            # 子路线继承父路线 n ≤ k 的快照（这些点之前的选择与父路线相同）
-            if a.max_dev > route["depth"]:
-                self.snaps[route["id"]] = {n: v for n, v in self.snaps[route["parent"]].items() if n <= k}
-        else:
+            try:
+                resp, how = self.restore_snapshot(slot)
+                st = st0.clone(_shared_objs(st0.pol, self.inner))
+                start = {"kind": "fork", "n_done": src, "floor": (resp["observation"].get("run") or {}).get("floor"),
+                         "slot": slot, "via": how}
+            except Exception as e:
+                if type(e).__name__ == "ShellDied":
+                    raise
+                fallback = f"restore_failed {slot}: {e!r}"[:300]
+        if start is None:
             st = self.fresh_state()
-            resp = self.sh.call("reset", character="DEFECT", seed=self.seed, ascension=a.asc, game_mode=a.mode,
-                                include_save=False, run_id=self.run_id)
+            resp = self.reset_game()
             start = {"kind": "reset", "n_done": 0, "floor": 0}
-            if a.max_dev > route["depth"]:
-                self.snaps[route["id"]] = {}
+            if src is not None:
+                start["fallback"] = fallback
+        # 子路线继承父路线 n ≤ k 的快照（这些点之前的选择与父路线相同；从头重放的路线也一样）
+        if a.max_dev > route["depth"]:
+            par = (self.snaps.get(route["parent"]) or {}) if k is not None else {}
+            self.snaps[route["id"]] = {n: v for n, v in par.items() if n <= k}
         st.scorer.plan = plan_of(route["devs"])
         st.scorer.expect = parents_steps
         st.scorer.check_below = k if k is not None else -1
@@ -348,8 +405,7 @@ class SeedRunner:
                     if take and screen == "map" and n > k and n not in self.snaps[route["id"]]:
                         try:
                             slot = f"r{route['id']}n{n}"
-                            sh.call("snapshot", slot=slot)
-                            self.slots.append(slot)
+                            self.take_snapshot(slot)
                             self.snaps[route["id"]][n] = (slot, st.clone(_shared_objs(pol, self.inner)))
                         except ShellError:
                             pass         # 不在可取快照的点（如还没离开房间）：跳过
@@ -381,6 +437,9 @@ class SeedRunner:
             except Exception:
                 pass
         self.slots, self.snaps = [], {}
+        if self.snap_dir is not None:
+            import shutil
+            shutil.rmtree(self.snap_dir, ignore_errors=True)
 
 
 def _public(rec):
@@ -431,6 +490,7 @@ _SCORER = {}
 def run_seed(args):
     """一颗种子（子进程里跑）：起外壳 → 分层打路线 → 写 <out>/seeds/<种子>.json。"""
     seed, a = args
+    from ..host_client.client import ShellDied
     from ..host_client.runner import _close_quietly, _new_shell, load_catalog
     from ..models.policy_np import load_policy
     t0 = time.time()
@@ -456,7 +516,8 @@ def run_seed(args):
         if inner is None:
             _SCORER.clear()
             inner = _SCORER[prefix] = load_policy(prefix, catalog=catalog)
-        runner = SeedRunner(sh, seed, prefix, catalog, inner, a)
+        runner = SeedRunner(sh, seed, prefix, catalog, inner, a,
+                            snap_dir=os.path.join(a.scratch, seed, "snaps") if a.fork == "snapshot" else None)
         sched = Scheduler(a.max_routes, a.max_dev, a.top_k, a.rank, a.max_per_depth)
         recs = {}
         while True:
@@ -464,7 +525,19 @@ def run_seed(args):
             if route is None:
                 break
             parent_steps = recs[route["parent"]]["_steps"] if route["parent"] is not None else None
-            rec = runner.play(route, parent_steps)
+            for attempt in range(3):
+                try:
+                    rec = runner.play(route, parent_steps)
+                    break
+                except ShellDied as e:
+                    # 外壳进程没了：换一个新外壳重打这条路线（槽位全丢，靠盘上的导出数据恢复）
+                    res["shell_restarts"] = res.get("shell_restarts", 0) + 1
+                    print(json.dumps({"seed": seed, "route": route["id"], "shell_died": repr(e)[:200]}, ensure_ascii=False),
+                          flush=True)
+                    _close_quietly(sh)
+                    if attempt == 2:
+                        raise
+                    sh = runner.sh = _new_shell(os.path.join(a.scratch, seed), attempt + 1)
             recs[route["id"]] = rec
             res["routes"].append(_public(rec))
             if route["id"] == 0:
@@ -489,9 +562,14 @@ def run_seed(args):
                                           "actions": rec["_actions"]}
             flush()
         res["leftover_candidates"] = sched.leftover()
+        res["snap_bytes"], res["snap_reimports"] = runner.snap_bytes, runner.reimports
         runner.drop_all()
-    except Exception as e:      # 外壳死掉等：记到这颗种子上，不连累别的种子
+    except Exception as e:      # 记到这颗种子上，不连累别的种子；逐条输出里单独打一行
+        import traceback
         res["error"] = repr(e)[:400]
+        res["error_trace"] = traceback.format_exc()[-2000:]
+        print(json.dumps({"seed": seed, "seed_error": res["error"], "routes_done": len(res["routes"])}, ensure_ascii=False),
+              flush=True)
     finally:
         _close_quietly(sh)
     flush()
@@ -557,6 +635,9 @@ def main(argv=None):
     with open(os.path.join(a.out, "summary.json"), "w") as f:
         json.dump(summ, f, ensure_ascii=False, indent=1)
     print(json.dumps({k: v for k, v in summ.items() if k != "per_seed"}, ensure_ascii=False))
+    for r in results:
+        if r.get("error"):
+            print(f"种子级错误 {r['seed']}（打了 {len(r['routes'])} 条）：{r['error']}", file=sys.stderr)
     if not g.ok:
         print("存档比对有差异：\n" + "\n".join(g.report), file=sys.stderr)
         return 2

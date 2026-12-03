@@ -174,5 +174,136 @@ class TestForcingScorer(unittest.TestCase):
         self.assertEqual(s["avg_routes"], round(10 / 3, 2))
 
 
+class FakeShell:
+    """按 ShellProgram.cs 的槽位语义：reset 清空全部槽位；restore 按槽位找不到报 no_such_slot；restore data 以同名槽位登记。"""
+
+    def __init__(self, fail_restore=False):
+        self.slots, self.calls, self.fail_restore, self.state = {}, [], fail_restore, 0
+
+    def resp(self):
+        return {"screen": "map", "observation": {"run": {"floor": self.state}}, "legal_actions": [{"key": "x"}]}
+
+    def call(self, cmd, **kw):
+        from laplace.host_client.client import ShellError
+        self.calls.append((cmd, "data" in kw))
+        if cmd == "reset":
+            self.slots.clear()
+            self.state = 0
+            return self.resp()
+        if cmd == "snapshot":
+            self.slots[kw["slot"]] = self.state
+            return {"slot": kw["slot"], **({"data": {"floor": self.state}} if kw.get("export") else {})}
+        if cmd == "restore":
+            if self.fail_restore:
+                raise ShellError("restore_failed", "坏快照")
+            if "data" in kw:
+                self.slots[kw["slot"]] = kw["data"]["floor"]
+            elif kw["slot"] not in self.slots:
+                raise ShellError("no_such_slot", f"没有快照槽位 {kw['slot']}")
+            self.state = self.slots[kw["slot"]]
+            return self.resp()
+        if cmd == "drop":
+            self.slots.pop(kw["slot"], None)
+            return {}
+        raise AssertionError(cmd)
+
+
+class DummyState:
+    def __init__(self):
+        self.scorer = pr.ForcingScorer(lambda *a: None)
+        self.pol = None
+
+    def clone(self, shared):
+        return DummyState()
+
+
+class Args:
+    fork, max_dev, mode, asc = "snapshot", 2, "Dread", 10
+
+
+class TestSnapshotRestore(unittest.TestCase):
+    def runner(self, sh, tmp):
+        r = pr.SeedRunner(sh, "DRX-DEFECT-141", "p", None, None, Args(), snap_dir=tmp)
+        r.fresh_state = DummyState
+        import laplace.rl.policy_retry as m
+        self._orig = m._shared_objs
+        m._shared_objs = lambda pol, inner: []
+        self.addCleanup(setattr, m, "_shared_objs", self._orig)
+        return r
+
+    def route(self, rid, parent, step, depth=1):
+        return {"id": rid, "depth": depth, "parent": parent, "score": 0,
+                "devs": [{"step": step, "rank": 1, "p_to": 0.4, "p_from": 0.6}] if step is not None else []}
+
+    def test_reset_then_fork_restores_from_disk(self):
+        """第 0 趟取了快照 → 一条从头开打的路线（reset 清空外壳槽位）→ 再从第 0 趟的快照分叉：要从盘上恢复。"""
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            sh = FakeShell()
+            r = self.runner(sh, tmp)
+            r.snaps[0] = {}
+            sh.state = 12
+            r.take_snapshot("r0n20")
+            r.snaps[0][20] = ("r0n20", DummyState())
+            _, _, st1 = r.start(self.route(1, 0, 1), [])            # 偏离步 1：没有 ≤ 1 的快照，从头 reset
+            self.assertEqual(st1["kind"], "reset")
+            self.assertEqual(sh.slots, {})
+            resp, _, st2 = r.start(self.route(2, 0, 22), [])
+            self.assertEqual((st2["kind"], st2["via"], st2["n_done"]), ("fork", "data", 20))
+            self.assertEqual(resp["observation"]["run"]["floor"], 12)
+            self.assertIn("r0n20", sh.slots)                           # 重新登记后下一次直接按槽位
+            _, _, st3 = r.start(self.route(3, 0, 25), [])
+            self.assertEqual(st3["via"], "slot")
+            self.assertEqual(r.reimports, 1)
+
+    def test_child_inherits_parent_snapshots(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            sh = FakeShell()
+            r = self.runner(sh, tmp)
+            r.snaps[0] = {}
+            for n in (5, 20):
+                r.take_snapshot(f"r0n{n}")
+                r.snaps[0][n] = (f"r0n{n}", DummyState())
+            r.start(self.route(1, 0, 7), [])
+            self.assertEqual(sorted(r.snaps[1]), [5])                  # 只继承 n ≤ 偏离点的
+            r.start(self.route(2, 0, 1), [])                           # 从头 reset 的路线也继承（这里为空）
+            self.assertEqual(r.snaps[2], {})
+
+    def test_restore_failure_falls_back_to_replay(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            sh = FakeShell(fail_restore=True)
+            r = self.runner(sh, tmp)
+            r.snaps[0] = {}
+            r.take_snapshot("r0n20")
+            r.snaps[0][20] = ("r0n20", DummyState())
+            _, st, start = r.start(self.route(1, 0, 22), [])
+            self.assertEqual(start["kind"], "reset")
+            self.assertIn("restore_failed", start["fallback"])
+            self.assertEqual(st.scorer.plan, {22: 1})
+            self.assertEqual(st.scorer.check_below, 22)
+
+    def test_drop_all_removes_files(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            d = os.path.join(tmp, "snaps")
+            r = self.runner(FakeShell(), d)
+            r.take_snapshot("r0n1")
+            self.assertTrue(os.path.exists(os.path.join(d, "r0n1.json.gz")))
+            r.drop_all()
+            self.assertFalse(os.path.exists(d))
+
+    def test_summary_counts(self):
+        res = [{"seed": "a", "won_depth": None, "wall_s": 1,
+                "routes": [{"start": {"kind": "fork", "via": "data"}}, {"start": {"kind": "reset", "fallback": "x"}},
+                           {"start": {}, "prefix_mismatch": {"step": 1}}]},
+               {"seed": "b", "error": "ShellError('no_such_slot')", "routes": [{}], "wall_s": 0}]
+        s = pr.summarize(res, 2)
+        self.assertEqual((s["restore_from_disk"], s["restore_fallbacks"], s["prefix_mismatches"], s["seed_errors"]), (1, 1, 1, 1))
+        self.assertEqual(s["seed_error_list"][0]["seed"], "b")
+
+
 if __name__ == "__main__":
     unittest.main()
