@@ -546,6 +546,10 @@ def build(dirs, out, character="DEFECT", workers=1, with_obs=False, div_scope=No
             raise holdout.HoldoutError(f"策略数据抽取 policy_dataset：{len(bad)} 局属于留出集（LHO-），评测时才带 --allow-holdout")
     os.makedirs(out, exist_ok=True)
     trajs, samples, counts = [], [], collections.Counter()
+    # 开发集（LDV-）只做评测：显式排除并计数（stats 的 filter_counts.dev_excluded）
+    ndev = sum(1 for r in runs if holdout.mentions_dev(json.dumps(r, default=str)))
+    runs = [r for r in runs if not holdout.mentions_dev(json.dumps(r, default=str))]
+    counts["dev_excluded"] += ndev
     jobs = [(r, with_obs, {k: dict(v) for k, v in SIG_LEVELS.items()}) for r in runs]
     if workers > 1:
         import multiprocessing as mp

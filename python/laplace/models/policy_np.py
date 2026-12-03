@@ -42,6 +42,9 @@ class NpMacroPolicy:
         from ..search.scoring import Cat
 
         self.scat = Cat(raw)
+        # 候选动作的 card_val 口径：训练时记下的估值开关（先验、补丁内容嵌在 meta 里）；旧导出没有这一项 = 不带开关
+        from ..search.scoring import apply_valuation_dict
+        self.acat = apply_valuation_dict(Cat(raw), self.meta.get("card_value"))
         # 状态编码器：借 NpMacroOracle 的 trunk（同一份前向代码）
         enc = NpMacroOracle.__new__(NpMacroOracle)
         enc.W = {k[4:]: v for k, v in W.items() if k.startswith("enc.")}
@@ -63,7 +66,7 @@ class NpMacroPolicy:
 
         st = encode_state(obs, self.cat, self.vocab, self.cards.table, source=self.source, v0=node_scores(obs, self.scat))
         st["x_tel"] = np.asarray(tel if tel is not None else np.zeros(F_TEL), np.float32)
-        acts = [action_features(a, obs, self.cat, self.vocab, self.cards.table, self.scat) for a in legal]
+        acts = [action_features(a, obs, self.cat, self.vocab, self.cards.table, self.acat) for a in legal]
         return st, acts
 
     def batch(self, states, action_lists):
@@ -147,6 +150,10 @@ def export(ckpt: str, out: str, source: str = "beam") -> dict:
     W = {k: v.detach().cpu().numpy() for k, v in ck["state"].items()}
     meta = {"format": 1, "kind": "policy", "ocfg": ck["ocfg"], "pcfg": ck["pcfg"], "vocab": vocab,
             "omni": (ck.get("extra") or {}).get("omni", "boss"), "source": source}
+    cv = os.path.join(d, "card_value.json")
+    if os.path.exists(cv):
+        with open(cv) as f:
+            meta["card_value"] = json.load(f)
     os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
     np.savez(out + ".npz", **{k: np.asarray(v, np.float32) for k, v in W.items()})
     with open(out + ".json", "w") as f:

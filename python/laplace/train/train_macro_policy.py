@@ -123,7 +123,7 @@ def _idx(acts, rec, key_i, key_k):
     raise KeyError(f"{key_k}={k} 不在合法动作里")
 
 
-def encode_record(rec: dict, cat, vocab, table, scat) -> dict | None:
+def encode_record(rec: dict, cat, vocab, table, scat, acat=None) -> dict | None:
     """一条抽取记录 → 训练样本（状态编码 + 候选动作特征）。不是六类决策界面或单选步返回 None。"""
     from ..search.scoring import node_scores
 
@@ -144,7 +144,7 @@ def encode_record(rec: dict, cat, vocab, table, scat) -> dict | None:
             rec = dict(rec, **{key: keys[raw2i[rec[key]]]})
     st = encode_state(obs, cat, vocab, table, source="beam", v0=node_scores(obs, scat))
     st["x_tel"] = np.asarray(rec.get("x_tel") or np.zeros(8), np.float32)
-    out = {"state": st, "actions": [action_features(fields_to_action(f), obs, cat, vocab, table, scat) for f in fields],
+    out = {"state": st, "actions": [action_features(fields_to_action(f), obs, cat, vocab, table, acat or scat) for f in fields],
            "keys": keys, "screen": obs.get("screenKind"), "seed": rec["seed"],
            "seed_key": f"{(obs.get('run') or {}).get('gameMode', 'Standard')}:{rec['seed']}", "w": float(rec.get("w", 1.0)),
            "source": rec.get("source", "beam"), "use": 1.0}
@@ -238,10 +238,14 @@ def evaluate(model, steps, pairs, ctab, omni_ids, dev, bs=256) -> dict:
 MAIN_SCREENS = ("card_reward", "map", "event", "rest_site")
 
 
+ES_PAIR_WEIGHT = [1.0]
+
+
 def val_score(ev) -> float:
-    """早停分 = 验证集成对正确率（胜对负）+ 四类主界面（card_reward / map / event / rest_site）各自平均对数概率的平均（不含 shop）。"""
+    """早停分 = w × 验证集成对正确率（胜对负）+ 四类主界面（card_reward / map / event / rest_site）各自平均对数概率的平均（不含 shop）。
+    w = --es-pair-weight（缺省 1.0）。"""
     lps = [ev[k]["mean_logp"] for k in MAIN_SCREENS if k in ev and ev[k].get("mean_logp") is not None]
-    return (ev["_all"].get("pair_acc") or 0.0) + (sum(lps) / len(lps) if lps else 0.0)
+    return ES_PAIR_WEIGHT[0] * (ev["_all"].get("pair_acc") or 0.0) + (sum(lps) / len(lps) if lps else 0.0)
 
 
 # ---------------------------------------------------------------- 训练
@@ -336,14 +340,29 @@ def main(argv=None):
     ap.add_argument("--d-model", type=int, default=128)
     ap.add_argument("--n-layers", type=int, default=3)
     ap.add_argument("--device", default=None)
+    ap.add_argument("--es-pair-weight", type=float, default=1.0,
+                    help="早停分里成对正确率的权重（缺省 1.0 = v1.1 口径；第一轮建议 0.25）")
+    ap.add_argument("--card-prior", default=None, help="动作特征里 card_val 的口径：经验先验文件（同束搜索 --card-prior）")
+    ap.add_argument("--card-prior-weight", type=float, default=1.0)
+    ap.add_argument("--rarity-fix", action="store_true")
+    ap.add_argument("--card-bonus", default=None, help="同束搜索 --card-bonus")
+    ap.add_argument("--card-bonus-weight", type=float, default=1.0)
     a = ap.parse_args(argv)
+    ES_PAIR_WEIGHT[0] = a.es_pair_weight
     dev = torch.device(a.device or ("mps" if torch.backends.mps.is_available() else "cpu"))
     warnings.simplefilter("ignore")
     cat = Catalog.load(a.catalog)
     from ..search.scoring import Cat
 
     with open(a.catalog) as f:
-        scat = Cat(json.load(f))
+        raw_cat = json.load(f)
+    scat = Cat(raw_cat)                       # 状态的 V_0（node_scores）与估值头同口径：不带开关
+    from ..search.scoring import apply_valuation_dict, valuation_dict
+    card_value = valuation_dict(a.rarity_fix, a.card_prior, a.card_prior_weight, a.card_bonus, a.card_bonus_weight)
+    acat = apply_valuation_dict(Cat(raw_cat), card_value)   # 候选动作的 card_val：老师实际用的口径（训练端与采样端同一条路径）
+    os.makedirs(a.out, exist_ok=True)
+    with open(os.path.join(a.out, "card_value.json"), "w") as f:
+        json.dump(card_value, f, ensure_ascii=False)
     if a.oracle_ckpt:
         from ..data.vocab import Vocab
 
@@ -357,7 +376,7 @@ def main(argv=None):
     for rec in load_records(a.records):
         seeds.add(rec.get("seed"))
         holdout.check_one(rec.get("seed"), "训练 train_macro_policy")
-        s = encode_record(rec, cat, vocab, table, scat)
+        s = encode_record(rec, cat, vocab, table, scat, acat)
         if s is None:
             skipped += 1
             continue
@@ -371,16 +390,17 @@ def main(argv=None):
         def enc(obs, fields, tel):
             st = encode_state(obs, cat, vocab, table, source="beam", v0=node_scores(obs, scat))
             st["x_tel"] = np.asarray(tel if tel is not None else np.zeros(8), np.float32)
-            return st, [action_features(fields_to_action(f), obs, cat, vocab, table, scat) for f in fields]
+            return st, [action_features(fields_to_action(f), obs, cat, vocab, table, acat) for f in fields]
 
         for d in a.policy_dir:
             s_, p_, st_ = load_policy_dir(d, enc, include_greedy=a.include_greedy_bc, pairs_mode=a.pairs, max_runs=a.max_runs, log=log,
-                                          scat=scat)
+                                          scat=acat)
             log(f"{d}: {st_}")
             steps += s_
             pairs += [] if a.pairs == "none" else p_
             seeds |= {s["seed"] for s in s_}
         holdout.check(seeds, "训练 train_macro_policy")
+        holdout.check_dev(seeds, "训练 train_macro_policy")
     log(f"决策步 {len(steps)}，分歧对 {len(pairs)}，过滤 {skipped}，种子 {len(seeds)}")
     wst = assign_weights(steps, a.include_greedy_bc, a.bad_leave, a.bad_leave_weight)
     n_leave = sum(1 for s in steps if s.get("leave_idx") is not None and s["chosen"] == s["leave_idx"])

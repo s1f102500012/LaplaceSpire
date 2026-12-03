@@ -69,6 +69,34 @@ def apply_valuation_knobs(cat, rarity_fix=False, card_prior=None, card_prior_wei
     return cat
 
 
+def valuation_dict(rarity_fix=False, card_prior=None, card_prior_weight=1.0, card_bonus=None, card_bonus_weight=1.0) -> dict:
+    """把束搜索的选牌估值开关（--rarity-fix / --card-prior / --card-bonus）展开成一个自包含的字典（先验、补丁内容直接嵌进去），
+    策略头训练端写进训练目录、导出时写进 <前缀>.json，采样端用 apply_valuation_dict 复原同一口径的 card_val。"""
+    d = {"rarity_fix": bool(rarity_fix)}
+    if card_prior:
+        cards, _, merge = load_prior(card_prior)
+        d.update(card_prior=cards, card_prior_merge=list(merge), card_prior_weight=card_prior_weight)
+    if card_bonus:
+        with open(card_bonus) as f:
+            b = json.load(f)
+        b = dict(b.get("cards", b)) if isinstance(b, dict) else {}
+        d.update(card_bonus={k: float(v) for k, v in b.items() if isinstance(v, (int, float))}, card_bonus_weight=card_bonus_weight)
+    return d
+
+
+def apply_valuation_dict(cat, d: dict | None):
+    """valuation_dict 的逆：装到 Cat 上（缺省 / None 时什么都不改）。"""
+    if not d:
+        return cat
+    cat.rarity_fix = bool(d.get("rarity_fix"))
+    if d.get("card_prior"):
+        cat.card_prior, cat.card_prior_weight = dict(d["card_prior"]), float(d.get("card_prior_weight", 1.0))
+        cat.card_prior_merge = tuple(d.get("card_prior_merge") or (True, True))
+    if d.get("card_bonus"):
+        cat.card_bonus, cat.card_bonus_weight = dict(d["card_bonus"]), float(d.get("card_bonus_weight", 1.0))
+    return cat
+
+
 def prior_card_key(c, merge=(True, True)):
     k = c.get("id")
     if not merge[0] and (c.get("upgrades") or 0) > 0:
