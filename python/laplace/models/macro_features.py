@@ -41,8 +41,14 @@ OMNI_SLOTS = {
     "boss": {"act_boss", "final_boss"},
     # boss + 恐惧模式的下一幕 / 最终幕领域（PPO 试点用）；标准模式观测里没有领域 token，与 boss 完全相同
     "boss_dom": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
+    # boss_dom + 本幕接下来两只未打精英（策略输入 v2）。注意精英不进注意力序列：走旁路 x_elite（见 elite_ids、
+    # MacroPolicyNet.elite_proj，零初始化，升级前后输出严格相同），注意力里的 OMNI token 与 boss_dom 完全一样
+    "boss_dom_elite": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
     "none": set(),
 }
+# 精英序列走旁路的全知模式
+ELITE_SIDE_MODES = {"boss_dom_elite"}
+N_ELITE_SIDE = 2
 # 来源 / 策略：束搜索各版本合成一个 beam；贪心按策略名。新策略名不在表里时按 <UNK>。
 KNOWN_SOURCES = ["beam", "Balanced", "EpsilonExplore", "GreedyElite", "ThinDeck"]
 # G_CAT 列：character, game_mode, screen_kind, act_dominion, curr_act_boss(ENC), final_boss(ENC), source
@@ -170,6 +176,89 @@ def map_summary(m: dict) -> list[float]:
             min(cnt["Unknown"], 16) / 8.0, min(mc, 24) / 12.0]
 
 
+F_MAP_PATH = 11
+MAP_PATH_NAMES = ["next_all_elite", "next_any_rest", "next_any_shop", "rest_reachable", "fights_to_rest", "elites_to_rest",
+                  "min_elites_boss", "max_elites_boss", "max_rests_boss", "max_shops_boss", "last_row_rest"]
+
+
+def map_paths(m: dict, col, row) -> list[float]:
+    """选路候选格 (col, row) 出发、在本幕地图 DAG 上算的下游走法（策略输入 v2，F_MAP_PATH = 11 维）。
+    走法 = 从该格（含该格本身）沿 children 走到首领格（type == Boss；图里没有首领格时走到没有 children 的格）。
+    0 下一行（该格的 children）全是精英；1 下一行有火堆；2 下一行有商店；
+    3 能到火堆（该格本身是火堆也算）；
+    4 到最近火堆的最少战斗数（Monster / Elite 格计数，含该格、不含火堆本身；该格是火堆 = 0），min(x, 6) / 3，到不了 = 2.0；
+    5 到最近火堆前必打的精英数（按最少精英的走法），min(x, 4) / 2，到不了 = 2.0；
+    6 / 7 到首领的最少 / 最多精英数，min(x, 6) / 3；8 到首领的最多火堆数，min(x, 6) / 3；9 最多商店数，min(x, 4) / 2；
+    10 首领前最后一行（首领行 − 1）能否到火堆（该格就在那一行时看它自己；该格在首领行或更后 = 0）。
+    该格不在图里（或图为空）时全 0。纯 Python，单次 O(格数)。"""
+    nodes = {(n["col"], n["row"]): n for n in (m or {}).get("nodes") or []}
+    try:
+        c = (int(col), int(row))
+    except (TypeError, ValueError):
+        return [0.0] * F_MAP_PATH
+    if c not in nodes:
+        return [0.0] * F_MAP_PATH
+    kids = {}
+
+    def ch(k):
+        v = kids.get(k)
+        if v is None:
+            v = kids[k] = [x for x in (_parse(y) for y in nodes[k].get("children") or []) if x in nodes]
+        return v
+
+    seen, stack = set(), [c]
+    while stack:
+        k = stack.pop()
+        if k in seen:
+            continue
+        seen.add(k)
+        stack += [x for x in ch(k) if x not in seen]
+    bosses = [k for k, n in nodes.items() if n.get("type") == "Boss"]
+    boss_row = max(k[1] for k in bosses) if bosses else max(k[1] for k in nodes)
+    last_row = boss_row - 1
+    reach_boss = any(nodes[k].get("type") == "Boss" for k in seen)
+    INF = float("inf")
+    t = lambda k: nodes[k].get("type")
+    mn_e, mx_e, mx_r, mx_s, f_rest, e_rest, last = {}, {}, {}, {}, {}, {}, {}
+    for k in sorted(seen, key=lambda k: -k[1]):
+        cs = ch(k)
+        ty = t(k)
+        isE, isR, isS = ty == "Elite", ty == "RestSite", ty == "Shop"
+        isF = ty in ("Monster", "Elite")
+        # 到首领的走法：只沿能到首领的 children（图里没有首领格时沿全部 children 走到底）
+        if reach_boss:
+            good = [x for x in cs if x in mn_e]
+            if ty != "Boss" and not good:
+                continue                       # 这一格到不了首领：不进首领类 DP
+        else:
+            good = cs
+        mn_e[k] = isE + (min(mn_e[x] for x in good) if good else 0)
+        mx_e[k] = isE + (max(mx_e[x] for x in good) if good else 0)
+        mx_r[k] = isR + (max(mx_r[x] for x in good) if good else 0)
+        mx_s[k] = isS + (max(mx_s[x] for x in good) if good else 0)
+    for k in sorted(seen, key=lambda k: -k[1]):
+        cs = ch(k)
+        ty = t(k)
+        if ty == "RestSite":
+            f_rest[k], e_rest[k] = 0, 0
+        else:
+            f_rest[k] = (ty in ("Monster", "Elite")) + min((f_rest[x] for x in cs), default=INF)
+            e_rest[k] = (ty == "Elite") + min((e_rest[x] for x in cs), default=INF)
+        if k[1] == last_row:
+            last[k] = ty == "RestSite"
+        elif k[1] < last_row:
+            last[k] = any(last[x] for x in cs)
+        else:
+            last[k] = False
+    nxt = [t(x) for x in ch(c)]
+    fr, er = f_rest[c], e_rest[c]
+    return [1.0 if nxt and all(x == "Elite" for x in nxt) else 0.0, 1.0 if "RestSite" in nxt else 0.0,
+            1.0 if "Shop" in nxt else 0.0, 1.0 if fr < INF else 0.0,
+            min(fr, 6) / 3.0, min(er, 4) / 2.0,
+            min(mn_e.get(c, 0), 6) / 3.0, min(mx_e.get(c, 0), 6) / 3.0, min(mx_r.get(c, 0), 6) / 3.0,
+            min(mx_s.get(c, 0), 4) / 2.0, 1.0 if last[c] else 0.0]
+
+
 # ---------------------------------------------------------------- 状态编码
 
 
@@ -249,6 +338,16 @@ def omni_tokens(obs: dict) -> list[tuple[str, str]]:
     if len(acts) >= 3 and (acts[2].get("secondBoss") or acts[2].get("boss")):
         out.append(("final_boss", "ENC:" + (acts[2].get("secondBoss") or acts[2].get("boss"))))
     return out[:MAX_OMNI]
+
+
+def elite_ids(obs: dict, vocab: Vocab) -> np.ndarray:
+    """本幕接下来两只未打精英的实体行号（与 omni_tokens 的 act_elite_1 / act_elite_2 同一口径；没有的补 0）。
+    只给 ELITE_SIDE_MODES 的旁路用（策略输入 v2）。"""
+    out = np.zeros(N_ELITE_SIDE, np.int32)
+    for st, key in omni_tokens(obs):
+        if st in ("act_elite_1", "act_elite_2"):
+            out[int(st[-1]) - 1] = vocab.entity("ENC", key.split(":", 1)[1])
+    return out
 
 
 def linear_features(obs: dict, g_cont: np.ndarray, v0: dict) -> list[float]:
@@ -390,8 +489,14 @@ def collate_states_np(items: list[dict], ctab: dict, omni_ids: set[int] | None =
             o_valid[i, :n] = keep
     x_lin = np.stack([e["x_lin"] if "x_lin" in e else np.zeros(F_LIN, np.float32) for e in items])
     x_tel = np.stack([e["x_tel"] if "x_tel" in e else np.zeros(F_TEL, np.float32) for e in items])
+    # 精英旁路（只有 ELITE_SIDE_MODES 的模型用；其余模型不读这一项）；全知消融时为 0
+    x_elite = np.zeros((B, N_ELITE_SIDE), np.int64)
+    if not no_omni:
+        for i, e in enumerate(items):
+            if "x_elite" in e:
+                x_elite[i] = e["x_elite"]
     out = {
-        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin, "x_tel": x_tel,
+        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin, "x_tel": x_tel, "x_elite": x_elite,
         "p_id": np.stack([e["p_id"] for e in items]).astype(np.int64),
         "p_rar": np.stack([e["p_rar"] for e in items]).astype(np.int64),
         "p_cont": np.stack([e["p_cont"] for e in items]),

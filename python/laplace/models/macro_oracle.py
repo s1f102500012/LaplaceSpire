@@ -117,12 +117,15 @@ class MacroOracleNet(nn.Module):
                 nn.init.zeros_(self.heads[k][2].weight)
                 nn.init.zeros_(self.heads[k][2].bias)
 
-    def tokens(self, b):
+    def tokens(self, b, g_extra=None):
+        """g_extra：可选，加到 GLOBAL token 上的 (B, d) 向量（策略头的精英旁路用；None = 原样）。"""
         tt = self.token_type.weight
         gc = b["g_cat"]
         g = (self.character(gc[:, 0]) + self.game_mode(gc[:, 1]) + self.screen_kind(gc[:, 2]) + self.dominion(gc[:, 3])
              + self.entity_emb(gc[:, 4]) + self.entity_emb(gc[:, 5]) + self.source(gc[:, G_CAT_SOURCE]) + self.g_proj(b["g_cont"])
              + self.tel_proj(b["x_tel"]) + tt[0])
+        if g_extra is not None:
+            g = g + g_extra
         slots = torch.arange(N_POT, device=gc.device)
         p = self.entity_emb(b["p_id"]) + self.rarity(b["p_rar"]) + self.pot_slot(slots)[None] + self.p_proj(b["p_cont"]) + tt[1]
         c = (self.entity_emb(b["c_id"]) + self.card_type(b["c_type"]) + self.rarity(b["c_rar"]) + self.entity_emb(b["c_ench"])
@@ -135,9 +138,9 @@ class MacroOracleNet(nn.Module):
                            b["o_valid"]], dim=1)
         return self.in_norm(x), valid
 
-    def encode(self, b):
-        """状态编码：返回 (token 序列 h, 有效位 valid, 聚合向量 z)。策略头复用。"""
-        h, valid = self.tokens(b)
+    def encode(self, b, g_extra=None):
+        """状态编码：返回 (token 序列 h, 有效位 valid, 聚合向量 z)。策略头复用（g_extra 见 tokens）。"""
+        h, valid = self.tokens(b, g_extra)
         mask = valid[:, None, None, :]
         for blk in self.blocks:
             h = blk(h, mask)

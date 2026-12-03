@@ -13,13 +13,19 @@ optionId / option / event / textKey / proceed），本模块就能直接吃。
   6~10 地图：从该格出发的可达子图摘要（精英 / 休息 / 商店 / 问号 / 最少战斗数）；休息处：生命比例、下一格是否首领、可升级牌比例；
   跳过 / 离开 / 确认：牌组张数 / 40、金币 / 300；11 选项序号 / 6；
   12~15 只给离店（shop_leave / fake_merchant_leave）：买得起的遗物数 / 2、买得起且 card_val ≥ 2.5 的牌数 / 3、是否买得起删牌、(48 − 层数) / 48。
+
+策略输入 v2（`feat_ver = 2`，检查点 extra 里记；旧检查点没有这一项 = 1，特征与 v1 逐项相同）另加：
+- 事件选项认内容：a_optkey（选项键表：事件 ID + 页 + 选项名，`option_key`）；a_xent / a_xctok（选项文本键末段对上目录的
+  遗物 / 药水 ID 就接到主干共享实体表；牌只对「不在事件表里」的事件（先古之民类）才认，免得 LIFT / GUILTY 这类选项名撞上牌名）；
+- 地图候选格的下游走法：a_cont2（F_ACONT2 = 11 维，`macro_features.map_paths`），只给 kind == map，其余候选全 0。
+v2 的新输入在模型里各走一条零初始化的支路（a_optkey 嵌入、ev_proj、a_proj2），升级时输出严格不变。
 """
 from __future__ import annotations
 
 import numpy as np
 
 from ..data.vocab import PAD, UNK, Vocab
-from .macro_features import CardTable, card_key, map_summary
+from .macro_features import F_MAP_PATH, CardTable, card_key, elite_ids, encode_state, map_paths, map_summary
 
 POLICY_SCREENS = ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select")
 ACTION_KINDS = ["card_reward_pick", "card_reward_alt", "card_select_pick", "card_select_add", "card_select_confirm",
@@ -34,7 +40,56 @@ META_TOKENS = (["pt:" + x for x in ("Monster", "Elite", "Unknown", "RestSite", "
                + ["alt:" + x for x in ("Skip", "Reroll", "SingingBowl")]
                + [f"opt:{i}" for i in range(8)] + ["proceed", "src:reward"])
 F_ACONT = 16
+F_ACONT2 = F_MAP_PATH
+FEAT_VER = 2              # 当前最新的策略输入版本；旧检查点（extra 里没有 feat_ver）按 1
 CARD_VAL_GOOD = 2.5
+X_KEYS = ("a_xent", "a_xctok", "a_optkey")      # v2 的整数字段
+
+
+def option_key(event, text_key):
+    """事件选项键（选项键表的词）：文本键本身以事件 ID 开头（如 NEOW.pages.INITIAL.options.WINGED_BOOTS）就用它，
+    否则（PROCEED 这类通用键）前面补「事件 ID.」。没有文本键返回 None。"""
+    if not text_key:
+        return None
+    tk = str(text_key)
+    ev = str(event or "")
+    return tk if (ev and tk.startswith(ev + ".")) else f"{ev}.{tk}"
+
+
+def option_tail(text_key):
+    """选项名：文本键里 `.options.` 之后的那一段（没有就取最后一段）。"""
+    if not text_key:
+        return None
+    tk = str(text_key)
+    if ".options." in tk:
+        return tk.split(".options.", 1)[1].split(".", 1)[0]
+    return tk.rsplit(".", 1)[-1]
+
+
+def option_entity(event, text_key, vocab: Vocab):
+    """选项名对上的目录实体：返回 (前缀, ID) 或 None。遗物 → 药水优先；牌只在事件不在 a_event 表里（先古之民类）时才认。"""
+    tail = option_tail(text_key)
+    if not tail:
+        return None
+    for pre in ("RELIC", "POT"):
+        if vocab.index["entity"].get(f"{pre}:{tail}") is not None:
+            return pre, tail
+    if vocab.index["entity"].get(f"CARD:{tail}") is not None and vocab.index["a_event"].get(event) is None:
+        return "CARD", tail
+    return None
+
+
+def load_option_keys(path=None) -> list[str]:
+    """选项键表（不含 <PAD> / <UNK>）：data/event_option_keys.json 的 static（游戏本地化里枚举的事件选项）∪ observed
+    （已有日志里见过的选项，主要是先古之民给遗物的选项），排序去重。确定性；升级时写进 policy_vocab.json，随检查点走。"""
+    import json
+    import os
+
+    if path is None:
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "event_option_keys.json")
+    with open(path) as f:
+        d = json.load(f)
+    return sorted(set(d.get("static") or []) | set(d.get("observed") or []))
 
 
 def shop_opportunity(obs: dict, scat) -> dict:
@@ -107,7 +162,8 @@ def _norm_card(c, cat):
     return out
 
 
-def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, scat) -> dict:
+def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, scat, ver: int = 1) -> dict:
+    """ver：策略输入版本（1 = 原样；2 = 另加事件选项内容与地图下游走法，见文件头）。"""
     from ..search.scoring import card_val
 
     kind = a.get("kind")
@@ -180,7 +236,38 @@ def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, sca
         if isinstance(a.get(k), int):
             cont[11] = min(a[k], 12) / 6.0
             break
-    return {"a_kind": vocab.lookup("a_kind", kind), "a_ent": ent, "a_meta": meta, "a_event": event, "a_ctok": ctok, "a_cont": cont}
+    out = {"a_kind": vocab.lookup("a_kind", kind), "a_ent": ent, "a_meta": meta, "a_event": event, "a_ctok": ctok, "a_cont": cont}
+    if ver >= 2:
+        cont2 = np.zeros(F_ACONT2, np.float32)
+        xent, xctok, okey = PAD, 0, PAD
+        if kind == "map":
+            cont2[:] = map_paths(obs.get("map") or {}, a.get("col"), a.get("row"))
+        elif kind == "event" and not a.get("proceed"):
+            tk = a.get("textKey")
+            ok = option_key(a.get("event"), tk)
+            okey = vocab.lookup("a_optkey", ok) if ok else PAD
+            m_ = option_entity(a.get("event"), tk, vocab)
+            if m_ is not None:
+                xent = vocab.entity(m_[0], m_[1])
+                if m_[0] == "CARD":
+                    xctok = table.intern(card_key(_norm_card({"id": m_[1], "upgrades": 0}, cat)))
+        out.update(a_xent=xent, a_xctok=xctok, a_optkey=okey, a_cont2=cont2)
+    return out
+
+
+def encode_policy_step(obs: dict, fields: list, tel, cat, vocab: Vocab, table: CardTable, scat, acat, ver: int = 1,
+                       source: str = "beam") -> tuple[dict, list]:
+    """一个策略步的完整编码（状态 + 候选），训练端（ppo_pilot.encode_games）与采样端（policy_np.NpMacroPolicy.encode）
+    都只调这一个函数。scat：状态 V_0 的估值口径（不带开关）；acat：候选 card_val 的口径（检查点的 card_value）。
+    ver ≥ 2 时状态里另带 x_elite（精英旁路的两个实体行号；只有 ELITE_SIDE_MODES 的模型读）。"""
+    from ..search.scoring import node_scores
+
+    st = encode_state(obs, cat, vocab, table, source=source, v0=node_scores(obs, scat))
+    st["x_tel"] = np.asarray(tel if tel is not None else np.zeros(8), np.float32)
+    if ver >= 2:
+        st["x_elite"] = elite_ids(obs, vocab)
+    acts = [action_features(fields_to_action(f), obs, cat, vocab, table, acat, ver=ver) for f in fields]
+    return st, acts
 
 
 def collate_actions_np(action_lists: list[list[dict]], ctab: dict) -> dict:
@@ -201,6 +288,22 @@ def collate_actions_np(action_lists: list[list[dict]], ctab: dict) -> dict:
     out["a_crar"] = ctab["rar"][t]
     out["a_ccont"] = ctab["cont"][t]
     out["a_iscard"] = (t > 0)
+    # v2：有一个候选带 v2 字段就整批都带（同一个检查点的候选版本一致）
+    if any("a_cont2" in a for acts in action_lists for a in acts):
+        for k in X_KEYS:
+            out[k] = np.zeros((B, M), np.int64)
+        out["a_cont2"] = np.zeros((B, M, F_ACONT2), np.float32)
+        for i, acts in enumerate(action_lists):
+            for j, a in enumerate(acts):
+                for k in X_KEYS:
+                    out[k][i, j] = a.get(k, 0)
+                if "a_cont2" in a:
+                    out["a_cont2"][i, j] = a["a_cont2"]
+        t = out["a_xctok"]
+        out["a_xctype"] = ctab["type"][t]
+        out["a_xcrar"] = ctab["rar"][t]
+        out["a_xccont"] = ctab["cont"][t]
+        out["a_xiscard"] = (t > 0)
     return out
 
 

@@ -2,6 +2,9 @@
 
     # 一次性：从模仿策略做热启动检查点（加领域词表、价值头、omni=boss_dom）
     python -m laplace.rl.ppo_pilot init --from <policy-r1 训练目录> --ckpt policy.pt --catalog <catalog.json> --out <初始化目录>
+    # 旧格式检查点 → 策略输入 v2（事件选项内容、地图下游走法、精英旁路；升级前后输出严格不变）
+    python -m laplace.rl.ppo_pilot upgrade --from <旧检查点目录> --out <新目录> [--omni boss_dom_elite]
+    #   或就地接着一个训练目录续训（轮号与种子编号不重来）：upgrade --run-dir <小文件目录>，然后 run ... --resume
     # 训练（可断点续跑）
     python -m laplace.rl.ppo_pilot run --init <初始化目录> --out <小文件目录> --scratch <大文件目录> \\
         --rounds 10 --games-per-round 2000 --eval-games 200 --procs 60 [--resume]
@@ -81,13 +84,89 @@ def cmd_init(a):
     log(f"热启动检查点 → {a.out}；新增领域 {len(new)} 种；n_dominion = {vocab.size('dominion')}")
 
 
+OMNI_V2 = "boss_dom_elite"
+
+
+def expand_optim_state(old_sd: dict, n_old: int, n_new: int) -> dict:
+    """旧优化器状态 → 新模型（新参数都注册在原有参数之后、原有参数形状不变）：原有参数的动量与步数原样保留，
+    新参数没有状态（AdamW 第一次见到梯度时从 0 起，偏差修正按它自己的步数）。"""
+    groups = old_sd["param_groups"]
+    if len(groups) != 1 or len(groups[0]["params"]) != n_old:
+        raise ValueError(f"优化器状态的参数个数 {[len(g['params']) for g in groups]} 与旧模型 {n_old} 对不上")
+    g = dict(groups[0])
+    old_ids = list(g["params"])
+    g["params"] = old_ids + list(range(max(old_ids) + 1, max(old_ids) + 1 + n_new - n_old))
+    return {"state": dict(old_sd["state"]), "param_groups": [g]}
+
+
+def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None):
+    """旧格式（feat_ver 1）检查点目录 → 策略输入 v2 检查点目录。返回报告 dict。
+    - 词表加 a_optkey 表（选项键，data/event_option_keys.json）；模型加 v2 支路（全部零初始化）；omni 改 boss_dom_elite 时加精英旁路；
+    - extra 记 feat_ver = 2、omni、upgraded_from；
+    - optim.pt：原有参数的状态原样保留、新参数无状态（expand_optim_state）；旧目录没有 optim.pt 就不写。"""
+    import torch
+
+    from ..models.macro_features import ELITE_SIDE_MODES, OMNI_SLOTS
+    from ..models.policy_features import FEAT_VER, load_option_keys
+
+    model, vocab, card_value, extra = load_ckpt(src)
+    if int((extra or {}).get("feat_ver", 1)) >= 2:
+        raise SystemExit(f"{src} 已经是策略输入 v{extra['feat_ver']}，不用再升级")
+    if omni not in OMNI_SLOTS:
+        raise SystemExit(f"不认识的全知模式 {omni}")
+    n_old = sum(1 for p in model.parameters() if p.requires_grad)
+    keys = load_option_keys(option_keys)
+    vocab.tables["a_optkey"] = ["<PAD>", "<UNK>"] + keys
+    vocab.index["a_optkey"] = {t: i for i, t in enumerate(vocab.tables["a_optkey"])}
+    model.add_inputs2(vocab.size("a_optkey"))
+    if omni in ELITE_SIDE_MODES:
+        model.add_elite_side()
+    n_new = sum(1 for p in model.parameters() if p.requires_grad)
+    extra = dict(extra or {}, feat_ver=FEAT_VER, omni=omni, upgraded_from=os.path.basename(os.path.normpath(src)),
+                 omni_before=(extra or {}).get("omni", OMNI))
+    save_ckpt(out, model, vocab, card_value, extra)
+    rep = {"from": os.path.basename(os.path.normpath(src)), "feat_ver": FEAT_VER, "omni": omni, "n_optkey": len(keys),
+           "params_old": n_old, "params_new": n_new, "optim": None}
+    op = os.path.join(src, "optim.pt")
+    if os.path.exists(op):
+        sd = expand_optim_state(torch.load(op, map_location="cpu"), n_old, n_new)
+        opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=1e-4)
+        opt.load_state_dict(sd)              # 形状核对：对不上就在这里报错
+        torch.save(opt.state_dict(), os.path.join(out, "optim.pt"))
+        rep["optim"] = f"expanded {n_old} -> {n_new}（原有参数状态保留 {len(sd['state'])} 个，新参数无状态）"
+    return rep
+
+
+def cmd_upgrade(a):
+    if a.run_dir:
+        # 就地：把训练目录当前检查点升级成 <ckpt>-v2，state.json 指过去（原文件备份成 state.json.bak-v1）
+        sp = os.path.join(a.run_dir, "state.json")
+        state = json.load(open(sp))
+        src = os.path.join(a.run_dir, state["ckpt"])
+        dst_rel = state["ckpt"].rstrip("/") + "-v2"
+        rep = upgrade_ckpt(src, os.path.join(a.run_dir, dst_rel), a.omni, a.option_keys)
+        shutil.copy(sp, sp + ".bak-v1")
+        state["ckpt"] = dst_rel
+        state.setdefault("upgrades", []).append({"from": os.path.basename(src), "to": dst_rel, "feat_ver": rep["feat_ver"],
+                                                  "omni": rep["omni"], "time": time.strftime("%Y-%m-%d %H:%M:%S")})
+        json.dump(state, open(sp + ".tmp", "w"), indent=1)
+        os.replace(sp + ".tmp", sp)
+        rep["run_dir_ckpt"] = dst_rel
+    else:
+        if not a.src or not a.out:
+            raise SystemExit("upgrade 要 --from 与 --out（或 --run-dir）")
+        rep = upgrade_ckpt(a.src, a.out, a.omni, a.option_keys)
+    log("升级完成：" + json.dumps(rep, ensure_ascii=False))
+
+
 # ---------------------------------------------------------------- 学习端
 
-def encode_games(paths, model_vocab, cat, raw_cat, card_value):
-    """训练局文件 → (items, per_game)；items 每个策略步一条（状态、候选、所选下标、采样端对数概率、局号）。"""
-    from ..models.macro_features import CardTable, encode_state
-    from ..models.policy_features import action_features, fields_to_action
-    from ..search.scoring import Cat, apply_valuation_dict, node_scores
+def encode_games(paths, model_vocab, cat, raw_cat, card_value, feat_ver=1):
+    """训练局文件 → (items, per_game)；items 每个策略步一条（状态、候选、所选下标、采样端对数概率、局号）。
+    编码与采样端同一个函数（policy_features.encode_policy_step），feat_ver 取检查点 extra 里的策略输入版本。"""
+    from ..models.macro_features import CardTable
+    from ..models.policy_features import encode_policy_step
+    from ..search.scoring import Cat, apply_valuation_dict
     from .ppo import step_rewards
 
     scat = Cat(raw_cat)
@@ -103,10 +182,7 @@ def encode_games(paths, model_vocab, cat, raw_cat, card_value):
         r = step_rewards([tuple(s["prog"]) for s in rec], (g["max_floor"], g["max_act"], g["won"]))
         start = len(items)
         for s, rt in zip(rec, r):
-            obs = s["obs"]
-            st = encode_state(obs, cat, model_vocab, table, source="beam", v0=node_scores(obs, scat))
-            st["x_tel"] = np.asarray(s["tel"], np.float32)
-            acts = [action_features(fields_to_action(f), obs, cat, model_vocab, table, acat) for f in s["fields"]]
+            st, acts = encode_policy_step(s["obs"], s["fields"], s["tel"], cat, model_vocab, table, scat, acat, ver=feat_ver)
             items.append({"state": st, "actions": acts, "chosen": int(s["chosen"]), "logp_old": float(s["logp"]), "r": float(rt),
                           "game": gi, "screen": s.get("screen")})
         games.append({"seed": g["seed"], "lo": start, "hi": len(items), "ret": float(r.sum())})
@@ -303,7 +379,7 @@ def cmd_run(a):
         raw_cat = json.load(open(cat_file))
         cat = Catalog(raw_cat)
         paths = sorted(glob.glob(os.path.join(scratch, "games", "DRT-*.json.gz")))
-        items, games, table = encode_games(paths, vocab, cat, raw_cat, card_value)
+        items, games, table = encode_games(paths, vocab, cat, raw_cat, card_value, int(extra.get("feat_ver", 1)))
         holdout.check_dev([g["seed"] for g in games], "ppo_pilot 训练局")
         ctab = table.arrays(cat, vocab)
         omni_ids = omni_slot_ids(vocab, extra.get("omni", OMNI))
@@ -350,6 +426,12 @@ def main(argv=None):
     i.add_argument("--from", dest="src", required=True)
     i.add_argument("--ckpt", default="policy.pt")
     i.add_argument("--out", required=True)
+    u = sp.add_parser("upgrade", help="旧格式检查点 → 策略输入 v2（输出严格不变）")
+    u.add_argument("--from", dest="src", default=None, help="旧检查点目录（policy.pt、policy_vocab.json、card_value.json[、optim.pt]）")
+    u.add_argument("--out", default=None, help="新检查点目录")
+    u.add_argument("--run-dir", default=None, help="就地升级一个 run 的小文件目录（state.json 指向的当前检查点），之后 run --resume")
+    u.add_argument("--omni", default=OMNI_V2, help="升级后的全知模式（缺省 boss_dom_elite = boss_dom + 精英旁路；boss_dom = 不开精英）")
+    u.add_argument("--option-keys", default=None, help="选项键表文件（缺省 python/laplace/data/event_option_keys.json）")
     r = sp.add_parser("run")
     r.add_argument("--init", required=True, help="init 子命令的输出目录（第一次运行时复制进 OUT/ckpt/r000）")
     r.add_argument("--out", required=True, help="小文件：state / metrics / 检查点（续跑只依赖这里）")
@@ -383,7 +465,7 @@ def main(argv=None):
     r.add_argument("--seed-repeat", type=int, default=1, help="每颗训练种子打 G 遍（种子数 = games-per-round / G）")
     r.add_argument("--seed-baseline", action="store_true", help="同种子多遍时，优势减去只依赖种子的修正量（公式见 rl/ppo.seed_baseline_offsets）")
     a = ap.parse_args(argv)
-    {"init": cmd_init, "run": cmd_run}[a.cmd](a)
+    {"init": cmd_init, "run": cmd_run, "upgrade": cmd_upgrade}[a.cmd](a)
 
 
 if __name__ == "__main__":

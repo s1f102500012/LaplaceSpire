@@ -116,8 +116,8 @@ class NpMacroOracle:
             + W["lin_src.weight"][gc[:, G_CAT_SOURCE]]
         return base
 
-    def trunk(self, b):
-        """状态编码（与 PyTorch MacroOracleNet.encode 逐项相同）：返回 (h, valid, z)。"""
+    def trunk(self, b, g_extra=None):
+        """状态编码（与 PyTorch MacroOracleNet.encode 逐项相同）：返回 (h, valid, z)。g_extra：加到 GLOBAL token 的 (B, d)。"""
         W, cfg = self.W, self.cfg
         E = W["entity_emb.weight"]
         tt = W["token_type.weight"]
@@ -125,6 +125,8 @@ class NpMacroOracle:
         g = (W["character.weight"][gc[:, 0]] + W["game_mode.weight"][gc[:, 1]] + W["screen_kind.weight"][gc[:, 2]]
              + W["dominion.weight"][gc[:, 3]] + E[gc[:, 4]] + E[gc[:, 5]] + W["source.weight"][gc[:, G_CAT_SOURCE]]
              + self._lin("g_proj", b["g_cont"]) + self._lin("tel_proj", b["x_tel"]) + tt[0])
+        if g_extra is not None:
+            g = g + g_extra
         p = E[b["p_id"]] + W["rarity.weight"][b["p_rar"]] + W["pot_slot.weight"][None, :N_POT] + self._lin("p_proj", b["p_cont"]) + tt[1]
         c = (E[b["c_id"]] + W["card_type.weight"][b["c_type"]] + W["rarity.weight"][b["c_rar"]] + E[b["c_ench"]] + E[b["c_affl"]]
              + self._lin("c_proj", b["c_cont"]) + tt[2])

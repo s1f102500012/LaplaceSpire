@@ -3,7 +3,7 @@
 导出（本机，需要 PyTorch）：
   python -m laplace.models.policy_np export --ckpt <训练输出>/policy.pt --out <前缀>
 写 `<前缀>.npz`（全部权重，状态编码器的键带 `enc.` 前缀）与 `<前缀>.json`（format、kind=policy、ocfg、pcfg、policy 词表、全知模式、
-来源固定 beam）。
+来源固定 beam、策略输入版本 feat_ver（检查点 extra 里的；旧检查点没有 = 1，json 里也不写，导出与以前逐字相同））。
 
 推理（全仓唯一入口，运行器 policies/neural.py 的 load_scorer 调它）：
   scorer = load_policy(<前缀>, catalog=静态目录 dict)
@@ -21,7 +21,7 @@ from ..data.catalog import Catalog
 from ..data.vocab import Vocab
 from .macro_features import F_TEL, CardTable, collate_states_np, encode_state, omni_slot_ids
 from .macro_oracle_np import NpMacroOracle, _Cards, _rms, _silu, _softmax
-from .policy_features import action_features, collate_actions_np
+from .policy_features import collate_actions_np, encode_policy_step
 
 NEG = -1e9
 
@@ -54,6 +54,7 @@ class NpMacroPolicy:
         self.cards = _Cards(self.cat, self.vocab)
         self.omni_ids = omni_slot_ids(self.vocab, self.meta.get("omni", "boss"))
         self.source = self.meta.get("source", "beam")
+        self.feat_ver = int(self.meta.get("feat_ver", 1))
 
     def _lin(self, name, x):
         y = x @ self.W[name + ".weight"].T
@@ -61,13 +62,10 @@ class NpMacroPolicy:
             y = y + self.W[name + ".bias"]
         return y
 
-    def encode(self, obs, legal, tel=None):
-        from ..search.scoring import node_scores
-
-        st = encode_state(obs, self.cat, self.vocab, self.cards.table, source=self.source, v0=node_scores(obs, self.scat))
-        st["x_tel"] = np.asarray(tel if tel is not None else np.zeros(F_TEL), np.float32)
-        acts = [action_features(a, obs, self.cat, self.vocab, self.cards.table, self.acat) for a in legal]
-        return st, acts
+    def encode(self, obs, fields, tel=None):
+        """fields：decision_view 给的规范化动作字段。与训练端同一个函数（policy_features.encode_policy_step）。"""
+        return encode_policy_step(obs, fields, tel, self.cat, self.vocab, self.cards.table, self.scat, self.acat, ver=self.feat_ver,
+                                  source=self.source)
 
     def batch(self, states, action_lists):
         ctab = self.cards.arrays()
@@ -77,12 +75,21 @@ class NpMacroPolicy:
 
     def forward(self, b) -> dict:
         W = self.W
-        h, valid, z = self.enc.trunk(b)
         E = W["enc.entity_emb.weight"]
+        g_extra = None
+        if self.pcfg.get("elite_side"):
+            xe = E[b["x_elite"]]
+            g_extra = xe.reshape(xe.shape[0], -1) @ W["elite_proj.weight"].T
+        h, valid, z = self.enc.trunk(b, g_extra)
         isc = b["a_iscard"][..., None].astype(np.float32)
         card = W["enc.card_type.weight"][b["a_ctype"]] + W["enc.rarity.weight"][b["a_crar"]] + self._lin("enc.c_proj", b["a_ccont"])
         x = (W["a_kind.weight"][b["a_kind"]] + E[b["a_ent"]] + W["a_meta.weight"][b["a_meta"]] + W["a_event.weight"][b["a_event"]]
              + isc * card + self._lin("a_proj", b["a_cont"]))
+        if self.pcfg.get("ev_ent"):
+            isx = b["a_xiscard"][..., None].astype(np.float32)
+            xc = W["enc.card_type.weight"][b["a_xctype"]] + W["enc.rarity.weight"][b["a_xcrar"]] + self._lin("enc.c_proj", b["a_xccont"])
+            x = x + (W["a_optkey.weight"][b["a_optkey"]] + (E[b["a_xent"]] + isx * xc) @ W["ev_proj.weight"].T
+                     + b["a_cont2"] @ W["a_proj2.weight"].T)
         ea = _rms(x, W["a_norm.weight"])
         if self.pcfg.get("cross_attn"):
             B, M, D = ea.shape
@@ -102,9 +109,7 @@ class NpMacroPolicy:
 
     def probs(self, obs, fields, tel=None):
         """规范化动作的结构化字段（decision_view 给的）→ 概率列表（float64，和为 1）。"""
-        from .policy_features import fields_to_action
-
-        st, acts = self.encode(obs, [fields_to_action(f) for f in fields], tel)
+        st, acts = self.encode(obs, fields, tel)
         lp = self.forward(self.batch([st], [acts]))["logp"][0, :len(fields)].astype(np.float64)
         p = np.exp(lp - lp.max())
         return p / p.sum()
@@ -148,8 +153,11 @@ def export(ckpt: str, out: str, source: str = "beam") -> dict:
     with open(os.path.join(d, "policy_vocab.json")) as f:
         vocab = json.load(f)
     W = {k: v.detach().cpu().numpy() for k, v in ck["state"].items()}
+    extra = ck.get("extra") or {}
     meta = {"format": 1, "kind": "policy", "ocfg": ck["ocfg"], "pcfg": ck["pcfg"], "vocab": vocab,
-            "omni": (ck.get("extra") or {}).get("omni", "boss"), "source": source}
+            "omni": extra.get("omni", "boss"), "source": source}
+    if int(extra.get("feat_ver", 1)) >= 2:
+        meta["feat_ver"] = int(extra["feat_ver"])
     cv = os.path.join(d, "card_value.json")
     if os.path.exists(cv):
         with open(cv) as f:
