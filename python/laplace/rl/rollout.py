@@ -29,8 +29,10 @@ def _scorer(prefix, catalog):
     return s
 
 
-def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True, character="DEFECT", max_steps=4000):
-    name = f"Neural:{prefix}@tau={tau:g}"
+def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True, character="DEFECT", max_steps=4000, sample=0,
+              presets=None):
+    """presets：{房型: 求解预设}（只给训练局用，如 {"Elite": "fast-w48-n20k"}）；缺省全部 auto。sample：采样编号（同种子多遍）。"""
+    name = f"Neural:{prefix}@tau={tau:g}" + (f"#s={sample}" if sample else "")
     pol = NeuralPolicy(name, catalog, seed=seed, scorer=_scorer(prefix, catalog))
     t0 = time.time()
     resp = sh.call("reset", character=character, seed=seed, ascension=asc, game_mode=mode, include_save=False,
@@ -48,7 +50,8 @@ def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True,
         max_act = max(max_act, int(run.get("act") or 1))
         try:
             if screen == "combat":
-                r = sh.call("solve_combat", preset="auto", extra={"policy": "ppo"})
+                preset = (presets or {}).get(run.get("roomType"), "auto")
+                r = sh.call("solve_combat", preset=preset, extra={"policy": "ppo"})
                 log = r["combat_log"]
                 combats += 1
                 pol.observe_combat(log)
@@ -84,7 +87,7 @@ def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True,
     max_floor = max(max_floor, int(run.get("floor") or 0))
     max_act = max(max_act, int(run.get("act") or 1))
     won = bool(end.get("victory"))
-    out = {"seed": seed, "tau": tau, "won": won, "floor": run.get("floor"), "act": run.get("act"), "max_floor": max_floor,
+    out = {"seed": seed, "sample": sample, "tau": tau, "won": won, "floor": run.get("floor"), "act": run.get("act"), "max_floor": max_floor,
            "max_act": max_act, "death": end.get("deathEncounter") or end.get("deathEvent"), "steps": steps, "combats": combats,
            "policy_steps": len(rec) if record else sum(v for k, v in pol.stats.items() if k.startswith("policy_step:")),
            "mismatch_combats": mismatch, "solver_error_combats": solver_err, "divergent_combats": divergent, "labels": labels[:20],
@@ -93,26 +96,30 @@ def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True,
 
 
 def worker(args):
-    """args = (序号, [(种子, tau, 是否记录)], 导出前缀, scratch 目录, catalog 路径, 模式, 每个外壳跑几局换新)。返回每局摘要。"""
-    idx, jobs, prefix, scratch, cat_path, mode, recycle = args
+    """args = (序号, [(种子, tau, 是否记录[, 采样编号])], 导出前缀, scratch 目录, catalog 路径, 模式, 每个外壳跑几局换新, 训练局求解预设)。"""
+    idx, jobs, prefix, scratch, cat_path, mode, recycle = args[:7]
+    train_presets = args[7] if len(args) > 7 else None
     os.makedirs(os.path.join(scratch, "games"), exist_ok=True)
     res = []
     sh, n_sh, catalog = None, 0, None
     try:
-        for seed, tau, record in jobs:
+        for job in jobs:
+            seed, tau, record = job[:3]
+            sample = job[3] if len(job) > 3 else 0
             try:
                 if sh is None:
                     sh = _new_shell(scratch, idx)
                     n_sh = 0
                 if catalog is None:
                     catalog = load_catalog(sh, scratch, cat_path)
-                g, rec = play_game(sh, seed, prefix, tau, catalog, mode=mode, record=record)
+                g, rec = play_game(sh, seed, prefix, tau, catalog, mode=mode, record=record, sample=sample,
+                                   presets=train_presets if record else None)
             except ShellDied as e:
-                g, rec = {"seed": seed, "tau": tau, "crash": repr(e)[:300]}, []
+                g, rec = {"seed": seed, "sample": sample, "tau": tau, "crash": repr(e)[:300]}, []
             except Exception as e:
-                g, rec = {"seed": seed, "tau": tau, "crash": repr(e)[:300]}, []
+                g, rec = {"seed": seed, "sample": sample, "tau": tau, "crash": repr(e)[:300]}, []
             if record and rec:
-                p = os.path.join(scratch, "games", f"{seed}.json.gz")
+                p = os.path.join(scratch, "games", f"{seed}-s{sample}.json.gz")
                 with gzip.open(p + ".tmp", "wt", encoding="utf-8") as f:
                     json.dump({**g, "steps_rec": rec}, f, ensure_ascii=False, separators=(",", ":"))
                 os.replace(p + ".tmp", p)
@@ -128,15 +135,16 @@ def worker(args):
     return res
 
 
-def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25):
-    """一轮采样（训练局与评测局混在一个批里，经存档保护）。jobs = [(种子, tau, 是否记录)]。返回 (每局摘要, guard 结果)。"""
+def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, train_presets=None):
+    """一轮采样（训练局与评测局混在一个批里，经存档保护）。jobs = [(种子, tau, 是否记录[, 采样编号])]。返回 (每局摘要, guard 结果)。
+    注意：用 spawn 起子进程，调用方脚本必须有 if __name__ == "__main__" 保护。"""
     import multiprocessing as mp
 
     from ..host_client import guard
 
     os.makedirs(scratch, exist_ok=True)
     # 长局与短局交错分配：按序号轮流发给各进程
-    chunks = [(i, jobs[i::procs], prefix, scratch, cat_path, mode, recycle) for i in range(procs)]
+    chunks = [(i, jobs[i::procs], prefix, scratch, cat_path, mode, recycle, train_presets) for i in range(procs)]
     with guard.Guard(f"ppo-round {scratch}") as g:
         if procs == 1:
             allr = worker(chunks[0])

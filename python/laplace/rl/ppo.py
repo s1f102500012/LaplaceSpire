@@ -73,3 +73,23 @@ def ppo_losses(logp_all, valid, chosen, logp_old, adv, ret, value, clip=0.2):
 def explained_variance(pred: np.ndarray, target: np.ndarray) -> float:
     v = float(np.var(target))
     return float("nan") if v == 0 else 1.0 - float(np.var(target - pred)) / v
+
+
+def seed_baseline_offsets(seed_keys, totals, v0) -> np.ndarray:
+    """同种子多遍（--seed-repeat G --seed-baseline）的方差缩减：每局一个只依赖种子的修正量
+        off_g = b_s − V̄_s，  b_s = 该种子 G 遍的塑形总回报均值，V̄_s = 该种子 G 遍第一个策略步的价值均值。
+    该局每个策略步的优势减去 off_g（回报目标不改，价值头照常回归真实回报）。λ = 1 时第一步优势 = R_g − V(s_0)，
+    修正后 = (R_g − b_s) − (V(s_0) − V̄_s)，同一颗种子各遍之和为 0：比较的是同一颗种子上不同决策带来的差，
+    种子本身难易被这个经验均值吸收（价值头在开局看不出的种子难度也包括在内）。只有一遍的种子修正量为 0。"""
+    seed_keys = list(seed_keys)
+    totals = np.asarray(totals, np.float64)
+    v0 = np.asarray(v0, np.float64)
+    off = np.zeros(len(seed_keys))
+    groups = {}
+    for i, s in enumerate(seed_keys):
+        groups.setdefault(s, []).append(i)
+    for idx in groups.values():
+        if len(idx) < 2:
+            continue
+        off[idx] = totals[idx].mean() - v0[idx].mean()
+    return off

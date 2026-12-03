@@ -74,7 +74,9 @@ def cmd_init(a):
     card_value = json.load(open(os.path.join(a.src, "card_value.json")))
     new = extend_dominion(model, vocab, DOMINIONS)
     model.add_value_head()
-    extra = dict(extra or {}, omni=OMNI, ppo_init=os.path.basename(os.path.normpath(a.src)) + "/" + a.ckpt, dominions_added=new)
+    args0 = {k: (os.path.basename(v) if isinstance(v, str) and (os.path.isabs(v) or "/" in v) else v)
+             for k, v in ((extra or {}).get("args") or {}).items()}      # 不把本机路径带进检查点
+    extra = dict(extra or {}, args=args0, omni=OMNI, ppo_init=os.path.basename(os.path.normpath(a.src)) + "/" + a.ckpt, dominions_added=new)
     save_ckpt(a.out, model, vocab, card_value, extra)
     log(f"热启动检查点 → {a.out}；新增领域 {len(new)} 种；n_dominion = {vocab.size('dominion')}")
 
@@ -144,6 +146,11 @@ def ppo_update(model, opt, items, games, ctab, omni_ids, a):
         ad, rt = gae(r, v_old[g["lo"]:g["hi"]], 1.0, a.lam)
         adv[g["lo"]:g["hi"]] = ad
         ret[g["lo"]:g["hi"]] = rt
+    if getattr(a, "seed_baseline", False):
+        from .ppo import seed_baseline_offsets
+        off = seed_baseline_offsets([g["seed"] for g in games], [g["ret"] for g in games], [v_old[g["lo"]] for g in games])
+        for g, o in zip(games, off):
+            adv[g["lo"]:g["hi"]] -= o
     ev = explained_variance(v_old, ret)
     stats = {"lp_parity_max_abs": lp_err, "explained_var": ev, "n_steps": len(items), "n_games": len(games)}
     rng = np.random.default_rng(a.seed)
@@ -266,14 +273,17 @@ def cmd_run(a):
         prefix = os.path.join(ckd, "policy")
         scratch = os.path.join(a.scratch, f"r{k:03d}")
         shutil.rmtree(scratch, ignore_errors=True)      # 上次中断留下的半轮数据作废，这一轮重采
-        train_seeds = [f"DRT-DEFECT-{k:03d}-{i:05d}" for i in range(1, a.games_per_round + 1)]
+        G = max(1, a.seed_repeat)
+        train_seeds = [f"DRT-DEFECT-{k:03d}-{i:05d}" for i in range(1, a.games_per_round // G + 1)]
         holdout.check(train_seeds, "ppo_pilot 训练种子")
         holdout.check_dev(train_seeds, "ppo_pilot 训练种子")
-        jobs = [(s, 1.0, True) for s in train_seeds] + [(s, 0.0, False) for s in eval_seeds]
+        # 同一颗种子 G 遍：采样编号 0..G-1（NeuralPolicy 的随机数按采样编号独立）；遍与遍交错排进队列
+        jobs = [(s, 1.0, True, j) for j in range(G) for s in train_seeds] + [(s, 0.0, False, 0) for s in eval_seeds]
         # 评测局与训练局交错（评测局先排进队列前段，免得最后几个进程只剩长局）
         t0 = time.time()
         log(f"第 {k} 轮：采样 {len(train_seeds)} 局训练 + {len(eval_seeds)} 局评测，{a.procs} 个外壳")
-        allr, gd = run_round(jobs, prefix, scratch, a.procs, cat_path, mode=a.mode, recycle=a.recycle)
+        presets = {k2: v for k2, v in (("Elite", a.train_preset_elite), ("Boss", a.train_preset_boss)) if v}
+        allr, gd = run_round(jobs, prefix, scratch, a.procs, cat_path, mode=a.mode, recycle=a.recycle, train_presets=presets or None)
         t_roll = time.time() - t0
         if not gd["guard_ok"]:
             raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
@@ -306,6 +316,7 @@ def cmd_run(a):
         nk = f"ckpt/r{k + 1:03d}"
         save_ckpt(os.path.join(a.out, nk), model, vocab, card_value, dict(extra, ppo_round=k + 1), opt)
         row = {"round": k, "ckpt_used": state["ckpt"], "train": summarize_games(tr), "eval": summarize_games(ev), "update": st,
+               "train_presets": presets or "auto", "seed_repeat": G, "seed_baseline": bool(a.seed_baseline),
                "t_rollout_s": round(t_roll, 1), "t_encode_s": round(t_enc, 1), "t_update_s": round(t_upd, 1),
                "time": time.strftime("%Y-%m-%d %H:%M:%S")}
         os.makedirs(os.path.join(a.out, "rounds"), exist_ok=True)
@@ -361,6 +372,10 @@ def main(argv=None):
     r.add_argument("--max-grad-norm", type=float, default=1.0)
     r.add_argument("--no-norm-adv", dest="norm_adv", action="store_false")
     r.add_argument("--seed", type=int, default=7)
+    r.add_argument("--train-preset-elite", default=None, help="训练局的精英战改用这个求解预设（如 fast-w48-n20k；缺省 auto；评测局一律 auto）")
+    r.add_argument("--train-preset-boss", default=None, help="训练局的首领战改用这个求解预设（缺省 auto）")
+    r.add_argument("--seed-repeat", type=int, default=1, help="每颗训练种子打 G 遍（种子数 = games-per-round / G）")
+    r.add_argument("--seed-baseline", action="store_true", help="同种子多遍时，优势减去只依赖种子的修正量（公式见 rl/ppo.seed_baseline_offsets）")
     a = ap.parse_args(argv)
     {"init": cmd_init, "run": cmd_run}[a.cmd](a)
 

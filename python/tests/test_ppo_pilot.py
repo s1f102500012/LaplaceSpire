@@ -175,3 +175,31 @@ class InitInvarianceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_NP, "需要 numpy")
+class SeedBaselineTest(unittest.TestCase):
+    def test_offsets_center_first_step(self):
+        from laplace.rl.ppo import gae, seed_baseline_offsets, step_rewards
+
+        # 两颗种子：A 打 3 遍、B 打 2 遍、C 只 1 遍；各局的策略步进度与价值是手造的
+        games = [("A", [(1, 1), (10, 1)], (17, 1, False), [0.3, 0.4]),
+                 ("A", [(1, 1), (12, 1)], (20, 2, False), [0.3, 0.5]),
+                 ("A", [(1, 1), (8, 1)], (9, 1, False), [0.2, 0.2]),
+                 ("B", [(1, 1), (30, 2)], (49, 3, True), [1.0, 2.0]),
+                 ("B", [(1, 1), (25, 2)], (34, 3, False), [0.9, 1.5]),
+                 ("C", [(1, 1)], (5, 1, False), [0.1])]
+        totals, v0, adv1 = [], [], []
+        for s, prog, fin, v in games:
+            r = step_rewards(prog, fin)
+            totals.append(r.sum())
+            v0.append(v[0])
+            adv1.append(gae(r, np.array(v), 1.0, 1.0)[0])
+        off = seed_baseline_offsets([g[0] for g in games], totals, v0)
+        self.assertAlmostEqual(off[0], np.mean(totals[:3]) - np.mean(v0[:3]))
+        self.assertEqual(off[0], off[2])
+        self.assertEqual(off[5], 0.0)
+        first = np.array([a[0] for a in adv1]) - off
+        self.assertAlmostEqual(first[:3].sum(), 0.0, places=12)       # 同种子各遍第一步优势之和为 0（λ = 1）
+        self.assertAlmostEqual(first[3:5].sum(), 0.0, places=12)
+        self.assertAlmostEqual(first[5], adv1[5][0])                  # 单遍种子不动
