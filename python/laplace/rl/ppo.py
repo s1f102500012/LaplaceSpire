@@ -53,7 +53,9 @@ def gae(rewards: np.ndarray, values: np.ndarray, gamma: float = 1.0, lam: float 
 
 def ppo_losses(logp_all, valid, chosen, logp_old, adv, ret, value, clip=0.2):
     """logp_all (B, M)：当前策略在各候选上的对数概率（非法槽位 ≈ −1e9）；valid (B, M) 布尔；chosen / logp_old / adv / ret (B,)；
-    value (B,)。返回 dict：policy（裁剪替代损失，取负）、value（0.5 不在这里乘）、entropy（只在合法候选上）、approx_kl、clipfrac。"""
+    value (B,)。返回 dict：policy（裁剪替代损失，取负）、value（0.5 不在这里乘）、entropy（只在合法候选上）、approx_kl、approx_kl_k1、clipfrac。
+    approx_kl 用 k3 估计量 mean((r − 1) − log r)：无偏、逐样本非负，方差远小于 k1；
+    approx_kl_k1 = mean(logp_old − logp)（早先几轮用的写法，留着对账）。"""
     import torch
 
     lp = logp_all.gather(1, chosen[:, None]).squeeze(1)
@@ -65,9 +67,21 @@ def ppo_losses(logp_all, valid, chosen, logp_old, adv, ret, value, clip=0.2):
     p = torch.exp(logp_all) * valid
     ent = -(p * torch.where(valid, logp_all, torch.zeros_like(logp_all))).sum(-1).mean()
     with torch.no_grad():
-        kl = (logp_old - lp).mean()
+        log_r = lp - logp_old
+        kl = ((ratio - 1) - log_r).mean()
+        kl1 = (-log_r).mean()
         cf = ((ratio - 1).abs() > clip).float().mean()
-    return {"policy": pol, "value": vl, "entropy": ent, "approx_kl": kl, "clipfrac": cf}
+    return {"policy": pol, "value": vl, "entropy": ent, "approx_kl": kl, "approx_kl_k1": kl1, "clipfrac": cf}
+
+
+KL_WINDOW = 10
+
+
+def kl_window_stop(kls, target_kl, window: int = KL_WINDOW) -> bool:
+    """单个小批的刹车：最近 window 个小批的 approx_kl 均值 > 1.5 × target_kl 才停；不足 window 个不判。"""
+    if not target_kl or len(kls) < window:
+        return False
+    return float(np.mean(kls[-window:])) > 1.5 * target_kl
 
 
 def explained_variance(pred: np.ndarray, target: np.ndarray) -> float:

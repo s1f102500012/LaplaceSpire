@@ -134,7 +134,7 @@ def ppo_update(model, opt, items, games, ctab, omni_ids, a):
     import torch
 
     from ..train.train_macro_policy import batch_of
-    from .ppo import explained_variance, gae, ppo_losses
+    from .ppo import explained_variance, gae, kl_window_stop, ppo_losses
 
     lp_now, v_old = forward_all(model, items, ctab, omni_ids)
     lp_old = np.array([x["logp_old"] for x in items])
@@ -152,7 +152,8 @@ def ppo_update(model, opt, items, games, ctab, omni_ids, a):
         for g, o in zip(games, off):
             adv[g["lo"]:g["hi"]] -= o
     ev = explained_variance(v_old, ret)
-    stats = {"lp_parity_max_abs": lp_err, "explained_var": ev, "n_steps": len(items), "n_games": len(games)}
+    stats = {"lp_parity_max_abs": lp_err, "explained_var": ev, "n_steps": len(items), "n_games": len(games),
+             "early_stop_reason": None}
     rng = np.random.default_rng(a.seed)
     hist = []
     stop = False
@@ -178,15 +179,17 @@ def ppo_update(model, opt, items, games, ctab, omni_ids, a):
             opt.step()
             hist.append({k: float(v.detach()) for k, v in L.items()})
             kls.append(float(L["approx_kl"]))
-            if a.target_kl and float(L["approx_kl"]) > 1.5 * a.target_kl:
+            if kl_window_stop(kls, a.target_kl):     # 最近 10 个小批的均值（单个 256 样本的估计噪声太大）
                 stop = True
                 break
         if stop or (a.target_kl and np.mean(kls) > a.target_kl):
             stats["early_stop_epoch"] = ep
+            stats["early_stop_reason"] = "window" if stop else "epoch_mean"
             break
     model.eval()
-    for k in ("policy", "value", "entropy", "approx_kl", "clipfrac"):
+    for k in ("policy", "value", "entropy", "approx_kl", "approx_kl_k1", "clipfrac"):
         stats[k] = float(np.mean([h[k] for h in hist])) if hist else None
+    stats["kl_batch_max"] = float(max(h["approx_kl"] for h in hist)) if hist else None
     stats["minibatches"] = len(hist)
     stats["adv_mean"], stats["adv_std"] = float(adv.mean()), float(adv.std())
     return stats

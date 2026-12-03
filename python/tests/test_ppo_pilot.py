@@ -109,6 +109,36 @@ class PpoLossTest(unittest.TestCase):
             self.assertAlmostEqual(float(L[k]), float(L2[k]), places=6)
 
 
+    def test_kl_estimators(self):
+        """随机张量上：k3（approx_kl）与 k1（approx_kl_k1）的均值一致（都估 KL(old‖new)），k3 逐样本非负。"""
+        from laplace.rl.ppo import ppo_losses
+
+        g = torch.Generator().manual_seed(0)
+        B, M = 20000, 5
+        old_logits = torch.randn(B, M, generator=g)
+        new_logits = old_logits + 0.1 * torch.randn(B, M, generator=g)
+        valid = torch.ones(B, M, dtype=torch.bool)
+        lo, ln = torch.log_softmax(old_logits, -1), torch.log_softmax(new_logits, -1)
+        chosen = torch.multinomial(lo.exp(), 1, generator=g).squeeze(1)      # 按旧策略采样
+        lp_old = lo.gather(1, chosen[:, None]).squeeze(1)
+        z = torch.zeros(B)
+        L = ppo_losses(ln, valid, chosen, lp_old, z, z, z)
+        true_kl = float((lo.exp() * (lo - ln)).sum(-1).mean())
+        self.assertGreater(float(L["approx_kl"]), 0.0)
+        self.assertAlmostEqual(float(L["approx_kl"]), true_kl, delta=0.15 * true_kl)
+        self.assertAlmostEqual(float(L["approx_kl_k1"]), true_kl, delta=0.5 * true_kl)
+        lr = ln.gather(1, chosen[:, None]).squeeze(1) - lp_old
+        self.assertGreaterEqual(float(((lr.exp() - 1) - lr).min()), -1e-6)   # float32 舍入
+
+    def test_kl_window_stop(self):
+        from laplace.rl.ppo import kl_window_stop
+
+        t = 0.02
+        self.assertFalse(kl_window_stop([0.5] * 9, t))                       # 不足 10 个不判
+        self.assertFalse(kl_window_stop([0.005] * 30 + [0.2], t))            # 单个尖峰：最近 10 个均值 0.0245 < 0.03
+        self.assertTrue(kl_window_stop([0.005] * 30 + [0.04] * 10, t))       # 持续偏大：均值 0.04 > 0.03
+        self.assertFalse(kl_window_stop([0.5] * 20, 0.0))                    # target_kl = 0 不早停
+
 def _dread_obs(base):
     o = copy.deepcopy(base)
     o["run"]["gameMode"] = "Dread"
