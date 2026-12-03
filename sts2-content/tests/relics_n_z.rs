@@ -447,6 +447,52 @@ fn all_146_n_z_relics_have_meta_and_flags() {
         .contains(HookSlot::ModifyVulnerableMultiplier));
 }
 
+// 第十轮：疯狂科学打成攻击（MadScience._type = 1，即原版 CardType.Attack）时双截棍要计数；
+// 技能（_type = 2）不计。修复前走通用分发时按静态元数据判断，疯狂科学不计（LKQ-DEFECT-0039 的 15 场）。
+#[test]
+fn nunchaku_counts_mad_science_resolved_as_attack() {
+    // 两条路各走一次：relics::dispatch_hook（通用分发；实战里同一次分发中前面的遗物置脏后会落到这里）
+    // 与 hooks::after_card_played（快路径）。
+    for (ty, expect) in [(1, 2), (2, 0)] {
+        let mut s = make_state(vec![make_relic(RelicId::Nunchaku)], vec![]);
+        let ms = push_hand_card(&mut s, CardId::MadScience);
+        let ext_idx = s.card_extensions.len() as u32;
+        let mut ext = sts2_kernel::CardExtension::default();
+        ext.private_fields.insert(Cow::Borrowed("MadScience._type"), FieldValue::Int(ty));
+        ext.private_fields
+            .insert(Cow::Borrowed("MadScience.<Rider>k__BackingField"), FieldValue::Int(2));
+        s.card_extensions.push(ext);
+        s.card_mut(ms).unwrap().ext_index = Some(ext_idx);
+        let cp = CardPlayContext {
+            card: ms,
+            target: Some(CreatureHandle(2)),
+            result_pile: PileType::Discard,
+            is_auto_play: false,
+            play_index: 0,
+            play_count: 1,
+            play_ordinal: 1,
+            energy_spent: 1,
+            energy_value: 1,
+            stars_spent: 0,
+            star_value: 0,
+        };
+        sts2_content::relics::dispatch_hook(
+            &Sts2Content,
+            &mut s,
+            0,
+            HookSlot::AfterCardPlayed,
+            &sts2_kernel::content_dispatch::HookArgs::CardPlay(cp.clone()),
+        )
+        .unwrap();
+        sts2_kernel::hooks::after_card_played(&mut s, &Sts2Content, &cp).unwrap();
+        let got = match s.player.relics[0].private_fields.get("Nunchaku._attacksPlayed") {
+            Some(FieldValue::Int(i)) => *i,
+            _ => 0,
+        };
+        assert_eq!(got, expect, "MadScience._type = {ty}");
+    }
+}
+
 #[test]
 fn counter_and_order_sensitive_relics_n_z() {
     // Nunchaku: 10th attack grants +1 energy
