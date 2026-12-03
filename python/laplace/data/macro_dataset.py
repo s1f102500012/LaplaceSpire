@@ -83,6 +83,9 @@ def discover(beam: list[tuple[str, str]], greedy: list[str], stats: Counter) -> 
             continue
         if holdout.mentions_holdout(e.get("run_id")) or holdout.mentions_holdout(p):
             raise holdout.HoldoutError(f"数据抽取：{p} 属于留出集（{holdout.HOLDOUT_PREFIXES}），任何训练数据都不许碰")
+        if holdout.mentions_dev(e.get("run_id")) or holdout.mentions_dev(p):
+            stats[f"{fam}:dev_excluded"] += 1      # 开发集（LDV-）只做评测：显式排除并计数
+            continue
         v = ver if fam == "beam" else ",".join(e.get("policy_tags") or ["?"])
         k = (fam, v, e["run_id"])
         if k in best:
@@ -148,11 +151,58 @@ def combat_log_path(item: dict) -> str:
     return p[: -len(".macro.jsonl")] + ".combat.jsonl"
 
 
+def final_branch_combats(run_dir: str) -> list[dict] | None:
+    """束搜索局目录里没有 best_trajectory.combat.jsonl（云上只留了 combats.jsonl）时，从 summary.json 的 final_branch_id 沿
+    layers.jsonl 的 parent_id 回溯到根，按分支顺序取各节点的 combat_ids，到 combats.jsonl 里取原始战斗记录。
+    在同时有两份文件的旧批次上核对过：逐场的层、遭遇、战末生命与 macro_step 都与 best_trajectory.combat.jsonl 相同。缺文件返回 None。"""
+    paths = [os.path.join(run_dir, f) for f in ("summary.json", "layers.jsonl", "combats.jsonl")]
+    if not all(os.path.exists(p) for p in paths):
+        return None
+    with open(paths[0]) as f:
+        fb = json.load(f).get("final_branch_id")
+    if not fb:
+        return None
+    nodes = {}
+    with open(paths[1]) as f:
+        for line in f:
+            if not line.strip():
+                continue
+            x = json.loads(line)
+            for k in ("survivors", "pruned", "won"):
+                for n in x.get(k) or []:
+                    if isinstance(n, dict) and n.get("branch_id"):
+                        nodes[n["branch_id"]] = n
+    chain, b, guard = [], fb, 0
+    while b and guard < 200:
+        n = nodes.get(b)
+        if n is None:
+            return None
+        chain.append(n)
+        b, guard = n.get("parent_id"), guard + 1
+    cids = [c for n in reversed(chain) for c in (n.get("combat_ids") or [])]
+    want = set(cids)
+    rec = {}
+    with open(paths[2]) as f:
+        for line in f:
+            if not line.strip():
+                continue
+            r = json.loads(line)
+            if r.get("combat_id") in want and r["combat_id"] not in rec:
+                rec[r["combat_id"]] = r
+    if any(c not in rec for c in cids):
+        return None
+    return [rec[c] for c in cids]
+
+
 def read_combats(path: str) -> list[dict] | None:
-    """战斗日志 → [{step, act, floor, room, loss, won, potions}]（定义见 search/oracle_tel.combat_record）。没有文件返回 None。"""
+    """战斗日志 → [{step, act, floor, room, loss, won, potions}]（定义见 search/oracle_tel.combat_record）。没有文件返回 None。
+    束搜索的 best_trajectory.combat.jsonl 不在时用 final_branch_combats 从同目录的 combats.jsonl / layers.jsonl 重建。"""
     from ..search.oracle_tel import combat_record
 
     if not os.path.exists(path):
+        if os.path.basename(path) == "best_trajectory.combat.jsonl":
+            raw = final_branch_combats(os.path.dirname(path))
+            return None if raw is None else [combat_record(r) for r in raw if r.get("kind") == "combat"]
         return None
     out = []
     with open(path) as f:
@@ -438,6 +488,39 @@ def _merge(res, table, samples, runs, pairs=None):
             pairs.append(pr)
 
 
+def merge_caches(paths: list[str], out_path: str, log=print) -> dict:
+    """把几份缓存合成一份：牌键表重新编号（c_tok 重映射），runs / samples / pairs 依次拼接（样本的 run 下标平移）。"""
+    from ..models.macro_features import CardTable
+
+    table = CardTable()
+    samples, runs, pairs = [], [], []
+    stats = Counter()
+    for p in paths:
+        c = load_cache(p)
+        remap = np.array([0] + [table.intern(k) for k in c["card_keys"][1:]], dtype=np.int32)
+        off = len(runs)
+        runs.extend(c["runs"])
+        for s_ in c["samples"]:
+            s_["c_tok"] = remap[s_["c_tok"]] if len(s_["c_tok"]) else s_["c_tok"]
+            s_["run"] = s_["run"] + off
+            samples.append(s_)
+        for pr in c.get("pairs") or []:
+            for k in ("a", "b"):
+                pr[k]["c_tok"] = remap[pr[k]["c_tok"]] if len(pr[k]["c_tok"]) else pr[k]["c_tok"]
+            pr["run"] = pr["run"] + off
+            pairs.append(pr)
+        for k, v in (c.get("stats") or {}).items():
+            if isinstance(v, (int, float)):
+                stats[f"{os.path.basename(p)}:{k}"] += v
+        log(f"  并入 {p}：局 {len(c['runs'])}，样本 {len(c['samples'])}，成对 {len(c.get('pairs') or [])}")
+    cache = {"version": 2, "samples": samples, "runs": runs, "pairs": pairs, "card_keys": table.keys, "stats": dict(stats),
+             "merged_from": [os.path.basename(p) for p in paths]}
+    with open(out_path, "wb") as f:
+        pickle.dump(cache, f, protocol=pickle.HIGHEST_PROTOCOL)
+    log(f"合并缓存 {out_path}：局 {len(runs)}，样本 {len(samples)}，成对 {len(pairs)}，牌键 {len(table)}")
+    return cache
+
+
 def load_cache(path: str) -> dict:
     with open(path, "rb") as f:
         return pickle.load(f)
@@ -550,7 +633,18 @@ def inventory(cache: dict) -> list[dict]:
 
 def main(argv=None):
     import argparse
+    import sys
 
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "merge":
+        mp_ = argparse.ArgumentParser(description="合并几份局外估值缓存")
+        mp_.add_argument("--out", required=True)
+        mp_.add_argument("caches", nargs="+")
+        m = mp_.parse_args(argv[1:])
+        cache = merge_caches(m.caches, m.out)
+        for row in inventory(cache):
+            print(json.dumps(row, ensure_ascii=False))
+        return
     ap = argparse.ArgumentParser(description="抽局外估值样本缓存")
     ap.add_argument("--beam", action="append", default=[], help="版本=目录（可多次）")
     ap.add_argument("--greedy", action="append", default=[], help="贪心整局目录（可多次）")

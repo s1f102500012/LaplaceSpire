@@ -163,7 +163,8 @@ KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "
                  "card_bonus": None, "card_bonus_weight": 1.0,
                  "scout_route": 0.0, "scout_thr": 3.5, "scout_lambda": 0.02, "scout_per_cand": 3, "scout_max_routes": 10,
                  "scout_cap": 2.0, "scout_agg": "blend", "scout_gamma": 0.85,
-                 "rest_heal_mid": None, "rest_heal_preboss": None, "scout_lock_width": False, "scout_loss_gamma": None}
+                 "rest_heal_mid": None, "rest_heal_preboss": None, "scout_lock_width": False, "scout_loss_gamma": None,
+                 "policy_prior": None, "policy_topk": 2}
 
 
 class BeamConfig:
@@ -174,7 +175,8 @@ class BeamConfig:
                  card_prior_weight=1.0, relic_prior=None, relic_prior_weight=1.0, rarity_fix=False, stage2_keep_scale=False,
                  shop_mode=SHOP_MODE, card_bonus=None, card_bonus_weight=1.0, scout_route=0.0, scout_thr=3.5,
                  scout_lambda=0.02, scout_per_cand=3, scout_max_routes=10, scout_cap=2.0, scout_agg="blend", scout_gamma=0.85,
-                 rest_heal_mid=None, rest_heal_preboss=None, scout_lock_width=False, scout_loss_gamma=None):
+                 rest_heal_mid=None, rest_heal_preboss=None, scout_lock_width=False, scout_loss_gamma=None,
+                 policy_prior=None, policy_topk=2):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -216,6 +218,8 @@ class BeamConfig:
         self.rest_heal_preboss = rest_heal_preboss
         self.scout_lock_width = scout_lock_width    # --scout-lock-width：侦察只换格、不多展开，保留房型去重
         self.scout_loss_gamma = scout_loss_gamma    # --scout-loss-gamma：战损按步数衰减（缺省 None = 不衰减）
+        self.policy_prior = policy_prior            # --policy-prior：策略头导出前缀（缺省 None = 关），见 search/policy_prior.py
+        self.policy_topk = policy_topk
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -227,6 +231,8 @@ class BeamConfig:
             out.pop("relic_prior_weight", None)
         if not self.card_bonus:
             out.pop("card_bonus_weight", None)
+        if not self.policy_prior:
+            out.pop("policy_topk", None)
         if not self.scout_route:
             for k in ("scout_thr", "scout_lambda", "scout_per_cand", "scout_max_routes", "scout_cap", "scout_agg", "scout_gamma",
                       "scout_lock_width", "scout_loss_gamma"):
@@ -268,6 +274,13 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     if cfg.oracle:
         from .oracle import BeamOracle, extend_tel
         oracle = BeamOracle(cfg.oracle, cfg.oracle_mode, cfg.oracle_blend, catalog_data)
+    prior = None
+    if cfg.policy_prior:
+        # --policy-prior：模型全进程只加载一次（各外壳线程共用），每颗种子重置计数
+        from .oracle import extend_tel  # noqa: F811  节点 tel 的累计口径与 --oracle 相同
+        from .policy_prior import get_prior
+        prior = get_prior(cfg.policy_prior, catalog_data)
+        prior.reset_stats()
     winner = None
     order_counter = [0]
 
@@ -291,7 +304,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                          map_room_type=t.get("map_room_type"), actions=lf["actions"], combats=lf["combats"], forks=lf.get("room_decisions"),
                          state_before=t.get("state_before"))
                 order_counter[0] += 1
-                if oracle is not None:
+                if oracle is not None or cfg.policy_prior:
                     n.tel = extend_tel(getattr(t.get("parent"), "tel", None), lf["combats"])
                 if n.obs:
                     n.scores = node_scores(n.obs, cat, cfg.relic_coef, cfg.deck_coef, cfg.surv_coef, cfg.enchant_bonus)
@@ -358,7 +371,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                    rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
                    card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode,
-                   rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss)
+                   rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss,
+                   policy_prior=cfg.policy_prior, policy_topk=cfg.policy_topk)
     root_task = {"idx": 0, "depth": 0, "kind": "root", "seed": seed, "run_id": f"{run_tag}-d0",
                  "reset": {"character": character, "seed": seed, "ascension": ascension, "game_mode": game_mode},
                  "repro_dir": repro, "parent": None, "state_before": None}
@@ -385,7 +399,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                    rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
                    card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode,
-                   rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss)
+                   rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss,
+                   policy_prior=cfg.policy_prior, policy_topk=cfg.policy_topk)
         if cfg.scout_route:
             # --scout-route：候选下一格多于要展开的格数时，侦察各候选格的路线、按侦察分重排（见 search/scout_route.py）
             from .scout_route import lock_width, rerank, scout_node
@@ -397,6 +412,9 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                 if len(coords) <= map_cap:
                     return None
                 sc = route_scores(n.obs, coords, PARAMS["Balanced"])
+                if cfg.policy_prior and n.map_options and n.map_options[0][1] in sc:
+                    # 两者都开时先策略再侦察：策略选的第一名基础分抬到最高分 + 0.5，侦察加分再在这个次序上调整
+                    sc[n.map_options[0][1]] = max(sc.values()) + 0.5
                 known = {o[1]: o[2] for o in (n.map_options or [])}
                 ttype = {f"{t['col']},{t['row']}": t.get("type") for t in trav}
                 return [(f"map:{c}", c, known.get(c, ttype.get(c)), round(sc[c], 4)) for c in coords]
@@ -432,7 +450,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                 tasks.append({"idx": len(tasks), "depth": depth, "kind": "room", "seed": seed, "data": node.data,
                               "map_key": key, "map_room_type": rtype, "run_id": f"{run_tag}-d{depth}-t{len(tasks)}",
                               "repro_dir": repro, "parent": node, "parent_rank": parent_rank, "act_rank": act_rank,
-                              "state_before": node.state_after})
+                              "state_before": node.state_after,
+                              **({"tel_base": getattr(node, "tel", None) or []} if cfg.policy_prior else {})})
         if not tasks:
             break
         lt = time.time()
@@ -485,6 +504,9 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     if cfg.scout_route:
         summary["scout"] = scout_stats
         summary["timing"]["scout_ms"] = scout_ms
+    if prior is not None:
+        summary["policy_prior"] = prior.stats()
+        summary["timing"]["policy_prior_ms"] = round(prior.ms)
     if oracle is not None:
         st_o = oracle.stats()
         summary["timing"]["oracle_infer_ms"] = st_o.pop("infer_ms")  # 耗时放进 timing，摘要其余部分保持确定性

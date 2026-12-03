@@ -56,7 +56,7 @@ class RoomCfg:
     def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
                  game_mode="Standard", rest_heal_below=REST_HEAL_BELOW, card_fork_top=CARD_FORK_TOP,
                  enchant_bonus=ENCHANT_BONUS, card_fork_keep_skip=False, shop_mode=SHOP_MODE, rest_heal_mid=None,
-                 rest_heal_preboss=None):
+                 rest_heal_preboss=None, policy_prior=None, policy_topk=2):
         self.max_room_children = max_room_children
         self.card_reward_fork = card_reward_fork
         self.event_cap = event_cap
@@ -70,6 +70,8 @@ class RoomCfg:
         self.shop_mode = shop_mode
         self.rest_heal_mid = rest_heal_mid          # --rest-heal-mid：幕中篝火的回血门槛（给了就覆盖 rest_heal_below）
         self.rest_heal_preboss = rest_heal_preboss  # --rest-heal-preboss：离本幕首领不超过 2 层的篝火
+        self.policy_prior = policy_prior            # --policy-prior：策略头导出前缀（缺省 None = 关），见 search/policy_prior.py
+        self.policy_topk = policy_topk              # --policy-topk：卡牌奖励按策略概率展开前 K 个
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -165,6 +167,16 @@ class Branch:
         self.shop_seen = False
         self.event_seen = False
         self.fork_log = []
+        self.tel_records = None    # --policy-prior：当前步之前的战斗记录（父节点 tel + 本房间已打的战斗），expand_task 维护
+
+
+def _prior(cfg, cat):
+    """开了 --policy-prior 才 import 与加载；关着时返回 None（缺省路径不碰任何东西）。"""
+    path = getattr(cfg, "policy_prior", None)
+    if not path:
+        return None
+    from .policy_prior import get_prior
+    return get_prior(path, getattr(cat, "raw", None))
 
 
 def fork_cap(screen, cfg, cap):
@@ -193,6 +205,7 @@ def fork_candidates(resp, br, cfg, cat, peek):
     legal = resp["legal_actions"]
     by = _by(legal)
     scr = obs.get("screen") or {}
+    prior = _prior(cfg, cat)
     if screen == "card_reward":
         if not cfg.card_reward_fork or br.pol.forced_card:
             return []
@@ -203,6 +216,13 @@ def fork_candidates(resp, br, cfg, cat, peek):
         picks = picks[:cfg.card_fork_top]
         out = [("pick", a["key"], round(card_val(cards[a["index"]], cat, enchant_bonus=eb), 4)) for a in picks]
         out += [("skip", a["key"], None) for a in by.get("card_reward_alt", []) if a.get("option") == "Skip"][:1]
+        if prior is not None:
+            # --policy-prior：候选换成策略概率前 K 个规范化动作（「跳过」在前 K 内也展开）；失败退回上面的 card_val 排序
+            from .policy_prior import card_reward_candidates
+            pc = card_reward_candidates(prior, resp, cfg.policy_topk, br.tel_records)
+            if pc is not None:
+                prior.mark_changed("card_reward", [c[1] for c in pc] != [c[1] for c in out])
+                return pc if len(pc) >= 2 else []
         return out if len(out) >= 2 else []
     if screen == "rest_site":
         if by.get("rest_leave"):
@@ -218,6 +238,12 @@ def fork_candidates(resp, br, cfg, cat, peek):
             special = [o for o in opts if o not in ("HEAL", "SMITH")]
             if special:
                 out.append((special[0], opts[special[0]]["key"], None))
+        if prior is not None and len(out) >= 2:
+            from .policy_prior import reorder_by_prob
+            ro = reorder_by_prob(prior, resp, out, lambda c: c[1], br.tel_records)
+            if ro is not None:
+                prior.mark_changed("rest_site", [c[1] for c in ro[:2]] != [c[1] for c in out[:2]])
+                out = ro
         return out[:2] if len(out) >= 2 else []
     if screen in ("shop", "fake_merchant"):
         if br.shop_seen:
@@ -251,6 +277,12 @@ def fork_candidates(resp, br, cfg, cat, peek):
         rows = [(a, res.get(a["key"])) for a in ev]
         safe = [(a, o) for a, o in rows if o and not event_banned(o)]
         safe = sorted(safe, key=lambda t: (-event_option_score(t[1], br.pol.cat, hp), t[0].get("option", 0)))
+        if prior is not None and len(safe) >= 2:
+            from .policy_prior import reorder_by_prob
+            ro = reorder_by_prob(prior, resp, safe, lambda t: t[0]["key"], br.tel_records)
+            if ro is not None:
+                prior.mark_changed("event", [t[0]["key"] for t in ro[:cfg.event_cap]] != [t[0]["key"] for t in safe[:cfg.event_cap]])
+                safe = ro
         out = [("event", a["key"], round(event_option_score(o, br.pol.cat, hp), 4)) for a, o in safe[:cfg.event_cap]]
         return out if len(out) >= 2 else []
     if screen == "choose_bundle":
@@ -387,8 +419,19 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                     snap = sh.call("snapshot", slot="leaf", export=True)
                     sh.call("drop", slot="leaf")
                     nodes = peek([{"kind": "nodes", "combat_rewards": False}])["results"][0]["nodes"]
-                    leaf.update(status="map", obs=resp["observation"], data=snap["data"],
-                                map_options=rank_map_options(resp["observation"], nodes, 3))
+                    mopts = rank_map_options(resp["observation"], nodes, 3)
+                    prior = _prior(cfg, cat)
+                    if prior is not None:
+                        # --policy-prior：第一名换成策略概率最高的格，其余名额照房型去重规则（scoring.rank_map_options_first）
+                        from .policy_prior import map_first_coord
+                        from .scoring import rank_map_options_first
+                        br.tel_records = list(task.get("tel_base") or []) + [c["tel"] for c in combats if c.get("tel")]
+                        fc = map_first_coord(prior, resp, br.tel_records)
+                        if fc is not None:
+                            new = rank_map_options_first(resp["observation"], nodes, fc, 3)
+                            prior.mark_changed("map", [o[1] for o in new] != [o[1] for o in mopts])
+                            mopts = new
+                    leaf.update(status="map", obs=resp["observation"], data=snap["data"], map_options=mopts)
                     break
                 steps += 1
                 if steps > MAX_ROOM_STEPS:
@@ -432,6 +475,8 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                 if not resp.get("legal_actions"):
                     leaf.update(status="aborted", reason=f"no_legal_actions:{screen}", obs=resp["observation"])
                     break
+                if getattr(cfg, "policy_prior", None):
+                    br.tel_records = list(task.get("tel_base") or []) + [c["tel"] for c in combats if c.get("tel")]
                 cands = fork_candidates(resp, br, cfg, cat, peek)
                 pick = None
                 branched = False

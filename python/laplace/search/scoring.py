@@ -381,6 +381,20 @@ def rank_map_options(obs, peek_nodes, limit=3):
     return [(f"map:{c}", c, rt[c], round(sc[c], 4)) for c in out[:limit]]
 
 
+def rank_map_options_first(obs, peek_nodes, first, limit=3):
+    """--policy-prior 的地图排序：第一名固定为 first（策略概率最高的格），其余名额在剩余格里按原路线分（同 rank_map_options）
+    用 diverse_pick 的房型去重规则取。first 不在候选里时等于 rank_map_options。"""
+    coords = [n["coord"] for n in peek_nodes if n.get("coord")]
+    if not coords or first not in coords:
+        return rank_map_options(obs, peek_nodes, limit)
+    rt = {n["coord"]: n.get("roomType") or n.get("screen") or "?" for n in peek_nodes if n.get("coord")}
+    sc = route_scores(obs, coords, PARAMS["Balanced"])
+    order = {c: i for i, c in enumerate(coords)}
+    ranked = [first] + sorted([c for c in coords if c != first], key=lambda c: (-sc[c], order[c]))
+    out = diverse_pick(ranked, rt, limit)
+    return [(f"map:{c}", c, rt[c], round(sc[c], 4)) for c in out[:limit]]
+
+
 def diverse_pick(ranked, rt, limit=3):
     """rank_map_options 的房型去重规则：① 排第一的格；② 房型与①不同的次高格（优先 Elite / Shop / RestSite）；
     ③ 房型与①②都不同的最高格。ranked：按分从高到低的坐标；rt：坐标 → 房型。--scout-lock-width 也用这一份。"""

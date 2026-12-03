@@ -7,7 +7,7 @@ python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:
     [--card-prior FILE[@act2]] [--card-prior-weight 1] [--relic-prior FILE] [--relic-prior-weight 1] [--rarity-fix] [--stage2-keep-scale]
     [--shop-mode legacy|remove-then-buy|three-way] [--shop-remove-then-buy]
     [--card-bonus FILE [--card-bonus-weight 1]] [--scout-route W [--scout-thr 3.5 --scout-lambda 0.02 --scout-cap 2 --scout-agg blend --scout-gamma 0.85 --scout-per-cand 3 --scout-max-routes 10]]
-    [--scout-lock-width] [--scout-loss-gamma G] [--rest-heal-mid X] [--rest-heal-preboss Y]
+    [--policy-prior PREFIX [--policy-topk 2]] [--scout-lock-width] [--scout-loss-gamma G] [--rest-heal-mid X] [--rest-heal-preboss Y]
     [--oracle EXPORT.npz --oracle-mode lin|full --oracle-blend 1.0]       # 局外估值头排序（缺省关；见 search/oracle.py）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
@@ -54,7 +54,8 @@ def cmd_run(a):
                      scout_thr=a.scout_thr, scout_lambda=a.scout_lambda, scout_per_cand=a.scout_per_cand,
                      scout_max_routes=a.scout_max_routes, scout_cap=a.scout_cap, scout_agg=a.scout_agg, scout_gamma=a.scout_gamma,
                      rest_heal_mid=a.rest_heal_mid, rest_heal_preboss=a.rest_heal_preboss,
-                     scout_lock_width=a.scout_lock_width, scout_loss_gamma=a.scout_loss_gamma)
+                     scout_lock_width=a.scout_lock_width, scout_loss_gamma=a.scout_loss_gamma,
+                     policy_prior=a.policy_prior, policy_topk=a.policy_topk)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -260,6 +261,10 @@ def main():
     r.add_argument("--scout-agg", default="blend", choices=["max", "mean", "blend"],
                    help="侦察：经过同一候选格的几条路线怎么合（缺省 blend = 0.5 最好 + 0.5 平均）")
     r.add_argument("--scout-gamma", type=float, default=0.85, help="侦察：离当前格 k 步的选牌得分乘 gamma^k（缺省 0.85；战损不衰减）")
+    r.add_argument("--policy-prior", default=None,
+                   help="策略头导出前缀（<前缀>.npz/.json，纯 NumPy 推理）当束搜索先验：卡牌奖励按策略概率取前 K、休息处 / 事件按概率排序、"
+                        "地图第一名取概率最高的格（缺省关）")
+    r.add_argument("--policy-topk", type=int, default=2, help="--policy-prior：卡牌奖励展开策略概率前 K 个（含跳过，缺省 2）")
     r.add_argument("--scout-lock-width", action="store_true",
                    help="侦察只换格不多展开：重排后先按 rank_map_options 的房型去重规则取格，再截断到原来要展开的格数")
     r.add_argument("--scout-loss-gamma", type=float, default=None,

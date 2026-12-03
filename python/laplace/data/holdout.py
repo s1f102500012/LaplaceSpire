@@ -37,3 +37,27 @@ def mentions_holdout(text) -> bool:
 
 def check_one(seed, where: str, allow: bool = False):
     check([seed], where, allow)
+
+
+# ---------------------------------------------------------------- 开发集（LDV-）：只做评测，不进任何训练折
+
+DEV_PREFIXES = ("LDV-",)
+
+
+def is_dev(seed) -> bool:
+    if seed is None:
+        return False
+    s = str(seed).strip().upper()
+    return any(s.startswith(p) for p in DEV_PREFIXES)
+
+
+def mentions_dev(text) -> bool:
+    t = str(text or "").upper()
+    return any(p in t for p in DEV_PREFIXES)
+
+
+def check_dev(seeds, where: str) -> None:
+    """训练入口：样本里出现开发集种子（LDV-）就报错。抽取入口先显式排除（计数），训练入口再兜一道。"""
+    hit = sorted({str(s) for s in seeds if is_dev(s)})
+    if hit:
+        raise HoldoutError(f"{where}：训练数据里有开发集种子 {len(hit)} 颗（如 {hit[:3]}）。开发集 {DEV_PREFIXES} 只做评测。")

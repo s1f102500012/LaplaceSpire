@@ -427,6 +427,7 @@ def main(argv=None):
     cache = load_cache(a.cache)
     from ..data import holdout
     holdout.check([r.get("seed") for r in cache["runs"]], "训练 train_macro_oracle")
+    holdout.check_dev([r.get("seed") for r in cache["runs"]], "训练 train_macro_oracle")
     cat = Catalog.load(a.catalog)
     sources = sorted({r.get("source") for r in cache["runs"] if r.get("source")})
     vocab = build_macro_vocab(cat, sources=sources)
