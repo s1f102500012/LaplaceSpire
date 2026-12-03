@@ -11,7 +11,8 @@ optionId / option / event / textKey / proceed），本模块就能直接吃。
 - a_event：事件 ID（目录里的事件表）；a_ctok：牌键表行号（牌类动作；与状态里的牌共用 CardTable，走主干的 c_proj）；
 - a_cont（12 维）：0 card_val / 5，1 牌组同名张数 / 3，2 升级次数 / 2，3 价格 / 300，4 价格 / 金币（裁到 3），5 买后余钱 / 300，
   6~10 地图：从该格出发的可达子图摘要（精英 / 休息 / 商店 / 问号 / 最少战斗数）；休息处：生命比例、下一格是否首领、可升级牌比例；
-  跳过 / 离开 / 确认：牌组张数 / 40、金币 / 300；11 选项序号 / 6。
+  跳过 / 离开 / 确认：牌组张数 / 40、金币 / 300；11 选项序号 / 6；
+  12~15 只给离店（shop_leave / fake_merchant_leave）：买得起的遗物数 / 2、买得起且 card_val ≥ 2.5 的牌数 / 3、是否买得起删牌、(48 − 层数) / 48。
 """
 from __future__ import annotations
 
@@ -32,7 +33,34 @@ META_TOKENS = (["pt:" + x for x in ("Monster", "Elite", "Unknown", "RestSite", "
                                         "FromDeckForEnchantment", "FromDeckGeneric")]
                + ["alt:" + x for x in ("Skip", "Reroll", "SingingBowl")]
                + [f"opt:{i}" for i in range(8)] + ["proceed", "src:reward"])
-F_ACONT = 12
+F_ACONT = 16
+CARD_VAL_GOOD = 2.5
+
+
+def shop_opportunity(obs: dict, scat) -> dict:
+    """离店的机会成本（训练端、采样端、坏样本判定与商店指标共用）：货架上还买得起的遗物数、买得起且 card_val ≥ 2.5 的牌数、
+    是否还买得起删牌、(48 − 层数) / 48。只看 stocked 的条目，价格 ≤ 当前金币算买得起。"""
+    from ..search.scoring import card_val
+
+    scr = obs.get("screen") or {}
+    gold = (obs.get("player") or {}).get("gold") or 0
+    relics = cards = 0
+    removal = False
+    any_afford = False
+    for e in scr.get("shop") or []:
+        if not e.get("stocked", True) or (e.get("cost") or 0) > gold:
+            continue
+        any_afford = True
+        k = e.get("kind")
+        if k == "relic":
+            relics += 1
+        elif k == "card" and e.get("card") and card_val(e["card"], scat) >= CARD_VAL_GOOD:
+            cards += 1
+        elif k == "card_removal":
+            removal = True
+    floor = ((obs.get("run") or {}).get("floor")) or 0
+    return {"relics": relics, "good_cards": cards, "removal": removal, "floors_left": max(0, 48 - floor) / 48.0,
+            "any": any_afford, "gold": gold}
 
 
 def build_policy_vocab(base: Vocab, cat) -> Vocab:
@@ -142,6 +170,12 @@ def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, sca
     if kind in ("card_reward_alt", "card_select_confirm", "card_select_none", "shop_leave", "fake_merchant_leave", "rest_leave"):
         cont[6] = len(deck) / 40.0
         cont[7] = gold / 300.0
+    if kind in ("shop_leave", "fake_merchant_leave"):
+        op = shop_opportunity(obs, scat)
+        cont[12] = min(op["relics"], 5) / 2.0
+        cont[13] = min(op["good_cards"], 7) / 3.0
+        cont[14] = 1.0 if op["removal"] else 0.0
+        cont[15] = op["floors_left"]
     for k in ("index", "option", "entry"):
         if isinstance(a.get(k), int):
             cont[11] = min(a[k], 12) / 6.0

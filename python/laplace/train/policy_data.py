@@ -37,7 +37,11 @@ def combat_log_for(macro_path: str) -> str:
     return macro_path[: -len(".macro.jsonl")] + ".combat.jsonl"
 
 
-def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_loss", max_runs=None, roots=None, log=print):
+BAD_LEAVE_GOLD = 200
+
+
+def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_loss", max_runs=None, roots=None, log=print,
+                    scat=None):
     """encode_fn(obs, fields, x_tel) → (state, actions)；fields 是 decision_view 给的规范化动作字段，x_tel 是当前步之前的遥测。返回 (steps, pairs, stats)。
     roots：覆盖 stats.json 里的 roots（产物换机器后用）。"""
     stats = json.load(open(os.path.join(d, "stats.json")))
@@ -105,12 +109,23 @@ def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_
                     warnings.simplefilter("ignore")
                     state, acts = encode_fn(obs, fields, tel)
                 o = ords[s["step"]]
+                shop = {}
+                if s["screen_class"] == "shop" and scat is not None:
+                    from ..models.policy_features import shop_opportunity
+
+                    op = shop_opportunity(obs, scat)
+                    li = next((i for i, k in enumerate(ck) if k == "shop:leave"), None)
+                    shop = {"leave_idx": li, "afford_relic": op["relics"] > 0, "afford_none": not op["any"],
+                            # 老师的坏样本：手里 ≥ 200 金币、货架上还有买得起的遗物却离店
+                            "bad_leave": li is not None and s["chosen"] == li and op["gold"] >= BAD_LEAVE_GOLD and op["relics"] > 0}
+                    st["shop_leave_steps"] += int(li is not None and s["chosen"] == li)
+                    st["bad_leave_steps"] += int(shop["bad_leave"])
                 base = {"state": state, "actions": acts, "keys": ck, "screen": s["screen_class"], "act": s.get("act"),
                         "floor": s.get("floor"), "seed": s["seed"], "seed_key": f"Standard:{s['seed']}", "source": "beam" if
                         t["source_kind"] == "beam" else s["source"], "use": 1.0}
                 steps.append(dict(base, type="step", chosen=s["chosen"], chosen_key=ck[s["chosen"]], run_id=tk, won=bool(s["won"]),
                                   R=float(s["R"]), w=float(s.get("dedup_weight", 1.0)), sig=s["sig"]["exact"],
-                                  div=any(0 <= o - x <= 3 for x in dv)))
+                                  div=any(0 <= o - x <= 3 for x in dv), **shop))
                 for p in want_pairs.get((tk, s["step"]), []):
                     if p["pos"]["action"] in ck and p["neg"]["action"] in ck:
                         pairs.append(dict(base, type="pair", pos=ck.index(p["pos"]["action"]), neg=ck.index(p["neg"]["action"]),
