@@ -14,6 +14,7 @@ use sts2_types::{
     HookSlot, MonsterId, OrbId, PileType, PlayerRngSet, PlayerTurnPhase, PowerId, Rng, RoomType,
     RunRngSet, CARD_POOL_DEFECT,
 };
+use sts2_kernel::FieldValue;
 
 fn make_card(content: &dyn ContentDispatcher, handle: u32, id: CardId, pile: PileType) -> CardInst {
     let meta = content.card_meta(id).unwrap();
@@ -470,6 +471,63 @@ fn defect_claw_genetic_algorithm_and_comparison_values() {
             .as_slice(),
         &[("Block", Dec::from_i32(4))]
     );
+}
+
+// 第十轮：MagiKnight 的 DampenPower 降级升级过的遗传算法后，原版 DowngradeInternal 把动态变量 Increase
+// 换回规范值 3；Dampen 移除重新升级后回到 4。内核原来保留抓取进来的 _increase = 4，降级期间每打一次多 1，
+// 重新升级后又 +1 变成 5（p3all KNIGHTS_ELITE 的终局 deckFields 不一致）。
+#[test]
+fn genetic_algorithm_increase_follows_dampen_downgrade_and_restore() {
+    use sts2_kernel::commands::power;
+    let content = Sts2Content;
+    let (mut state, enemy) = build_defect_battle(
+        &[CardId::GeneticAlgorithm, CardId::GeneticAlgorithm],
+        &[],
+        100,
+    );
+    let deck_ga_h = CardHandle(state.next_card_handle);
+    state.next_card_handle += 1;
+    state.cards.push(make_card(&content, deck_ga_h.0, CardId::GeneticAlgorithm, PileType::Deck));
+    state.player.deck.push(deck_ga_h);
+    let ga1 = state.player.hand[0];
+    let ga2 = state.player.hand[1];
+    let read = |state: &BattleState, h: CardHandle, k: &str| -> Option<i32> {
+        let c = state.card(h)?;
+        match state.card_ext(c.ext_index)?.private_fields.get(k) {
+            Some(FieldValue::Int(i)) => Some(*i),
+            _ => None,
+        }
+    };
+    for h in [ga1, ga2] {
+        state.card_mut(h).unwrap().deck_card_handle = sts2_kernel::OptCardHandle::some(deck_ga_h);
+        upgrade_card(&mut state, &content, h);
+        // 照抓取器：升级过的遗传算法带 _increase = 4（规范 3 + 升级 1）
+        state
+            .card_ext_mut(h)
+            .expect("测试牌应带扩展")
+            .private_fields
+            .insert(Cow::Borrowed("GeneticAlgorithm._increase"), FieldValue::Int(4));
+    }
+    let pc = state.player.creature_handle;
+    power::apply(&mut state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(enemy), None).unwrap();
+    assert_eq!(state.card(ga1).unwrap().upgrade_level, 0);
+    // 降级期间打出：牌组版本 +3（不是 +4）
+    play_hand_idx(&mut state, &content, 0, None);
+    assert_eq!(read(&state, deck_ga_h, "GeneticAlgorithm._increasedBlock"), Some(3));
+    // Dampen 移除 → 重新升级：Increase 回到 4（字段删掉后走缺省 3 + 1；不是 5）
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    power::remove_by_handle(&mut state, &content, pc, dampen_h).unwrap();
+    assert_eq!(state.card(ga2).unwrap().upgrade_level, 1);
+    let ga2_idx = state.player.hand.iter().position(|&h| h == ga2).unwrap();
+    play_hand_idx(&mut state, &content, ga2_idx, None);
+    assert_eq!(read(&state, deck_ga_h, "GeneticAlgorithm._increasedBlock"), Some(3 + 4));
 }
 
 #[test]

@@ -119,6 +119,31 @@ pub fn card_on_upgrade(state: &mut BattleState, card: CardHandle) -> Result<(), 
     }
 }
 
+/// 原版 `CardModel.DowngradeInternal`：动态变量整组换回规范值，再按剩余升级级数重放 `OnUpgrade`、调 `AfterDowngraded`。
+/// 内核里以私有字段镜像动态变量的牌，在这里删掉那些字段，让读取处回到「规范值 + 升级级数」的缺省
+/// （本函数在升级级数清零之前调用，读取发生在清零之后）。
+///
+/// 只收录核对过 `AfterDowngraded` 的牌：
+/// - 遗传算法：`Increase` 回到规范 3；存档属性 `IncreasedBlock` / `CurrentBlock` 不动（第十轮，KNIGHTS_ELITE 的 DampenPower）。
+///
+/// 爪击不在这里：原版 `AfterDowngraded` 会把战斗中累积的额外伤害加回去，不能简单删字段。
+pub fn card_on_downgrade(state: &mut BattleState, card: CardHandle) -> Result<(), KernelError> {
+    let id = state
+        .card(card)
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
+        .id;
+    let keys: &[&str] = match id {
+        CardId::GeneticAlgorithm => &["GeneticAlgorithm._increase"],
+        _ => return Ok(()),
+    };
+    if let Some(ext) = state.card_ext_mut(card) {
+        for k in keys {
+            ext.private_fields.remove(*k);
+        }
+    }
+    Ok(())
+}
+
 pub fn card_comparison_base_values(
     state: &BattleState,
     card: CardHandle,
