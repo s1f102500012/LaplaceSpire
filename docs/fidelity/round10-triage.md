@@ -1,6 +1,114 @@
-# 第十轮规则修复：只读定位（2026-12-03）
+# 第十轮规则修复：定位与实施（2026-12-03）
 
-**状态：只读定位与补丁草稿。没有编译、没有跑测试、没有跑宿主。** 补丁草稿在工作副本的 `target/round10/` 下（不入库）。
+**状态**：第 0 节是实施结果（已编译、已测试，内核一侧用复现材料离线重放验证；没有跑宿主、没有真游戏对拍）。第 1–5 节是实施前的只读定位，保留原文，其中与实施结果不符的地方以第 0 节为准。
+
+## 0. 实施结果
+
+分支 `fix/kernel-round10`。验证方法（实测）：用 `sts2 step` 在 p3all 外壳存下的复现材料（`root.json` + `route.json`）上重放，与 `info.json` 里记下的真游戏值比较：
+- 终局字段类：比 relicCounters / deckFields 的真游戏值；
+- `live_map_fail`：重放到失败那一步，比 Rust 手牌与报错里列出的真游戏手牌（按牌 ID + 升级级数的多重集）；
+- 结束时机类：比「Rust 在第几步结束」与真游戏的 `executed`；`rust_ended_live_ongoing` 看路线放完时 Rust 是否仍有敌人活着。
+
+真游戏一侧只有这些已记录的值，没有新的真游戏运行。
+
+| 条目 | 结论 | 提交 | 复现材料重放（修前 → 修后，实测） |
+|---|---|---|---|
+| 1 双截棍不计疯狂科学 | **已修** | `8bee9b4` | NUNCHAKU.AttacksPlayed 15 / 15 与真游戏一致（修前 0 / 15）；同局 3 份 `live_rejected`（EnergyCostTooHigh）在被拒那一步 Rust 能量由 1 变 0，与真游戏的 energy=0 一致 |
+| 2 降级时重置遗传算法成长量 | **已修** | `768bb39` | 遗传算法 deckFields 84 处（42 份复现材料、28 个分支，全部 KNIGHTS_ELITE）全部一致（修前 0 / 84） |
+| 3 KNIGHTS_ELITE 其余失配 | **已修（Defect 的牌）** | `ccec086` | 见下表；SOUL_NEXUS_ELITE 的 12 场全部属于第 1 条（10 场终局 relicCounters + 2 场 live_rejected），已一并修好 |
+| 4 恐惧模式试点的 missing power handle | **读码定位了路径，没修** | — | 没有复现材料，见 0.4 |
+
+### 0.1 双截棍（第 1 条）
+
+- **根因（实测 + 读码）**：通用分发 `relics::dispatch_hook` 的 Nunchaku 分支用静态元数据判类型；疯狂科学的静态类型不是 Attack。快路径（`lib.rs` 的 AfterCardPlayed 扁平分发）早就单独解析了疯狂科学。
+- 实战走到通用分发，是因为同一次分发里排在前面的遗物（这一局是钢笔尖）先把遗物缓存置脏，后面的监听者改走通用分发（读码：`dispatch_cached_listener_if_eligible_monomorphic`）。
+- **改法**：改用 `content.card_resolved_type`，与钢笔尖同一口径。
+- **单元测试**：`relics_n_z.rs::nunchaku_counts_mad_science_resolved_as_attack`，直接调通用分发与快路径各一次。修前失败（计数 1，应为 2），修后通过。
+- 全仓只有这一处在 AfterCardPlayed 语义下用静态类型（读码，`relics/` 与 `powers/` 下的 `fast_card_meta(...)` 其余用途都是看 X 费标志）。
+
+### 0.2 遗传算法降级（第 2 条）
+
+- **改法**：内容层实现 `card_on_downgrade`（`cards/mod.rs`）：遗传算法删掉 `GeneticAlgorithm._increase`，读取处回到「规范 3 + 升级级数」。重新升级时 `on_upgrade` 见字段不存在，走缺省 4。
+- **单元测试**：`cards_defect.rs::genetic_algorithm_increase_follows_dampen_downgrade_and_restore`。降级期间打出，牌组版本 +3；还原后再打出，再 +4。修前失败（+4），修后通过。
+
+### 0.3 KNIGHTS_ELITE 其余失配（第 3 条）
+
+**根因（实测定位 + 读码）**：同一机制。DampenPower 的施加者 MagiKnight 在玩家一次打出途中死去（被攻击、充能球激发或被动打死），会依次发生：
+1. 原版 `DampenPower.AfterDeath` 移除 Dampen；
+2. `AfterRemoved` 把所有被降级的牌当场 `CardCmd.Upgrade` 回去，**包括正在打出的这张**；
+3. 原版的动态变量（`DynamicVars.Cards`、`Repeat`、`Increase`……）和 `IsUpgraded` 在用到时才读，所以这张牌后半段的效果按升级后的数值结算。
+
+内核的 `on_play` 在开头取 `upg` 快照，后半段仍按未升级算。
+
+定位过程举例，LKQ-DEFECT-0101 41-2-0：
+- 第 5 回合的火箭拳被回响形态打两次：第一次没打死 MagiKnight，第二次打死。
+- 第二次的抽牌，原版按升级后抽 2，内核抽 1，于是少抽一张带 Hexed 的打击。
+- 这张打击本应在回合末被虚无消耗；内核里它留在抽牌堆，第 6 回合被抽进手牌，与真游戏不一样。
+- 加调试输出（只在本地，已撤掉）确认了次序：第一次打出抽牌 → Dampen 移除 → 第二次打出抽牌，且第二次抽牌时 `upg=false`、牌的升级级数已经是 1。
+
+**改法**：`defect.rs` 加 `is_upgraded_now`，凡是在可致死的命令（攻击、伤害、充能球生成 / 激发 / 被动）之后才用到的升级相关数值，改为现读。逐张核对原版的读值时机：
+- 抽牌数：火箭拳、刮削、冷静头脑；
+- 集中：聚焦打击；
+- 打出上限：FTL；
+- 易伤 / 虚弱层数：光束射线、直击双眼、虚无；
+- 第二次被动：特斯拉线圈、黑暗；
+- 循环次数：混沌、吞噬暗影、冬眠（原版 `for` 每轮都读 `Repeat`）；
+- 爪击：Increase 在攻击之后才读。
+- 不改的：Multicast、Tempest（原版在循环前就算好次数）。
+
+爪击另外按原版 `AfterDowngraded` 补了降级：`Damage` 回到规范 3 再加回战斗中累积的额外伤害（内核的 `Claw._damage` 是合在一起的值，减去升级部分），`Increase` 回到规范 2。
+
+**单元测试**（`cards_defect.rs`，修前两条都失败、修后通过）：
+- `rocket_punch_draws_upgraded_count_after_killing_dampen_caster`
+- `claw_fields_follow_dampen_downgrade_and_restore`
+
+**复现材料重放（实测，基线 = 主线、修后 = `ccec086`）**：
+
+| 类别 | 局 / 份数 | 修前 | 修后 |
+|---|---|---|---|
+| `live_map_fail`（失败步手牌比对） | 0090、0101、0140、0159、0187 ×3、0234、0246 ×3（11 份） | 11 份手牌都不同 | 11 份全部一致 |
+| `live_map_fail` | 0201 ×3 | 手牌不同 | 修后 Rust 多抽一张牌，路线第 26 步全息影像的选择下标（按修前的弃牌堆排的）越界。按牌柄换成修后弃牌堆里同一张牌的下标后重放到第 36 步，手牌与真游戏一致 |
+| 终局生命 | 0008 两个分支 | 内核 63 / 65，真游戏 67 / 69 | 67 / 69，一致 |
+| 真游戏先结束 | 0078（真游戏第 49 步结束）、0210（第 39 步） | Rust 第 52 / 41 步才结束 | 第 49 / 39 步结束，一致 |
+| 内核先结束（真游戏放完路线仍在打） | 0071、0105 | Rust 放完路线时敌人全灭 | 0071 剩 FLAIL_KNIGHT 2 点、0105 剩 SPECTRAL_KNIGHT 5 点，与「真游戏仍在打」一致 |
+
+按改动分批重放（实测，用中间版本的二进制）：
+- 只改火箭拳与特斯拉线圈：0101、0159、0187、0201（改选择下标后）、0234、0246 已经一致；
+- 加上刮削等其余现读：0090、0140 一致；0008、0078、0210 在这一版里第一次重放就已一致（没有单独测前一版）；
+- 加上混沌 / 吞噬暗影 / 冬眠的循环：0105 一致；
+- 加上爪击：0071 一致。
+
+**没有修的同类**：其他角色与无色牌的 `on_play` 里同样有「先攻击、后用 `upg` 快照」的写法（粗扫约 40 处：Regent、Necrobinder、Silent、Fool、无色牌）。它们只在 KNIGHTS_ELITE 里 MagiKnight 被这张牌打死时才有差别。这一轮的数据只有故障机器人，所以没动，留到下一轮按原版逐张核对。
+
+### 0.4 恐惧模式试点的 `missing power handle N on creature CreatureHandle(1)`（第 4 条，只读码）
+
+- **出处（读码）**：这句报错只有一处会产生：`sts2-content/src/powers/mod.rs::resume_hook_choice`。玩家能力的钩子发起选择后，接着结算时，按记下的能力柄在玩家身上找不到这个能力。
+- 会发起这种选择的玩家能力只有：
+  - EntropyPower、ToolsOfTheTradePower、TyrannyPower（AfterPlayerTurnStart）；
+  - ForegoneConclusionPower（BeforeHandDraw）；
+  - StratagemPower（AfterShuffle）。
+  - 故障机器人能拿到的是无色的熵与谋略。
+- **可能的路径（推断）**：
+  1. `engine.rs` 的 `setup_player_turn` / `run_after_player_turn_start` 在钩子发起选择之后、交出选择之前，还会先跑 `run_player_side_turn_start_and_orbs`，即 AfterSideTurnStart 钩子与充能球的回合开始效果。这段里如果有效果移除了发起选择的那个能力，结算时就找不到。
+  2. 谋略的 AfterShuffle 发生在某张牌的抽牌途中，选择挂起时那张牌后面的效果与其它钩子还会继续跑。
+  3. 状态导出 / 导入时，续行帧里的能力柄按「在生物身上的序号」换算（`snapshot.rs::map_pending_power_listeners`）。搜索的打包器保留原柄，不经过这条路（读码），所以可能性小。
+- **值不值得本轮修**：不值得先改。约 8000 局里 2 次，只让这一场求解失败。没有复现材料，三条路径都只是推断，凭读码改续行次序有误伤正常路径的风险。
+- **建议**：外壳在求解器报 InternalError 时把根状态与请求存成复现材料。拿到一份之后，用 `sts2 solve` 复现，按报错的能力柄查是哪一个能力、在哪一步被移除，再定修法。
+- 同批的其他标签（只看了 `rounds/r00N.json` 简表，没有复现材料，没有定位）：
+  - `KNIGHTS_ELITE:结局:求解器自称胜真游戏负`（DRT-DEFECT-001-00581，同一场还有「真游戏已结束而内核未结束」）：可能与第 0.3 节同一机制有关（推断）。
+  - `SCROLLS_OF_BITING_*:终局:relicCounters` 约 5 次、`PHROG_PARASITE_ELITE:终局:rngRun` 2 次：没有定位。
+
+### 0.5 全量回归
+
+- `cargo test --workspace --release -j 4`（`ccec086`）：**500 条通过、0 失败、1 条忽略**（实测）。本轮新增 4 条：双截棍、遗传算法、火箭拳、爪击各一条。
+
+### 0.6 没验证的部分
+
+- **没有跑宿主，没有真游戏对拍。** 所有「与真游戏一致」都是拿内核重放结果去比 p3all 当时记下的真游戏值：终局字段、失败步手牌、`executed`。真游戏一侧没有新的运行。
+- 0201 的手牌一致，是在我手工改了一个选择下标之后得到的；`rust_ended_live_ongoing` 的两局只能说明「修后 Rust 也没打完」，不能说明敌人剩余生命与真游戏相同（真游戏没有记录）。
+- 第 0.3 节只改了故障机器人的牌；其他角色的同类写法没改。
+- 第 4 条没有复现，三条路径都没有验证。
+- 这一轮的修复没有上云，也没有重跑恐惧模式或整局外壳。
 
 标记说明：
 - **实测**：从已有产物里统计出来的数，包括云上 p3all 的 `combats.jsonl`、`summary.json`，以及外壳存下的复现材料 `repro/*/{info,root,route,rust-last}.json`。
