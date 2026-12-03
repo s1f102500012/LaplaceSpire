@@ -125,15 +125,28 @@ pub fn card_on_upgrade(state: &mut BattleState, card: CardHandle) -> Result<(), 
 ///
 /// 只收录核对过 `AfterDowngraded` 的牌：
 /// - 遗传算法：`Increase` 回到规范 3；存档属性 `IncreasedBlock` / `CurrentBlock` 不动（第十轮，KNIGHTS_ELITE 的 DampenPower）。
-///
-/// 爪击不在这里：原版 `AfterDowngraded` 会把战斗中累积的额外伤害加回去，不能简单删字段。
+/// - 爪击：`Increase` 回到规范 2；`Damage` 回到规范 3 再加回战斗中爪击累积的额外伤害（原版 `AfterDowngraded`）。
+///   内核的 `Claw._damage` 是「规范 + 每级升级 1 + 累积」合在一起的值，所以减掉升级部分即可。
 pub fn card_on_downgrade(state: &mut BattleState, card: CardHandle) -> Result<(), KernelError> {
-    let id = state
+    let (id, level) = state
         .card(card)
-        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?
-        .id;
+        .map(|c| (c.id, c.upgrade_level))
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
     let keys: &[&str] = match id {
         CardId::GeneticAlgorithm => &["GeneticAlgorithm._increase"],
+        CardId::Claw => {
+            if let Some(ext) = state.card_ext_mut(card) {
+                if let Some(sts2_kernel::FieldValue::Decimal(d)) =
+                    ext.private_fields.get("Claw._damage").cloned()
+                {
+                    ext.private_fields.insert(
+                        std::borrow::Cow::Borrowed("Claw._damage"),
+                        sts2_kernel::FieldValue::Decimal(d.checked_sub(sts2_types::Dec::from_i32(level))?),
+                    );
+                }
+            }
+            &["Claw._increase"]
+        }
         _ => return Ok(()),
     };
     if let Some(ext) = state.card_ext_mut(card) {

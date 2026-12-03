@@ -530,6 +530,78 @@ fn genetic_algorithm_increase_follows_dampen_downgrade_and_restore() {
     assert_eq!(read(&state, deck_ga_h, "GeneticAlgorithm._increasedBlock"), Some(3 + 4));
 }
 
+// 第十轮：DampenPower 的施加者在攻击中死去 → Dampen 移除、本牌当场重新升级。原版的动态变量在用到时才读，
+// 所以打死施加者的火箭拳按升级后的抽牌数抽（2 张），内核原来用打出时的快照抽 1 张（KNIGHTS_ELITE live_map_fail）。
+#[test]
+fn rocket_punch_draws_upgraded_count_after_killing_dampen_caster() {
+    use sts2_kernel::commands::power;
+    let content = Sts2Content;
+    let (mut state, enemy) = build_defect_battle(
+        &[CardId::RocketPunch],
+        &[CardId::DefendDefect, CardId::DefendDefect, CardId::DefendDefect],
+        10,
+    );
+    // 第二只敌人活着，战斗不进入结束（结束中原版与内核都不还原升级）
+    let _other = add_second_enemy(&mut state, MonsterId::FuzzyWurmCrawler, 50);
+    let rp = state.player.hand[0];
+    upgrade_card(&mut state, &content, rp);
+    let pc = state.player.creature_handle;
+    power::apply(&mut state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(enemy), None).unwrap();
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    sts2_content::powers::batch_a_m::dampen_add_caster(&mut state, pc, dampen_h, enemy);
+    assert_eq!(state.card(rp).unwrap().upgrade_level, 0);
+    let hand_before = state.player.hand.len();
+    play_hand_idx(&mut state, &content, 0, Some(enemy));
+    // 打死施加者 → 重新升级 → 抽 2（不是 1）
+    assert_eq!(state.card(rp).unwrap().upgrade_level, 1);
+    assert_eq!(state.player.hand.len(), hand_before - 1 + 2);
+}
+
+// 第十轮：原版降级把爪击的 Damage 换回规范 3 再加回累积的额外伤害、Increase 换回 2；重新升级再各 +1。
+// 内核原来降级不动字段，重新升级后 Damage、Increase 各多 1（KNIGHTS_ELITE rust_ended_live_ongoing）。
+#[test]
+fn claw_fields_follow_dampen_downgrade_and_restore() {
+    use sts2_kernel::commands::power;
+    let content = Sts2Content;
+    let (mut state, enemy) = build_defect_battle(&[CardId::Claw, CardId::Claw], &[], 100);
+    let c1 = state.player.hand[0];
+    let c2 = state.player.hand[1];
+    upgrade_card(&mut state, &content, c1);
+    upgrade_card(&mut state, &content, c2);
+    // 打一张升级过的爪击：两张都 +3（升级过的 Increase），伤害 4 → 7
+    play_hand_idx(&mut state, &content, 0, Some(enemy));
+    let dmg = |state: &BattleState, h: CardHandle| {
+        content.card_comparison_base_values(state, h).unwrap()[0].1
+    };
+    assert_eq!(dmg(&state, c2), Dec::from_i32(7));
+    let pc = state.player.creature_handle;
+    power::apply(&mut state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(enemy), None).unwrap();
+    // 降级：3 + 累积 3 = 6
+    assert_eq!(state.card(c2).unwrap().upgrade_level, 0);
+    assert_eq!(dmg(&state, c2), Dec::from_i32(6));
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    power::remove_by_handle(&mut state, &content, pc, dampen_h).unwrap();
+    // 重新升级：7（不是 8）；再打一张：Increase 3（不是 4）→ 10
+    assert_eq!(dmg(&state, c2), Dec::from_i32(7));
+    let idx = state.player.hand.iter().position(|&h| h == c2).unwrap();
+    play_hand_idx(&mut state, &content, idx, Some(enemy));
+    assert_eq!(dmg(&state, c2), Dec::from_i32(10));
+}
+
 #[test]
 fn defect_hologram_scavenge_all_for_one_and_adaptive_strike() {
     let content = Sts2Content;
