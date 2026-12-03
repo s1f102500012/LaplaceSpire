@@ -40,9 +40,9 @@ def check_one(seed, where: str, allow: bool = False):
 
 
 # ---------------------------------------------------------------- 开发集（LDV-、LDW-）：只做评测，不进任何训练折
-# LDV- 是第一阶段评测（LDV-DEFECT-001..100），LDW- 是第二阶段评测（LDW-DEFECT-001..200）。
+# LDV- 是第一阶段评测（LDV-DEFECT-001..100），LDW- 是第二阶段评测（LDW-DEFECT-001..200），DRV- 是 PPO 试点（恐惧模式）的开发评测。
 
-DEV_PREFIXES = ("LDV-", "LDW-")
+DEV_PREFIXES = ("LDV-", "LDW-", "DRV-")
 
 
 def is_dev(seed) -> bool:

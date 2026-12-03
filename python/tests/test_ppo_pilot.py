@@ -1,0 +1,177 @@
+"""PPO 试点：塑形回报、半马尔可夫 GAE 与 PPO 损失的手算核对、掩码、价值头零初始化不改策略、领域词表扩展前后标准模式输出一致。
+
+python -m unittest tests.test_ppo_pilot（回报 / GAE 只要 numpy；其余缺 torch 时跳过）。
+"""
+import copy
+import unittest
+
+try:
+    import numpy as np
+
+    HAVE_NP = True
+except ImportError:
+    HAVE_NP = False
+try:
+    import torch
+
+    HAVE_TORCH = True
+except ImportError:
+    HAVE_TORCH = False
+
+
+@unittest.skipUnless(HAVE_NP, "需要 numpy")
+class RewardGaeTest(unittest.TestCase):
+    def test_progress_return(self):
+        from laplace.rl.ppo import progress_return
+
+        self.assertAlmostEqual(progress_return(10, 1, False), 0.2)
+        self.assertAlmostEqual(progress_return(18, 2, False), 0.36 + 0.1)
+        self.assertAlmostEqual(progress_return(34, 3, False), 0.68 + 0.6)
+        self.assertAlmostEqual(progress_return(49, 3, False), 0.98 + 2.1)
+        self.assertAlmostEqual(progress_return(49, 3, True), 0.98 + 2.1 + 4.0)
+
+    def test_step_rewards_semi_markov(self):
+        from laplace.rl.ppo import progress_return, step_rewards
+
+        prog = [(1, 1), (1, 1), (5, 1), (17, 1), (18, 2)]
+        r = step_rewards(prog, (20, 2, False))
+        self.assertEqual(len(r), 5)
+        np.testing.assert_allclose(r, [0, 0.08, 0.24, 0.02 + 0.1, 0.04], atol=1e-12)
+        self.assertAlmostEqual(r.sum(), progress_return(20, 2, False) - progress_return(1, 1, False))
+
+    def test_gae_hand(self):
+        from laplace.rl.ppo import gae
+
+        r = np.array([0.1, 0.0, 1.0])
+        v = np.array([0.5, 0.2, 0.3])
+        lam = 0.95
+        d = [0.1 + 0.2 - 0.5, 0.0 + 0.3 - 0.2, 1.0 + 0.0 - 0.3]          # γ = 1，局末之后价值 0
+        a2 = d[2]
+        a1 = d[1] + lam * a2
+        a0 = d[0] + lam * a1
+        adv, ret = gae(r, v, 1.0, lam)
+        np.testing.assert_allclose(adv, [a0, a1, a2], atol=1e-12)
+        np.testing.assert_allclose(ret, adv + v, atol=1e-12)
+        # λ = 1：优势 = 蒙特卡洛回报 − 价值
+        adv1, _ = gae(r, v, 1.0, 1.0)
+        np.testing.assert_allclose(adv1, [1.1 - 0.5, 1.0 - 0.2, 1.0 - 0.3], atol=1e-12)
+
+
+@unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
+class PpoLossTest(unittest.TestCase):
+    def _inputs(self):
+        logits = torch.tensor([[1.0, 0.0, -1e9], [0.5, 0.5, 2.0]])
+        valid = torch.tensor([[True, True, False], [True, True, True]])
+        logp = torch.log_softmax(logits, -1)
+        chosen = torch.tensor([0, 2])
+        return logits, valid, logp, chosen
+
+    def test_hand_values(self):
+        from laplace.rl.ppo import ppo_losses
+
+        logits, valid, logp, chosen = self._inputs()
+        lp = logp.gather(1, chosen[:, None]).squeeze(1)
+        adv = torch.tensor([1.0, -2.0])
+        ret = torch.tensor([0.5, 1.0])
+        val = torch.tensor([0.0, 0.5])
+        # 采样时的对数概率 = 当前（比值 1）：替代损失 = −mean(adv)，KL 0，裁剪比例 0
+        L = ppo_losses(logp, valid, chosen, lp.detach(), adv, ret, val, 0.2)
+        self.assertAlmostEqual(float(L["policy"]), 0.5, places=6)
+        self.assertAlmostEqual(float(L["value"]), (0.25 + 0.25) / 2, places=6)
+        self.assertAlmostEqual(float(L["approx_kl"]), 0.0, places=7)
+        self.assertAlmostEqual(float(L["clipfrac"]), 0.0, places=7)
+        p0 = torch.softmax(torch.tensor([1.0, 0.0]), -1)
+        p1 = torch.softmax(torch.tensor([0.5, 0.5, 2.0]), -1)
+        ent = (-(p0 * p0.log()).sum() - (p1 * p1.log()).sum()) / 2
+        self.assertAlmostEqual(float(L["entropy"]), float(ent), places=5)
+        # 比值偏离：第一步 r = e^{0.5}（优势正，裁到 1.2）、第二步 r = e^{-0.5}（优势负，min 取裁剪后的 0.8 × −2）
+        old = lp.detach() - torch.tensor([0.5, -0.5])
+        L2 = ppo_losses(logp, valid, chosen, old, adv, ret, val, 0.2)
+        exp = -((min(np.exp(0.5), 1.2) * 1.0) + min(np.exp(-0.5) * -2.0, 0.8 * -2.0)) / 2
+        self.assertAlmostEqual(float(L2["policy"]), exp, places=5)
+        self.assertAlmostEqual(float(L2["clipfrac"]), 1.0, places=6)
+
+    def test_mask_invariance(self):
+        """非法槽位的 logits 怎么变都不影响损失与熵（概率与梯度严格为 0）。"""
+        from laplace.rl.ppo import ppo_losses
+
+        logits, valid, logp, chosen = self._inputs()
+        lg = logits.clone().requires_grad_(True)
+        L = ppo_losses(torch.log_softmax(lg.masked_fill(~valid, -1e9), -1), valid, chosen, torch.zeros(2), torch.ones(2),
+                       torch.zeros(2), torch.zeros(2))
+        (L["policy"] - 0.02 * L["entropy"]).backward()
+        self.assertEqual(float(lg.grad[0, 2]), 0.0)
+        lg2 = logits.clone()
+        lg2[0, 2] = 123.0
+        L2 = ppo_losses(torch.log_softmax(lg2.masked_fill(~valid, -1e9), -1), valid, chosen, torch.zeros(2), torch.ones(2),
+                        torch.zeros(2), torch.zeros(2))
+        for k in ("policy", "entropy", "approx_kl"):
+            self.assertAlmostEqual(float(L[k]), float(L2[k]), places=6)
+
+
+def _dread_obs(base):
+    o = copy.deepcopy(base)
+    o["run"]["gameMode"] = "Dread"
+    o["run"]["dominion"] = "VANTOM_DOMINION"
+    for a, d in zip(o["omniscient"]["acts"], ("VANTOM_DOMINION", "KIN_DOMINION", "QUEEN_DOMINION")):
+        a["dominion"] = d
+    return o
+
+
+@unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
+class InitInvarianceTest(unittest.TestCase):
+    def setUp(self):
+        from tests.test_macro_policy import _Env, _legal
+
+        self.env = _Env(False)
+        with torch.no_grad():
+            for p in self.env.model.parameters():
+                p.add_(0.05 * torch.randn_like(p))
+        self.legal = _legal(3)
+
+    def _logp(self, model, vocab, omni, obs_fn=None):
+        from laplace.models.macro_features import CardTable, omni_slot_ids
+        from laplace.train.train_macro_policy import batch_of, encode_record
+        from tests.test_macro_policy import _obs
+
+        o = _obs() if obs_fn is None else obs_fn(_obs())
+        table = CardTable()
+        rec = {"type": "step", "seed": "S1", "run_id": "r1", "observation": o, "legal_actions": self.legal, "chosen": 0, "won": True,
+               "R": 1.0}
+        it = encode_record(rec, self.env.cat, vocab, table, self.env.scat)
+        with torch.no_grad():
+            return model(batch_of([it], table.arrays(self.env.cat, vocab), omni_slot_ids(vocab, omni), "cpu")), it
+
+    def test_value_head_zero_init_keeps_policy(self):
+        m = copy.deepcopy(self.env.model)
+        before, _ = self._logp(m, self.env.vocab, "boss")
+        m.add_value_head()
+        after, _ = self._logp(m, self.env.vocab, "boss")
+        self.assertTrue(torch.equal(before["logp"], after["logp"]))
+        self.assertEqual(float(after["value"].abs().max()), 0.0)
+
+    def test_dominion_extension_standard_unchanged(self):
+        from laplace.models.macro_policy import extend_dominion
+        from laplace.rl.ppo_pilot import DOMINIONS
+
+        m = copy.deepcopy(self.env.model)
+        v = copy.deepcopy(self.env.vocab)
+        before, _ = self._logp(m, v, "boss")
+        new = extend_dominion(m, v, DOMINIONS)
+        self.assertEqual(len(new), 12)
+        self.assertEqual(m.enc.dominion.num_embeddings, v.size("dominion"))
+        self.assertEqual(float(m.enc.dominion.weight[-12:].abs().max()), 0.0)
+        after, _ = self._logp(m, v, "boss_dom")       # 标准模式：领域都为空，boss_dom 与 boss 同
+        self.assertLess(float((before["logp"] - after["logp"]).abs().max()), 1e-6)
+        # 恐惧模式观测：领域取到新行号，下一幕 / 最终幕领域进了 OMNI 槽位
+        _, it = self._logp(m, v, "boss_dom", _dread_obs)
+        self.assertEqual(int(it["state"]["g_cat"][3]), v.dominion("VANTOM_DOMINION"))
+        self.assertGreater(v.dominion("VANTOM_DOMINION"), 1)
+        slots = {v.tables["slot_type"][s] for s in it["state"]["o_slot"]}
+        self.assertTrue({"dominion_next", "dominion_final"} <= slots)
+        doms = {v.tables["dominion"][d] for d in it["state"]["o_dom"] if d}
+        self.assertEqual(doms, {"KIN_DOMINION", "QUEEN_DOMINION"})
+
+
+if __name__ == "__main__":
+    unittest.main()

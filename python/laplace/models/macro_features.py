@@ -39,6 +39,8 @@ SLOT_TYPES = ["act_elite_1", "act_elite_2", "act_boss", "act3_boss", "act3_secon
 OMNI_SLOTS = {
     "full": {"act_elite_1", "act_elite_2", "act_boss", "act3_boss", "act3_second_boss", "dominion_next", "dominion_final"},
     "boss": {"act_boss", "final_boss"},
+    # boss + 恐惧模式的下一幕 / 最终幕领域（PPO 试点用）；标准模式观测里没有领域 token，与 boss 完全相同
+    "boss_dom": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
     "none": set(),
 }
 # 来源 / 策略：束搜索各版本合成一个 beam；贪心按策略名。新策略名不在表里时按 <UNK>。
