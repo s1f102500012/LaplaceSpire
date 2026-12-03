@@ -130,7 +130,19 @@ def fit_safe_linear(cache: dict, cat, clamp_wrong_sign=False, l2=1e-2, n_folds=5
     report = {"coef": {k: float(v) for k, v in coef.items()}, "prior": dict(zip(names, prior.tolist())), "wrong_sign": wrong,
               "clamped": bool(clamp_wrong_sign and wrong), "final_coef": dict(zip(names, full.tolist())),
               "source_intercepts": {vocab.tables["source"][sid]: float(src_b[i]) for i, sid in enumerate(us)}, "oof_auroc": auc}
-    return {"W": W, "meta": meta, "report": report}
+    return {"W": W, "meta": meta, "report": report, "oof": oof, "fold": fold}
+
+
+def save_oof(res: dict, out_dir: str, n_folds: int = 5) -> None:
+    """安全线性模型的折外预测写成训练脚本同格式的 oof_fold{k}_lin.npz，供 eval_macro_oracle --run 名字=目录:lin 并排。
+    只有通关头有意义：r48 / act / prog 三个头填同一个通关 logit，评测时只看 y_win 的行。"""
+    os.makedirs(out_dir, exist_ok=True)
+    p = np.clip(res["oof"], 1e-6, 1 - 1e-6)
+    logit = np.log(p / (1 - p)).astype(np.float32)
+    for k in range(n_folds):
+        idx = np.nonzero(res["fold"] == k)[0]
+        np.savez(os.path.join(out_dir, f"oof_fold{k}_lin.npz"), idx=idx.astype(np.int64), t_win=1.0, v_win_logit=logit[idx],
+                 v_r48_logit=logit[idx], v_act_logit=logit[idx], v_prog=logit[idx])
 
 
 def main(argv=None):
@@ -141,6 +153,7 @@ def main(argv=None):
     ap.add_argument("--cache", default=None)
     ap.add_argument("--catalog", default=None)
     ap.add_argument("--clamp-wrong-sign", action="store_true")
+    ap.add_argument("--oof-out", default=None, help="--safe-linear：另把折外预测写到这个目录（oof_fold{k}_lin.npz），给评测脚本并排")
     a = ap.parse_args(argv)
     if a.safe_linear:
         from ..data.catalog import Catalog
@@ -148,6 +161,8 @@ def main(argv=None):
 
         res = fit_safe_linear(load_cache(a.cache), Catalog.load(a.catalog), a.clamp_wrong_sign)
         _write(a.out, res["W"], res["meta"])
+        if a.oof_out:
+            save_oof(res, a.oof_out)
         with open(a.out + ".report.json", "w") as f:
             json.dump(res["report"], f, ensure_ascii=False, indent=1)
         print(json.dumps(res["report"], ensure_ascii=False, indent=1))
