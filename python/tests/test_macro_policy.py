@@ -36,6 +36,21 @@ class HoldoutTest(unittest.TestCase):
         self.assertEqual(holdout.check(["LKD-DEFECT-001"], "测试"), [])
         self.assertTrue(holdout.mentions_holdout("DEFECT-LHO-DEFECT-001-Standard-A10-beam4-best"))
 
+    def test_dev_guard(self):
+        from laplace.data import holdout
+
+        for s in ("LDV-DEFECT-001", " ldv-defect-100 ", "LDW-DEFECT-001", "ldw-defect-200"):
+            self.assertTrue(holdout.is_dev(s), s)
+        for s in ("LKQ-DEFECT-0001", "LHO-DEFECT-001", "LDX-DEFECT-001", None):
+            self.assertFalse(holdout.is_dev(s), s)
+        self.assertTrue(holdout.mentions_dev("DEFECT-LDW-DEFECT-017-Standard-A10-beam4-best"))
+        self.assertTrue(holdout.mentions_dev("out/p3all/g0/Standard/DEFECT/LDV-DEFECT-003"))
+        self.assertFalse(holdout.mentions_dev("out/p3all/g0/Standard/DEFECT/LKQ-DEFECT-0003"))
+        holdout.check_dev(["LKQ-DEFECT-0001"], "测试")
+        for bad in ("LDV-DEFECT-002", "LDW-DEFECT-150"):
+            with self.assertRaises(holdout.HoldoutError):
+                holdout.check_dev(["LKQ-DEFECT-0001", bad], "测试")
+
     def test_plan_rejects_holdout_prefix(self):
         from laplace.collect import plan
         from laplace.data import holdout

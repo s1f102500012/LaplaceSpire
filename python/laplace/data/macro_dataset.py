@@ -84,7 +84,7 @@ def discover(beam: list[tuple[str, str]], greedy: list[str], stats: Counter) -> 
         if holdout.mentions_holdout(e.get("run_id")) or holdout.mentions_holdout(p):
             raise holdout.HoldoutError(f"数据抽取：{p} 属于留出集（{holdout.HOLDOUT_PREFIXES}），任何训练数据都不许碰")
         if holdout.mentions_dev(e.get("run_id")) or holdout.mentions_dev(p):
-            stats[f"{fam}:dev_excluded"] += 1      # 开发集（LDV-）只做评测：显式排除并计数
+            stats[f"{fam}:dev_excluded"] += 1      # 开发集（LDV- / LDW-）只做评测：显式排除并计数
             continue
         v = ver if fam == "beam" else ",".join(e.get("policy_tags") or ["?"])
         k = (fam, v, e["run_id"])
