@@ -255,7 +255,7 @@ def cmd_run(a):
             shutil.rmtree(scratch, ignore_errors=True)
             t0 = time.time()
             allr, gd = run_round([(s, 0.0, False) for s in eval_seeds], os.path.join(ckd, "policy"), scratch, a.procs, a.catalog,
-                                 mode=a.mode, recycle=a.recycle)
+                                 mode=a.mode, recycle=a.recycle, dispatch=getattr(a, "dispatch", "static"))
             if not gd["guard_ok"]:
                 raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
             row = {"round": k, "ckpt_used": state["ckpt"], "train": None, "eval": summarize_games(allr), "update": None,
@@ -286,7 +286,8 @@ def cmd_run(a):
         t0 = time.time()
         log(f"第 {k} 轮：采样 {len(train_seeds)} 局训练 + {len(eval_seeds)} 局评测，{a.procs} 个外壳")
         presets = {k2: v for k2, v in (("Elite", a.train_preset_elite), ("Boss", a.train_preset_boss)) if v}
-        allr, gd = run_round(jobs, prefix, scratch, a.procs, cat_path, mode=a.mode, recycle=a.recycle, train_presets=presets or None)
+        allr, gd = run_round(jobs, prefix, scratch, a.procs, cat_path, mode=a.mode, recycle=a.recycle, train_presets=presets or None,
+                             dispatch=getattr(a, "dispatch", "static"))
         t_roll = time.time() - t0
         if not gd["guard_ok"]:
             raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
@@ -358,6 +359,8 @@ def main(argv=None):
     r.add_argument("--eval-games", type=int, default=200)
     r.add_argument("--procs", type=int, default=3)
     r.add_argument("--recycle", type=int, default=25, help="每个外壳跑这么多局换新")
+    r.add_argument("--dispatch", choices=("dynamic", "static"), default="dynamic",
+                   help="采样派发：dynamic = 共享队列谁空闲谁领（评测局先发）；static = 原来的静态分片（退回用）")
     r.add_argument("--mode", default="Dread")
     r.add_argument("--catalog", default=None, help="静态目录文件（缺省由外壳导出到 scratch）")
     r.add_argument("--resume", action="store_true")

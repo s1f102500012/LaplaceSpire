@@ -135,14 +135,24 @@ def worker(args):
     return res
 
 
-def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, train_presets=None):
+def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, train_presets=None, dispatch="static"):
     """一轮采样（训练局与评测局混在一个批里，经存档保护）。jobs = [(种子, tau, 是否记录[, 采样编号])]。返回 (每局摘要, guard 结果)。
+    dispatch：static = 原来的静态分片（jobs[i::procs] 固定发给第 i 个进程）；dynamic = 共享队列、谁空闲谁领（见 dispatch_dynamic），
+    返回顺序与 static 相同（static_order）。
     注意：用 spawn 起子进程，调用方脚本必须有 if __name__ == "__main__" 保护。"""
     import multiprocessing as mp
 
     from ..host_client import guard
 
     os.makedirs(scratch, exist_ok=True)
+    if dispatch == "dynamic":
+        common = {"prefix": prefix, "scratch": scratch, "cat_path": cat_path, "mode": mode, "recycle": recycle,
+                  "train_presets": train_presets}
+        with guard.Guard(f"ppo-round {scratch}") as g:
+            allr = dispatch_dynamic(jobs, procs, common, ShellExec)
+        return allr, {"guard_ok": g.ok, "guard": g.report}
+    if dispatch != "static":
+        raise ValueError(f"dispatch 只能是 static / dynamic（{dispatch}）")
     # 长局与短局交错分配：按序号轮流发给各进程
     chunks = [(i, jobs[i::procs], prefix, scratch, cat_path, mode, recycle, train_presets) for i in range(procs)]
     with guard.Guard(f"ppo-round {scratch}") as g:
@@ -152,3 +162,149 @@ def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, 
             with mp.get_context("spawn").Pool(procs) as pool:
                 allr = [r for rs in pool.map(worker, chunks) for r in rs]
     return allr, {"guard_ok": g.ok, "guard": g.report}
+
+
+# ---------------------------------------------------------------- 动态领任务（--dispatch dynamic）
+#
+# 每个进程照旧自己持有一个外壳、按 recycle 局数换新，出错 / 中止 / 崩溃的处理与 worker() 逐字同义（ShellExec.run）；
+# 区别只在派发：所有任务进一个共享队列，进程空闲了就领下一局，不再等最慢的那个静态分片。
+# 每局的随机数只取决于任务本身：NeuralPolicy 用无状态 u01(种子, 观测步号, "neural:<采样编号>")（policies/neural.py），
+# 外壳每局 reset，与哪个进程、第几个领到无关。
+
+def static_order(n, procs):
+    """static 路径返回结果的顺序：进程 0 的 jobs[0::procs]、进程 1 的 jobs[1::procs]……依次拼接（pool.map 按分片顺序）。"""
+    return [j for i in range(procs) for j in range(i, n, procs)]
+
+
+def queue_order(jobs):
+    """入队顺序：评测局（tau=0，平均更长、且不写步）先发，训练局在后；同类保持原序。长任务先发，队尾剩的是短任务，收尾更齐。"""
+    return sorted(range(len(jobs)), key=lambda j: (0 if float(jobs[j][1]) == 0.0 else 1, j))
+
+
+class ShellExec:
+    """一个采样进程的执行体：持有外壳与目录，run(job) 打一局并返回摘要。逻辑与 worker() 的循环体相同。"""
+
+    def __init__(self, idx, c):
+        self.idx, self.c = idx, c
+        self.sh, self.n_sh, self.catalog = None, 0, None
+        os.makedirs(os.path.join(c["scratch"], "games"), exist_ok=True)
+
+    def run(self, job):
+        c, idx = self.c, self.idx
+        scratch = c["scratch"]
+        seed, tau, record = job[:3]
+        sample = job[3] if len(job) > 3 else 0
+        try:
+            if self.sh is None:
+                self.sh = _new_shell(scratch, idx)
+                self.n_sh = 0
+            if self.catalog is None:
+                self.catalog = load_catalog(self.sh, scratch, c["cat_path"])
+            g, rec = play_game(self.sh, seed, c["prefix"], tau, self.catalog, mode=c["mode"], record=record, sample=sample,
+                               presets=c["train_presets"] if record else None)
+        except ShellDied as e:
+            g, rec = {"seed": seed, "sample": sample, "tau": tau, "crash": repr(e)[:300]}, []
+        except Exception as e:
+            g, rec = {"seed": seed, "sample": sample, "tau": tau, "crash": repr(e)[:300]}, []
+        if record and rec:
+            p = os.path.join(scratch, "games", f"{seed}-s{sample}.json.gz")
+            with gzip.open(p + ".tmp", "wt", encoding="utf-8") as f:
+                json.dump({**g, "steps_rec": rec}, f, ensure_ascii=False, separators=(",", ":"))
+            os.replace(p + ".tmp", p)
+        with open(os.path.join(scratch, f"games-{idx}.jsonl"), "a") as f:
+            f.write(json.dumps(g, ensure_ascii=False) + "\n")
+        self.n_sh += 1
+        recycle = c["recycle"]
+        if g.get("crash") or g.get("error") or g.get("aborted") or (recycle and self.n_sh >= recycle) or not self.sh.alive():
+            _close_quietly(self.sh)
+            self.sh = None
+        return g
+
+    def close(self):
+        _close_quietly(self.sh)
+        self.sh = None
+
+
+def _dyn_worker(idx, tq, rq, common, exec_cls):
+    """子进程：反复从 tq 领 (任务序号, 任务)，先报 start 再报 done；领到 None 退出。"""
+    ex = exec_cls(idx, common)
+    try:
+        while True:
+            item = tq.get()
+            if item is None:
+                break
+            j, job = item
+            rq.put(("start", idx, j, None))
+            rq.put(("done", idx, j, ex.run(job)))
+    finally:
+        ex.close()
+
+
+def _lost(job, why):
+    seed, tau = job[0], job[1]
+    return {"seed": seed, "sample": job[3] if len(job) > 3 else 0, "tau": tau, "crash": why}
+
+
+def dispatch_dynamic(jobs, procs, common, exec_cls, poll_s=5.0):
+    """共享队列派发。返回与 static 相同顺序（static_order）的结果列表，每个任务恰好一条。
+    子进程整个死掉（不是局内异常，那由 exec_cls.run 自己兜住）：它手上那一局记 crash（worker_died），剩下的任务由别的进程领走；
+    所有进程都死了还有没领的任务，这些也记 crash。exec_cls 必须能被 spawn 子进程按模块路径导入。"""
+    import multiprocessing as mp
+
+    n = len(jobs)
+    if n == 0:
+        return []
+    procs = max(1, min(procs, n))
+    ctx = mp.get_context("spawn")
+    # 结果通道用 SimpleQueue：put 直接写进管道（没有后台送信线程），子进程随后整个死掉也不会丢掉已经报出的 done / start
+    tq, rq = ctx.Queue(), ctx.SimpleQueue()
+    for j in queue_order(jobs):
+        tq.put((j, jobs[j]))
+    for _ in range(procs):
+        tq.put(None)
+    ps = [ctx.Process(target=_dyn_worker, args=(i, tq, rq, common, exec_cls), daemon=True) for i in range(procs)]
+    for p in ps:
+        p.start()
+    res, inflight = {}, {}
+
+    def take(msg):
+        kind, i, j, g = msg
+        if kind == "start":
+            inflight[i] = j
+        else:
+            if inflight.get(i) == j:
+                del inflight[i]
+            res.setdefault(j, g)
+
+    handled = set()
+    try:
+        last_check = time.time()
+        while len(res) < n:
+            if not rq.empty():
+                take(rq.get())
+                continue
+            time.sleep(0.02)
+            if time.time() - last_check < poll_s:
+                continue
+            last_check = time.time()
+            dead = [i for i, p in enumerate(ps) if not p.is_alive()]
+            if not dead:
+                continue
+            while not rq.empty():             # 先把死进程临终前已经发出的消息收完
+                take(rq.get())
+            for i in dead:
+                if i in handled:
+                    continue
+                handled.add(i)
+                if i in inflight:
+                    j = inflight.pop(i)
+                    res.setdefault(j, _lost(jobs[j], f"worker_died: 进程 {i} 退出码 {ps[i].exitcode}"))
+            if len(dead) == len(ps) and len(res) < n:
+                for j in range(n):
+                    res.setdefault(j, _lost(jobs[j], "worker_died: 所有采样进程都已退出，任务没被领走"))
+    finally:
+        for p in ps:
+            p.join(timeout=30)
+            if p.is_alive():
+                p.terminate()
+    return [res[j] for j in static_order(n, procs)]
