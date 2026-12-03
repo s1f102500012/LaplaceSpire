@@ -41,9 +41,9 @@ BAD_LEAVE_GOLD = 200
 
 
 def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_loss", max_runs=None, roots=None, log=print,
-                    scat=None):
+                    scat=None, traj_filter=None):
     """encode_fn(obs, fields, x_tel) → (state, actions)；fields 是 decision_view 给的规范化动作字段，x_tel 是当前步之前的遥测。返回 (steps, pairs, stats)。
-    roots：覆盖 stats.json 里的 roots（产物换机器后用）。"""
+    roots：覆盖 stats.json 里的 roots（产物换机器后用）。traj_filter(轨迹条目) → bool：只读通过的轨迹（评测只读验证折时用）。"""
     stats = json.load(open(os.path.join(d, "stats.json")))
     roots = roots or stats.get("roots") or {}
     trajs = {t["traj"]: t for t in _jsonl(os.path.join(d, "trajectories.jsonl"))}
@@ -52,7 +52,7 @@ def load_policy_dir(d: str, encode_fn, include_greedy=False, pairs_mode="win_vs_
     by_traj = defaultdict(list)
     for s in _jsonl(os.path.join(d, "samples.jsonl.gz")):
         t = trajs.get(s["traj"])
-        if t is None or (t["source_kind"] != "beam" and not include_greedy):
+        if t is None or (t["source_kind"] != "beam" and not include_greedy) or (traj_filter is not None and not traj_filter(t)):
             continue
         by_traj[s["traj"]].append(s)
     div_steps = defaultdict(set)
