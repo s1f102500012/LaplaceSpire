@@ -598,14 +598,19 @@ pub fn resume_hook_choice(
     slot: HookSlot,
     selected: &[CardHandle],
 ) -> Result<HookResult, KernelError> {
-    let (power_idx, id) = state
-        .creature(creature)
-        .and_then(|c| {
-            c.powers
-                .iter()
-                .position(|p| p.handle == power_handle)
-                .map(|idx| (idx, c.powers[idx].id))
-        })
+    let found = state.creature(creature).and_then(|c| {
+        c.powers
+            .iter()
+            .position(|p| p.handle == power_handle)
+            .map(|idx| (idx, c.powers[idx].id))
+    });
+    // 暂停中的能力选择在主人死后才被续上：死亡清掉了全部能力，这次选择已无对象，按空操作继续收尾。
+    // 典型路径：敌人回合里荆棘打死敌人 → 小恶魔之角抽牌触发洗牌 → 计谋暂停选牌；内核先把这只敌人的招式做完
+    // 再交出选择（EnemyTurnResume），同一招式后面几下把玩家打死，之后再续这次选择（DRV-DEFECT-199 等）。
+    if found.is_none() && state.creature(creature).is_none_or(|c| c.is_dead()) {
+        return Ok(HookResult::default());
+    }
+    let (power_idx, id) = found
         .ok_or_else(|| {
             KernelError::InvalidState(format!(
                 "missing power handle {power_handle} on creature {:?}",

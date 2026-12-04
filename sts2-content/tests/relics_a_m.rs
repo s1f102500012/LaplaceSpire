@@ -2017,6 +2017,30 @@ fn enemy_move_thorns_kill_stratagem_choice_continues_enemy_turn() {
     assert!(state.creature(second).unwrap().is_alive());
 }
 
+/// 同上，但计谋的选择还垫着时玩家已经死了（训练局 DRV-DEFECT-199：荆棘打死带「适应」的首领，
+/// 同一招式的后续几下把玩家打死）。死亡清掉了玩家全部能力，续这次选择时找不到计谋能力，
+/// 修复前报 InvalidState「missing power handle N on creature」，整场求解中止。
+/// 现在按空操作收尾：不报错，战斗判负。
+#[test]
+fn stratagem_choice_resumed_after_player_death_is_noop() {
+    let content = Sts2Content;
+    let (mut state, pc, _enemy, _second) = gremlin_horn_stratagem_battle(&[], 1);
+    power::apply(&mut state, &content, PowerId::ThornsPower, pc, Dec::from_i32(3), Some(pc), None).unwrap();
+    state.invalidate_hook_cache();
+    let out = CombatEngine::end_player_turn(&mut state, &content).unwrap();
+    let StepOutcome::NeedsChoice(req) = out else {
+        panic!("expected Stratagem choice during enemy turn, got {out:?}");
+    };
+    assert_eq!(req.source_id, "POWER.STRATAGEM_POWER");
+    creature::kill(&mut state, &content, pc, None).unwrap();
+    assert!(state.creature(pc).unwrap().is_dead());
+    assert!(state.creature(pc).unwrap().powers.is_empty());
+    let out = CombatEngine::resume_choice(&mut state, &content, &[0]);
+    assert!(out.is_ok(), "{out:?}");
+    assert!(state.pending.is_none());
+    assert!(!state.won);
+}
+
 fn strength_of(state: &BattleState, h: CreatureHandle) -> i32 {
     state
         .creature(h)
