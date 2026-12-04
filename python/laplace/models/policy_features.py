@@ -275,7 +275,7 @@ def encode_policy_step(obs: dict, fields: list, tel, cat, vocab: Vocab, table: C
         st["x_elite"] = elite_ids(obs, vocab)
     if ver >= 3:
         st.update(side_inputs(obs, vocab))
-    acts = [action_features(fields_to_action(f), obs, cat, vocab, table, acat, ver=ver) for f in fields]
+    acts = [action_features(fields_to_action(f, ver), obs, cat, vocab, table, acat, ver=ver) for f in fields]
     return st, acts
 
 
@@ -327,9 +327,16 @@ def _parse_ench(e):
     return {"id": eid, "amount": amt}
 
 
-def fields_to_action(f: dict) -> dict:
+def _card_obj_v3(f: dict, cid) -> dict:
+    """策略输入 v3：fields 里的升级 / 附魔 / 苦难 / 成长全带上（旧步记录没有这几项时按缺省：0 / 无 / 无 / None）。"""
+    return {"id": cid, "upgrades": f.get("upgrades") or 0, "enchantment": _parse_ench(f.get("ench")),
+            "affliction": _parse_ench(f.get("affl")), "growth": f.get("growth")}
+
+
+def fields_to_action(f: dict, ver: int = 1) -> dict:
     """抽取模块 `policy_dataset.decision_view` 给的结构化字段 → action_features 能吃的动作条目。
-    训练端与采样端都只经过这一步（不再看原始动作的位置下标），两端特征逐项相同。"""
+    训练端与采样端都只经过这一步（不再看原始动作的位置下标），两端特征逐项相同。
+    ver < 3 时与以前逐项相同（fields 里新加的升级 / 附魔 / 苦难 / 成长一概不读）；ver ≥ 3 时商店牌与各类候选牌都带上它们。"""
     k = f.get("cat")
     a = {"kind": k}
     if k in ("card_reward_pick", "card_select_pick", "card_select_add"):
@@ -342,6 +349,8 @@ def fields_to_action(f: dict) -> dict:
         a["optionId"] = f.get("option")
     elif k in ("shop_buy", "fake_merchant_buy"):
         a.update(entryKind=f.get("entry_kind"), item=f.get("item"), cost=f.get("cost"))
+        if ver >= 3 and f.get("entry_kind") == "card" and f.get("item"):
+            a["card_obj"] = _card_obj_v3(f, f.get("item"))
     elif k == "event":
         a.update(event=f.get("event"), option=f.get("option"), proceed=f.get("proceed"), textKey=f.get("text_key"))
     elif k == "card_select_confirm":

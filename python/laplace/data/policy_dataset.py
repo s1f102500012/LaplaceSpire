@@ -59,6 +59,15 @@ def card_ident(c):
     return s
 
 
+def card_mods(c):
+    """牌的升级 / 附魔 / 苦难 / 成长，写进 fields 用（策略输入 v3 起由 fields_to_action 读；附魔、苦难写成 `IDxN`）。"""
+    c = c or {}
+    ench = card_ident(c).partition("#")[2] or None
+    a = c.get("affliction")
+    affl = (f"{a.get('id')}x{a.get('amount')}" if isinstance(a, dict) else str(a)) if a else None
+    return {"upgrades": c.get("upgrades") or 0, "ench": ench, "affl": affl, "growth": c.get("growth")}
+
+
 def _ctx_kind(scr):
     c = scr.get("context") or {}
     return c.get("kind") if isinstance(c, dict) else None
@@ -93,11 +102,15 @@ def canon_action(a, scr):
     if k in ("shop_buy", "fake_merchant_buy"):
         ek = a.get("entryKind") or ("relic" if k == "fake_merchant_buy" else None)
         item = a.get("item")
+        mods = None
         if ek == "card":
             ent = next((e for e in scr.get("shop") or [] if e.get("entry") == a.get("entry")), None)
             if ent and ent.get("card"):
                 item = card_ident(ent["card"])
+                mods = card_mods(ent["card"])
         f.update(entry_kind=ek, item=a.get("item"), cost=a.get("cost"))
+        if mods is not None:
+            f.update(mods)          # 商店牌的升级 / 附魔 / 苦难 / 成长（策略输入 v3 才读；旧步记录没有这几项 = 缺省）
         return f"shop:buy:{ek}:{item}:{a.get('cost')}", f
     if k == "event":
         f.update(event=a.get("event"), text_key=a.get("textKey"), proceed=bool(a.get("proceed")), option=a.get("option"))

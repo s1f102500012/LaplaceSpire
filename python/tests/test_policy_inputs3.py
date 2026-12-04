@@ -175,6 +175,73 @@ class SideInputsTest(unittest.TestCase):
             self.assertEqual(b0[key].tolist(), [[0] * n])
 
 
+def _shop_obs():
+    from tests.test_macro_oracle import make_obs
+
+    o = make_obs(floor=4, screen="shop")
+    card = lambda cid, up=0, ench=None, growth=None: {"id": cid, "upgrades": up, "type": "Attack", "rarity": "Common",
+                                                      "enchantment": ench, "affliction": None, "growth": growth}
+    o["screen"] = {"kind": "shop", "shop": [
+        {"entry": 0, "cost": 50, "kind": "card", "card": card("MOLTEN_FIST", 1)},
+        {"entry": 1, "cost": 55, "kind": "card", "card": card("BASH", 0, {"id": "SHARP", "amount": 2})},
+        {"entry": 2, "cost": 60, "kind": "card", "card": card("DRUM_OF_BATTLE")},
+        {"entry": 3, "cost": 150, "kind": "relic", "relic": "ANCHOR"}]}
+    legal = [{"kind": "shop_buy", "entry": e["entry"], "entryKind": e["kind"], "item": (e.get("card") or {}).get("id") or e.get("relic"),
+              "cost": e["cost"], "key": f"shop:{e['entry']}"} for e in o["screen"]["shop"]]
+    legal.append({"kind": "shop_leave", "key": "shop:leave"})
+    return o, legal
+
+
+@unittest.skipUnless(HAVE_NP, "需要 numpy")
+class CardFieldsTest(unittest.TestCase):
+    """商店牌 / 选牌候选的升级、附魔、苦难、成长：fields 写全；v2 编码对新字段视而不见；v3 编码用上；旧步记录按缺省。"""
+
+    @classmethod
+    def setUpClass(cls):
+        from tests.test_macro_policy import _Env
+
+        warnings.simplefilter("ignore")
+        cls.env = _Env(False)
+
+    def _enc(self, obs, fields, ver, table=None):
+        from laplace.models.macro_features import CardTable
+        from laplace.models.policy_features import encode_policy_step
+
+        e = self.env
+        return encode_policy_step(obs, fields, None, e.cat, e.vocab, table or CardTable(), e.scat, e.scat, ver=ver)[1]
+
+    def _same(self, a, b):
+        for x, y in zip(a, b):
+            self.assertEqual(set(x), set(y))
+            for k in x:
+                if not np.array_equal(np.asarray(x[k]), np.asarray(y[k])):
+                    return False
+        return True
+
+    def test_shop_card_fields(self):
+        from laplace.data.policy_dataset import decision_view
+        from laplace.models.macro_features import CardTable
+
+        o, legal = _shop_obs()
+        (keys, fields, _), _ = decision_view("shop", o["screen"], legal)
+        f = {x["item"]: x for x in fields if x.get("entry_kind") == "card"}
+        self.assertEqual((f["MOLTEN_FIST"]["upgrades"], f["MOLTEN_FIST"]["ench"]), (1, None))
+        self.assertEqual((f["BASH"]["upgrades"], f["BASH"]["ench"]), (0, "SHARPx2"))
+        self.assertNotIn("upgrades", [x for x in fields if x.get("entry_kind") == "relic"][0])
+        old = [{k: v for k, v in x.items() if k not in ("upgrades", "ench", "affl", "growth")} for x in fields]
+        # v2：新字段不读，与旧步记录逐项相同
+        self.assertTrue(self._same(self._enc(o, fields, 2), self._enc(o, old, 2)))
+        self.assertTrue(self._same(self._enc(o, old, 3), self._enc(o, old, 2)))   # 旧步记录在 v3 下按缺省，与 v2 相同、不报错
+        t3, t2 = CardTable(), CardTable()
+        a3 = self._enc(o, fields, 3, t3)
+        a2 = self._enc(o, old, 3, t2)
+        self.assertEqual(float(a3[0]["a_cont"][2]), 0.5)          # 升级 1 → min(1, 4) / 2
+        self.assertEqual(float(a2[0]["a_cont"][2]), 0.0)
+        self.assertEqual(t3.keys[a3[1]["a_ctok"]][2:4], ("SHARP", 2))   # 牌键带上附魔
+        self.assertEqual(t2.keys[a2[1]["a_ctok"]][2], None)
+        self.assertTrue(self._same(a3[2:], a2[2:]))                # 无升级无附魔的牌、遗物、离店：不变
+
+
 @unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
 class UpgradeV3Test(unittest.TestCase):
     """小模型：v1 检查点 → v2（boss_dom_elite，v2 支路给非零值模拟训练过）→ v3（五组全开）；另测 v1 → v3 直升、分组升级。"""
