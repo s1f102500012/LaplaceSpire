@@ -291,9 +291,9 @@ def encode_policy_step(obs: dict, fields: list, tel, cat, vocab: Vocab, table: C
     都只调这一个函数。scat：状态 V_0 的估值口径（不带开关）；acat：候选 card_val 的口径（检查点的 card_value）。
     ver ≥ 2 时状态里另带 x_elite（精英旁路的两个实体行号；只有 ELITE_SIDE_MODES 的模型读）；
     ver ≥ 3 时另带 v3 的五组旁路输入（side_inputs；模型只读 pcfg 里开着的组）。"""
-    from ..search.scoring import node_scores
-
-    st = encode_state(obs, cat, vocab, table, source=source, v0=node_scores(obs, scat))
+    # v0=None：x_lin（node_scores 的线性基线输入）只有估值头 MacroOracleNet.forward 读，策略网络只走 enc.encode、从不读它，
+    # 这里不再算 node_scores（x_lin 给全 0，键照旧存在）；scat 参数保留以免改调用方
+    st = encode_state(obs, cat, vocab, table, source=source, v0=None)
     st["x_tel"] = np.asarray(tel if tel is not None else np.zeros(8), np.float32)
     if ver >= 2:
         st["x_elite"] = elite_ids(obs, vocab)

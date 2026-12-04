@@ -74,6 +74,25 @@ def ppo_losses(logp_all, valid, chosen, logp_old, adv, ret, value, clip=0.2):
     return {"policy": pol, "value": vl, "entropy": ent, "approx_kl": kl, "approx_kl_k1": kl1, "clipfrac": cf}
 
 
+def ppo_loss_sums(logp_all, valid, chosen, logp_old, adv, ret, value, clip=0.2):
+    """ppo_losses 的「求和」写法（数据并行用：各份的和相加再除以整批大小 = ppo_losses 的均值）。键与 ppo_losses 相同；
+    policy / value / entropy 带梯度，其余不带。"""
+    import torch
+
+    lp = logp_all.gather(1, chosen[:, None]).squeeze(1)
+    ratio = torch.exp(lp - logp_old)
+    pol = -torch.min(ratio * adv, torch.clamp(ratio, 1 - clip, 1 + clip) * adv).sum()
+    vl = ((value - ret) ** 2).sum()
+    p = torch.exp(logp_all) * valid
+    ent = -(p * torch.where(valid, logp_all, torch.zeros_like(logp_all))).sum()
+    with torch.no_grad():
+        log_r = lp - logp_old
+        kl = ((ratio - 1) - log_r).sum()
+        kl1 = (-log_r).sum()
+        cf = ((ratio - 1).abs() > clip).float().sum()
+    return {"policy": pol, "value": vl, "entropy": ent, "approx_kl": kl, "approx_kl_k1": kl1, "clipfrac": cf}
+
+
 KL_WINDOW = 10
 
 

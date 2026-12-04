@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import argparse
 import glob
-import gzip
 import json
 import math
 import os
@@ -221,35 +220,25 @@ def cmd_upgrade(a):
 
 # ---------------------------------------------------------------- 学习端
 
-def encode_games(paths, model_vocab, cat, raw_cat, card_value, feat_ver=1):
+def encode_games(paths, model_vocab, cat, raw_cat, card_value, feat_ver=1, procs=1):
     """训练局文件 → (items, per_game)；items 每个策略步一条（状态、候选、所选下标、采样端对数概率、局号）。
-    编码与采样端同一个函数（policy_features.encode_policy_step），feat_ver 取检查点 extra 里的策略输入版本。"""
+    编码与采样端同一个函数（policy_features.encode_policy_step），feat_ver 取检查点 extra 里的策略输入版本。
+    procs > 1：分块多进程编码（ppo_fast.encode_games_mp；items / games / 牌键表与单进程逐位相同）。"""
     from ..models.macro_features import CardTable
-    from ..models.policy_features import encode_policy_step
     from ..search.scoring import Cat, apply_valuation_dict
-    from .ppo import step_rewards
+    from .ppo_fast import encode_chunk, encode_games_mp
 
+    if procs > 1 and len(paths) > 1:
+        return encode_games_mp(paths, model_vocab, raw_cat, card_value, feat_ver, procs)
     scat = Cat(raw_cat)
     acat = apply_valuation_dict(Cat(raw_cat), card_value)
     table = CardTable()
-    items, games = [], []
-    for gi, p in enumerate(paths):
-        with gzip.open(p, "rt") as f:
-            g = json.load(f)
-        rec = g.pop("steps_rec")
-        if not rec:
-            continue
-        r = step_rewards([tuple(s["prog"]) for s in rec], (g["max_floor"], g["max_act"], g["won"]))
-        start = len(items)
-        for s, rt in zip(rec, r):
-            st, acts = encode_policy_step(s["obs"], s["fields"], s["tel"], cat, model_vocab, table, scat, acat, ver=feat_ver)
-            items.append({"state": st, "actions": acts, "chosen": int(s["chosen"]), "logp_old": float(s["logp"]), "r": float(rt),
-                          "game": gi, "screen": s.get("screen")})
-        games.append({"seed": g["seed"], "lo": start, "hi": len(items), "ret": float(r.sum())})
+    items, games = encode_chunk(0, paths, model_vocab, cat, scat, acat, feat_ver, table)
     return items, games, table
 
 
-def forward_all(model, items, ctab, omni_ids, bs=256):
+def forward_all(model, items, ctab, omni_ids, bs=256, store=None):
+    """store（ppo_fast.StepStore）给了就从整轮预补齐的数组取批（逐位相同），否则逐批 batch_of。"""
     import torch
 
     from ..train.train_macro_policy import batch_of
@@ -257,7 +246,13 @@ def forward_all(model, items, ctab, omni_ids, bs=256):
     lps, vals = [], []
     model.eval()
     with torch.no_grad():
-        for i in range(0, len(items), bs):
+        for i in range(0, len(items) if store is None else store.n, bs):
+            if store is not None:
+                from .ppo_fast import eval_chunk
+                lp, v = eval_chunk(model, store, i, bs)
+                lps.append(lp)
+                vals.append(v)
+                continue
             it = items[i:i + bs]
             o = model(batch_of(it, ctab, omni_ids, "cpu"))
             idx = torch.tensor([x["chosen"] for x in it])
@@ -266,13 +261,44 @@ def forward_all(model, items, ctab, omni_ids, bs=256):
     return np.concatenate(lps), np.concatenate(vals)
 
 
-def ppo_update(model, opt, items, games, ctab, omni_ids, a):
+def ppo_update(model, opt, items, games, ctab, omni_ids, a, timing=None):
+    """一轮 PPO 更新。提速开关（a 上没有的按缺省）：
+    - a.prebatch（缺省 True）：整轮预补齐一次（ppo_fast.StepStore），每个小批只做索引裁剪；与逐批 batch_of 逐位相同；
+    - a.update_procs（缺省 1 = 关）：> 1 时数据并行（ppo_fast.DataParallel；数学上同一个梯度，数值不逐位相同，见该模块说明）。
+    timing：给一个 dict 就往里写各阶段耗时（秒）。"""
+    import torch
+
+    tm = timing if timing is not None else {}
+    t0 = time.perf_counter()
+    W = max(1, int(getattr(a, "update_procs", 1) or 1))
+    prebatch = getattr(a, "prebatch", True) or W > 1
+    store = dp = None
+    th0 = torch.get_num_threads()
+    if prebatch and len(items):
+        from .ppo_fast import StepStore
+        store = StepStore.build(items, ctab, omni_ids)
+    tm["prebatch_s"] = time.perf_counter() - t0
+    if W > 1 and len(items):
+        from .ppo_fast import DataParallel
+        dp = DataParallel(model, store, W, torch.get_num_threads(), int(a.seed))
+        tm["dp_start_s"] = time.perf_counter() - t0 - tm["prebatch_s"]
+    try:
+        return _ppo_update(model, opt, items, games, ctab, omni_ids, a, store, dp, tm)
+    finally:
+        if dp is not None:
+            dp.close(th0)
+
+
+def _ppo_update(model, opt, items, games, ctab, omni_ids, a, store, dp, tm):
     import torch
 
     from ..train.train_macro_policy import batch_of
     from .ppo import explained_variance, gae, kl_window_stop, ppo_losses
 
-    lp_now, v_old = forward_all(model, items, ctab, omni_ids)
+    t0 = time.perf_counter()
+    lp_now, v_old = dp.forward_all() if dp is not None else forward_all(model, items, ctab, omni_ids, store=store)
+    tm["forward_all_s"] = time.perf_counter() - t0
+    t0 = time.perf_counter()
     lp_old = np.array([x["logp_old"] for x in items])
     lp_err = float(np.abs(lp_now - lp_old).max()) if len(items) else 0.0
     adv = np.zeros(len(items))
@@ -293,28 +319,41 @@ def ppo_update(model, opt, items, games, ctab, omni_ids, a):
     rng = np.random.default_rng(a.seed)
     hist = []
     stop = False
+    tm["gae_s"] = time.perf_counter() - t0
+    t0 = time.perf_counter()
     model.train()
     for ep in range(a.epochs):
         perm = rng.permutation(len(items))
         kls = []
         for s0 in range(0, len(perm), a.minibatch):
             ix = perm[s0:s0 + a.minibatch]
-            it = [items[i] for i in ix]
-            b = batch_of(it, ctab, omni_ids, "cpu")
-            o = model(b)
             ad = torch.tensor(adv[ix], dtype=torch.float32)
             if a.norm_adv and len(ix) > 1:
                 ad = (ad - ad.mean()) / (ad.std() + 1e-8)
-            L = ppo_losses(o["logp"], b["a_valid"], torch.tensor([x["chosen"] for x in it]),
-                           torch.tensor(lp_old[ix], dtype=torch.float32), ad, torch.tensor(ret[ix], dtype=torch.float32),
-                           o["value"], a.clip)
-            loss = L["policy"] + a.vf_coef * L["value"] - a.ent_coef * L["entropy"]
-            opt.zero_grad()
-            loss.backward()
+            if dp is not None:
+                opt.zero_grad()
+                S = dp.step_grads(ix, ad, lp_old[ix], ret[ix], a.clip, a.vf_coef, a.ent_coef)
+                h = {k: v / len(ix) for k, v in S.items()}
+            else:
+                if store is not None:
+                    b = store.batch(ix)
+                    chosen = torch.from_numpy(store.a["chosen"][ix])
+                else:
+                    it = [items[i] for i in ix]
+                    b = batch_of(it, ctab, omni_ids, "cpu")
+                    chosen = torch.tensor([x["chosen"] for x in it])
+                o = model(b)
+                L = ppo_losses(o["logp"], b["a_valid"], chosen,
+                               torch.tensor(lp_old[ix], dtype=torch.float32), ad, torch.tensor(ret[ix], dtype=torch.float32),
+                               o["value"], a.clip)
+                loss = L["policy"] + a.vf_coef * L["value"] - a.ent_coef * L["entropy"]
+                opt.zero_grad()
+                loss.backward()
+                h = {k: float(v.detach()) for k, v in L.items()}
             torch.nn.utils.clip_grad_norm_(model.parameters(), a.max_grad_norm)
             opt.step()
-            hist.append({k: float(v.detach()) for k, v in L.items()})
-            kls.append(float(L["approx_kl"]))
+            hist.append(h)
+            kls.append(h["approx_kl"])
             if kl_window_stop(kls, a.target_kl):     # 最近 10 个小批的均值（单个 256 样本的估计噪声太大）
                 stop = True
                 break
@@ -323,6 +362,7 @@ def ppo_update(model, opt, items, games, ctab, omni_ids, a):
             stats["early_stop_reason"] = "window" if stop else "epoch_mean"
             break
     model.eval()
+    tm["minibatch_loop_s"] = time.perf_counter() - t0
     for k in ("policy", "value", "entropy", "approx_kl", "approx_kl_k1", "clipfrac"):
         stats[k] = float(np.mean([h[k] for h in hist])) if hist else None
     stats["kl_batch_max"] = float(max(h["approx_kl"] for h in hist)) if hist else None
@@ -439,7 +479,9 @@ def cmd_run(a):
         raw_cat = json.load(open(cat_file))
         cat = Catalog(raw_cat)
         paths = sorted(glob.glob(os.path.join(scratch, "games", "DRT-*.json.gz")))
-        items, games, table = encode_games(paths, vocab, cat, raw_cat, card_value, int(extra.get("feat_ver", 1)))
+        from .ppo_fast import auto_procs
+        items, games, table = encode_games(paths, vocab, cat, raw_cat, card_value, int(extra.get("feat_ver", 1)),
+                                           procs=auto_procs(getattr(a, "encode_procs", 1)))
         holdout.check_dev([g["seed"] for g in games], "ppo_pilot 训练局")
         ctab = table.arrays(cat, vocab)
         omni_ids = omni_slot_ids(vocab, extra.get("omni", OMNI))
@@ -451,7 +493,9 @@ def cmd_run(a):
             except Exception as e:  # 形状对不上（例如热启动检查点没有优化器状态）就从头来
                 log(f"优化器状态没接上：{e!r}")
         t_enc = time.time() - t1
-        st = ppo_update(model, opt, items, games, ctab, omni_ids, a)
+        upd_tm = {}
+        st = ppo_update(model, opt, items, games, ctab, omni_ids, a, timing=upd_tm)
+        st["timing"] = {k: round(v, 2) for k, v in upd_tm.items()}
         t_upd = time.time() - t1 - t_enc
         nk = f"ckpt/r{k + 1:03d}"
         save_ckpt(os.path.join(a.out, nk), model, vocab, card_value, dict(extra, ppo_round=k + 1), opt)
@@ -509,7 +553,13 @@ def main(argv=None):
     r.add_argument("--catalog", default=None, help="静态目录文件（缺省由外壳导出到 scratch）")
     r.add_argument("--resume", action="store_true")
     r.add_argument("--keep-scratch", action="store_true")
-    r.add_argument("--threads", type=int, default=8, help="学习端 torch 线程数")
+    r.add_argument("--threads", type=int, default=8, help="学习端 torch 线程数（--update-procs > 1 时是各进程合计）")
+    r.add_argument("--encode-procs", type=int, default=0, help="编码训练局的进程数（0 = 自动 min(16, CPU 数)；1 = 单进程；结果与单进程逐位相同）")
+    r.add_argument("--update-procs", type=int, default=1,
+                   help="PPO 更新的数据并行进程数（缺省 1 = 关）。>1 时每个小批按长度排序切成这么多份并行算梯度：小批组成与损失不变，"
+                        "但浮点求和顺序、补齐长度与 dropout 掩码变了，数值不再与单进程逐位相同")
+    r.add_argument("--no-prebatch", dest="prebatch", action="store_false",
+                   help="不做整轮预补齐、退回逐个小批 batch_of（结果逐位相同，只是慢一点；对账用）")
     r.add_argument("--lr", type=float, default=1e-4)
     r.add_argument("--wd", type=float, default=0.0)
     r.add_argument("--epochs", type=int, default=3)
