@@ -175,7 +175,7 @@ KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "
                  "policy_prior": None, "policy_topk": 2,
                  "policy_actor": None, "no_fork": False, "policy_gate": None, "policy_kmax": 2, "policy_gate_act3": 0.30,
                  "policy_gate_ratio": None, "policy_rank": False, "value_mix": 0.5, "logp_coef": 0.25, "parent_cap": 2,
-                 "budget_by_act": False}
+                 "budget_by_act": False, "probe_floors": None}
 
 
 class BeamConfig:
@@ -189,7 +189,7 @@ class BeamConfig:
                  rest_heal_mid=None, rest_heal_preboss=None, scout_lock_width=False, scout_loss_gamma=None,
                  policy_prior=None, policy_topk=2, policy_actor=None, no_fork=False, policy_gate=None, policy_kmax=2,
                  policy_gate_act3=0.30, policy_gate_ratio=None, policy_rank=False, value_mix=0.5, logp_coef=0.25, parent_cap=2,
-                 budget_by_act=False):
+                 budget_by_act=False, probe_floors=None):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -245,6 +245,9 @@ class BeamConfig:
         self.logp_coef = logp_coef
         self.parent_cap = parent_cap
         self.budget_by_act = budget_by_act          # --budget-by-act：预算按幕分
+        self.probe_floors = probe_floors            # --probe-floors：漏杀率诊断的探测层号列表（None = 关），见 search/leak_probe.py
+        if probe_floors and not policy_actor:
+            raise ValueError("--probe-floors 要配 --policy-actor（续打用策略头 tau=0）")
         if (policy_gate is not None or policy_rank) and not policy_actor:
             raise ValueError("--policy-gate / --policy-rank 要配 --policy-actor")
         if policy_kmax < 1 or parent_cap < 1:
@@ -326,6 +329,12 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         pb = {"gate_forks": {}, "escort_not_mix_top_layers": 0, "escort_layers": 0, "actor_map_mismatch": 0,
               "act_solves": {}, "act_switch": []}
     act_now, act_start_used = 1, 0
+    probe = None
+    if cfg.probe_floors:
+        # --probe-floors：漏杀率诊断（续打不计入 used，见 search/leak_probe.py）
+        from . import leak_probe as LP
+        probe = {"picker": LP.ProbePicker(cfg.probe_floors), "rcfg": LP.probe_room_cfg(cfg, game_mode), "layers": [],
+                 "cache_d": {}}
     winner = None
     order_counter = [0]
 
@@ -428,6 +437,13 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
             rec["policy_rank"] = pinfo
         rec.update(extra)
         _write_jsonl(layers_path, [rec])
+        if probe is not None and not wins:
+            tags = probe["picker"].step(rec["floor"], rec["act"], len(dpruned) + len(cut))
+            if tags:
+                rows, st = LP.run_probes(pool, seed, character, depth, rec["floor"], rec["act"], tags, survivors, cut, dpruned,
+                                         probe["cache_d"], cat, hcat, probe["rcfg"], out, run_tag, cfg.max_depth)
+                _write_jsonl(os.path.join(out, "leak_probes.jsonl"), rows)
+                probe["layers"].append(st)
         if wins:
             winner = max(wins, key=lambda n: ((n.scores or {}).get("total", -1e9), -n.order))
         # 释放不再需要的大字段（幸存者留着快照：既给下一层用，也给最终分支沿途的 best_snapshots 用）
@@ -450,6 +466,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     cache_ro = cache.snapshot()
     res = pool.run([root_task], lambda sh, t: expand_task(sh, t, cache_ro, cat, hcat, rcfg))
     cache.merge(res, 0)
+    if probe is not None:
+        probe["cache_d"] = cache.snapshot()
     for r in res:
         used += r.get("solves", 0)
         hits += r.get("hits", 0)
@@ -553,6 +571,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         cache_ro = cache.snapshot()
         res = pool.run(tasks, lambda sh, t: expand_task(sh, t, cache_ro, cat, hcat, rcfg))
         cache.merge(res, depth)
+        if probe is not None:
+            probe["cache_d"] = cache.snapshot()
         lsolves = lhits = 0
         for r in res:
             lsolves += r.get("solves", 0)
@@ -616,6 +636,12 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         summary["timing"]["actor_infer_ms"] = round(PA.infer_ms())
     elif cfg.budget_by_act:
         summary["budget_by_act"] = {"degrade_layers": [e for e in degrade_events if not e.get("act_switch")]}
+    if probe is not None:
+        # 续打的真解场数与耗时单独记（不在 total_combats_solved 里）
+        summary["leak_probe"] = {"floors": cfg.probe_floors, "picked": {str(f): probe["picker"].done.get(f, "not_reached") for f in cfg.probe_floors},
+                                 "layers": [{k: v for k, v in L.items() if k != "wall_s"} for L in probe["layers"]],
+                                 "probe_solves": sum(L["solves"] for L in probe["layers"])}
+        summary["timing"]["probe_s"] = round(sum(L["wall_s"] for L in probe["layers"]), 1)
     if oracle is not None:
         st_o = oracle.stats()
         summary["timing"]["oracle_infer_ms"] = st_o.pop("infer_ms")  # 耗时放进 timing，摘要其余部分保持确定性

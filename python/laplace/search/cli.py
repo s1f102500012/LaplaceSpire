@@ -11,6 +11,7 @@ python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:
     [--oracle EXPORT.npz --oracle-mode lin|full --oracle-blend 1.0]       # 局外估值头排序（缺省关；见 search/oracle.py）
     [--policy-actor CKPT_DIR|PREFIX [--no-fork] [--policy-gate 0.20 --policy-kmax 2 --policy-gate-act3 0.30 --policy-gate-ratio R]
      [--policy-rank --value-mix 0.5 --logp-coef 0.25 --parent-cap 2]] [--budget-by-act] [--only-failed-from DIR]
+    [--probe-floors 8,24,40]                                               # 漏杀率诊断（缺省关；见 search/leak_probe.py）
                                                                            # 策略头接进束搜索（缺省全关；见 search/policy_actor.py）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
@@ -42,6 +43,7 @@ def load_catalog(out):
 
 
 def cmd_run(a):
+    from .leak_probe import parse_floors
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     runs = [tuple(x.split(":", 1)) for x in a.runs.split(",") if x]
@@ -61,7 +63,8 @@ def cmd_run(a):
                      policy_prior=a.policy_prior, policy_topk=a.policy_topk,
                      policy_actor=a.policy_actor, no_fork=a.no_fork, policy_gate=a.policy_gate, policy_kmax=a.policy_kmax,
                      policy_gate_act3=a.policy_gate_act3, policy_gate_ratio=a.policy_gate_ratio, policy_rank=a.policy_rank,
-                     value_mix=a.value_mix, logp_coef=a.logp_coef, parent_cap=a.parent_cap, budget_by_act=a.budget_by_act)
+                     value_mix=a.value_mix, logp_coef=a.logp_coef, parent_cap=a.parent_cap, budget_by_act=a.budget_by_act,
+                     probe_floors=parse_floors(a.probe_floors))
     if a.only_failed_from:
         runs = [r for r in runs if r not in won_runs(a.only_failed_from)]
         print(json.dumps({"only_failed_from": os.path.basename(os.path.normpath(a.only_failed_from)), "runs": len(runs)},
@@ -326,6 +329,9 @@ def main():
                         "第三幕首领前 3 层束宽不降到 1")
     r.add_argument("--only-failed-from", default=None,
                    help="只跑另一批运行目录（runs.jsonl）里没通关的种子（如先用 --beam 1 --no-fork --policy-actor 打的第 0 趟）")
+    r.add_argument("--probe-floors", default=None,
+                   help="漏杀率诊断（配 --policy-actor，缺省关）：在每个 F 对应的束层（≥F、同幕、有淘汰的第一层）把排序前的全部活着的候选"
+                        "各自用策略头 tau=0 续打到局末，写 leak_probes.jsonl；续打的真解场数单独记、不计入 --max-combats")
     c = sp.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")
