@@ -4,8 +4,9 @@
     python -m laplace.rl.ppo_pilot init --from <policy-r1 训练目录> --ckpt policy.pt --catalog <catalog.json> --out <初始化目录>
     # 旧格式检查点 → 策略输入 v2（事件选项内容、地图下游走法、精英旁路；升级前后输出严格不变）
     python -m laplace.rl.ppo_pilot upgrade --from <旧检查点目录> --out <新目录> [--omni boss_dom_elite]
-    # v1 / v2 检查点 → 策略输入 v3（再加前方首领旁路：第二幕首领、第三幕第一只首领）
-    python -m laplace.rl.ppo_pilot upgrade --from <检查点目录> --out <新目录> --omni boss_dom_elite_ahead
+    # v1 / v2 检查点 → 策略输入 v3（五组全知旁路：前方首领、本幕小怪、遗物袋队首、本幕事件队列、下一幕先古之民）
+    python -m laplace.rl.ppo_pilot upgrade --from <检查点目录> --out <新目录> --omni boss_dom_elite_omni [--groups ahead,relic]
+    #   （--omni boss_dom_elite_ahead = 只开前方首领一组；--groups 另选任意子集，覆盖模式缺省）
     #   或就地接着一个训练目录续训（轮号与种子编号不重来）：upgrade --run-dir <小文件目录> [--omni ...]，然后 run ... --resume
     # 训练（可断点续跑）
     python -m laplace.rl.ppo_pilot run --init <初始化目录> --out <小文件目录> --scratch <大文件目录> \\
@@ -101,17 +102,34 @@ def expand_optim_state(old_sd: dict, n_old: int, n_new: int) -> dict:
     return {"state": dict(old_sd["state"]), "param_groups": [g]}
 
 
-def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None):
+def resolve_groups(omni, groups=None) -> list[str]:
+    """要开的 v3 旁路组：--groups（逗号分隔或列表）优先，否则按全知模式的缺省（SIDE_GROUPS_BY_MODE；不在表里 = 不开）。
+    返回按 SIDE_GROUPS 固定顺序排好的列表。"""
+    from ..models.macro_features import SIDE_GROUPS, SIDE_GROUPS_BY_MODE
+
+    if groups:
+        gs = [x.strip() for x in (groups.split(",") if isinstance(groups, str) else groups) if x.strip()]
+        bad = [g for g in gs if g not in SIDE_GROUPS]
+        if bad:
+            raise SystemExit(f"不认识的旁路组 {bad}（可选 {list(SIDE_GROUPS)}）")
+    else:
+        gs = SIDE_GROUPS_BY_MODE.get(omni, ())
+    return [g for g in SIDE_GROUPS if g in gs]
+
+
+def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
     """旧检查点目录 → 新输入结构的检查点目录。返回报告 dict。缺什么补什么，新支路全部零初始化（升级前后输出逐位相同）：
     - feat_ver 1 → 词表加 a_optkey 表（选项键，data/event_option_keys.json）、模型加 v2 候选动作支路；
     - 目标 omni 在 ELITE_SIDE_MODES（boss_dom_elite / boss_dom_elite_ahead）而模型还没有精英旁路 → 加精英旁路；
-    - 目标 omni 在 AHEAD_SIDE_MODES（boss_dom_elite_ahead）→ 加前方首领旁路（第二幕首领、第三幕第一只首领），feat_ver 记 3；否则记 2；
+    - v3 旁路组（resolve_groups：--groups 或模式缺省；boss_dom_elite_omni = 五组全开）里模型还没有的 → 逐组加，
+      ancient 组另在词表加 omni_ancient 表；有任何 v3 组时 feat_ver 记 3，否则记 2。
+      已有 v3 组时只能往 SIDE_GROUPS 顺序的后面加（参数注册顺序要与构造函数一致，优化器状态才对得上），否则报错；
     - extra 记 feat_ver、omni、upgraded_from、omni_before（多次升级时 upgraded_from / omni_before 记最近一次的来源）；
     - optim.pt：原有参数的状态原样保留、新参数无状态（expand_optim_state）；旧目录没有 optim.pt 就不写。
     什么都不用加（目标结构与现有相同）时报错退出。"""
     import torch
 
-    from ..models.macro_features import AHEAD_SIDE_MODES, ELITE_SIDE_MODES, OMNI_SLOTS
+    from ..models.macro_features import ANCIENTS, ELITE_SIDE_MODES, OMNI_SLOTS, SIDE_GROUPS
     from ..models.policy_features import FEAT_VER, FEAT_VER_ELITE, load_option_keys
 
     model, vocab, card_value, extra = load_ckpt(src)
@@ -130,18 +148,32 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None):
     if omni in ELITE_SIDE_MODES and not model.pcfg.elite_side:
         model.add_elite_side()
         added.append("elite_side")
-    if omni in AHEAD_SIDE_MODES and not model.pcfg.ahead_side:
-        model.add_ahead_side()
-        added.append("ahead_side")
+    want = resolve_groups(omni, groups)
+    have = [g for g in SIDE_GROUPS if model.side_on(g)]
+    new_g = [g for g in want if g not in have]
+    order = list(SIDE_GROUPS)
+    if new_g and have and min(order.index(g) for g in new_g) < max(order.index(g) for g in have):
+        raise SystemExit(f"已有旁路组 {have}，要加的 {new_g} 排在它们前面：参数顺序会和构造函数对不上，请从更早的检查点一次升级")
+    for g in new_g:
+        n_anc = 0
+        if g == "ancient":
+            vocab.tables["omni_ancient"] = ["<PAD>", "<UNK>"] + list(ANCIENTS)
+            vocab.index["omni_ancient"] = {t: i for i, t in enumerate(vocab.tables["omni_ancient"])}
+            n_anc = vocab.size("omni_ancient")
+        model.add_side(g, n_ancient=n_anc)
+        added.append(g)
     if not added:
         raise SystemExit(f"{src} 已经是策略输入 v{fv_old}（omni={(extra or {}).get('omni')}），升到 omni={omni} 不用再加支路")
-    fv_new = FEAT_VER if model.pcfg.ahead_side else max(fv_old, FEAT_VER_ELITE)
+    groups_now = [g for g in SIDE_GROUPS if model.side_on(g)]
+    fv_new = FEAT_VER if groups_now else max(fv_old, FEAT_VER_ELITE)
     n_new = sum(1 for p in model.parameters() if p.requires_grad)
     extra = dict(extra or {}, feat_ver=fv_new, omni=omni, upgraded_from=os.path.basename(os.path.normpath(src)),
                  omni_before=(extra or {}).get("omni", OMNI))
+    if groups_now:
+        extra["side_groups"] = groups_now
     save_ckpt(out, model, vocab, card_value, extra)
     rep = {"from": os.path.basename(os.path.normpath(src)), "feat_ver_before": fv_old, "feat_ver": fv_new, "omni": omni,
-           "added": added, "n_optkey": n_keys, "params_old": n_old, "params_new": n_new, "optim": None}
+           "added": added, "side_groups": groups_now, "n_optkey": n_keys, "params_old": n_old, "params_new": n_new, "optim": None}
     op = os.path.join(src, "optim.pt")
     if os.path.exists(op):
         sd = expand_optim_state(torch.load(op, map_location="cpu"), n_old, n_new)
@@ -155,15 +187,14 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None):
 def cmd_upgrade(a):
     if a.run_dir:
         # 就地：把训练目录当前检查点升级成 <ckpt>-v<新版本>，state.json 指过去（原文件备份成 state.json.bak-v<旧版本>）
-        from ..models.macro_features import AHEAD_SIDE_MODES
         from ..models.policy_features import FEAT_VER, FEAT_VER_ELITE
 
         sp = os.path.join(a.run_dir, "state.json")
         state = json.load(open(sp))
         src = os.path.join(a.run_dir, state["ckpt"])
-        fv_to = FEAT_VER if a.omni in AHEAD_SIDE_MODES else FEAT_VER_ELITE
+        fv_to = FEAT_VER if resolve_groups(a.omni, getattr(a, "groups", None)) else FEAT_VER_ELITE
         dst_rel = state["ckpt"].rstrip("/") + f"-v{fv_to}"
-        rep = upgrade_ckpt(src, os.path.join(a.run_dir, dst_rel), a.omni, a.option_keys)
+        rep = upgrade_ckpt(src, os.path.join(a.run_dir, dst_rel), a.omni, a.option_keys, getattr(a, "groups", None))
         shutil.copy(sp, sp + f".bak-v{rep['feat_ver_before']}")
         state["ckpt"] = dst_rel
         state.setdefault("upgrades", []).append({"from": os.path.basename(src), "to": dst_rel, "feat_ver": rep["feat_ver"],
@@ -174,7 +205,7 @@ def cmd_upgrade(a):
     else:
         if not a.src or not a.out:
             raise SystemExit("upgrade 要 --from 与 --out（或 --run-dir）")
-        rep = upgrade_ckpt(a.src, a.out, a.omni, a.option_keys)
+        rep = upgrade_ckpt(a.src, a.out, a.omni, a.option_keys, getattr(a, "groups", None))
     log("升级完成：" + json.dumps(rep, ensure_ascii=False))
 
 
@@ -450,7 +481,8 @@ def main(argv=None):
     u.add_argument("--out", default=None, help="新检查点目录")
     u.add_argument("--run-dir", default=None, help="就地升级一个 run 的小文件目录（state.json 指向的当前检查点），之后 run --resume")
     u.add_argument("--omni", default=OMNI_V2, help="升级后的全知模式（缺省 boss_dom_elite = boss_dom + 精英旁路 = v2；"
-                   "boss_dom_elite_ahead = 再加前方首领旁路（第二幕首领、第三幕第一只首领）= v3；boss_dom = 不开精英）")
+                   "boss_dom_elite_omni = 再加 v3 五组全知旁路 = v3；boss_dom_elite_ahead = v3 只开前方首领；boss_dom = 不开精英）")
+    u.add_argument("--groups", default=None, help="v3 旁路组，逗号分隔（ahead,normal,relic,evq,ancient 的任意子集；缺省按 --omni）")
     u.add_argument("--option-keys", default=None, help="选项键表文件（缺省 python/laplace/data/event_option_keys.json）")
     r = sp.add_parser("run")
     r.add_argument("--init", required=True, help="init 子命令的输出目录（第一次运行时复制进 OUT/ckpt/r000）")

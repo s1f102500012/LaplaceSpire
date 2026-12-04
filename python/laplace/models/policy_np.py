@@ -19,7 +19,7 @@ import numpy as np
 
 from ..data.catalog import Catalog
 from ..data.vocab import Vocab
-from .macro_features import F_TEL, CardTable, collate_states_np, encode_state, omni_slot_ids
+from .macro_features import F_TEL, SIDE_GROUPS, CardTable, collate_states_np, encode_state, omni_slot_ids
 from .macro_oracle_np import NpMacroOracle, _Cards, _rms, _silu, _softmax
 from .policy_features import collate_actions_np, encode_policy_step
 
@@ -83,10 +83,16 @@ class NpMacroPolicy:
         if self.pcfg.get("elite_side"):
             xe = E[b["x_elite"]]
             g_extra = xe.reshape(xe.shape[0], -1) @ W["elite_proj.weight"].T
-        if self.pcfg.get("ahead_side"):      # 策略输入 v3：前方首领旁路（与 MacroPolicyNet.elite_extra 同序相加）
-            xa = E[b["x_ahead"]] * (b["x_ahead"] > 0)[..., None].astype(np.float32)
-            a3 = xa.reshape(xa.shape[0], -1) @ W["ahead_proj.weight"].T
-            g_extra = a3 if g_extra is None else g_extra + a3
+        for g, (key, _, tab) in SIDE_GROUPS.items():   # 策略输入 v3 各组旁路（与 MacroPolicyNet.elite_extra 同序相加）
+            if not (self.pcfg.get("n_ancient") if g == "ancient" else self.pcfg.get(g + "_side")):
+                continue
+            x = b[key]
+            if g == "ancient":
+                v = W["ancient_emb.weight"][x[:, 0]] * (x[:, 0] > 0)[:, None].astype(np.float32)
+            else:
+                xa = (W["a_event.weight"] if tab == "a_event" else E)[x] * (x > 0)[..., None].astype(np.float32)
+                v = xa.reshape(xa.shape[0], -1) @ W[g + "_proj.weight"].T
+            g_extra = v if g_extra is None else g_extra + v
         h, valid, z = self.enc.trunk(b, g_extra)
         isc = b["a_iscard"][..., None].astype(np.float32)
         card = W["enc.card_type.weight"][b["a_ctype"]] + W["enc.rarity.weight"][b["a_crar"]] + self._lin("enc.c_proj", b["a_ccont"])

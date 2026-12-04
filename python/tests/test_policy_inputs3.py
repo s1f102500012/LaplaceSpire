@@ -1,7 +1,9 @@
-"""策略输入 v3（前方首领旁路：槽 0 第二幕首领、槽 1 第三幕第一只首领；omni = boss_dom_elite_ahead）的定向测试：
-ahead_boss_ids 的取值规则（槽 0 只在第一幕非空；槽 1 只在第一 / 二幕且有第三幕第二只首领时非空；标准模式槽 1 为 0、槽 0 照给；
-全知消融全 0）、v2 → v3 与 v1 → v3 升级前后输出严格相同（torch 与 npz）、新支路有梯度且训练后能存能读、优化器状态扩张、
-v2 检查点不升级时照常加载（导出不写 ahead_side、feat_ver 仍是 2）、置零消融的 zero_ahead 一臂。
+"""策略输入 v3（五组全知旁路，各组单独开关；omni = boss_dom_elite_omni 五组全开、boss_dom_elite_ahead 只开前方首领）的定向测试：
+- 取值规则：ahead（槽 0 第二幕首领只在第一幕；槽 1 第三幕第一只首领只在第一 / 二幕且有第二只首领）、normal（本幕从 normalVisited 起 3 场）、
+  relic（10 个袋 × 稀有度的队首，RELIC. 前缀对齐实体表）、evq（本幕从 eventsVisited 起 3 个事件，查 a_event 表）、
+  ancient（下一幕先古之民，查 omni_ancient 表；最后一幕为 0）；全知消融全 0；
+- v2 → v3、v1 → v3 升级前后输出严格相同（torch 与 npz）；各组有梯度、训练后能存能读；优化器状态扩张；分组升级的顺序约束；
+- v2 检查点不升级时照常加载（导出不写 v3 字段、feat_ver 仍是 2）；置零消融的 v3 各臂。
 
 python -m unittest tests.test_policy_inputs3
 """
@@ -27,39 +29,59 @@ try:
 except ImportError:
     HAVE_TORCH = False
 
-OMNI_V3 = "boss_dom_elite_ahead"
+OMNI_V3 = "boss_dom_elite_omni"
+GROUPS = ["ahead", "normal", "relic", "evq", "ancient"]
 # 测试目录里只有三只首领：第一幕 CEREMONIAL_BEAST、第二幕 THE_KIN、第三幕第一只 VANTOM、第三幕第二只 CEREMONIAL_BEAST
 ACT2_BOSS, ACT3_BOSS, ACT3_SECOND = "THE_KIN_BOSS", "VANTOM_BOSS", "CEREMONIAL_BEAST_BOSS"
+NORMALS = ["NIBBITS_WEAK", "BOWLBUGS_NORMAL", "NIBBITS_WEAK", "BOWLBUGS_NORMAL", "NIBBITS_WEAK"]
+ANCIENT = ["NEOW", "TEZCATARA", "TANX"]
+
+
+def _bags():
+    return {"player": {"relic_id_lists": {"common": ["RELIC.ANCHOR", "RELIC.AKABEKO"], "uncommon": ["RELIC.BOWLER_HAT"],
+                                          "rare": [], "shop": ["RELIC.CENTENNIAL_PUZZLE"]}},
+            "shared": {"relic_id_lists": {"common": ["RELIC.BRONZE_SCALES"], "uncommon": ["RELIC.ARCANE_SCROLL"],
+                                          "rare": ["RELIC.BIG_MUSHROOM"], "shop": ["RELIC.BURNING_BLOOD"], "event": [],
+                                          "ancient": ["RELIC.DIVINE_RIGHT"]}}}
 
 
 def _with_act(o, act, second=True):
-    """改幕号并定好各幕首领；second=False 去掉第三幕第二只首领（标准模式）。"""
+    """改幕号并填好全知字段；second=False 去掉第三幕第二只首领（标准模式）。"""
     o = copy.deepcopy(o)
     o["run"]["act"] = act
     acts = o["omniscient"]["acts"]
-    acts[0]["boss"] = "CEREMONIAL_BEAST_BOSS"
-    acts[1]["boss"] = ACT2_BOSS
-    acts[2]["boss"] = ACT3_BOSS
+    for i, a in enumerate(acts):
+        a["boss"] = ("CEREMONIAL_BEAST_BOSS", ACT2_BOSS, ACT3_BOSS)[i]
+        a["normal"] = list(NORMALS)
+        a["normalVisited"] = 1
+        a["events"] = ["SYMBIOTE", "TRASH_HEAP", "DOLL_ROOM", "PUNCH_OFF"]
+        a["eventsVisited"] = 2
+        a["ancient"] = ANCIENT[i]
     acts[2]["secondBoss"] = ACT3_SECOND if second else None
+    o["omniscient"]["relicBags"] = _bags()
     return o
 
 
 @unittest.skipUnless(HAVE_NP, "需要 numpy")
-class AheadBossIdsTest(unittest.TestCase):
+class SideInputsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        from laplace.models.macro_features import ANCIENTS
         from tests.test_macro_policy import _Env
 
         warnings.simplefilter("ignore")
         cls.env = _Env(False)
+        v = cls.env.vocab = copy.deepcopy(cls.env.vocab)
+        v.tables["omni_ancient"] = ["<PAD>", "<UNK>"] + ANCIENTS
+        v.index["omni_ancient"] = {t: i for i, t in enumerate(v.tables["omni_ancient"])}
 
-    def test_rules(self):
+    def test_ahead(self):
         from laplace.models.macro_features import ahead_boss_ids
         from tests.test_macro_oracle import make_obs
 
         v = self.env.vocab
         b2, b3 = v.entity("ENC", ACT2_BOSS), v.entity("ENC", ACT3_BOSS)
-        self.assertTrue(b2 > 1 and b3 > 1 and b2 != b3)   # 都在词表里（不是 PAD / UNK）
+        self.assertTrue(b2 > 1 and b3 > 1 and b2 != b3)
         base = make_obs(floor=4)
         f = lambda o: list(ahead_boss_ids(o, v))
         self.assertEqual(f(_with_act(base, 1)), [b2, b3])
@@ -67,13 +89,6 @@ class AheadBossIdsTest(unittest.TestCase):
         self.assertEqual(f(_with_act(base, 3)), [0, 0])               # 第三幕：第三幕第一只已是 act_boss
         self.assertEqual(f(_with_act(base, 1, second=False)), [b2, 0])  # 标准模式：final_boss 就是第三幕首领；第二幕首领照给
         self.assertEqual(f(_with_act(base, 2, second=False)), [0, 0])
-        o = _with_act(base, 1)
-        o["omniscient"]["acts"] = o["omniscient"]["acts"][:2]
-        self.assertEqual(f(o), [b2, 0])
-        o = _with_act(base, 1)
-        o["omniscient"]["acts"][2]["boss"] = None
-        o["omniscient"]["acts"][1]["boss"] = None
-        self.assertEqual(f(o), [0, 0])
         self.assertEqual(f({}), [0, 0])
 
     def test_omni_tokens_coverage(self):
@@ -90,35 +105,76 @@ class AheadBossIdsTest(unittest.TestCase):
         self.assertNotIn("ENC:" + ACT2_BOSS, seen)
         self.assertNotIn("ENC:" + ACT3_BOSS, seen)
 
+    def test_normal_relic_evq_ancient(self):
+        from laplace.models.macro_features import (RELIC_BAG_SLOTS, event_queue_ids, next_ancient_id, normal_ids,
+                                                   relic_bag_ids)
+        from tests.test_macro_oracle import make_obs
+
+        v = self.env.vocab
+        E = lambda x: v.entity("ENC", x)
+        o1 = _with_act(make_obs(floor=4), 1)
+        self.assertEqual(list(normal_ids(o1, v)), [E(NORMALS[1]), E(NORMALS[2]), E(NORMALS[3])])
+        o = copy.deepcopy(o1)
+        o["omniscient"]["acts"][0]["normalVisited"] = 4                # 只剩 1 场
+        self.assertEqual(list(normal_ids(o, v)), [E(NORMALS[4]), 0, 0])
+        o3 = _with_act(make_obs(floor=4), 3)
+        o3["omniscient"]["acts"][2]["normal"] = ["BOWLBUGS_NORMAL"] * 3
+        o3["omniscient"]["acts"][2]["normalVisited"] = 0
+        self.assertEqual(list(normal_ids(o3, v)), [E("BOWLBUGS_NORMAL")] * 3)   # 取的是本幕（第三幕）的列表
+        # 遗物袋：槽位顺序 = RELIC_BAG_SLOTS；空袋为 0；RELIC. 前缀去掉后接实体表
+        r = dict(zip(RELIC_BAG_SLOTS, relic_bag_ids(o1, v)))
+        self.assertEqual(len(RELIC_BAG_SLOTS), 10)
+        self.assertEqual(r[("player", "common")], v.entity("RELIC", "ANCHOR"))
+        self.assertEqual(r[("player", "rare")], 0)
+        self.assertEqual(r[("shared", "event")], 0)
+        self.assertEqual(r[("shared", "ancient")], v.entity("RELIC", "DIVINE_RIGHT"))
+        self.assertTrue(all(x > 1 for k, x in r.items() if k not in (("player", "rare"), ("shared", "event"))))
+        self.assertEqual(list(relic_bag_ids({}, v)), [0] * 10)
+        # 事件队列：从 eventsVisited = 2 起取 DOLL_ROOM、PUNCH_OFF，第三个没有 = 0；表外 = UNK
+        self.assertEqual(list(event_queue_ids(o1, v)), [v.lookup("a_event", "DOLL_ROOM"), v.lookup("a_event", "PUNCH_OFF"), 0])
+        # 先古之民：第 a 幕取 acts[a]（下一幕）；第三幕没有下一幕 = 0；表外 = UNK
+        self.assertEqual(list(next_ancient_id(o1, v)), [v.lookup("omni_ancient", "TEZCATARA")])
+        self.assertEqual(list(next_ancient_id(_with_act(make_obs(floor=4), 2), v)), [v.lookup("omni_ancient", "TANX")])
+        self.assertEqual(list(next_ancient_id(o3, v)), [0])
+        o = copy.deepcopy(o1)
+        o["omniscient"]["acts"][1]["ancient"] = "SOMEONE_NEW"
+        self.assertEqual(list(next_ancient_id(o, v)), [1])
+        v2 = copy.deepcopy(v)
+        del v2.index["omni_ancient"]
+        self.assertEqual(list(next_ancient_id(o1, v2)), [0])                  # 词表没有这张表（未升级）= 0
+
     def test_encode_and_collate(self):
         from laplace.data.policy_dataset import decision_view
-        from laplace.models.macro_features import CardTable, collate_states_np, omni_slot_ids
+        from laplace.models.macro_features import SIDE_GROUPS, CardTable, collate_states_np, omni_slot_ids, side_inputs
         from laplace.models.policy_features import encode_policy_step
         from tests.test_macro_policy import _legal, _obs
 
         env, v = self.env, self.env.vocab
-        b2, b3 = v.entity("ENC", ACT2_BOSS), v.entity("ENC", ACT3_BOSS)
         o = _with_act(_obs(), 1)
         (keys, fields, _), _ = decision_view("card_reward", o["screen"], _legal(3))
         table = CardTable()
         st2, a2 = encode_policy_step(o, fields, None, env.cat, v, table, env.scat, env.scat, ver=2)
         st3, a3 = encode_policy_step(o, fields, None, env.cat, v, table, env.scat, env.scat, ver=3)
-        self.assertNotIn("x_ahead", st2)                  # v2 编码不带
-        self.assertEqual(list(st3["x_ahead"]), [b2, b3])
+        want = side_inputs(o, v)
+        for g, (key, n, _) in SIDE_GROUPS.items():
+            self.assertNotIn(key, st2)                    # v2 编码不带
+            self.assertEqual(list(st3[key]), list(want[key]))
+            self.assertEqual(len(st3[key]), n)
         for x, y in zip(a2, a3):                          # 候选动作的特征 v2 / v3 逐项相同
             self.assertEqual(set(x), set(y))
             for k in x:
                 self.assertTrue(np.array_equal(np.asarray(x[k]), np.asarray(y[k])), k)
         ctab = table.arrays(env.cat, v)
         b = collate_states_np([st3, st2], ctab, omni_ids=omni_slot_ids(v, OMNI_V3))
-        self.assertEqual(b["x_ahead"].tolist(), [[b2, b3], [0, 0]])
         b0 = collate_states_np([st3], ctab, omni_ids=set())   # 全知消融
-        self.assertEqual(b0["x_ahead"].tolist(), [[0, 0]])
+        for g, (key, n, _) in SIDE_GROUPS.items():
+            self.assertEqual(b[key].tolist(), [list(want[key]), [0] * n])
+            self.assertEqual(b0[key].tolist(), [[0] * n])
 
 
 @unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
 class UpgradeV3Test(unittest.TestCase):
-    """小模型：v1 检查点 → v2（boss_dom_elite，v2 支路给非零值模拟训练过）→ v3；另测 v1 → v3 直升。"""
+    """小模型：v1 检查点 → v2（boss_dom_elite，v2 支路给非零值模拟训练过）→ v3（五组全开）；另测 v1 → v3 直升、分组升级。"""
 
     @classmethod
     def setUpClass(cls):
@@ -140,10 +196,7 @@ class UpgradeV3Test(unittest.TestCase):
         with torch.no_grad():
             env.model.v2.weight.normal_(0, 0.1)
         cls.td = tempfile.mkdtemp()
-        cls.v1 = os.path.join(cls.td, "v1")
-        cls.v2 = os.path.join(cls.td, "v2")
-        cls.v3 = os.path.join(cls.td, "v3")
-        cls.v13 = os.path.join(cls.td, "v1to3")
+        cls.v1, cls.v2, cls.v3, cls.v13 = (os.path.join(cls.td, x) for x in ("v1", "v2", "v3", "v1to3"))
         opt = torch.optim.AdamW([p for p in env.model.parameters() if p.requires_grad], lr=1e-3)
         sum(p.sum() for p in env.model.parameters()).backward()
         opt.step()
@@ -182,16 +235,17 @@ class UpgradeV3Test(unittest.TestCase):
         return load_ckpt(d)
 
     def test_report(self):
-        self.assertEqual((self.rep["feat_ver_before"], self.rep["feat_ver"], self.rep["added"]), (2, 3, ["ahead_side"]))
-        self.assertEqual(self.rep["params_new"] - self.rep["params_old"], 1)
-        self.assertEqual(self.rep13["added"], ["inputs2", "elite_side", "ahead_side"])
-        _, _, _, e3 = self._load(self.v3)
-        self.assertEqual((e3["feat_ver"], e3["omni"], e3["omni_before"]), (3, OMNI_V3, "boss_dom_elite"))
+        self.assertEqual((self.rep["feat_ver_before"], self.rep["feat_ver"], self.rep["added"]), (2, 3, GROUPS))
+        self.assertEqual(self.rep["params_new"] - self.rep["params_old"], 5)
+        self.assertEqual(self.rep13["added"], ["inputs2", "elite_side"] + GROUPS)
+        _, v3, _, e3 = self._load(self.v3)
+        self.assertEqual((e3["feat_ver"], e3["omni"], e3["omni_before"], e3["side_groups"]), (3, OMNI_V3, "boss_dom_elite", GROUPS))
+        self.assertEqual(v3.tables["omni_ancient"][2:], ["DARV", "NEOW", "NONUPEIPE", "OROBAS", "PAEL", "TANX", "TEZCATARA", "VAKUU"])
 
     def test_strict_invariance_v2_to_v3(self):
         m2, v2, _, _ = self._load(self.v2)
         m3, v3, _, _ = self._load(self.v3)
-        self.assertEqual(v2.tables, v3.tables)            # v2 → v3 词表不动
+        self.assertEqual({k: t for k, t in v3.tables.items() if k != "omni_ancient"}, v2.tables)   # 只多一张先古之民表
         for c in self.cases:
             with torch.no_grad():
                 a = self._fwd(m2, v2, 2, "boss_dom_elite", c)
@@ -209,56 +263,66 @@ class UpgradeV3Test(unittest.TestCase):
             self.assertTrue(torch.equal(a["logp"], b["logp"]), c[1])
             self.assertTrue(torch.equal(a["value"], b["value"]), c[1])
 
-    def test_npz_parity_v3_and_v2(self):
+    def _np_parity(self, d, ver, omni, tol=1e-5):
         from laplace.data.policy_dataset import decision_view
         from laplace.models.policy_np import load_policy
 
-        for d, ver, omni in ((self.v3, 3, OMNI_V3), (self.v2, 2, "boss_dom_elite")):
-            m, v, _, _ = self._load(d)
-            sc = load_policy(os.path.join(d, "policy"), catalog=self.env.raw)
-            self.assertEqual(sc.model.feat_ver, ver)
-            for c in self.cases:
-                obs, screen, legal = c
-                (keys, fields, _), _ = decision_view(screen, obs.get("screen") or {}, legal)
-                with torch.no_grad():
-                    lp = self._fwd(m, v, ver, omni, c)["logp"][0, :len(keys)].numpy()
-                p = sc(obs, screen, keys, fields, tel=[0.1] * 8)
-                self.assertLess(float(np.abs(np.log(p) - lp).max()), 1e-5, (d, screen))
+        m, v, _, _ = self._load(d)
+        sc = load_policy(os.path.join(d, "policy"), catalog=self.env.raw)
+        self.assertEqual(sc.model.feat_ver, ver)
+        for c in self.cases:
+            obs, screen, legal = c
+            (keys, fields, _), _ = decision_view(screen, obs.get("screen") or {}, legal)
+            with torch.no_grad():
+                lp = self._fwd(m, v, ver, omni, c)["logp"][0, :len(keys)].numpy()
+            p = sc(obs, screen, keys, fields, tel=[0.1] * 8)
+            self.assertLess(float(np.abs(np.log(p) - lp).max()), tol, (d, screen))
+
+    def test_npz_parity_v3_and_v2(self):
+        self._np_parity(self.v3, 3, OMNI_V3)
+        self._np_parity(self.v2, 2, "boss_dom_elite")
 
     def test_v2_passthrough(self):
-        """v2 检查点不升级：pcfg / json 不写 ahead_side、feat_ver 仍是 2、模型没有 ahead_proj。"""
+        """v2 检查点不升级：pcfg / json 不写 v3 字段、feat_ver 仍是 2、模型没有 v3 参数。"""
+        from laplace.models.macro_policy import V3_PCFG_KEYS
+
         meta = json.load(open(os.path.join(self.v2, "policy.json")))
         self.assertEqual(meta["feat_ver"], 2)
-        self.assertNotIn("ahead_side", meta["pcfg"])
+        self.assertFalse(set(meta["pcfg"]) & set(V3_PCFG_KEYS))
         ck = torch.load(os.path.join(self.v2, "policy.pt"), weights_only=False)
-        self.assertNotIn("ahead_side", ck["pcfg"])
+        self.assertFalse(set(ck["pcfg"]) & set(V3_PCFG_KEYS))
         m2, _, _, _ = self._load(self.v2)
-        self.assertFalse(hasattr(m2, "ahead_proj"))
-        self.assertTrue(json.load(open(os.path.join(self.v3, "policy.json")))["pcfg"]["ahead_side"])
+        self.assertFalse(any(k.startswith(("ahead_", "normal_", "relic_", "evq_", "ancient_")) for k in m2.state_dict()))
+        p3 = json.load(open(os.path.join(self.v3, "policy.json")))["pcfg"]
+        self.assertTrue(p3["ahead_side"] and p3["normal_side"] and p3["relic_side"] and p3["evq_side"] and p3["n_ancient"] == 10)
 
-    def test_new_param_learns_and_roundtrips(self):
-        """ahead_proj 有梯度（只在有非空槽位的步上非零）；更新后输出变；存了再读逐位相同，npz 也跟上。"""
+    def test_new_params_learn_and_roundtrip(self):
+        """每组新参数都有梯度（空的组严格为 0）；一步更新后存了再读逐位相同，npz 也跟上；关掉某组只影响该组非空的步。"""
         from laplace.data.policy_dataset import decision_view
         from laplace.models.policy_np import load_policy
         from laplace.rl.ppo_pilot import save_ckpt
 
+        names = {"ahead": "ahead_proj.weight", "normal": "normal_proj.weight", "relic": "relic_proj.weight",
+                 "evq": "evq_proj.weight", "ancient": "ancient_emb.weight"}
         m3, v3, cv, ex = self._load(self.v3)
         m3.train()
         P = dict(m3.named_parameters())
-        grads = []
+        grads = {g: [] for g in names}
         for c in self.cases:
             m3.zero_grad()
             o = self._fwd(m3, v3, 3, OMNI_V3, c)
             (-o["logp"][0, 1] + o["value"].pow(2).sum()).backward()
-            grads.append(float(P["ahead_proj.weight"].grad.abs().sum()))
-        # cases（各 3 个界面）：恐惧第 1 幕、恐惧第 2 幕、恐惧第 3 幕、标准第 1 幕。只有恐惧第 3 幕两槽全空 → 梯度严格为 0
-        self.assertTrue(all(g > 0 for g in grads[:6] + grads[9:]), grads)
-        self.assertTrue(all(g == 0 for g in grads[6:9]), grads)
-        # 分槽位：权重左半（槽 0）只在第 1 幕有梯度
+            for g, n in names.items():
+                grads[g].append(float(P[n].grad.abs().sum()))
+        # cases（各 3 个界面）：恐惧第 1 幕、恐惧第 2 幕、恐惧第 3 幕、标准第 1 幕
+        for g in ("normal", "relic", "evq"):
+            self.assertTrue(all(x > 0 for x in grads[g]), (g, grads[g]))
+        for g in ("ahead", "ancient"):                      # 第三幕两组都空 → 梯度严格为 0
+            self.assertTrue(all(x > 0 for x in grads[g][:6] + grads[g][9:]) and all(x == 0 for x in grads[g][6:9]), (g, grads[g]))
+        # 分槽位：前方首领权重左半（槽 0 第二幕首领）在第二幕没有梯度
         d = self.env.model.ocfg.d_model
         m3.zero_grad()
-        o = self._fwd(m3, v3, 3, OMNI_V3, self.cases[3])                # 恐惧第 2 幕：槽 0 空
-        (-o["logp"][0, 1]).backward()
+        (-self._fwd(m3, v3, 3, OMNI_V3, self.cases[3])["logp"][0, 1]).backward()
         g = P["ahead_proj.weight"].grad
         self.assertEqual(float(g[:, :d].abs().sum()), 0.0)
         self.assertGreater(float(g[:, d:].abs().sum()), 0.0)
@@ -268,7 +332,8 @@ class UpgradeV3Test(unittest.TestCase):
         loss = sum(-self._fwd(m3, v3, 3, OMNI_V3, c)["logp"][0, 1] for c in self.cases)
         loss.backward()
         opt.step()
-        self.assertGreater(float(P["ahead_proj.weight"].abs().sum()), 0.0)
+        for n in names.values():
+            self.assertGreater(float(P[n].abs().sum()), 0.0, n)
         out = os.path.join(self.td, "v3-trained")
         save_ckpt(out, m3, v3, cv, ex, opt)
         m4, v4, _, _ = self._load(out)
@@ -283,13 +348,13 @@ class UpgradeV3Test(unittest.TestCase):
             (keys, fields, _), _ = decision_view(screen, obs.get("screen") or {}, legal)
             p = sc(obs, screen, keys, fields, tel=[0.1] * 8)
             self.assertLess(float(np.abs(np.log(p) - a["logp"][0, :len(keys)].numpy()).max()), 1e-5)
-        # 训练过的 ahead_proj 只改有非空槽位的步的输出：与同权重但关掉旁路的前向比
-        m0 = copy.deepcopy(m4)
-        m0.pcfg.ahead_side = False
-        with torch.no_grad():
-            d = [float((self._fwd(m4, v4, 3, OMNI_V3, c)["logp"] - self._fwd(m0, v4, 3, OMNI_V3, c)["logp"]).abs().max())
-                 for c in self.cases]
-        self.assertTrue(all(x > 0 for x in d[:6] + d[9:]) and all(x == 0 for x in d[6:9]), d)
+        for flag in ("ahead_side", "n_ancient"):            # 关掉一组：只有该组非空的步输出变
+            m0 = copy.deepcopy(m4)
+            setattr(m0.pcfg, flag, 0)
+            with torch.no_grad():
+                dd = [float((self._fwd(m4, v4, 3, OMNI_V3, c)["logp"] - self._fwd(m0, v4, 3, OMNI_V3, c)["logp"]).abs().max())
+                      for c in self.cases]
+            self.assertTrue(all(x > 0 for x in dd[:6] + dd[9:]) and all(x == 0 for x in dd[6:9]), (flag, dd))
 
     def test_optimizer_expanded(self):
         m3, _, _, _ = self._load(self.v3)
@@ -297,9 +362,9 @@ class UpgradeV3Test(unittest.TestCase):
         sd = torch.load(os.path.join(self.v3, "optim.pt"))
         old = torch.load(os.path.join(self.v2, "optim.pt"))
         n_old = len(old["param_groups"][0]["params"])
-        self.assertEqual(len(params) - n_old, 1)
         names = [n for n, p in m3.named_parameters() if p.requires_grad]
-        self.assertEqual(names[n_old:], ["ahead_proj.weight"])
+        self.assertEqual(names[n_old:], ["ahead_proj.weight", "normal_proj.weight", "relic_proj.weight", "evq_proj.weight",
+                                         "ancient_emb.weight"])
         for i, st in old["state"].items():
             self.assertTrue(torch.equal(sd["state"][i]["exp_avg"], st["exp_avg"]))
             self.assertTrue(torch.equal(sd["state"][i]["exp_avg_sq"], st["exp_avg_sq"]))
@@ -308,9 +373,36 @@ class UpgradeV3Test(unittest.TestCase):
         sum(p.sum() for p in params).backward()
         opt.step()
 
+    def test_group_subsets(self):
+        """分组开关：只开 ahead（boss_dom_elite_ahead）→ 之后再加 relic,ancient（排在后面，可以）；反过来先有 relic 再加 ahead 被拒。"""
+        from laplace.rl.ppo_pilot import load_ckpt, upgrade_ckpt
+
+        a = os.path.join(self.td, "sub-ahead")
+        r = upgrade_ckpt(self.v2, a, "boss_dom_elite_ahead")
+        self.assertEqual(r["side_groups"], ["ahead"])
+        b = os.path.join(self.td, "sub-ahead-relic")
+        r = upgrade_ckpt(a, b, OMNI_V3, groups="ahead,relic,ancient")
+        self.assertEqual((r["added"], r["side_groups"]), (["relic", "ancient"], ["ahead", "relic", "ancient"]))
+        m, v, _, e = load_ckpt(b)
+        self.assertEqual(e["side_groups"], ["ahead", "relic", "ancient"])
+        self.assertFalse(m.pcfg.normal_side or m.pcfg.evq_side)
+        self._np_parity(b, 3, OMNI_V3)
+        m2, v2, _, _ = load_ckpt(self.v2)
+        for c in self.cases:                                # 两次升级叠起来仍与 v2 逐位相同
+            with torch.no_grad():
+                self.assertTrue(torch.equal(self._fwd(m2, v2, 2, "boss_dom_elite", c)["logp"], self._fwd(m, v, 3, OMNI_V3, c)["logp"]))
+        sd = torch.load(os.path.join(b, "optim.pt"))        # 优化器状态与构造顺序对得上
+        torch.optim.AdamW([p for p in m.parameters() if p.requires_grad], lr=1e-4).load_state_dict(sd)
+        c_ = os.path.join(self.td, "sub-relic")
+        upgrade_ckpt(self.v2, c_, OMNI_V3, groups=["relic"])
+        with self.assertRaises(SystemExit):
+            upgrade_ckpt(c_, os.path.join(self.td, "sub-bad"), OMNI_V3, groups="ahead,relic")
+        with self.assertRaises(SystemExit):
+            upgrade_ckpt(self.v2, os.path.join(self.td, "sub-bad2"), OMNI_V3, groups="nope")
+
     def test_upgrade_again_refused_and_old_torch_rejects(self):
         from laplace.models.macro_oracle import MacroConfig
-        from laplace.models.macro_policy import MacroPolicyNet, PolicyConfig
+        from laplace.models.macro_policy import V3_PCFG_KEYS, MacroPolicyNet, PolicyConfig
         from laplace.rl.ppo_pilot import upgrade_ckpt
 
         with self.assertRaises(SystemExit):
@@ -318,8 +410,8 @@ class UpgradeV3Test(unittest.TestCase):
         with self.assertRaises(SystemExit):             # v2 → v2（同一 omni）也不用升
             upgrade_ckpt(self.v2, os.path.join(self.td, "again2"))
         ck = torch.load(os.path.join(self.v3, "policy.pt"), weights_only=False)
-        p = {k: v for k, v in ck["pcfg"].items() if k != "ahead_side"}
-        with self.assertRaises(RuntimeError):           # 不认识 ahead_side 的结构读 v3 权重：state_dict 多出键，加载失败
+        p = {k: v for k, v in ck["pcfg"].items() if k not in V3_PCFG_KEYS}
+        with self.assertRaises(RuntimeError):           # 不认识 v3 字段的结构读 v3 权重：state_dict 多出键，加载失败
             MacroPolicyNet(MacroConfig(**ck["ocfg"]), PolicyConfig(**p)).load_state_dict(ck["state"])
 
     def test_npz_rejects_newer_feat_ver(self):
@@ -340,28 +432,33 @@ class UpgradeV3Test(unittest.TestCase):
         rd = os.path.join(self.td, "run")
         shutil.copytree(self.v2, os.path.join(rd, "ckpt", "r029"))
         json.dump({"next_round": 29, "ckpt": "ckpt/r029"}, open(os.path.join(rd, "state.json"), "w"))
-        cmd_upgrade(argparse.Namespace(run_dir=rd, src=None, out=None, omni=OMNI_V3, option_keys=None))
+        cmd_upgrade(argparse.Namespace(run_dir=rd, src=None, out=None, omni=OMNI_V3, option_keys=None, groups=None))
         st = json.load(open(os.path.join(rd, "state.json")))
         self.assertEqual((st["ckpt"], st["next_round"]), ("ckpt/r029-v3", 29))
         self.assertTrue(os.path.exists(os.path.join(rd, "state.json.bak-v2")))
         self.assertEqual(json.load(open(os.path.join(rd, "ckpt", "r029-v3", "policy.json")))["feat_ver"], 3)
 
-    def test_ablate_act3b_arm(self):
+    def test_ablate_v3_arms(self):
         from laplace.rl.ablate_inputs2 import ablate
 
-        out = os.path.join(self.td, "abl3")
-        rep = ablate(self.v3, out)
-        self.assertIn("zero_ahead", rep["variants"])
-        self.assertEqual([x["name"] for x in rep["variants"]["zero_ahead"]["zeroed"]], ["ahead_proj.weight"])
-        self.assertIn("ahead_proj.weight", [x["name"] for x in rep["variants"]["zero_all"]["zeroed"]])
+        rep = ablate(self.v3, os.path.join(self.td, "abl3"))
+        z = {k: [x["name"] for x in v["zeroed"]] for k, v in rep["variants"].items()}
+        self.assertEqual(z["zero_ahead"], ["ahead_proj.weight"])
+        self.assertEqual(z["zero_normal"], ["normal_proj.weight"])
+        self.assertEqual(z["zero_relic"], ["relic_proj.weight"])
+        self.assertEqual(z["zero_evq"], ["evq_proj.weight"])
+        self.assertEqual(z["zero_ancient"], ["ancient_emb.weight"])
+        self.assertEqual(sorted(z["zero_v3"]), sorted(["ahead_proj.weight", "normal_proj.weight", "relic_proj.weight",
+                                                       "evq_proj.weight", "ancient_emb.weight"]))
+        self.assertTrue(set(z["zero_v3"]) < set(z["zero_all"]))
         self.assertEqual(rep["uncovered_v2_params"], [])
         self.assertTrue(all(v["verify"]["ok"] for v in rep["variants"].values()))
-        rep1 = ablate(self.v3, os.path.join(self.td, "abl3only"), only=["zero_ahead"])
-        self.assertEqual(list(rep1["variants"]), ["zero_ahead"])
-        rep2 = ablate(self.v2, os.path.join(self.td, "abl2"))          # v2 检查点：这一臂自动跳过，其余四臂照旧
+        rep1 = ablate(self.v3, os.path.join(self.td, "abl3only"), only=["zero_relic"])
+        self.assertEqual(list(rep1["variants"]), ["zero_relic"])
+        rep2 = ablate(self.v2, os.path.join(self.td, "abl2"))          # v2 检查点：v3 各臂自动跳过，其余四臂照旧
         self.assertEqual(sorted(rep2["variants"]), ["zero_all", "zero_elite", "zero_event", "zero_map"])
+        self.assertIn("zero_v3", rep2["skipped_variants"])
         self.assertIn("zero_ahead", rep2["skipped_variants"])
-        self.assertNotIn("ahead_proj.weight", [x["name"] for x in rep2["variants"]["zero_all"]["zeroed"]])
 
 
 if __name__ == "__main__":

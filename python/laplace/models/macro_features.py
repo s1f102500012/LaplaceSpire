@@ -47,14 +47,29 @@ OMNI_SLOTS = {
     # boss_dom_elite + 前方首领旁路（策略输入 v3：槽 0 第二幕首领、槽 1 第三幕第一只首领）。同样不进注意力序列：走旁路
     # x_ahead（见 ahead_boss_ids、MacroPolicyNet.ahead_proj，零初始化），注意力里的 OMNI token 仍与 boss_dom 完全一样
     "boss_dom_elite_ahead": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
+    # boss_dom_elite + 策略输入 v3 的全部五组旁路（前方首领、本幕小怪、遗物袋队首、本幕事件队列、下一幕先古之民），见 SIDE_GROUPS
+    "boss_dom_elite_omni": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
     "none": set(),
 }
 # 精英序列走旁路的全知模式
-ELITE_SIDE_MODES = {"boss_dom_elite", "boss_dom_elite_ahead"}
+ELITE_SIDE_MODES = {"boss_dom_elite", "boss_dom_elite_ahead", "boss_dom_elite_omni"}
 N_ELITE_SIDE = 2
-# 前方首领走旁路的全知模式（策略输入 v3）
-AHEAD_SIDE_MODES = {"boss_dom_elite_ahead"}
-N_AHEAD_SIDE = 2
+# 策略输入 v3 的旁路组（都不进注意力序列，各自零初始化加到 GLOBAL token；顺序 = 模型里注册参数的顺序，不能改）：
+#   组名: (状态字段, 槽位数, 取值表)。取值表 entity = 主干共享实体表；a_event = 策略头的事件表；omni_ancient = 新开的先古之民表
+N_AHEAD_SIDE, N_NORMAL_SIDE, N_EVQ_SIDE = 2, 3, 3
+RELIC_BAG_SLOTS = [("player", r) for r in ("common", "uncommon", "rare", "shop")] + \
+                  [("shared", r) for r in ("common", "uncommon", "rare", "shop", "event", "ancient")]
+SIDE_GROUPS = {
+    "ahead": ("x_ahead", N_AHEAD_SIDE, "entity"),
+    "normal": ("x_normal", N_NORMAL_SIDE, "entity"),
+    "relic": ("x_relic", len(RELIC_BAG_SLOTS), "entity"),
+    "evq": ("x_evq", N_EVQ_SIDE, "a_event"),
+    "ancient": ("x_ancient", 1, "omni_ancient"),
+}
+# 全知模式缺省开哪几组（升级时 --groups 可以另选任意子集）
+SIDE_GROUPS_BY_MODE = {"boss_dom_elite_ahead": ("ahead",), "boss_dom_elite_omni": tuple(SIDE_GROUPS)}
+# 先古之民（不在静态目录的事件表里，单开一张小表；表外的记 <UNK>）
+ANCIENTS = ["DARV", "NEOW", "NONUPEIPE", "OROBAS", "PAEL", "TANX", "TEZCATARA", "VAKUU"]
 # 来源 / 策略：束搜索各版本合成一个 beam；贪心按策略名。新策略名不在表里时按 <UNK>。
 KNOWN_SOURCES = ["beam", "Balanced", "EpsilonExplore", "GreedyElite", "ThinDeck"]
 # G_CAT 列：character, game_mode, screen_kind, act_dominion, curr_act_boss(ENC), final_boss(ENC), source
@@ -357,7 +372,7 @@ def elite_ids(obs: dict, vocab: Vocab) -> np.ndarray:
 
 
 def ahead_boss_ids(obs: dict, vocab: Vocab) -> np.ndarray:
-    """前方首领旁路（策略输入 v3，只给 AHEAD_SIDE_MODES 用）的两个实体行号，空 = 0：
+    """前方首领旁路（策略输入 v3 的 ahead 组）的两个实体行号，空 = 0：
     - 槽 0 = 第二幕首领 acts[1].boss：只在第一幕非空（到了第二幕它就是 act_boss，注意力序列里已经有）；
       标准模式也照给（标准模式第一幕同样看不到第二幕首领）。
     - 槽 1 = 第三幕第一只首领 acts[2].boss：只在第一 / 二幕、且第三幕有第二只首领（恐惧模式）时非空。
@@ -371,6 +386,68 @@ def ahead_boss_ids(obs: dict, vocab: Vocab) -> np.ndarray:
     if a < 3 and len(acts) >= 3 and acts[2].get("boss") and acts[2].get("secondBoss"):
         out[1] = vocab.entity("ENC", acts[2]["boss"])
     return out
+
+
+def _cur_act_idx(obs):
+    return max(1, int((obs.get("run") or {}).get("act") or 1))
+
+
+def normal_ids(obs: dict, vocab: Vocab) -> np.ndarray:
+    """本幕接下来 N_NORMAL_SIDE 场未打小怪（acts[本幕].normal 从 normalVisited 起，与精英旁路同一口径）的实体行号，没有的补 0。"""
+    out = np.zeros(N_NORMAL_SIDE, np.int32)
+    cur = _cur_act(obs)
+    nl = cur.get("normal") or []
+    k = int(cur.get("normalVisited") or 0)
+    for j, e in enumerate(nl[k:k + N_NORMAL_SIDE]):
+        if e:
+            out[j] = vocab.entity("ENC", e)
+    return out
+
+
+def relic_bag_ids(obs: dict, vocab: Vocab) -> np.ndarray:
+    """遗物袋队首：RELIC_BAG_SLOTS 每个（袋, 稀有度）一个槽位，取 relicBags[袋].relic_id_lists[稀有度][0]（ID 去掉 `RELIC.` 前缀
+    接主干实体表 RELIC:<ID>）；袋空 / 没有这个列表时 0。槽位位置本身区分袋与稀有度（投影按槽位分块）。"""
+    out = np.zeros(len(RELIC_BAG_SLOTS), np.int32)
+    bags = (obs.get("omniscient") or {}).get("relicBags") or {}
+    for j, (bag, rar) in enumerate(RELIC_BAG_SLOTS):
+        lst = ((bags.get(bag) or {}).get("relic_id_lists") or {}).get(rar) or []
+        if lst and lst[0]:
+            rid = str(lst[0])
+            out[j] = vocab.entity("RELIC", rid.split(".", 1)[1] if rid.startswith("RELIC.") else rid)
+    return out
+
+
+def event_queue_ids(obs: dict, vocab: Vocab) -> np.ndarray:
+    """本幕问号房事件队列：acts[本幕].events 从 eventsVisited 起的前 N_EVQ_SIDE 个事件，查策略头的 a_event 表（表外 = UNK）；没有的补 0。"""
+    out = np.zeros(N_EVQ_SIDE, np.int32)
+    if "a_event" not in vocab.index:
+        return out
+    cur = _cur_act(obs)
+    el = cur.get("events") or []
+    k = int(cur.get("eventsVisited") or 0)
+    for j, e in enumerate(el[k:k + N_EVQ_SIDE]):
+        if e:
+            out[j] = vocab.lookup("a_event", e)
+    return out
+
+
+def next_ancient_id(obs: dict, vocab: Vocab) -> np.ndarray:
+    """下一幕的先古之民 acts[本幕].ancient（本幕 = 第 a 幕时取 acts[a]，0 起下标）查 omni_ancient 表（表外 = UNK）；
+    最后一幕没有下一幕、观测里没有、或词表没有这张表时 0。"""
+    out = np.zeros(1, np.int32)
+    if "omni_ancient" not in vocab.index:
+        return out
+    acts = (obs.get("omniscient") or {}).get("acts") or []
+    a = _cur_act_idx(obs)
+    if a < len(acts) and acts[a].get("ancient"):
+        out[0] = vocab.lookup("omni_ancient", acts[a]["ancient"])
+    return out
+
+
+def side_inputs(obs: dict, vocab: Vocab) -> dict:
+    """策略输入 v3 的五组旁路输入（字段名见 SIDE_GROUPS）。全部算出来放进状态；模型只读自己 pcfg 里开着的组。"""
+    return {"x_ahead": ahead_boss_ids(obs, vocab), "x_normal": normal_ids(obs, vocab), "x_relic": relic_bag_ids(obs, vocab),
+            "x_evq": event_queue_ids(obs, vocab), "x_ancient": next_ancient_id(obs, vocab)}
 
 
 def linear_features(obs: dict, g_cont: np.ndarray, v0: dict) -> list[float]:
@@ -518,14 +595,17 @@ def collate_states_np(items: list[dict], ctab: dict, omni_ids: set[int] | None =
         for i, e in enumerate(items):
             if "x_elite" in e:
                 x_elite[i] = e["x_elite"]
-    # 前方首领旁路（只有 AHEAD_SIDE_MODES 的模型用）；全知消融时为 0
-    x_ahead = np.zeros((B, N_AHEAD_SIDE), np.int64)
-    if not no_omni:
-        for i, e in enumerate(items):
-            if "x_ahead" in e:
-                x_ahead[i] = e["x_ahead"]
+    # 策略输入 v3 的旁路组（只有 pcfg 里开了对应组的模型读）；全知消融时全 0
+    sides = {}
+    for key, n, _ in SIDE_GROUPS.values():
+        x = np.zeros((B, n), np.int64)
+        if not no_omni:
+            for i, e in enumerate(items):
+                if key in e:
+                    x[i] = e[key]
+        sides[key] = x
     out = {
-        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin, "x_tel": x_tel, "x_elite": x_elite, "x_ahead": x_ahead,
+        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin, "x_tel": x_tel, "x_elite": x_elite, **sides,
         "p_id": np.stack([e["p_id"] for e in items]).astype(np.int64),
         "p_rar": np.stack([e["p_rar"] for e in items]).astype(np.int64),
         "p_cont": np.stack([e["p_cont"] for e in items]),

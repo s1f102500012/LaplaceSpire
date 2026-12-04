@@ -1,15 +1,20 @@
 """策略输入 v2 / v3 新支路的置零消融：把检查点里扩输入新增的支路分别置零，导出只评测用的变体检查点目录。
 
-    python -m laplace.rl.ablate_inputs2 --ckpt <feat_ver 2 或 3 检查点目录> --out <输出根目录> [--only zero_ahead ...]
+    python -m laplace.rl.ablate_inputs2 --ckpt <feat_ver 2 或 3 检查点目录> --out <输出根目录> [--only zero_ahead zero_v3 ...]
 
 在输出根目录下写变体（每个都是完整检查点目录，可直接当 `ppo_pilot run --init` 用）：
-- zero_all    检查点里有的扩输入支路全部置零（v2 检查点 = 下面前三条；v3 检查点再加前方首领旁路）
-- zero_event  事件选项支路：选项键嵌入 a_optkey + 选项名实体投影 ev_proj
-- zero_map    地图候选格下游走法支路 a_proj2
-- zero_elite  精英序列旁路 elite_proj
-- zero_ahead  前方首领旁路 ahead_proj（两个槽位一起：第二幕首领 + 第三幕第一只首领；只有 v3 检查点有，v2 检查点自动跳过这一臂）
---only 只导出列出的变体（缺省全部）。
-（支路参数按模块名前缀取，前缀下的全部数组都置零；这几个模块都没有偏置，见 macro_policy.add_inputs2 / add_elite_side / add_ahead_side。）
+- zero_all     检查点里有的扩输入支路（v2 + v3）全部置零
+- zero_event   v2 事件选项支路：选项键嵌入 a_optkey + 选项名实体投影 ev_proj
+- zero_map     v2 地图候选格下游走法支路 a_proj2
+- zero_elite   v2 精英序列旁路 elite_proj
+- zero_v3      v3 的旁路组全部置零（检查点里有几组置几组）
+- zero_ahead   v3 前方首领 ahead_proj（两个槽位一起：第二幕首领 + 第三幕第一只首领）
+- zero_normal  v3 本幕小怪 normal_proj
+- zero_relic   v3 遗物袋队首 relic_proj
+- zero_evq     v3 本幕事件队列 evq_proj（借用的 a_event 嵌入不动：它也是候选动作的输入）
+- zero_ancient v3 下一幕先古之民 ancient_emb
+v3 各组检查点里没有就自动跳过那一臂（v2 检查点只导出 zero_all / zero_event / zero_map / zero_elite）。--only 只导出列出的变体。
+（支路参数按模块名前缀取，前缀下的全部数组都置零；这几个模块都没有偏置，见 macro_policy.add_inputs2 / add_elite_side / add_side。）
 
 policy.pt 与 policy.npz 同时改、改的是同一组数组；policy.json、policy_vocab.json、card_value.json 等其余文件原样复制；
 optim.pt 不复制（只评测：`run --rounds 0` 不读优化器状态）。policy.pt 的 extra 另记 ablation = 变体名，目录里另写 ablation.json。
@@ -33,16 +38,22 @@ BRANCHES = {
     "map": ("a_proj2.",),
     "elite": ("elite_proj.",),
     "ahead": ("ahead_proj.",),
+    "normal": ("normal_proj.",),
+    "relic": ("relic_proj.",),
+    "evq": ("evq_proj.",),
+    "ancient": ("ancient_emb.",),
 }
+V3_BRANCHES = ("ahead", "normal", "relic", "evq", "ancient")
 VARIANTS = {
-    "zero_all": ("event", "map", "elite", "ahead"),
+    "zero_all": ("event", "map", "elite") + V3_BRANCHES,
     "zero_event": ("event",),
     "zero_map": ("map",),
     "zero_elite": ("elite",),
-    "zero_ahead": ("ahead",),
+    "zero_v3": V3_BRANCHES,
+    **{f"zero_{b}": (b,) for b in V3_BRANCHES},
 }
-# 检查点里可以没有的支路：缺了就跳过只含它的变体（zero_all 只置零检查点里有的支路）
-OPTIONAL_BRANCHES = {"ahead"}
+# 检查点里可以没有的支路：缺了就跳过只含它们的变体（zero_all / zero_v3 只置零检查点里有的支路）
+OPTIONAL_BRANCHES = set(V3_BRANCHES)
 SKIP_FILES = {"policy.pt", "policy.npz", "optim.pt"}
 
 
@@ -163,10 +174,10 @@ def ablate(ckpt, out, only=None) -> dict:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="策略输入 v2 / v3 新支路置零消融：导出 zero_all / zero_event / zero_map / zero_elite / zero_ahead 变体检查点")
+    ap = argparse.ArgumentParser(description="策略输入 v2 / v3 新支路置零消融：导出 zero_all / zero_event / zero_map / zero_elite / zero_v3 / v3 各组变体检查点")
     ap.add_argument("--ckpt", required=True, help="feat_ver 2 或 3 检查点目录（policy.pt、policy.npz、policy.json 等）")
     ap.add_argument("--out", required=True, help="输出根目录（下建各变体目录）")
-    ap.add_argument("--only", nargs="+", default=None, help="只导出这些变体（如 --only zero_ahead）")
+    ap.add_argument("--only", nargs="+", default=None, help="只导出这些变体（如 --only zero_v3 zero_relic）")
     a = ap.parse_args(argv)
     rep = ablate(a.ckpt, a.out, a.only)
     print(f"源检查点 {rep['ckpt']}（feat_ver {rep['feat_ver']}）；扩输入新增参数 {len(rep['v2_new_params'])} 个：{rep['v2_new_params']}")

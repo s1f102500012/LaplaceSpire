@@ -20,16 +20,17 @@ optionId / option / event / textKey / proceed），本模块就能直接吃。
 - 地图候选格的下游走法：a_cont2（F_ACONT2 = 11 维，`macro_features.map_paths`），只给 kind == map，其余候选全 0。
 v2 的新输入在模型里各走一条零初始化的支路（a_optkey 嵌入、ev_proj、a_proj2），升级时输出严格不变。
 
-策略输入 v3（`feat_ver = 3`）只在状态上再加一项：x_ahead = 前方首领两个槽位的实体行号（`macro_features.ahead_boss_ids`：
-槽 0 第二幕首领、只在第一幕非空；槽 1 第三幕第一只首领、只在恐惧模式第一 / 二幕非空），候选动作的特征与 v2 逐项相同；
-模型里走零初始化的 ahead_proj 旁路。
+策略输入 v3（`feat_ver = 3`）只在状态上加五组全知旁路输入（`macro_features.side_inputs`，组定义见 SIDE_GROUPS）：
+x_ahead 前方首领（第二幕首领、第三幕第一只首领）、x_normal 本幕接下来 3 场小怪、x_relic 10 个遗物袋队首、
+x_evq 本幕接下来 3 个问号房事件、x_ancient 下一幕先古之民；候选动作的特征与 v2 逐项相同。
+模型里每组一条零初始化的旁路（pcfg 各组单独开关）。
 """
 from __future__ import annotations
 
 import numpy as np
 
 from ..data.vocab import PAD, UNK, Vocab
-from .macro_features import F_MAP_PATH, CardTable, ahead_boss_ids, card_key, elite_ids, encode_state, map_paths, map_summary
+from .macro_features import F_MAP_PATH, CardTable, card_key, elite_ids, encode_state, map_paths, map_summary, side_inputs
 
 POLICY_SCREENS = ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select")
 ACTION_KINDS = ["card_reward_pick", "card_reward_alt", "card_select_pick", "card_select_add", "card_select_confirm",
@@ -46,7 +47,7 @@ META_TOKENS = (["pt:" + x for x in ("Monster", "Elite", "Unknown", "RestSite", "
 F_ACONT = 16
 F_ACONT2 = F_MAP_PATH
 FEAT_VER = 3              # 当前最新的策略输入版本；旧检查点（extra 里没有 feat_ver）按 1
-FEAT_VER_ELITE = 2        # 只升到 v2 结构（不加前方首领旁路）时检查点记的版本
+FEAT_VER_ELITE = 2        # 只升到 v2 结构（不加 v3 旁路组）时检查点记的版本
 CARD_VAL_GOOD = 2.5
 X_KEYS = ("a_xent", "a_xctok", "a_optkey")      # v2 的整数字段
 
@@ -265,7 +266,7 @@ def encode_policy_step(obs: dict, fields: list, tel, cat, vocab: Vocab, table: C
     """一个策略步的完整编码（状态 + 候选），训练端（ppo_pilot.encode_games）与采样端（policy_np.NpMacroPolicy.encode）
     都只调这一个函数。scat：状态 V_0 的估值口径（不带开关）；acat：候选 card_val 的口径（检查点的 card_value）。
     ver ≥ 2 时状态里另带 x_elite（精英旁路的两个实体行号；只有 ELITE_SIDE_MODES 的模型读）；
-    ver ≥ 3 时另带 x_ahead（前方首领两个槽位的实体行号；只有 AHEAD_SIDE_MODES 的模型读）。"""
+    ver ≥ 3 时另带 v3 的五组旁路输入（side_inputs；模型只读 pcfg 里开着的组）。"""
     from ..search.scoring import node_scores
 
     st = encode_state(obs, cat, vocab, table, source=source, v0=node_scores(obs, scat))
@@ -273,7 +274,7 @@ def encode_policy_step(obs: dict, fields: list, tel, cat, vocab: Vocab, table: C
     if ver >= 2:
         st["x_elite"] = elite_ids(obs, vocab)
     if ver >= 3:
-        st["x_ahead"] = ahead_boss_ids(obs, vocab)
+        st.update(side_inputs(obs, vocab))
     acts = [action_features(fields_to_action(f), obs, cat, vocab, table, acat, ver=ver) for f in fields]
     return st, acts
 

@@ -10,9 +10,12 @@
 - e_a 另加 a_optkey 嵌入（选项键表，零初始化）+ ev_proj(entity_emb(a_xent) + [牌] 牌嵌入)（Linear d→d 无偏置，零初始化）
   + a_proj2(a_cont2)（地图下游走法 11 维，Linear 无偏置，零初始化；等价于 a_proj 扩新列）；
 - 精英旁路：GLOBAL token 另加 elite_proj([entity_emb(精英 1) ‖ entity_emb(精英 2)])（Linear 2d→d 无偏置，零初始化）。
-策略输入 v3（`add_ahead_side`，注册在 v2 参数之后）：
-- 前方首领旁路：GLOBAL token 另加 ahead_proj([entity_emb(第二幕首领) ‖ entity_emb(第三幕第一只首领)])
-  （Linear 2d→d 无偏置，零初始化；拼接 = 两个槽位各有一块投影），空槽位显式乘 0，与精英旁路相加。
+策略输入 v3（`add_side`，五组各自开关，按 SIDE_GROUPS 的固定顺序注册在 v2 参数之后）：每组都加到 GLOBAL token，与精英旁路相加；
+- ahead / normal / relic：<组>_proj([entity_emb(槽 1) ‖ … ‖ entity_emb(槽 k)])（Linear k·d→d 无偏置，零初始化；拼接 = 每个槽位
+  各有一块投影，所以槽位位置本身带「哪个袋 / 哪个稀有度 / 第几场」）；
+- evq：evq_proj([a_event(事件 1) ‖ a_event(事件 2) ‖ a_event(事件 3)])（借策略头已有的 a_event 嵌入，Linear 3d→d 零初始化）；
+- ancient：ancient_emb(先古之民)（新开的 omni_ancient 表，Embedding 零初始化直接相加，没有投影）。
+空槽位一律显式乘 0（不依赖 padding 行恰为 0）。
 零初始化的支路前向贡献恰为 0（升级前后输出逐位相同），但它们的输入非零，梯度从第一步起就流到这些新权重上。
 """
 from __future__ import annotations
@@ -26,6 +29,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .combat_oracle import RMSNorm
+from .macro_features import SIDE_GROUPS
 from .macro_oracle import MacroConfig, MacroOracleNet
 from .policy_features import F_ACONT, F_ACONT2
 
@@ -46,8 +50,12 @@ class PolicyConfig:
     f_acont2: int = 0             # 地图下游走法维数（0 = 没有）
     ev_ent: bool = False          # 事件选项实体支路
     elite_side: bool = False      # 精英旁路
-    # 策略输入 v3（缺省关）
-    ahead_side: bool = False      # 前方首领旁路（第二幕首领、第三幕第一只首领）
+    # 策略输入 v3（缺省全关；每组单独开关，见 macro_features.SIDE_GROUPS）
+    ahead_side: bool = False      # 前方首领（第二幕首领、第三幕第一只首领）
+    normal_side: bool = False     # 本幕接下来 3 场小怪
+    relic_side: bool = False      # 10 个遗物袋队首
+    evq_side: bool = False        # 本幕接下来 3 个问号房事件
+    n_ancient: int = 0            # 下一幕先古之民（omni_ancient 表大小；0 = 没有这组）
 
 
 class MacroPolicyNet(nn.Module):
@@ -74,8 +82,9 @@ class MacroPolicyNet(nn.Module):
             self.add_inputs2(pcfg.n_a_optkey, zero=False)
         if pcfg.elite_side:
             self.add_elite_side(zero=False)
-        if pcfg.ahead_side:
-            self.add_ahead_side(zero=False)
+        for g in SIDE_GROUPS:
+            if self.side_on(g):
+                self.add_side(g, zero=False, n_ancient=pcfg.n_ancient)
 
     def add_value_head(self):
         d = self.ocfg.d_model
@@ -104,14 +113,37 @@ class MacroPolicyNet(nn.Module):
         if zero:
             nn.init.zeros_(self.elite_proj.weight)
 
-    def add_ahead_side(self, zero: bool = True):
-        """前方首领旁路（策略输入 v3）：两个槽位的实体嵌入（空槽位乘 0）拼起来 → Linear → 加到 GLOBAL token。
-        zero=True：权重全 0（升级用）。"""
+    def side_on(self, g: str) -> bool:
+        return bool(self.pcfg.n_ancient) if g == "ancient" else bool(getattr(self.pcfg, g + "_side"))
+
+    def add_side(self, g: str, zero: bool = True, n_ancient: int = 0):
+        """策略输入 v3 的一组旁路（g ∈ SIDE_GROUPS）。zero=True：新权重全 0（升级用）。ancient 组要 n_ancient（omni_ancient 表大小）。"""
         d = self.ocfg.d_model
-        self.pcfg.ahead_side = True
-        self.ahead_proj = nn.Linear(2 * d, d, bias=False)
+        if g == "ancient":
+            if n_ancient < 2:
+                raise ValueError("ancient 组要 omni_ancient 表大小 n_ancient")
+            self.pcfg.n_ancient = int(n_ancient)
+            self.ancient_emb = nn.Embedding(n_ancient, d, padding_idx=0)
+            if zero:
+                nn.init.zeros_(self.ancient_emb.weight)
+            return
+        setattr(self.pcfg, g + "_side", True)
+        n = SIDE_GROUPS[g][1]
+        m = nn.Linear(n * d, d, bias=False)
         if zero:
-            nn.init.zeros_(self.ahead_proj.weight)
+            nn.init.zeros_(m.weight)
+        setattr(self, g + "_proj", m)
+
+    def side_vec(self, g: str, b):
+        """一组旁路加到 GLOBAL token 上的 (B, d) 向量。"""
+        x = b[SIDE_GROUPS[g][0]]                                     # (B, k)
+        if g == "ancient":
+            return self.ancient_emb(x[:, 0]) * (x[:, 0] > 0).unsqueeze(-1).to(self.ancient_emb.weight.dtype)
+        emb = self.a_event if SIDE_GROUPS[g][2] == "a_event" else self.enc.entity_emb
+        proj = getattr(self, g + "_proj")
+        # 空槽位（0）显式乘 0：不依赖嵌入第 0 行恰为 0（padding_idx 行在正常训练里一直是 0，这里只是兜底）
+        E = emb(x) * (x > 0).unsqueeze(-1).to(proj.weight.dtype)  # (B, k, d)
+        return proj(E.reshape(E.shape[0], -1))
 
     def freeze_encoder(self, on: bool = True):
         for p in self.enc.parameters():
@@ -130,17 +162,15 @@ class MacroPolicyNet(nn.Module):
         return self.a_norm(x)
 
     def elite_extra(self, b):
-        """旁路加到 GLOBAL token 上的向量：精英旁路 + 前方首领旁路（都没有时 None）。"""
+        """旁路加到 GLOBAL token 上的向量：精英旁路 + v3 各组旁路（按 SIDE_GROUPS 顺序相加；都没有时 None）。"""
         g = None
         if self.pcfg.elite_side:
             E = self.enc.entity_emb(b["x_elite"])                 # (B, 2, d)
             g = self.elite_proj(E.reshape(E.shape[0], -1))
-        if self.pcfg.ahead_side:
-            x = b["x_ahead"]                                          # (B, 2)
-            # 空槽位（0）显式乘 0：不依赖 entity_emb 第 0 行恰为 0（padding_idx 行在正常训练里一直是 0，这里只是兜底）
-            E = self.enc.entity_emb(x) * (x > 0).unsqueeze(-1).to(self.ahead_proj.weight.dtype)   # (B, 2, d)
-            a3 = self.ahead_proj(E.reshape(E.shape[0], -1))
-            g = a3 if g is None else g + a3
+        for k in SIDE_GROUPS:
+            if self.side_on(k):
+                v = self.side_vec(k, b)
+                g = v if g is None else g + v
         return g
 
     def forward(self, b):
@@ -205,12 +235,12 @@ def extend_dominion(model: MacroPolicyNet, vocab, doms) -> list[str]:
 
 
 V2_PCFG_KEYS = ("n_a_optkey", "f_acont2", "ev_ent", "elite_side")
-V3_PCFG_KEYS = ("ahead_side",)
+V3_PCFG_KEYS = ("ahead_side", "normal_side", "relic_side", "evq_side", "n_ancient")
 INPUT_PCFG_KEYS = V2_PCFG_KEYS + V3_PCFG_KEYS     # 扩输入新增的 pcfg 字段（关着时不写进检查点）
 
 
 def save_policy(path: str, model: MacroPolicyNet, extra: dict | None = None):
-    """关着的扩输入支路不写 pcfg 字段（v1 结构不写 v2 / v3 字段，v2 结构不写 ahead_side）：旧代码照样能读，导出的 json 与以前逐字相同。"""
+    """关着的扩输入支路不写 pcfg 字段（v1 结构不写 v2 / v3 字段，v2 结构不写 v3 各组字段）：旧代码照样能读，导出的 json 与以前逐字相同。"""
     pcfg = asdict(model.pcfg)
     for k in INPUT_PCFG_KEYS:
         if not pcfg.get(k):
