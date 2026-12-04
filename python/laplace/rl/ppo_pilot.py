@@ -485,7 +485,8 @@ def _spot_rollout(a, k, tag, jobs, ckpt_rel, scratch, rp_kw, live, **rr_kw):
     rp = spot.RoundProgress(a.out, tag, scratch, fp, chunk_s=a.chunk_s, chunk_games=a.chunk_games, log=log, **rp_kw)
     live[:] = [rp]
     done = rp.open()
-    rp.m["n_jobs"] = len(jobs)
+    with rp.lock:                       # 心跳线程也在写清单
+        rp.m["n_jobs"] = len(jobs)
     keys = [spot.job_key(j) for j in jobs]
     if not rp.rollout_done:
         todo = [j for j, kk in enumerate(keys) if kk not in done]
