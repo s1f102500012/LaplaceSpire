@@ -13,7 +13,8 @@
 策略输入 v3（`add_side`，五组各自开关，按 SIDE_GROUPS 的固定顺序注册在 v2 参数之后）：每组都加到 GLOBAL token，与精英旁路相加；
 - ahead / normal / relic：<组>_proj([entity_emb(槽 1) ‖ … ‖ entity_emb(槽 k)])（Linear k·d→d 无偏置，零初始化；拼接 = 每个槽位
   各有一块投影，所以槽位位置本身带「哪个袋 / 哪个稀有度 / 第几场」）；
-- evq：evq_proj([a_event(事件 1) ‖ a_event(事件 2) ‖ a_event(事件 3)])（借策略头已有的 a_event 嵌入，Linear 3d→d 零初始化）；
+- evq：Σ_槽 evq_emb[槽 · n_a_event + 事件行号]（独立的 Embedding(3 · n_a_event, d)，零初始化直接相加；只借 a_event 表的行号，
+  不借候选动作的 a_event 嵌入，所以训练这组不会改动候选动作的输入；零初始化的嵌入直接相加，梯度 = GLOBAL 处的梯度，不会卡在 0）；
 - ancient：ancient_emb(先古之民)（新开的 omni_ancient 表，Embedding 零初始化直接相加，没有投影）。
 空槽位一律显式乘 0（不依赖 padding 行恰为 0）。
 零初始化的支路前向贡献恰为 0（升级前后输出逐位相同），但它们的输入非零，梯度从第一步起就流到这些新权重上。
@@ -129,6 +130,12 @@ class MacroPolicyNet(nn.Module):
             return
         setattr(self.pcfg, g + "_side", True)
         n = SIDE_GROUPS[g][1]
+        if g == "evq":
+            # 独立嵌入（每个槽位一段，共 n · n_a_event 行），不借 a_event 嵌入（见文件头）
+            self.evq_emb = nn.Embedding(n * self.pcfg.n_a_event, d)
+            if zero:
+                nn.init.zeros_(self.evq_emb.weight)
+            return
         m = nn.Linear(n * d, d, bias=False)
         if zero:
             nn.init.zeros_(m.weight)
@@ -139,7 +146,11 @@ class MacroPolicyNet(nn.Module):
         x = b[SIDE_GROUPS[g][0]]                                     # (B, k)
         if g == "ancient":
             return self.ancient_emb(x[:, 0]) * (x[:, 0] > 0).unsqueeze(-1).to(self.ancient_emb.weight.dtype)
-        emb = self.a_event if SIDE_GROUPS[g][2] == "a_event" else self.enc.entity_emb
+        if g == "evq":
+            off = torch.arange(x.shape[1], device=x.device) * self.pcfg.n_a_event
+            E = self.evq_emb(x + off) * (x > 0).unsqueeze(-1).to(self.evq_emb.weight.dtype)   # (B, 3, d)
+            return E.sum(1)
+        emb = self.enc.entity_emb
         proj = getattr(self, g + "_proj")
         # 空槽位（0）显式乘 0：不依赖嵌入第 0 行恰为 0（padding_idx 行在正常训练里一直是 0，这里只是兜底）
         E = emb(x) * (x > 0).unsqueeze(-1).to(proj.weight.dtype)  # (B, k, d)

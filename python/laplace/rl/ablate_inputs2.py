@@ -11,7 +11,7 @@
 - zero_ahead   v3 前方首领 ahead_proj（两个槽位一起：第二幕首领 + 第三幕第一只首领）
 - zero_normal  v3 本幕小怪 normal_proj
 - zero_relic   v3 遗物袋队首 relic_proj
-- zero_evq     v3 本幕事件队列 evq_proj（借用的 a_event 嵌入不动：它也是候选动作的输入）
+- zero_evq     v3 本幕事件队列 evq_emb（独立嵌入）
 - zero_ancient v3 下一幕先古之民 ancient_emb
 v3 各组检查点里没有就自动跳过那一臂（v2 检查点只导出 zero_all / zero_event / zero_map / zero_elite）。--only 只导出列出的变体。
 （支路参数按模块名前缀取，前缀下的全部数组都置零；这几个模块都没有偏置，见 macro_policy.add_inputs2 / add_elite_side / add_side。）
@@ -40,7 +40,7 @@ BRANCHES = {
     "ahead": ("ahead_proj.",),
     "normal": ("normal_proj.",),
     "relic": ("relic_proj.",),
-    "evq": ("evq_proj.",),
+    "evq": ("evq_emb.",),
     "ancient": ("ancient_emb.",),
 }
 V3_BRANCHES = ("ahead", "normal", "relic", "evq", "ancient")

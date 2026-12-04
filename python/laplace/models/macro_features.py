@@ -55,7 +55,8 @@ OMNI_SLOTS = {
 ELITE_SIDE_MODES = {"boss_dom_elite", "boss_dom_elite_ahead", "boss_dom_elite_omni"}
 N_ELITE_SIDE = 2
 # 策略输入 v3 的旁路组（都不进注意力序列，各自零初始化加到 GLOBAL token；顺序 = 模型里注册参数的顺序，不能改）：
-#   组名: (状态字段, 槽位数, 取值表)。取值表 entity = 主干共享实体表；a_event = 策略头的事件表；omni_ancient = 新开的先古之民表
+#   组名: (状态字段, 槽位数, 取值表)。取值表 entity = 主干共享实体表；a_event = 策略头事件表的行号（嵌入是独立的 evq_emb）；
+#   omni_ancient = 新开的先古之民表
 N_AHEAD_SIDE, N_NORMAL_SIDE, N_EVQ_SIDE = 2, 3, 3
 # 遗物袋槽位 (袋, 稀有度, 位置)：位置 0 = 队首、-1 = 队尾、-2 = 倒数第二。r029 的 286 局实测：
 # - 战斗 / 宝箱 / 事件给的遗物是队首（player 与 shared 的 common / uncommon / rare）；

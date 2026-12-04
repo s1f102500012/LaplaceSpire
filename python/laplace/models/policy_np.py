@@ -89,8 +89,11 @@ class NpMacroPolicy:
             x = b[key]
             if g == "ancient":
                 v = W["ancient_emb.weight"][x[:, 0]] * (x[:, 0] > 0)[:, None].astype(np.float32)
+            elif g == "evq":
+                off = np.arange(x.shape[1]) * int(self.pcfg["n_a_event"])
+                v = (W["evq_emb.weight"][x + off] * (x > 0)[..., None].astype(np.float32)).sum(1)
             else:
-                xa = (W["a_event.weight"] if tab == "a_event" else E)[x] * (x > 0)[..., None].astype(np.float32)
+                xa = E[x] * (x > 0)[..., None].astype(np.float32)
                 v = xa.reshape(xa.shape[0], -1) @ W[g + "_proj.weight"].T
             g_extra = v if g_extra is None else g_extra + v
         h, valid, z = self.enc.trunk(b, g_extra)

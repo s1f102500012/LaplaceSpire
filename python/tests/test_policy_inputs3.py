@@ -306,7 +306,7 @@ class UpgradeV3Test(unittest.TestCase):
         from laplace.rl.ppo_pilot import save_ckpt
 
         names = {"ahead": "ahead_proj.weight", "normal": "normal_proj.weight", "relic": "relic_proj.weight",
-                 "evq": "evq_proj.weight", "ancient": "ancient_emb.weight"}
+                 "evq": "evq_emb.weight", "ancient": "ancient_emb.weight"}
         m3, v3, cv, ex = self._load(self.v3)
         m3.train()
         P = dict(m3.named_parameters())
@@ -359,6 +359,19 @@ class UpgradeV3Test(unittest.TestCase):
                       for c in self.cases]
             self.assertTrue(all(x > 0 for x in dd[:6] + dd[9:]) and all(x == 0 for x in dd[6:9]), (flag, dd))
 
+    def test_evq_does_not_touch_action_event_emb(self):
+        """事件队列组用独立嵌入：在候选动作没有事件的步（卡牌奖励）上，就算 evq_emb 非零，a_event 嵌入也拿不到梯度。"""
+        m3, v3, _, _ = self._load(self.v3)
+        with torch.no_grad():
+            m3.evq_emb.weight.normal_(0, 0.1)
+        m3.train()
+        c = self.cases[0]                                    # 恐惧第 1 幕卡牌奖励
+        o = self._fwd(m3, v3, 3, OMNI_V3, c)
+        (-o["logp"][0, 1] + o["value"].pow(2).sum()).backward()
+        self.assertGreater(float(m3.evq_emb.weight.grad.abs().sum()), 0.0)
+        g = m3.a_event.weight.grad
+        self.assertTrue(g is None or float(g.abs().sum()) == 0.0)
+
     def test_optimizer_expanded(self):
         m3, _, _, _ = self._load(self.v3)
         params = [p for p in m3.parameters() if p.requires_grad]
@@ -366,7 +379,7 @@ class UpgradeV3Test(unittest.TestCase):
         old = torch.load(os.path.join(self.v2, "optim.pt"))
         n_old = len(old["param_groups"][0]["params"])
         names = [n for n, p in m3.named_parameters() if p.requires_grad]
-        self.assertEqual(names[n_old:], ["ahead_proj.weight", "normal_proj.weight", "relic_proj.weight", "evq_proj.weight",
+        self.assertEqual(names[n_old:], ["ahead_proj.weight", "normal_proj.weight", "relic_proj.weight", "evq_emb.weight",
                                          "ancient_emb.weight"])
         for i, st in old["state"].items():
             self.assertTrue(torch.equal(sd["state"][i]["exp_avg"], st["exp_avg"]))
@@ -449,10 +462,10 @@ class UpgradeV3Test(unittest.TestCase):
         self.assertEqual(z["zero_ahead"], ["ahead_proj.weight"])
         self.assertEqual(z["zero_normal"], ["normal_proj.weight"])
         self.assertEqual(z["zero_relic"], ["relic_proj.weight"])
-        self.assertEqual(z["zero_evq"], ["evq_proj.weight"])
+        self.assertEqual(z["zero_evq"], ["evq_emb.weight"])
         self.assertEqual(z["zero_ancient"], ["ancient_emb.weight"])
         self.assertEqual(sorted(z["zero_v3"]), sorted(["ahead_proj.weight", "normal_proj.weight", "relic_proj.weight",
-                                                       "evq_proj.weight", "ancient_emb.weight"]))
+                                                       "evq_emb.weight", "ancient_emb.weight"]))
         self.assertTrue(set(z["zero_v3"]) < set(z["zero_all"]))
         self.assertEqual(rep["uncovered_v2_params"], [])
         self.assertTrue(all(v["verify"]["ok"] for v in rep["variants"].values()))
