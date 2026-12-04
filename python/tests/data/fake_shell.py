@@ -45,7 +45,8 @@ for line in sys.stdin:
             while True:
                 time.sleep(1)
         if mode == "BUDGET":
-            out({"id": rid, "ok": True, "screen": "game_over", "combat_log": {"encounter": "X", "budget": req.get("combat_budget_ms")},
+            out({"id": rid, "ok": True, "screen": "game_over", "combat_log": {"encounter": "X", "budget": req.get("combat_budget_ms"),
+                                                                       **({"over_budget": {"at_seg": 1}} if req.get("combat_budget_ms") else {})},
                  "observation": {"run": {"act": 3, "floor": 48}, "end": {"victory": False}}})
             continue
         os._exit(5)

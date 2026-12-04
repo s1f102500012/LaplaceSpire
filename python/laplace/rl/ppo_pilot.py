@@ -33,6 +33,11 @@ DOMINIONS = ["AEONGLASS_DOMINION", "CEREMONIAL_BEAST_DOMINION", "INSATIABLE_DOMI
              "KNOWLEDGE_DEMON_DOMINION", "LAGAVULIN_MATRIARCH_DOMINION", "QUEEN_DOMINION", "SOUL_FYSH_DOMINION",
              "TEST_SUBJECT_DOMINION", "VANTOM_DOMINION", "WATERFALL_GIANT_DOMINION"]
 OMNI = "boss_dom"
+# 健壮性兜底的缺省值。COMBAT_BUDGET_S：云上旧日志里单次求解 p99 约 150 秒、最长约 410 秒，且都是一段打完，
+# 300 秒只拦住重解 / 败局接续越滚越长的战斗，一段打完的战斗不受影响。CALL_TIMEOUT_S：本机最慢一场战斗（第二幕精英单次求解
+# 262 秒）按云上约慢 3.3 倍折算约 870 秒，留一倍余量；只用来收拾真正卡死的外壳。
+COMBAT_BUDGET_S = 300.0
+CALL_TIMEOUT_S = 1800.0
 
 
 def log(*a):
@@ -290,11 +295,19 @@ def summarize_games(gs):
             "wall_s_per_game": float(np.mean([g["wall_s"] for g in ok])),
             "mismatch_combats": int(sum(g.get("mismatch_combats", 0) for g in ok)),
             "solver_error_combats": int(sum(g.get("solver_error_combats", 0) for g in ok)),
+            "over_budget_combats": int(sum(g.get("over_budget_combats", 0) for g in ok)),
             "errors": sum(1 for g in ok if g.get("error") or g.get("aborted")),
             "policy_steps_per_game": float(np.mean([g.get("policy_steps", 0) for g in ok]))}
 
 
 # ---------------------------------------------------------------- 主循环
+
+def guard_opts(a):
+    """命令行 → rollout 的健壮性选项（旧 state.json 里的参数没有这两项时按缺省）。0 = 不设。"""
+    b = getattr(a, "combat_budget_s", 0) or 0
+    t = getattr(a, "call_timeout_s", 0) or 0
+    return {"combat_budget_ms": int(b * 1000) or None, "call_timeout_s": float(t) or None}
+
 
 def cmd_run(a):
     import torch
@@ -331,7 +344,7 @@ def cmd_run(a):
             shutil.rmtree(scratch, ignore_errors=True)
             t0 = time.time()
             allr, gd = run_round([(s, 0.0, False) for s in eval_seeds], os.path.join(ckd, "policy"), scratch, a.procs, a.catalog,
-                                 mode=a.mode, recycle=a.recycle, dispatch=getattr(a, "dispatch", "static"))
+                                 mode=a.mode, recycle=a.recycle, dispatch=getattr(a, "dispatch", "static"), guard_opts=guard_opts(a))
             if not gd["guard_ok"]:
                 raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
             row = {"round": k, "ckpt_used": state["ckpt"], "train": None, "eval": summarize_games(allr), "update": None,
@@ -363,7 +376,7 @@ def cmd_run(a):
         log(f"第 {k} 轮：采样 {len(train_seeds)} 局训练 + {len(eval_seeds)} 局评测，{a.procs} 个外壳")
         presets = {k2: v for k2, v in (("Elite", a.train_preset_elite), ("Boss", a.train_preset_boss)) if v}
         allr, gd = run_round(jobs, prefix, scratch, a.procs, cat_path, mode=a.mode, recycle=a.recycle, train_presets=presets or None,
-                             dispatch=getattr(a, "dispatch", "static"))
+                             dispatch=getattr(a, "dispatch", "static"), guard_opts=guard_opts(a))
         t_roll = time.time() - t0
         if not gd["guard_ok"]:
             raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
@@ -463,6 +476,10 @@ def main(argv=None):
     r.add_argument("--train-preset-elite", default=None, help="训练局的精英战改用这个求解预设（如 fast-w48-n20k；缺省 auto；评测局一律 auto）")
     r.add_argument("--train-preset-boss", default=None, help="训练局的首领战改用这个求解预设（缺省 auto）")
     r.add_argument("--seed-repeat", type=int, default=1, help="每颗训练种子打 G 遍（种子数 = games-per-round / G）")
+    r.add_argument("--combat-budget-s", type=float, default=COMBAT_BUDGET_S,
+                   help="单场战斗墙钟兜底（秒，0 = 不设）：超了之后新开的重解 / 接续段改用 fast-normal，战斗记 over_budget")
+    r.add_argument("--call-timeout-s", type=float, default=CALL_TIMEOUT_S,
+                   help="单次外壳请求墙钟上限（秒，0 = 不设）：超时杀掉外壳、这一局记崩溃、换新外壳")
     r.add_argument("--seed-baseline", action="store_true", help="同种子多遍时，优势减去只依赖种子的修正量（公式见 rl/ppo.seed_baseline_offsets）")
     a = ap.parse_args(argv)
     {"init": cmd_init, "run": cmd_run, "upgrade": cmd_upgrade}[a.cmd](a)

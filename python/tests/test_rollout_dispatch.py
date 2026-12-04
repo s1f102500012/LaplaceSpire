@@ -95,3 +95,61 @@ class TestDispatch(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGuardOpts(unittest.TestCase):
+    """健壮性选项经 ShellExec 传到外壳：combat_budget_ms 进 solve_combat、over_budget 计进本局摘要；call_timeout_s 挂到外壳上。
+    用假外壳（tests/data/fake_shell.py 的 BUDGET 种子），策略换成假的（不读检查点）。"""
+
+    def setUp(self):
+        import sys
+        import tempfile
+        from unittest import mock
+
+        from laplace.host_client import client
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        fake = os.path.join(os.path.dirname(__file__), "data", "fake_shell.py")
+        self.shells = []
+
+        def new_shell(out, idx):
+            sh = client.Shell(os.path.join(out, f"shell-{idx}.stderr.log"), cmd=[sys.executable, fake])
+            self.shells.append(sh)
+            return sh
+
+        class Pol:
+            stats = {}
+
+            def __init__(self, *a, **k):
+                pass
+
+            def observe_combat(self, log):
+                pass
+
+        for p in (mock.patch.object(client.guard, "game_running", return_value=False),
+                  mock.patch.object(ro, "_new_shell", side_effect=new_shell),
+                  mock.patch.object(ro, "load_catalog", return_value={}),
+                  mock.patch.object(ro, "_scorer", return_value=None),
+                  mock.patch.object(ro, "NeuralPolicy", Pol)):
+            p.start()
+        self.addCleanup(mock.patch.stopall)
+
+    def common(self, opts):
+        return {"prefix": "x", "scratch": self.tmp.name, "cat_path": None, "mode": "Dread", "recycle": 25,
+                "train_presets": None, "guard_opts": opts}
+
+    def test_budget_forwarded_and_counted(self):
+        ex = ro.ShellExec(0, self.common({"combat_budget_ms": 300000, "call_timeout_s": 60.0}))
+        self.addCleanup(ex.close)
+        g = ex.run(("BUDGET", 0.0, False, 0))
+        self.assertEqual(g["combats"], 1)
+        self.assertEqual(g["over_budget_combats"], 1)
+        self.assertIn("X:over_budget", g["labels"])
+        self.assertEqual(self.shells[0].call_timeout_s, 60.0)
+
+    def test_no_opts_old_behavior(self):
+        ex = ro.ShellExec(0, self.common(None))
+        self.addCleanup(ex.close)
+        g = ex.run(("BUDGET", 0.0, False, 0))
+        self.assertEqual(g["over_budget_combats"], 0)
+        self.assertIsNone(self.shells[0].call_timeout_s)
