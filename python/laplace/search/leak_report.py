@@ -32,9 +32,10 @@ def shaped(ro):
 
 
 def load(d):
-    """→ {(角色, 种子): {"summary": …, "layers": {depth: [候选行…]}}}"""
+    """→ {(角色, 种子): {"summary": …, "layers": {depth: [候选行…]}}}。DIR 下任意深度的 <模式>/<角色>/<种子>/summary.json 都收
+    （一颗种子一个 --out 子目录、多进程并行跑的批次直接给父目录即可）；同一 (角色, 种子) 出现两次报错。"""
     out = {}
-    for sp in sorted(glob.glob(os.path.join(d, "*", "*", "*", "summary.json"))):
+    for sp in sorted(glob.glob(os.path.join(d, "**", "summary.json"), recursive=True)):
         sd = os.path.dirname(sp)
         with open(sp) as f:
             s = json.load(f)
@@ -45,7 +46,12 @@ def load(d):
                 for line in f:
                     r = json.loads(line)
                     layers.setdefault(r["depth"], []).append(r)
-        out[(s.get("character"), s.get("seed"))] = {"summary": s, "layers": dict(sorted(layers.items()))}
+        if s.get("seed") is None:
+            continue
+        k = (s.get("character"), s.get("seed"))
+        if k in out:
+            raise ValueError(f"种子重复：{k}")
+        out[k] = {"summary": s, "layers": dict(sorted(layers.items()))}
     return out
 
 
@@ -94,6 +100,7 @@ def summarize(data):
         summ = s["summary"]
         beam_won = bool(summ.get("won"))
         seed_rec = {"character": ch, "seed": seed, "beam_won": beam_won, "beam_floor": summ.get("best_floor"),
+                    "beam_solves": summ.get("total_combats_solved"),
                     "probe_solves": (summ.get("leak_probe") or {}).get("probe_solves"),
                     "picked": (summ.get("leak_probe") or {}).get("picked"), "layers": []}
         for depth, rows in s["layers"].items():
@@ -170,12 +177,13 @@ def summarize(data):
     greedy_out = {str(a): fin(g) for a, g in sorted(greedy.items())}
     return {"seeds": seeds, "leak": leak_out, "pairs": pairs_out, "greedy_vs_beam": greedy_out,
             "n_seeds": len(seeds), "n_beam_won": sum(s["beam_won"] for s in seeds),
-            "probe_solves_total": sum(s["probe_solves"] or 0 for s in seeds)}
+            "probe_solves_total": sum(s["probe_solves"] or 0 for s in seeds),
+            "beam_solves_total": sum(s["beam_solves"] or 0 for s in seeds)}
 
 
 def render_md(rep, title="漏杀率诊断"):
     L = [f"# {title}", "",
-         f"种子 {rep['n_seeds']} 颗，束搜索通关 {rep['n_beam_won']} 颗；续打真解场数合计 {rep['probe_solves_total']}（不计入束搜索预算）。", "",
+         f"种子 {rep['n_seeds']} 颗，束搜索通关 {rep['n_beam_won']} 颗，束搜索真解场数合计 {rep['beam_solves_total']}；续打真解场数合计 {rep['probe_solves_total']}（不计入束搜索预算）。", "",
          "## 漏杀（按探测层所在的幕；数种子数）", "",
          "淘汰 = 按分淘汰 + 去重淘汰；括号里是只算按分淘汰的数。a = 同层幸存者也有续打能通关的；b = 同层幸存者续打都不能通关（真漏杀）；"
          "c = 束搜索最终没通关而被淘汰分支续打能通关。", "",
@@ -204,7 +212,7 @@ def render_md(rep, title="漏杀率诊断"):
     L += ["", "## 每颗种子每个探测层", ""]
     for s in rep["seeds"]:
         L.append(f"### {s['seed']}（束搜索{'通关' if s['beam_won'] else '没通关，止于第 %s 层' % s['beam_floor']}；探测层 {s['picked']}；"
-                 f"续打真解 {s['probe_solves']}）")
+                 f"束搜索真解 {s['beam_solves']}，续打真解 {s['probe_solves']}）")
         if not s["layers"]:
             L += ["", "（没有探测层）", ""]
             continue

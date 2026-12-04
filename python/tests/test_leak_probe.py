@@ -114,7 +114,7 @@ class ReportTest(unittest.TestCase):
     def test_leak_classes_and_pairs(self):
         with tempfile.TemporaryDirectory() as d:
             def put(seed, won, rows):
-                sd = os.path.join(d, "Dread", "DEFECT", seed)
+                sd = os.path.join(d, f"s-{seed}", "Dread", "DEFECT", seed)   # 一颗种子一个 --out 子目录（并行批次）
                 os.makedirs(sd)
                 with open(os.path.join(sd, "summary.json"), "w") as f:
                     json.dump({"character": "DEFECT", "seed": seed, "won": won, "best_floor": 49 if won else 30,
