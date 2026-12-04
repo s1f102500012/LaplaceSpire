@@ -8,6 +8,9 @@
     python -m laplace.rl.ppo_pilot upgrade --from <检查点目录> --out <新目录> --omni boss_dom_elite_omni [--groups ahead,relic]
     #   （--omni boss_dom_elite_ahead = 只开前方首领一组；--groups 另选任意子集，覆盖模式缺省）
     #   或就地接着一个训练目录续训（轮号与种子编号不重来）：upgrade --run-dir <小文件目录> [--omni ...]，然后 run ... --resume
+    # v3 检查点 → 策略输入 v4（外壳预看四组 pk_map / pk_rew / pk_ev / pk_sel、先古之民选项 anc_opt、牌组统计 deck；--groups4 另选子集）
+    python -m laplace.rl.ppo_pilot upgrade --from <v3 检查点目录> --out <新目录> --omni boss_dom_elite_omni4 [--groups4 pk_map,deck]
+    #   v4 的采样要加 run --peek（选路 / 事件步取外壳预看）；不加时预看三组的输入全 0
     # 训练（可断点续跑）
     python -m laplace.rl.ppo_pilot run --init <初始化目录> --out <小文件目录> --scratch <大文件目录> \\
         --rounds 10 --games-per-round 2000 --eval-games 200 --procs 60 [--resume]
@@ -117,7 +120,22 @@ def resolve_groups(omni, groups=None) -> list[str]:
     return [g for g in SIDE_GROUPS if g in gs]
 
 
-def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
+def resolve_groups4(omni, groups4=None) -> list[str]:
+    """要开的 v4 组：--groups4 优先，否则按全知模式缺省（V4_GROUPS_BY_MODE）。按 V4_GROUPS 固定顺序返回。"""
+    from ..models.macro_features import V4_GROUPS_BY_MODE
+    from ..models.macro_policy import V4_GROUPS
+
+    if groups4:
+        gs = [x.strip() for x in (groups4.split(",") if isinstance(groups4, str) else groups4) if x.strip()]
+        bad = [g for g in gs if g not in V4_GROUPS]
+        if bad:
+            raise SystemExit(f"不认识的 v4 组 {bad}（可选 {list(V4_GROUPS)}）")
+    else:
+        gs = V4_GROUPS_BY_MODE.get(omni, ())
+    return [g for g in V4_GROUPS if g in gs]
+
+
+def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None, groups4=None):
     """旧检查点目录 → 新输入结构的检查点目录。返回报告 dict。缺什么补什么，新支路全部零初始化（升级前后输出逐位相同）：
     - feat_ver 1 → 词表加 a_optkey 表（选项键，data/event_option_keys.json）、模型加 v2 候选动作支路；
     - 目标 omni 在 ELITE_SIDE_MODES（boss_dom_elite / boss_dom_elite_ahead）而模型还没有精英旁路 → 加精英旁路；
@@ -125,13 +143,17 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
     - v3 旁路组（resolve_groups：--groups 或模式缺省；boss_dom_elite_omni = 五组全开）里模型还没有的 → 逐组加，
       ancient 组另在词表加 omni_ancient 表；有任何 v3 组时 feat_ver 记 3，否则记 2。
       已有 v3 组时只能往 SIDE_GROUPS 顺序的后面加（参数注册顺序要与构造函数一致，优化器状态才对得上），否则报错；
+    - v4 组（resolve_groups4：--groups4 或模式缺省；boss_dom_elite_omni4 = 六组全开）里模型还没有的 → 逐组加（注册在 v3 参数之后，
+      已有 v4 组时同样只能往后加、且之后不能再加 v3 组）；pk_map 另在词表加 peek_room 表；有任何 v4 组时 feat_ver 记 4；
     - extra 记 feat_ver、omni、upgraded_from、omni_before（多次升级时 upgraded_from / omni_before 记最近一次的来源）；
     - optim.pt：原有参数的状态原样保留、新参数无状态（expand_optim_state）；旧目录没有 optim.pt 就不写。
     什么都不用加（目标结构与现有相同）时报错退出。"""
     import torch
 
     from ..models.macro_features import ANCIENTS, ELITE_SIDE_MODES, OMNI_SLOTS, SIDE_GROUPS
-    from ..models.policy_features import CAND_AFFLICTIONS, CAND_ENCHANTMENTS, FEAT_VER, FEAT_VER_ELITE, load_option_keys
+    from ..models.macro_policy import V4_GROUPS
+    from ..models.peek_features import PEEK_ROOMS
+    from ..models.policy_features import CAND_AFFLICTIONS, CAND_ENCHANTMENTS, FEAT_VER, FEAT_VER_ELITE, FEAT_VER_V3, load_option_keys
 
     model, vocab, card_value, extra = load_ckpt(src)
     fv_old = int((extra or {}).get("feat_ver", 1))
@@ -162,6 +184,9 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
         model.add_cand_mods(vocab.size("cand_ench"), vocab.size("cand_affl"))
         added.append("cand_mods")
     order = list(SIDE_GROUPS)
+    have4 = [g for g in V4_GROUPS if model.v4_on(g)]
+    if new_g and have4:
+        raise SystemExit(f"已有 v4 组 {have4}，不能再加 v3 组 {new_g}（参数顺序会对不上），请从 v3 检查点重新升级")
     if new_g and have and min(order.index(g) for g in new_g) < max(order.index(g) for g in have):
         raise SystemExit(f"已有旁路组 {have}，要加的 {new_g} 排在它们前面：参数顺序会和构造函数对不上，请从更早的检查点一次升级")
     for g in new_g:
@@ -172,18 +197,37 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
             n_anc = vocab.size("omni_ancient")
         model.add_side(g, n_ancient=n_anc)
         added.append(g)
+    want4 = resolve_groups4(omni, groups4)
+    new4 = [g for g in want4 if g not in have4]
+    order4 = list(V4_GROUPS)
+    if new4 and have4 and min(order4.index(g) for g in new4) < max(order4.index(g) for g in have4):
+        raise SystemExit(f"已有 v4 组 {have4}，要加的 {new4} 排在它们前面：参数顺序会对不上，请从 v3 检查点一次升级")
+    for g in new4:
+        n_room = 0
+        if g == "pk_map":
+            vocab.tables["peek_room"] = ["<PAD>", "<UNK>"] + list(PEEK_ROOMS)
+            vocab.index["peek_room"] = {t: i for i, t in enumerate(vocab.tables["peek_room"])}
+            n_room = vocab.size("peek_room")
+        if g == "anc_opt" and not (model.pcfg.n_ancient and model.pcfg.n_a_optkey):
+            raise SystemExit("anc_opt 组要先有 v3 的 ancient 组（omni_ancient 表）与 v2 的选项键表")
+        model.add_v4(g, n_peek_room=n_room)
+        added.append(g)
     if not added:
         raise SystemExit(f"{src} 已经是策略输入 v{fv_old}（omni={(extra or {}).get('omni')}），升到 omni={omni} 不用再加支路")
     groups_now = [g for g in SIDE_GROUPS if model.side_on(g)]
-    fv_new = FEAT_VER if groups_now else max(fv_old, FEAT_VER_ELITE)
+    groups4_now = [g for g in V4_GROUPS if model.v4_on(g)]
+    fv_new = FEAT_VER if groups4_now else (FEAT_VER_V3 if groups_now else max(fv_old, FEAT_VER_ELITE))
     n_new = sum(1 for p in model.parameters() if p.requires_grad)
     extra = dict(extra or {}, feat_ver=fv_new, omni=omni, upgraded_from=os.path.basename(os.path.normpath(src)),
                  omni_before=(extra or {}).get("omni", OMNI))
     if groups_now:
         extra["side_groups"] = groups_now
+    if groups4_now:
+        extra["v4_groups"] = groups4_now
     save_ckpt(out, model, vocab, card_value, extra)
     rep = {"from": os.path.basename(os.path.normpath(src)), "feat_ver_before": fv_old, "feat_ver": fv_new, "omni": omni,
-           "added": added, "side_groups": groups_now, "n_optkey": n_keys, "params_old": n_old, "params_new": n_new, "optim": None}
+           "added": added, "side_groups": groups_now, "v4_groups": groups4_now, "n_optkey": n_keys, "params_old": n_old,
+           "params_new": n_new, "optim": None}
     op = os.path.join(src, "optim.pt")
     if os.path.exists(op):
         sd = expand_optim_state(torch.load(op, map_location="cpu"), n_old, n_new)
@@ -197,14 +241,16 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
 def cmd_upgrade(a):
     if a.run_dir:
         # 就地：把训练目录当前检查点升级成 <ckpt>-v<新版本>，state.json 指过去（原文件备份成 state.json.bak-v<旧版本>）
-        from ..models.policy_features import FEAT_VER, FEAT_VER_ELITE
+        from ..models.policy_features import FEAT_VER, FEAT_VER_ELITE, FEAT_VER_V3
 
         sp = os.path.join(a.run_dir, "state.json")
         state = json.load(open(sp))
         src = os.path.join(a.run_dir, state["ckpt"])
-        fv_to = FEAT_VER if resolve_groups(a.omni, getattr(a, "groups", None)) else FEAT_VER_ELITE
+        g4 = getattr(a, "groups4", None)
+        fv_to = (FEAT_VER if resolve_groups4(a.omni, g4) else
+                 FEAT_VER_V3 if resolve_groups(a.omni, getattr(a, "groups", None)) else FEAT_VER_ELITE)
         dst_rel = state["ckpt"].rstrip("/") + f"-v{fv_to}"
-        rep = upgrade_ckpt(src, os.path.join(a.run_dir, dst_rel), a.omni, a.option_keys, getattr(a, "groups", None))
+        rep = upgrade_ckpt(src, os.path.join(a.run_dir, dst_rel), a.omni, a.option_keys, getattr(a, "groups", None), g4)
         shutil.copy(sp, sp + f".bak-v{rep['feat_ver_before']}")
         state["ckpt"] = dst_rel
         state.setdefault("upgrades", []).append({"from": os.path.basename(src), "to": dst_rel, "feat_ver": rep["feat_ver"],
@@ -215,7 +261,7 @@ def cmd_upgrade(a):
     else:
         if not a.src or not a.out:
             raise SystemExit("upgrade 要 --from 与 --out（或 --run-dir）")
-        rep = upgrade_ckpt(a.src, a.out, a.omni, a.option_keys, getattr(a, "groups", None))
+        rep = upgrade_ckpt(a.src, a.out, a.omni, a.option_keys, getattr(a, "groups", None), getattr(a, "groups4", None))
     log("升级完成：" + json.dumps(rep, ensure_ascii=False))
 
 
@@ -242,7 +288,8 @@ def encode_games(paths, model_vocab, cat, raw_cat, card_value, feat_ver=1):
         r = step_rewards([tuple(s["prog"]) for s in rec], (g["max_floor"], g["max_act"], g["won"]))
         start = len(items)
         for s, rt in zip(rec, r):
-            st, acts = encode_policy_step(s["obs"], s["fields"], s["tel"], cat, model_vocab, table, scat, acat, ver=feat_ver)
+            st, acts = encode_policy_step(s["obs"], s["fields"], s["tel"], cat, model_vocab, table, scat, acat, ver=feat_ver,
+                                          peek=s.get("peek"))
             items.append({"state": st, "actions": acts, "chosen": int(s["chosen"]), "logp_old": float(s["logp"]), "r": float(rt),
                           "game": gi, "screen": s.get("screen")})
         games.append({"seed": g["seed"], "lo": start, "hi": len(items), "ret": float(r.sum())})
@@ -391,7 +438,8 @@ def cmd_run(a):
             shutil.rmtree(scratch, ignore_errors=True)
             t0 = time.time()
             allr, gd = run_round([(s, 0.0, False) for s in eval_seeds], os.path.join(ckd, "policy"), scratch, a.procs, a.catalog,
-                                 mode=a.mode, recycle=a.recycle, dispatch=getattr(a, "dispatch", "static"))
+                                 mode=a.mode, recycle=a.recycle, dispatch=getattr(a, "dispatch", "static"),
+                                 peek=getattr(a, "peek", False))
             if not gd["guard_ok"]:
                 raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
             row = {"round": k, "ckpt_used": state["ckpt"], "train": None, "eval": summarize_games(allr), "update": None,
@@ -423,7 +471,7 @@ def cmd_run(a):
         log(f"第 {k} 轮：采样 {len(train_seeds)} 局训练 + {len(eval_seeds)} 局评测，{a.procs} 个外壳")
         presets = {k2: v for k2, v in (("Elite", a.train_preset_elite), ("Boss", a.train_preset_boss)) if v}
         allr, gd = run_round(jobs, prefix, scratch, a.procs, cat_path, mode=a.mode, recycle=a.recycle, train_presets=presets or None,
-                             dispatch=getattr(a, "dispatch", "static"))
+                             dispatch=getattr(a, "dispatch", "static"), peek=getattr(a, "peek", False))
         t_roll = time.time() - t0
         if not gd["guard_ok"]:
             raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
@@ -493,6 +541,8 @@ def main(argv=None):
     u.add_argument("--omni", default=OMNI_V2, help="升级后的全知模式（缺省 boss_dom_elite = boss_dom + 精英旁路 = v2；"
                    "boss_dom_elite_omni = 再加 v3 五组全知旁路 = v3；boss_dom_elite_ahead = v3 只开前方首领；boss_dom = 不开精英）")
     u.add_argument("--groups", default=None, help="v3 旁路组，逗号分隔（ahead,normal,relic,evq,ancient 的任意子集；缺省按 --omni）")
+    u.add_argument("--groups4", default=None, help="v4 组，逗号分隔（pk_map,pk_rew,pk_ev,pk_sel,anc_opt,deck 的任意子集；缺省按 --omni，"
+                   "boss_dom_elite_omni4 = 六组全开）")
     u.add_argument("--option-keys", default=None, help="选项键表文件（缺省 python/laplace/data/event_option_keys.json）")
     r = sp.add_parser("run")
     r.add_argument("--init", required=True, help="init 子命令的输出目录（第一次运行时复制进 OUT/ckpt/r000）")
@@ -508,6 +558,7 @@ def main(argv=None):
     r.add_argument("--mode", default="Dread")
     r.add_argument("--catalog", default=None, help="静态目录文件（缺省由外壳导出到 scratch）")
     r.add_argument("--resume", action="store_true")
+    r.add_argument("--peek", action="store_true", help="选路 / 事件的策略步先取外壳预看（策略输入 v4 要；缺省关，见 rl/rollout.py）")
     r.add_argument("--keep-scratch", action="store_true")
     r.add_argument("--threads", type=int, default=8, help="学习端 torch 线程数")
     r.add_argument("--lr", type=float, default=1e-4)

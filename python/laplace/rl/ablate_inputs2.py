@@ -1,4 +1,4 @@
-"""策略输入 v2 / v3 新支路的置零消融：把检查点里扩输入新增的支路分别置零，导出只评测用的变体检查点目录。
+"""策略输入 v2 / v3 / v4 新支路的置零消融：把检查点里扩输入新增的支路分别置零，导出只评测用的变体检查点目录。
 
     python -m laplace.rl.ablate_inputs2 --ckpt <feat_ver 2 或 3 检查点目录> --out <输出根目录> [--only zero_ahead zero_v3 ...]
 
@@ -14,7 +14,14 @@
 - zero_evq     v3 本幕事件队列 evq_emb（独立嵌入）
 - zero_ancient v3 下一幕先古之民 ancient_emb
 - zero_cand    v3 候选牌附魔 / 苦难嵌入 a_ench_emb + a_affl_emb
-v3 各组检查点里没有就自动跳过那一臂（v2 检查点只导出 zero_all / zero_event / zero_map / zero_elite）。--only 只导出列出的变体。
+- zero_v4      v4 新增的全部置零（检查点里有几组置几组）
+- zero_pk_map  v4 选路候选预看（pk_room_emb、pk_evt_emb、pk_map_proj、pk_map_cont）
+- zero_pk_rew  v4 战斗格战后奖励（pk_rew_proj、pk_rew_cont）
+- zero_pk_ev   v4 事件 / 休息处选项选完之后（pk_ev_proj、pk_ev_cont）
+- zero_pk_sel  v4 选牌候选选完之后（pk_sel_card、pk_sel_ench、pk_sel_proj、pk_sel_cont）
+- zero_anc_opt v4 接下来那位先古之民与 3 个选项（anc_who_emb、anc_opt_emb、anc_rel_proj）
+- zero_deck    v4 牌组结构统计 deck_proj
+v3 / v4 各组检查点里没有就自动跳过那一臂（v2 检查点只导出 zero_all / zero_event / zero_map / zero_elite）。--only 只导出列出的变体。
 （支路参数按模块名前缀取，前缀下的全部数组都置零；这几个模块都没有偏置，见 macro_policy.add_inputs2 / add_elite_side / add_side。）
 
 policy.pt 与 policy.npz 同时改、改的是同一组数组；policy.json、policy_vocab.json、card_value.json 等其余文件原样复制；
@@ -44,18 +51,27 @@ BRANCHES = {
     "evq": ("evq_emb.",),
     "ancient": ("ancient_emb.",),
     "cand": ("a_ench_emb.", "a_affl_emb."),
+    "pk_map": ("pk_room_emb.", "pk_evt_emb.", "pk_map_proj.", "pk_map_cont."),
+    "pk_rew": ("pk_rew_proj.", "pk_rew_cont."),
+    "pk_ev": ("pk_ev_proj.", "pk_ev_cont."),
+    "pk_sel": ("pk_sel_card.", "pk_sel_ench.", "pk_sel_proj.", "pk_sel_cont."),
+    "anc_opt": ("anc_who_emb.", "anc_opt_emb.", "anc_rel_proj."),
+    "deck": ("deck_proj.",),
 }
 V3_BRANCHES = ("ahead", "normal", "relic", "evq", "ancient", "cand")
+V4_BRANCHES = ("pk_map", "pk_rew", "pk_ev", "pk_sel", "anc_opt", "deck")
 VARIANTS = {
-    "zero_all": ("event", "map", "elite") + V3_BRANCHES,
+    "zero_all": ("event", "map", "elite") + V3_BRANCHES + V4_BRANCHES,
     "zero_event": ("event",),
     "zero_map": ("map",),
     "zero_elite": ("elite",),
     "zero_v3": V3_BRANCHES,
     **{f"zero_{b}": (b,) for b in V3_BRANCHES},
+    "zero_v4": V4_BRANCHES,
+    **{f"zero_{b}": (b,) for b in V4_BRANCHES},
 }
-# 检查点里可以没有的支路：缺了就跳过只含它们的变体（zero_all / zero_v3 只置零检查点里有的支路）
-OPTIONAL_BRANCHES = set(V3_BRANCHES)
+# 检查点里可以没有的支路：缺了就跳过只含它们的变体（zero_all / zero_v3 / zero_v4 只置零检查点里有的支路）
+OPTIONAL_BRANCHES = set(V3_BRANCHES) | set(V4_BRANCHES)
 SKIP_FILES = {"policy.pt", "policy.npz", "optim.pt"}
 
 
