@@ -322,6 +322,23 @@ class UpgradeTest(unittest.TestCase):
             p = sc(obs, screen, keys, fields, tel=[0.1] * 8)
             self.assertLess(float(np.abs(np.log(p) - lp).max()), 1e-5, screen)
 
+    def test_npz_value_head(self):
+        """policy_np 的只读价值输出与 torch 价值头一致；probs_value 的概率与 __call__ 逐位相同。"""
+        from laplace.data.policy_dataset import decision_view
+        from laplace.models.policy_np import load_policy
+
+        m1, v1, _, _ = self._load(self.new)
+        sc = load_policy(os.path.join(self.new, "policy"), catalog=self.env.raw)
+        for c in self.cases:
+            obs, screen, legal = c
+            (keys, fields, _), _ = decision_view(screen, obs.get("screen") or {}, legal)
+            with torch.no_grad():
+                tv = float(self._fwd(m1, v1, 2, "boss_dom_elite", c)["value"][0])
+            p, v = sc.probs_value(obs, screen, keys, fields, tel=[0.1] * 8)
+            self.assertEqual(p, sc(obs, screen, keys, fields, tel=[0.1] * 8), screen)
+            self.assertLess(abs(v - tv), 1e-5, screen)
+            self.assertNotEqual(v, 0.0)
+
     def test_old_passthrough(self):
         """旧检查点不升级：导出 json 不写 feat_ver、v1 编码不带 v2 字段、npz 推理按 v1 走且与 torch 一致。"""
         from laplace.data.policy_dataset import decision_view

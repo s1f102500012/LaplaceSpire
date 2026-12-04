@@ -19,7 +19,7 @@ import traceback
 from ..host_client.client import Shell, ShellError
 from ..policies.heuristic import Catalog
 from .cache import CombatCache
-from .expand import CARD_FORK_TOP, REST_HEAL_BELOW, SHOP_MODE, SHOP_MODES, RoomCfg, expand_task
+from .expand import CARD_FORK_TOP, REST_HEAL_BELOW, SHOP_MODE, SHOP_MODES, RoomCfg, expand_task, steps_to_boss
 from .scoring import (DECK_COEF, ENCHANT_BONUS, RELIC_COEF, SURV_COEF, Cat, apply_valuation_knobs, dedup_key, deduplicate, key_text, node_scores, quotas_for, rank_diagnostics, rounded,
                       select_by_niches, state_summary)
 
@@ -122,7 +122,8 @@ class ShellPool:
 class Node:
     __slots__ = ("branch_id", "parent", "parent_id", "depth", "order", "status", "reason", "obs", "data", "map_options",
                  "map_action", "map_room_type", "actions", "combats", "forks", "scores", "dedup", "niche", "prune_reason",
-                 "dup_of", "state_before", "state_after", "rank_in_layer", "niche_ranks", "beam_cutoff_score", "tel")
+                 "dup_of", "state_before", "state_after", "rank_in_layer", "niche_ranks", "beam_cutoff_score", "tel",
+                 "actor", "cum_logp", "n_pol", "value", "pol_steps", "rank_info")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -145,6 +146,13 @@ class Node:
             r["dedup_winner_id"] = self.dup_of
         if self.prune_reason == "beam_cut":
             r["beam_cutoff_score"] = self.beam_cutoff_score
+        if self.cum_logp is not None:
+            # --policy-actor：本房间的策略步（界面、规范化键、log p）与累计量；--policy-rank 另记混合分及其分量
+            r["policy"] = {"cum_logp": round(self.cum_logp, 6), "n_pol": self.n_pol,
+                           "value": None if self.value is None else round(self.value, 6),
+                           "steps": [[x["screen"], x["key"], round(x["logp"], 6)] for x in self.pol_steps or []]}
+            if self.rank_info is not None:
+                r["policy"]["rank"] = self.rank_info
         if self.status in ("dead", "won", "aborted"):
             r["death_info"] = {"status": self.status, "reason": self.reason, "act": end.get("act"), "floor": end.get("floor"),
                                "room": end.get("room"), "room_type": end.get("deathRoomType"),
@@ -164,7 +172,10 @@ KNOB_DEFAULTS = {"rest_heal_below": REST_HEAL_BELOW, "relic_coef": RELIC_COEF, "
                  "scout_route": 0.0, "scout_thr": 3.5, "scout_lambda": 0.02, "scout_per_cand": 3, "scout_max_routes": 10,
                  "scout_cap": 2.0, "scout_agg": "blend", "scout_gamma": 0.85,
                  "rest_heal_mid": None, "rest_heal_preboss": None, "scout_lock_width": False, "scout_loss_gamma": None,
-                 "policy_prior": None, "policy_topk": 2}
+                 "policy_prior": None, "policy_topk": 2,
+                 "policy_actor": None, "no_fork": False, "policy_gate": None, "policy_kmax": 2, "policy_gate_act3": 0.30,
+                 "policy_gate_ratio": None, "policy_rank": False, "value_mix": 0.5, "logp_coef": 0.25, "parent_cap": 2,
+                 "budget_by_act": False}
 
 
 class BeamConfig:
@@ -176,7 +187,9 @@ class BeamConfig:
                  shop_mode=SHOP_MODE, card_bonus=None, card_bonus_weight=1.0, scout_route=0.0, scout_thr=3.5,
                  scout_lambda=0.02, scout_per_cand=3, scout_max_routes=10, scout_cap=2.0, scout_agg="blend", scout_gamma=0.85,
                  rest_heal_mid=None, rest_heal_preboss=None, scout_lock_width=False, scout_loss_gamma=None,
-                 policy_prior=None, policy_topk=2):
+                 policy_prior=None, policy_topk=2, policy_actor=None, no_fork=False, policy_gate=None, policy_kmax=2,
+                 policy_gate_act3=0.30, policy_gate_ratio=None, policy_rank=False, value_mix=0.5, logp_coef=0.25, parent_cap=2,
+                 budget_by_act=False):
         self.beam_width = beam_width
         self.max_combats = max_combats or MAX_COMBATS.get(beam_width, 140 if beam_width <= 4 else 220)
         self.preset = preset
@@ -220,6 +233,22 @@ class BeamConfig:
         self.scout_loss_gamma = scout_loss_gamma    # --scout-loss-gamma：战损按步数衰减（缺省 None = 不衰减）
         self.policy_prior = policy_prior            # --policy-prior：策略头导出前缀（缺省 None = 关），见 search/policy_prior.py
         self.policy_topk = policy_topk
+        # 策略头接进束搜索（search/policy_actor.py；缺省全关）
+        self.policy_actor = policy_actor            # --policy-actor PREFIX：策略界面的缺省动作取策略最大
+        self.no_fork = no_fork                      # --no-fork：不分叉（地图 1 格、房内 1 叶、卡牌奖励不分叉）
+        self.policy_gate = policy_gate              # --policy-gate G：分叉候选换成概率门控集合（None = 关）
+        self.policy_kmax = policy_kmax
+        self.policy_gate_act3 = policy_gate_act3
+        self.policy_gate_ratio = policy_gate_ratio
+        self.policy_rank = policy_rank              # --policy-rank：保送席 + 混合分 + 同父上限
+        self.value_mix = value_mix
+        self.logp_coef = logp_coef
+        self.parent_cap = parent_cap
+        self.budget_by_act = budget_by_act          # --budget-by-act：预算按幕分
+        if (policy_gate is not None or policy_rank) and not policy_actor:
+            raise ValueError("--policy-gate / --policy-rank 要配 --policy-actor")
+        if policy_kmax < 1 or parent_cap < 1:
+            raise ValueError("--policy-kmax、--parent-cap 至少 1")
 
     def knobs(self):
         """取了非缺省值的估值开关（写进 summary.json；全取缺省时为空，摘要与改动前逐字相同）。"""
@@ -233,6 +262,12 @@ class BeamConfig:
             out.pop("card_bonus_weight", None)
         if not self.policy_prior:
             out.pop("policy_topk", None)
+        if self.policy_gate is None:
+            for k in ("policy_kmax", "policy_gate_act3", "policy_gate_ratio"):
+                out.pop(k, None)
+        if not self.policy_rank:
+            for k in ("value_mix", "logp_coef", "parent_cap"):
+                out.pop(k, None)
         if not self.scout_route:
             for k in ("scout_thr", "scout_lambda", "scout_per_cand", "scout_max_routes", "scout_cap", "scout_agg", "scout_gamma",
                       "scout_lock_width", "scout_loss_gamma"):
@@ -281,6 +316,16 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         from .policy_prior import get_prior
         prior = get_prior(cfg.policy_prior, catalog_data)
         prior.reset_stats()
+    actor_on = bool(cfg.policy_actor)
+    pb = None
+    if actor_on:
+        # --policy-actor：模型全进程只加载一次（各外壳线程共用）
+        from . import policy_actor as PA
+        PA.get_model(cfg.policy_actor, catalog_data)
+        PA.reset_infer_ms()
+        pb = {"gate_forks": {}, "escort_not_mix_top_layers": 0, "escort_layers": 0, "actor_map_mismatch": 0,
+              "act_solves": {}, "act_switch": []}
+    act_now, act_start_used = 1, 0
     winner = None
     order_counter = [0]
 
@@ -304,6 +349,17 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                          map_room_type=t.get("map_room_type"), actions=lf["actions"], combats=lf["combats"], forks=lf.get("room_decisions"),
                          state_before=t.get("state_before"))
                 order_counter[0] += 1
+                if actor_on:
+                    par = t.get("parent")
+                    n.pol_steps = lf.get("pol_steps") or []
+                    n.cum_logp = (par.cum_logp if par is not None else 0.0) + sum(x["logp"] for x in n.pol_steps)
+                    n.n_pol = (par.n_pol if par is not None else 0) + len(n.pol_steps)
+                    n.value = lf.get("value")
+                    n.actor = lf.get("actor")
+                    pb["actor_map_mismatch"] += int(bool(lf.get("actor_map_mismatch")))
+                    for d in lf.get("room_decisions") or []:
+                        if d.get("mode") == "first:gate" and d.get("branched"):
+                            pb["gate_forks"][d["screen"]] = pb["gate_forks"].get(d["screen"], 0) + 1
                 if oracle is not None or cfg.policy_prior:
                     n.tel = extend_tel(getattr(t.get("parent"), "tel", None), lf["combats"])
                 if n.obs:
@@ -345,9 +401,20 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         if oracle is not None:
             oracle.rescore([k for k in alive if k.scores])
         deduped, dpruned = deduplicate(alive, cfg.dedup_by_total)
-        q = quotas_for(B, b_cur, game_mode, stage, cfg.stage2_keep_scale)
-        survivors, cut = select_by_niches(deduped, b_cur, q)
-        rank_diagnostics(deduped, survivors)
+        pinfo = None
+        if cfg.policy_rank:
+            # --policy-rank：保送席 + 混合分 + 同父上限，不用小生境配额（去重照旧）
+            from .policy_actor import select_by_policy
+            q = None
+            survivors, cut, pinfo = select_by_policy(deduped, b_cur, cfg.value_mix, cfg.logp_coef, cfg.parent_cap)
+            policy_rank_diagnostics(deduped, survivors)
+            if deduped:
+                pb["escort_layers"] += 1
+                pb["escort_not_mix_top_layers"] += int(not pinfo["escort_is_mix_top"])
+        else:
+            q = quotas_for(B, b_cur, game_mode, stage, cfg.stage2_keep_scale)
+            survivors, cut = select_by_niches(deduped, b_cur, q)
+            rank_diagnostics(deduped, survivors)
         for w in wins:
             w.niche = "won"
         pruned = sorted(dpruned + cut + ends, key=lambda n: n.order)
@@ -357,6 +424,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                "raw_count": len(kids), "dedup_count": len(deduped), "b_cur": b_cur, "quotas": q, "stage": stage,
                "survivors": [n.rec() for n in survivors], "won": [n.rec() for n in sorted(wins, key=lambda n: n.order)],
                "pruned": [n.rec() for n in pruned]}
+        if pinfo is not None:
+            rec["policy_rank"] = pinfo
         rec.update(extra)
         _write_jsonl(layers_path, [rec])
         if wins:
@@ -364,15 +433,16 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         # 释放不再需要的大字段（幸存者留着快照：既给下一层用，也给最终分支沿途的 best_snapshots 用）
         for n in pruned + wins:
             n.data = None
+            n.actor = None
         return survivors
 
     # ---- 第 0 层：开局先古之民展开 ----
-    rcfg = RoomCfg(max_room_children=3, card_reward_fork=True, event_cap=3, preset=cfg.preset, game_mode=game_mode,
-                   rest_heal_below=cfg.rest_heal_below,
+    rcfg = RoomCfg(max_room_children=1 if cfg.no_fork else 3, card_reward_fork=not cfg.no_fork, event_cap=3, preset=cfg.preset,
+                   game_mode=game_mode, rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
                    card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode,
                    rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss,
-                   policy_prior=cfg.policy_prior, policy_topk=cfg.policy_topk)
+                   policy_prior=cfg.policy_prior, policy_topk=cfg.policy_topk, **actor_kw(cfg))
     root_task = {"idx": 0, "depth": 0, "kind": "root", "seed": seed, "run_id": f"{run_tag}-d0",
                  "reset": {"character": character, "seed": seed, "ascension": ascension, "game_mode": game_mode},
                  "repro_dir": repro, "parent": None, "state_before": None}
@@ -384,23 +454,45 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         used += r.get("solves", 0)
         hits += r.get("hits", 0)
         rejected += r.get("rejected", 0)
+    if pb is not None:
+        pb["act_solves"][1] = used
     kids = make_children(0, [root_task], res)
     beam = finish_layer(0, kids, B, {"tasks": 1})
     layer_wall.append(round(time.time() - lt, 3))
     depth = 0
     while beam and winner is None and depth < cfg.max_depth:
         depth += 1
-        new_stage = degrade_stage(used, cfg.max_combats, stage)
+        layer_act = max(((n.state_after or {}).get("act") or 1) for n in beam)
+        if cfg.budget_by_act:
+            # --budget-by-act：换幕时降级档恢复到 0，本幕内按 budget_stage_by_act 收紧（见 search/policy_actor.py）
+            from .policy_actor import budget_stage_by_act, preboss_floor
+            if layer_act != act_now:
+                degrade_events.append({"depth": depth, "stage": 0, "used": used, "act": layer_act, "act_switch": True})
+                act_now, act_start_used, stage = layer_act, used, 0
+            new_stage = budget_stage_by_act(used, cfg.max_combats, act_now, act_start_used, stage)
+        else:
+            new_stage = degrade_stage(used, cfg.max_combats, stage)
         if new_stage != stage:
-            degrade_events.append({"depth": depth, "stage": new_stage, "used": used})
+            ev = {"depth": depth, "stage": new_stage, "used": used}
+            if cfg.budget_by_act:
+                ev["act"] = act_now
+            degrade_events.append(ev)
             stage = new_stage
         b_cur, map_cap, crf, mrc = layer_plan(B, stage, cfg.spec_exact)
+        if cfg.budget_by_act:
+            near = [d for d in (steps_to_boss(n.obs) for n in beam if n.obs) if d is not None]
+            b_new = preboss_floor(b_cur, B, act_now, min(near) if near else None)
+            if b_new != b_cur:
+                degrade_events.append({"depth": depth, "stage": stage, "used": used, "act": act_now, "preboss_b_cur": b_new})
+                b_cur = b_new
+        if cfg.no_fork:
+            map_cap, crf, mrc = 1, False, 1
         rcfg = RoomCfg(max_room_children=mrc, card_reward_fork=crf, event_cap=2, preset=cfg.preset, game_mode=game_mode,
                    rest_heal_below=cfg.rest_heal_below,
                    card_fork_top=cfg.card_fork_top, enchant_bonus=cfg.enchant_bonus,
                    card_fork_keep_skip=cfg.card_fork_keep_skip, shop_mode=cfg.shop_mode,
                    rest_heal_mid=cfg.rest_heal_mid, rest_heal_preboss=cfg.rest_heal_preboss,
-                   policy_prior=cfg.policy_prior, policy_topk=cfg.policy_topk)
+                   policy_prior=cfg.policy_prior, policy_topk=cfg.policy_topk, **actor_kw(cfg))
         if cfg.scout_route:
             # --scout-route：候选下一格多于要展开的格数时，侦察各候选格的路线、按侦察分重排（见 search/scout_route.py）
             from .scout_route import lock_width, rerank, scout_node
@@ -446,12 +538,15 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                     n.map_options = new
         tasks = []
         for parent_rank, node in enumerate(beam):
+            if cfg.policy_gate is not None and len((node.map_options or [])[:map_cap]) >= 2:
+                pb["gate_forks"]["map"] = pb["gate_forks"].get("map", 0) + 1
             for act_rank, (key, coord, rtype, score) in enumerate((node.map_options or [])[:map_cap]):
                 tasks.append({"idx": len(tasks), "depth": depth, "kind": "room", "seed": seed, "data": node.data,
                               "map_key": key, "map_room_type": rtype, "run_id": f"{run_tag}-d{depth}-t{len(tasks)}",
                               "repro_dir": repro, "parent": node, "parent_rank": parent_rank, "act_rank": act_rank,
                               "state_before": node.state_after,
-                              **({"tel_base": getattr(node, "tel", None) or []} if cfg.policy_prior else {})})
+                              **({"tel_base": getattr(node, "tel", None) or []} if cfg.policy_prior else {}),
+                              **({"actor": node.actor} if actor_on else {})})
         if not tasks:
             break
         lt = time.time()
@@ -465,6 +560,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
             rejected += r.get("rejected", 0)
         used += lsolves
         hits += lhits
+        if pb is not None:
+            pb["act_solves"][layer_act] = pb["act_solves"].get(layer_act, 0) + lsolves
         kids = make_children(depth, tasks, res)
         for n in beam:
             n.obs = None
@@ -507,6 +604,18 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
     if prior is not None:
         summary["policy_prior"] = prior.stats()
         summary["timing"]["policy_prior_ms"] = round(prior.ms)
+    if pb is not None:
+        pb["switches"] = {k: getattr(cfg, k) for k in ("policy_actor", "no_fork", "policy_gate", "policy_kmax", "policy_gate_act3",
+                                                       "policy_gate_ratio", "policy_rank", "value_mix", "logp_coef", "parent_cap",
+                                                       "budget_by_act")}
+        pb["switches"]["policy_actor"] = os.path.basename(os.path.normpath(cfg.policy_actor))   # 入库 / 摘要里不留本机绝对路径
+        pb["act_solves"] = {str(k): v for k, v in sorted(pb["act_solves"].items())}
+        pb["degrade_layers"] = [e for e in degrade_events if not e.get("act_switch")]
+        pb.pop("act_switch", None)
+        summary["policy_beam"] = pb
+        summary["timing"]["actor_infer_ms"] = round(PA.infer_ms())
+    elif cfg.budget_by_act:
+        summary["budget_by_act"] = {"degrade_layers": [e for e in degrade_events if not e.get("act_switch")]}
     if oracle is not None:
         st_o = oracle.stats()
         summary["timing"]["oracle_infer_ms"] = st_o.pop("infer_ms")  # 耗时放进 timing，摘要其余部分保持确定性
@@ -515,6 +624,31 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         json.dump(summary, f, ensure_ascii=False, indent=1)
     write_best_snapshots(final, out)
     return summary
+
+
+def actor_kw(cfg):
+    """RoomCfg 的策略头参数（--policy-actor 关着时为空：RoomCfg 与以前逐字相同）。"""
+    if not cfg.policy_actor:
+        return {}
+    return {"policy_actor": cfg.policy_actor, "policy_gate": cfg.policy_gate, "policy_kmax": cfg.policy_kmax,
+            "policy_gate_act3": cfg.policy_gate_act3, "policy_gate_ratio": cfg.policy_gate_ratio}
+
+
+def policy_rank_diagnostics(deduped, survivors):
+    """--policy-rank 的淘汰诊断：rank_in_layer / niche_ranks 同 rank_diagnostics；被截断的分支记 beam_cutoff_score =
+    {"mix": 混合分入选线}（保送席不算线）。"""
+    from .scoring import NICHE_ORDER
+    ranks = {}
+    for niche in NICHE_ORDER:
+        for i, n in enumerate(sorted(deduped, key=lambda n: (-n.scores[niche], n.order))):
+            ranks.setdefault(id(n), {})[niche] = i + 1
+    mixes = [n.rank_info["mix"] for n in survivors if n.niche == "mix"]
+    cut = {"mix": round(min(mixes), 4)} if mixes else {}
+    for n in deduped:
+        n.rank_in_layer = ranks[id(n)]["total"]
+        n.niche_ranks = ranks[id(n)]
+        n.beam_cutoff_score = dict(cut) if n.prune_reason == "beam_cut" else None
+    return cut
 
 
 def write_best_snapshots(final, out):
