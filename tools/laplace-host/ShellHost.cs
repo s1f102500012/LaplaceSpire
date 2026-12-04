@@ -41,6 +41,7 @@ internal sealed class ShellHost
         ShellEntryCapture.Install(H);
         ShellWinCapture.Install(H);
         RustLockstepFuzzer.ShellInstallEndPatch();
+        ShellHookActionThreadFix.Install(H, Loop);
         CardSelectorStackHolder.Scope = MegaCrit.Sts2.Core.CardSelection.CardSelectorStack.SetTestSelector(new ShellCardSelector());
         // 全解锁 = 全部幕已发现（ActModel.GetRandomList 的正式分支读 DiscoveredActs）
         foreach (var acts in ModelDb.ActsByIndex)
@@ -60,6 +61,38 @@ internal sealed class ShellHost
 internal static class CardSelectorStackHolder
 {
     public static IDisposable? Scope;
+}
+
+/// <summary>
+/// ActionQueueSynchronizer.GetHookActionForId 给每个新钩子动作挂了一个不指定调度器的 ContinueWith（动作开始执行时
+/// 调 HookActionStarted 把它从私有列表 _hookActions 里删掉）。不指定调度器的续体落在线程池，于是线程池上的 List.Remove
+/// 和主线程上的 Find / Add、以及别的线程池续体上的 Remove 并发改同一个 List：偶发 ArgumentOutOfRangeException
+/// （PPO 试点约千分之零点三的局因此中止），也可能悄悄删错 / 漏删元素。
+/// 这里把线程池上的调用投递回宿主主循环（与游戏其余续体同一线程）执行；主线程上的调用照常执行。
+/// 删除推迟到下一次泵，不影响查找：钩子编号单调递增，已开始的动作不会再被按编号找到。
+/// </summary>
+internal static class ShellHookActionThreadFix
+{
+    static MainLoopContext? _loop;
+    public static int Marshalled;
+
+    public static void Install(Harmony h, MainLoopContext loop)
+    {
+        _loop = loop;
+        MethodInfo m = AccessTools.Method(typeof(MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSynchronizer), "HookActionStarted")
+            ?? throw new MissingMethodException("ActionQueueSynchronizer.HookActionStarted");
+        h.Patch(m, prefix: new HarmonyMethod(typeof(ShellHookActionThreadFix), nameof(Pre)) { priority = Priority.First });
+    }
+
+    static bool Pre(MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSynchronizer __instance, MegaCrit.Sts2.Core.GameActions.GenericHookGameAction action)
+    {
+        MainLoopContext? loop = _loop;
+        if (loop == null || loop.OnMainThread) return true;
+        Interlocked.Increment(ref Marshalled);
+        // 回到主线程再调一次（那时前缀放行原方法）
+        loop.Post(_ => __instance.HookActionStarted(action), null);
+        return false;
+    }
 }
 
 /// <summary>把游戏日志里的 [ERROR] / [WARN] 行计数（GameBootstrap 把 Warn 以上打到标准错误）。</summary>

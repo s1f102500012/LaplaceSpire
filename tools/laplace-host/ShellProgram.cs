@@ -399,6 +399,7 @@ internal sealed class ShellServer
                     ["managedMB"] = Math.Round(GC.GetTotalMemory(gc) / 1048576.0, 1),
                     ["runsInProcess"] = _runs, ["handle"] = _host.Bridge?.Info(), ["timings"] = timings,
                     ["gameErrorLines"] = _host.Errors.ErrorLines, ["gameWarnLines"] = _host.Errors.WarnLines, ["writeGuardHits"] = ShellWriteGuard.Hits, ["abandonedDecisions"] = ShellDriver.AbandonedDecisions,
+                    ["hookActionMarshalled"] = ShellHookActionThreadFix.Marshalled,
                 };
             }
             case "debug_enter_event" or "debug_enter_room" or "debug_grant_relic" or "debug_grant_card" or "debug_win_combat" or "debug_grant_gold" or "debug_offer_rewards" or "debug_stall_turn_loop":
