@@ -71,11 +71,18 @@ internal static partial class RustLockstepFuzzer
     /// - Rust 强制窗口（候选 ≤ 最少选数）真游戏一般不调选择器（原版自动全选）：对不上时跳过它试下一个。
     /// - 真游戏强制窗口（候选 ≤ 最少选数，只因要求手动确认才调了选择器）Rust 没有对应：照原版全选，不消耗 Rust 窗口。
     /// - 其余对不上：记错误并抛出，RunRealCombatAction 经 externalErrorProbe 停下。
+    /// - SoftFail（整局外壳用）：对不上时不抛进游戏，记进 SoftError、按真游戏窗口给一个合法的兜底选择（前 minSelect 张），
+    ///   让这个动作在真游戏里正常走完，由调用方在动作结束后按发散处理（重新抓根重解）。抛进游戏会让暂停中的动作
+    ///   （选牌暂停模式下 PlayCardAction / UsePotionAction / 钩子动作）带着 GatheringPlayerChoice 状态结束：
+    ///   游戏日志 [ERROR]（整局中止）或钩子动作永远停在等选择（外壳报 stuck）。
     /// </summary>
     private sealed class RouteCardSelector(List<RustWindow> windows, Player player) : ICardSelector
     {
         private int _cursor;
         public Exception? LastError { get; private set; }
+        public bool SoftFail { get; init; }
+        public string? SoftError { get; private set; }
+        public int SoftFallbacks { get; private set; }
         public List<string> Notes { get; } = [];
         public List<string> LiveWindows { get; } = [];
         public int Consumed => _cursor;
@@ -117,6 +124,15 @@ internal static partial class RustLockstepFuzzer
             string msg = _cursor >= windows.Count
                 ? $"选牌映射失败:真游戏多出一个选择窗口（min={minSelect} max={maxSelect} 候选 {opt.Count}），路线里没有对应的选择"
                 : $"选牌映射失败:{why}";
+            if (SoftFail)
+            {
+                // 兜底：真游戏窗口要求的最少张数，按候选次序取前几张（确定性）；之后的窗口不再按路线匹配
+                SoftError ??= msg;
+                SoftFallbacks++;
+                _cursor = windows.Count;
+                Notes.Add($"兜底选择：{msg}");
+                return Task.FromResult<IEnumerable<CardModel>>(opt.Take(Math.Max(0, minSelect)).ToList());
+            }
             LastError ??= new LockstepChoiceMismatchException(msg);
             throw LastError;
         }

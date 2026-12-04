@@ -40,6 +40,14 @@ internal sealed class SolveOptions
     /// 缺省值可用环境变量 LAPLACE_SHELL_SELECT_MODE 改。
     /// </summary>
     public string SelectMode = DefaultSelectMode;
+    /// <summary>
+    /// 单场战斗的墙钟兜底（毫秒，0 = 不设）：从开战算起（抓根 + 求解 + 回放 + 重解 / 接续），超过之后再开新的一段
+    /// （发散重解或败局接续）时改用 OverBudgetPreset 求解，直到这场打完；战斗日志记 over_budget。
+    /// 只在段与段之间检查：第一段（开战求解）和已经开始的那次求解不打断，所以只有一段的战斗结果不受影响。
+    /// </summary>
+    public int CombatBudgetMs;
+    /// <summary>超过 CombatBudgetMs 之后用的求解预设（策略文件名，缺省 fast-normal）；原策略的 isNonFinalAct3Boss 与定价照搬。</summary>
+    public string OverBudgetPreset = "fast-normal";
     public static readonly string DefaultSelectMode = Environment.GetEnvironmentVariable("LAPLACE_SHELL_SELECT_MODE") is "push" ? "push" : "pause";
 }
 
@@ -89,7 +97,17 @@ internal sealed partial class ShellDriver
         RoomHadCombat = true;
         JsonObject log = RustLockstepFuzzer.ShellFight(this, room, opt, policyLoader);
         Stopwatch sw = Stopwatch.StartNew();
-        Pump(null, "战斗之后");
+        try { Pump(null, "战斗之后"); }
+        catch (ShellError ex) when (ex.Code == "stuck" && log["abort"] is JsonNode ab0)
+        {
+            // 战斗闭环已经中止（求解失败、发散后等不到可操作等），真游戏停在战斗里推不动是它的后果：
+            // 中止原因写战斗闭环的那条（原来被 stuck 盖掉，看不出根因），stuck 附在后面
+            log["postCombatStuck"] = ex.Message;
+            Abort("combat", $"{ab0.GetValue<string>()}；战后泵：{ex.Message}");
+            if (log["t"] is JsonObject t0) t0["postCombatPump"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+            CheckGameErrors(errBefore, "solve_combat");
+            return log;
+        }
         // 原版走完战后段（战后回血等、奖励已生成）之后的实际数值
         Player me = Me;
         log["afterPostCombat"] = new JsonObject { ["hp"] = me.Creature.CurrentHp, ["maxHp"] = me.Creature.MaxHp, ["gold"] = me.Gold, ["screen"] = Screen() };
@@ -256,6 +274,9 @@ internal static partial class RustLockstepFuzzer
         log["pricing"] = opt.Pricing?.DeepClone();
         log["start_potion_slots"] = new JsonArray(player.PotionSlots.Select(x => (JsonNode?)x?.Id.Entry).ToArray());
 
+        Stopwatch combatSw = Stopwatch.StartNew();
+        string activePolicyText = policyText;
+        bool overBudget = false;
         HotCombatOutcome live = HotCombatOutcome.Ongoing;
         int resolves = 0, lostContinuations = 0;
         double solveTotal = 0, replayTotal = 0, liveTotal = 0, kernelTotal = 0, captureTotal = 0;
@@ -263,6 +284,21 @@ internal static partial class RustLockstepFuzzer
         {
             JsonObject seg = new() { ["seg"] = segNo, ["kind"] = segNo == 0 ? "开战" : "重解" };
             segs.Add(seg);
+            // ---- 单场墙钟兜底：超了之后新开的段改用便宜的预设 ----
+            if (segNo > 0 && !overBudget && opt.CombatBudgetMs > 0 && combatSw.ElapsedMilliseconds >= opt.CombatBudgetMs)
+            {
+                overBudget = true;
+                JsonObject cheap = policyLoader(opt.OverBudgetPreset) ?? throw new ShellError("bad_request", $"没有策略文件 {opt.OverBudgetPreset}.json");
+                foreach (string k in new[] { "isNonFinalAct3Boss", "pricing" })
+                    if (policy[k] is JsonNode v) cheap[k] = v.DeepClone();
+                activePolicyText = cheap.ToJsonString();
+                log["over_budget"] = new JsonObject
+                {
+                    ["at_seg"] = segNo, ["elapsed_ms"] = combatSw.ElapsedMilliseconds, ["budget_ms"] = opt.CombatBudgetMs,
+                    ["preset"] = opt.OverBudgetPreset, ["policy_sha"] = ShellUtil.Sha(activePolicyText),
+                };
+            }
+            if (overBudget) seg["overBudget"] = true;
             // ---- 抓根 ----
             Stopwatch sw = Stopwatch.StartNew();
             Stats stats = new();
@@ -282,10 +318,11 @@ internal static partial class RustLockstepFuzzer
 
             // ---- 缓存的路线（根指纹对上才用）----
             JsonObject? cseg = null;
-            if (cachedSegs != null)
+            if (cachedSegs != null && !overBudget)
             {
                 foreach (JsonNode? cs in cachedSegs)
-                    if (cs is JsonObject co && co["rootSha"]?.GetValue<string>() == seg["rootSha"]!.GetValue<string>() && co["actions"] is JsonArray) { cseg = co; break; }
+                    if (cs is JsonObject co && co["rootSha"]?.GetValue<string>() == seg["rootSha"]!.GetValue<string>() && co["actions"] is JsonArray
+                        && co["overBudget"]?.GetValue<bool>() != true) { cseg = co; break; }
                 if (cseg == null && segNo == 0) log["cached_route"] = $"rejected:root {seg["rootSha"]} 不在缓存路线里";
             }
             if (cseg != null)
@@ -296,10 +333,10 @@ internal static partial class RustLockstepFuzzer
             }
 
             // ---- 求解 ----
-            if (cseg == null) DumpPendingSolve(combatId, segNo, rootText, policyText);
+            if (cseg == null) DumpPendingSolve(combatId, segNo, rootText, activePolicyText);
             sw.Restart();
             KernelSolveResult r = cseg != null ? CachedResult(cseg)
-                : d.Host.Bridge!.Solve(BuildShellRequest($"{combatId}/s{segNo}", rootText, policyText, opt.Dop, opt.VictoryPool, opt.VictoryPoolLimit));
+                : d.Host.Bridge!.Solve(BuildShellRequest($"{combatId}/s{segNo}", rootText, activePolicyText, opt.Dop, opt.VictoryPool, opt.VictoryPoolLimit));
             double solveMs = sw.Elapsed.TotalMilliseconds;
             solveTotal += solveMs;
             seg["solveMs"] = Math.Round(solveMs, 3);
@@ -356,6 +393,8 @@ internal static partial class RustLockstepFuzzer
                 ["rootSha"] = seg["rootSha"]!.GetValue<string>(), ["claim"] = seg["claim"]!.DeepClone(), ["claimHpLost"] = seg["claimHpLost"]?.DeepClone(),
                 ["actions"] = actions.DeepClone(),
             });
+            // 超时兜底段是另一套策略解出来的：标上，缓存路线不复用它
+            if (overBudget && routeSegs != null) routeSegs[^1]!["overBudget"] = true;
 
             // ---- 逐步信息 ----
             sw.Restart();
@@ -393,7 +432,8 @@ internal static partial class RustLockstepFuzzer
                 if (rustResp == null) { status = "rust_route_broken"; stop = $"s{k} {rustErr}"; break; }
                 RealCombatAction? la = MapRouteAction(combat, player, rustCur, act, out string? why, out _);
                 if (la == null) { status = "live_map_fail"; stop = $"s{k} {why}"; break; }
-                RouteCardSelector selector = new(windows, player);
+                // SoftFail：选择对不上时不把异常抛进游戏（见 RouteCardSelector 的说明），动作照常走完后在下面按发散处理
+                RouteCardSelector selector = new(windows, player) { SoftFail = true };
                 Stopwatch lsw = Stopwatch.StartNew();
                 try
                 {
@@ -426,6 +466,22 @@ internal static partial class RustLockstepFuzzer
                 }
                 liveMs += lsw.Elapsed.TotalMilliseconds;
                 executed++;
+                if (selector.SoftError != null)
+                {
+                    // 这一步在真游戏里用兜底选择走完了，与路线（内核）已不同：不再信内核这一步的响应，按发散重新抓根重解。
+                    // 真游戏的战斗若因这一步结束，照常走下面的结局分支（结局比较会报对不上）。
+                    seg["pickFallback"] = $"s{k} 兜底 {selector.SoftFallbacks} 次：{Trim(selector.SoftError, 300)}";
+                    bool endedNow = live != HotCombatOutcome.Ongoing
+                        || !CombatManager.Instance.IsInProgress || !ReferenceEquals(CombatManager.Instance.DebugOnlyGetState(), combat);
+                    if (!endedNow)
+                    {
+                        status = "pick_map_fail";
+                        stop = $"s{k} {selector.SoftError}";
+                        break;
+                    }
+                    if (live == HotCombatOutcome.Ongoing) { combatGone = true; seg["goneAfterStep"] = k; }
+                    break;
+                }
                 rustLast = rustResp;
                 if (rustResp["state"] is JsonObject rk1) rustCur = rk1;
                 // 事件战等以逃跑方式结束时 GetLiveOutcome 仍报 Ongoing，但 CombatManager 已不在这场战斗中（冒烟文档外壳问题第 1 条）
@@ -526,6 +582,11 @@ internal static partial class RustLockstepFuzzer
             {
                 seg["continuation"] = "败局路线放完、战斗未结束，接着解";
                 if (++lostContinuations > 60) { log["abort"] = "败局接续超过 60 段"; break; }
+                // 这一段一步都没执行：真游戏状态没变，下一段抓到同一个根、（单线程确定性的）求解器给同一条路线，
+                // 只会原样空转到 60 段上限。直接按同一结局（中止）收尾，省掉这几十次求解。
+                // 下一段要切到超时兜底预设时策略不同，结果可能不同，不在这里收尾。
+                bool switchingPolicy = !overBudget && opt.CombatBudgetMs > 0 && combatSw.ElapsedMilliseconds >= opt.CombatBudgetMs;
+                if (executed == 0 && !switchingPolicy) { log["abort"] = $"败局接续没有进展（第 {lostContinuations} 段路线 0 步）"; break; }
                 try { WaitCombatPlayable(d); } catch (Exception ex) { log["abort"] = $"等不到可操作：{Trim(ex.Message, 200)}"; break; }
                 if (!CombatManager.Instance.IsInProgress) { log["live_outcome"] = "EndedAfterContinuation"; break; }
                 continue;

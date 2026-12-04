@@ -70,6 +70,26 @@ class RunnerCrashTest(unittest.TestCase):
             sh.call("stats", check=False)  # 进程已退出：写请求时管道断开，也报 ShellDied 而不是 BrokenPipeError
         self.assertIsInstance(cm.exception, RuntimeError)
 
+    def test_call_timeout_kills_hung_shell(self):
+        # 外壳在一次请求里空转不返回：超过 call_timeout_s 就杀掉，报 ShellDied（带超时说明），不永远阻塞
+        sh = fake_new_shell(self.out, 8)
+        self.addCleanup(sh.close)
+        sh.call_timeout_s = 1.0
+        sh.call("reset", seed="HANG")
+        with self.assertRaises(client.ShellDied) as cm:
+            sh.call("solve_combat")
+        self.assertEqual(cm.exception.rc, -signal.SIGKILL)
+        self.assertIn("超过 1s 没有返回", str(cm.exception))
+        self.assertFalse(sh.alive())
+
+    def test_call_timeout_not_hit(self):
+        sh = fake_new_shell(self.out, 7)
+        self.addCleanup(sh.close)
+        sh.call_timeout_s = 30.0
+        r = sh.call("reset", seed="A")
+        self.assertEqual(r["screen"], "game_over")
+        self.assertTrue(sh.alive())
+
 
 if __name__ == "__main__":
     unittest.main()

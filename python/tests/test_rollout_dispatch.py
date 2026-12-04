@@ -93,5 +93,148 @@ class TestDispatch(unittest.TestCase):
             ro.run_round([], "p", self.tmp.name, 1, None, dispatch="fast")
 
 
+
+class TestGuardOpts(unittest.TestCase):
+    """健壮性选项经 ShellExec 传到外壳：combat_budget_ms 进 solve_combat、over_budget 计进本局摘要；call_timeout_s 挂到外壳上。
+    用假外壳（tests/data/fake_shell.py 的 BUDGET 种子），策略换成假的（不读检查点）。"""
+
+    def setUp(self):
+        import sys
+        import tempfile
+        from unittest import mock
+
+        from laplace.host_client import client
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        fake = os.path.join(os.path.dirname(__file__), "data", "fake_shell.py")
+        self.shells = []
+
+        def new_shell(out, idx):
+            sh = client.Shell(os.path.join(out, f"shell-{idx}.stderr.log"), cmd=[sys.executable, fake])
+            self.shells.append(sh)
+            return sh
+
+        class Pol:
+            stats = {}
+
+            def __init__(self, *a, **k):
+                pass
+
+            def observe_combat(self, log):
+                pass
+
+        for p in (mock.patch.object(client.guard, "game_running", return_value=False),
+                  mock.patch.object(ro, "_new_shell", side_effect=new_shell),
+                  mock.patch.object(ro, "load_catalog", return_value={}),
+                  mock.patch.object(ro, "_scorer", return_value=None),
+                  mock.patch.object(ro, "NeuralPolicy", Pol)):
+            p.start()
+        self.addCleanup(mock.patch.stopall)
+
+    def common(self, opts):
+        return {"prefix": "x", "scratch": self.tmp.name, "cat_path": None, "mode": "Dread", "recycle": 25,
+                "train_presets": None, "guard_opts": opts}
+
+    def test_budget_forwarded_and_counted(self):
+        ex = ro.ShellExec(0, self.common({"combat_budget_ms": 300000, "call_timeout_s": 60.0}))
+        self.addCleanup(ex.close)
+        g = ex.run(("BUDGET", 0.0, False, 0))
+        self.assertEqual(g["combats"], 1)
+        self.assertEqual(g["over_budget_combats"], 1)
+        self.assertIn("X:over_budget", g["labels"])
+        self.assertEqual(self.shells[0].call_timeout_s, 60.0)
+
+    def test_no_opts_old_behavior(self):
+        ex = ro.ShellExec(0, self.common(None))
+        self.addCleanup(ex.close)
+        g = ex.run(("BUDGET", 0.0, False, 0))
+        self.assertEqual(g["over_budget_combats"], 0)
+        self.assertIsNone(self.shells[0].call_timeout_s)
+
+
+class TestPeekAndGuardOpts(unittest.TestCase):
+    """peek（策略输入 v4 的外壳预看开关）与健壮性选项 guard_opts 经 run_round 传到 play_game / 外壳：
+    static（worker 的第 9 项选项字典）与 dynamic（common 字典）两条路径 × peek 开 / 关 × guard_opts 有 / 无。
+    play_game 换成记录参数的假函数，外壳换成假对象，存档保护换成空的上下文。"""
+
+    class _Sh:
+        call_timeout_s = "unset"
+
+        def alive(self):
+            return True
+
+    def setUp(self):
+        import contextlib
+        import tempfile
+        from unittest import mock
+
+        from laplace.host_client import guard
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.calls, self.shells = [], []
+
+        def play_game(sh, seed, prefix, tau, catalog, **kw):
+            self.calls.append(kw)
+            return {"seed": seed, "tau": tau}, []
+
+        def new_shell(out, idx):
+            sh = self._Sh()
+            self.shells.append(sh)
+            return sh
+
+        class G:
+            ok, report = True, []
+
+        @contextlib.contextmanager
+        def fake_guard(*a, **k):
+            yield G()
+
+        self.captured = {}
+
+        def fake_dispatch(jobs, procs, common, exec_cls):
+            self.captured["common"] = common
+            ex = exec_cls(0, common)
+            try:
+                return [ex.run(j) for j in jobs]
+            finally:
+                ex.close()
+
+        for p in (mock.patch.object(ro, "play_game", side_effect=play_game),
+                  mock.patch.object(ro, "_new_shell", side_effect=new_shell),
+                  mock.patch.object(ro, "load_catalog", return_value={}),
+                  mock.patch.object(ro, "_close_quietly", return_value=None),
+                  mock.patch.object(guard, "Guard", fake_guard),
+                  mock.patch.object(ro, "dispatch_dynamic", side_effect=fake_dispatch)):
+            p.start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_four_combos_both_paths(self):
+        opts_full = {"combat_budget_ms": 300000, "call_timeout_s": 60.0}
+        for dispatch in ("static", "dynamic"):
+            for peek in (False, True):
+                for go in (None, opts_full):
+                    with self.subTest(dispatch=dispatch, peek=peek, guard_opts=go):
+                        self.calls.clear()
+                        self.shells.clear()
+                        allr, gd = ro.run_round([("S1", 1.0, True, 0), ("S2", 0.0, False, 0)], "p", self.tmp.name, 1, None,
+                                                dispatch=dispatch, peek=peek, guard_opts=go)
+                        self.assertTrue(gd["guard_ok"])
+                        self.assertEqual([g["seed"] for g in allr], ["S1", "S2"])
+                        self.assertEqual(len(self.calls), 2)
+                        for kw in self.calls:
+                            self.assertIs(kw["peek"], peek)
+                            self.assertEqual(kw["combat_budget_ms"], go["combat_budget_ms"] if go else None)
+                        self.assertTrue(self.shells)
+                        self.assertEqual(self.shells[0].call_timeout_s, go["call_timeout_s"] if go else None)
+                        if dispatch == "dynamic":
+                            self.assertIs(self.captured["common"]["peek"], peek)
+                            self.assertEqual(self.captured["common"]["guard_opts"], go)
+
+    def test_worker_opts_compat(self):
+        self.assertEqual(ro._worker_opts(None), (False, None, None))
+        self.assertEqual(ro._worker_opts(True), (True, None, None))                 # 旧调用：第 9 项直接是 peek
+        self.assertEqual(ro._worker_opts({"combat_budget_ms": 5, "call_timeout_s": 2.0}), (False, 5, 2.0))   # 只有健壮性选项
+        self.assertEqual(ro._worker_opts({"peek": True, "combat_budget_ms": 5}), (True, 5, None))
+
 if __name__ == "__main__":
     unittest.main()
