@@ -6,9 +6,10 @@
 
 | 想知道 | 看 |
 |---|---|
-| 项目现在到哪一步、内核交付了什么 | [`plan/kernel-readiness-checklist.md`](plan/kernel-readiness-checklist.md) |
-| 整局外壳要做成什么样 | [`plan/step1-plan.md`](plan/step1-plan.md)、[`host/protocol.md`](host/protocol.md) |
-| 训练局外模型、整局束搜索与动态定价的方案 | [`plan/route-search-first.md`](plan/route-search-first.md)（搜索先行路线）、[`plan/route-followup-6.md`](plan/route-followup-6.md)（最新协商：单角色攻坚与路线调整）、[`plan/laplace-oracle-v1-spec.md`](plan/laplace-oracle-v1-spec.md)（局外估值模型 v1 规格）、[`plan/macro-beam-v0-results.md`](plan/macro-beam-v0-results.md)（束搜索实测与开关）、[`plan/step2-design.md`](plan/step2-design.md) |
+| 当前最新进展与「整局全知规划器」路线图 | [`plan/omniscient-planner-roadmap.md`](plan/omniscient-planner-roadmap.md) |
+| 恐惧模式局外 PPO 试点、策略输入 v2 与换次选重试 | [`plan/ppo-pilot.md`](plan/ppo-pilot.md)、[`plan/policy-inputs-v2.md`](plan/policy-inputs-v2.md)、[`plan/policy-retry.md`](plan/policy-retry.md) |
+| 项目早期的内核交付与整局外壳协议 | [`plan/kernel-readiness-checklist.md`](plan/kernel-readiness-checklist.md)、[`plan/step1-plan.md`](plan/step1-plan.md)、[`host/protocol.md`](host/protocol.md) |
+| 早期束搜索 v0、估值模型与策略头 v1 规格 | [`plan/macro-beam-v0-results.md`](plan/macro-beam-v0-results.md)、[`plan/laplace-oracle-v1-spec.md`](plan/laplace-oracle-v1-spec.md)、[`plan/policy-head-v1.md`](plan/policy-head-v1.md)、[`plan/route-search-first.md`](plan/route-search-first.md) |
 | 命令行怎么用 | [`reference/cli.md`](reference/cli.md) |
 | 从别的进程调用求解器 | [`reference/ffi-resident-handle.md`](reference/ffi-resident-handle.md)、[`reference/resource-pricing.md`](reference/resource-pricing.md) |
 | 还有哪些已知的问题 | [`known-issues.md`](known-issues.md) |
@@ -19,6 +20,12 @@
 
 | 文档 | 内容 |
 |---|---|
+| [`plan/omniscient-planner-roadmap.md`](plan/omniscient-planner-roadmap.md) | **当前总路线图**：已合入 / 进行中 / 未开始总览、策略头接入束搜索、三级早停漏斗、三臂对比设计与全知规划器排序 |
+| [`plan/ppo-pilot.md`](plan/ppo-pilot.md) | 恐惧模式故障机器人局外 PPO 试点：回报定义、超参演进、第 0~28 轮逐轮实测、第三幕首领探针、停止标准与口径限制 |
+| [`plan/policy-inputs-v2.md`](plan/policy-inputs-v2.md) | 策略头输入 v2（`feat_ver = 2`）：事件选项内容、选路 11 维下游走法、精英旁路、零初始化升级与置零消融工具 |
+| [`plan/policy-retry.md`](plan/policy-retry.md) | 换次选重试（有限偏离搜索 `policy_retry`）：地图快照分叉机制、`r009` / `r012` 两次百种实测与待补项 |
+| [`plan/policy-head-v1.md`](plan/policy-head-v1.md) | 局外动作策略头 v1（阶段 A 离线热启动）结构、损失与接入束搜索先验接口 |
+| [`plan/policy-head-data.md`](plan/policy-head-data.md) | 局外动作策略头的数据抽取与规范化动作格式 |
 | [`plan/kernel-readiness-checklist.md`](plan/kernel-readiness-checklist.md) | 内核就绪清单 |
 | [`plan/interface-decisions.md`](plan/interface-decisions.md) | 整局系统（LaplaceSpire）对内核接口的六项约定 |
 | [`plan/step1-plan.md`](plan/step1-plan.md) | Step 1（外壳与内核贯通）的约定 |

@@ -1,5 +1,7 @@
 # 路线调整：先搜索、后学习（2026-12-01 晚）
 
+> **现状提示（2026-12-04）**：本文记录的是早期「搜索先行」阶段方案；当前主线已进入恐惧模式局外 PPO 试点、策略输入 v2、换次选重试与策略引导束搜索，最新进展与路线图见 [`plan/omniscient-planner-roadmap.md`](omniscient-planner-roadmap.md) 与 [`plan/ppo-pilot.md`](ppo-pilot.md)。
+
 正式外壳可用、启发式基线出了初步数字之后，协调者与设计方（Gemini）重新商定了 Step 1 收尾到 Step 2 的路线。本文前半是协调者的记录，后半是设计方的回答原文（只去掉了本机路径形式的链接）。它调整了 `step2-design.md` 与 `step2-followup.md` 里的里程碑次序；冲突处以本文为准。
 
 ## 协调者的记录

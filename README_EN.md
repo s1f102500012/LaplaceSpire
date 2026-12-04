@@ -45,29 +45,31 @@ flowchart TD
 
 ## Status
 
-Development follows a **search-first → value/policy learning → RL closed-loop** roadmap (see [`plan/route-search-first`](docs/plan/route-search-first.md) · [`plan/route-followup-6`](docs/plan/route-followup-6.md)). **Step 0 and Step 1 are complete and merged on `main`**; work is currently focused on **Step 2 / Step 3**, first pushing single-character **Defect A10** (`Standard`) win rate and closing the neural-search/RL loop before scaling to all six characters and **Dread** mode:
+Development progresses across **Step 0 → Step 3**. **Step 0 and Step 1 are complete and merged on `main`**. Current work focuses on **Dread Mode · Ascension 10 · Defect**, closing the loop across macro-only PPO, the Rust combat solver, and macro search (full roadmap: [`plan/omniscient-planner-roadmap`](docs/plan/omniscient-planner-roadmap.md)):
 
-- [x] **Step 0: Rust Combat Kernel & Solver Ready** (see [`plan/kernel-readiness-checklist`](docs/plan/kernel-readiness-checklist.md))
-- [x] **Step 1: Thin C# Macro Host ⇄ Rust Resident Handle Integration** (see [`plan/step1-plan`](docs/plan/step1-plan.md) · [`host/protocol`](docs/host/protocol.md) · [`plan/integration-dec02`](docs/plan/integration-dec02.md))
-  - Resident headless host ([`tools/laplace-host/`](tools/laplace-host/)) supporting `Standard / Dread` modes, in-process P/Invoke + real-game replay, room-boundary `snapshot / restore / peek`, automatic Floor-48 non-final Act-3 boss detection, and resident memory bounds.
-  - Full event sweep, offline fidelity audit, Dread-mode audit, and 64-core Linux cloud sharded collection pipeline operational.
-- [ ] **Step 2 / 3 (In Progress): Whole-Run Beam Search, Macro Value Model & RL Closed-Loop**
-  - **Heuristic Baselines (M0)**: Implemented four macro policies plus perturbed variants (`<policy>@<eps>`); across 2,471 fresh A10 seeds, `GreedyElite` reaches **22.1%** overall win rate vs. **13.8%** for `Balanced`.
-  - **Whole-Run Beam Search (`macro-beam v0`)**: Implemented per-floor beam search, niche quotas, counterfactual rollouts, and 9 macro/card-fork ablation switches ([`plan/macro-beam-v0-results`](docs/plan/macro-beam-v0-results.md)); fresh-seed Defect A10 `v0` baseline is **37.5%** (97/259), with the Floor-48 double-boss pricing fix adding **+3.7 pp** on 108 paired seeds.
-  - **Macro Value Model (`laplace-oracle`)**: Branch `python/laplace-oracle-v1` has iterated to **v1.2** (source conditioning, residual linear skip, observed combat telemetry, auxiliary HP-loss heads, and fold-standardized OOF evaluation), lifting all-character beam `f12-33` OOF AUROC from **0.579** (`V_0`) to **0.756** ([`plan/laplace-oracle-v1-spec`](docs/plan/laplace-oracle-v1-spec.md)).
-  - **Active Next Steps**: Running a 9-arm paired Defect A10 beam ablation + 18,000 perturbed-greedy runs + best-arm beam batch on a 64-core cloud worker, followed by plugging gated neural value / empirical priors into beam search (Expert Iteration) and adding an action policy head for same-seed RL (GRPO).
+- [x] **Step 0: Rust Combat Kernel & Solver Ready** ([`plan/kernel-readiness-checklist`](docs/plan/kernel-readiness-checklist.md))
+- [x] **Step 1: Thin C# Macro Host ⇄ Rust Resident Handle Integration** ([`plan/step1-plan`](docs/plan/step1-plan.md) · [`host/protocol`](docs/host/protocol.md) · [`plan/integration-dec02`](docs/plan/integration-dec02.md))
+  - Resident headless host ([`tools/laplace-host/`](tools/laplace-host/)) supporting `Standard / Dread` modes, in-process P/Invoke + real-game replay, map-boundary `snapshot / restore / peek`, and dynamic multi-process collection.
+- [ ] **Step 2 / 3 (In Progress): Macro PPO Policy, Policy Retry & Policy-Guided Beam Search**
+  - **Macro PPO Pilot (Merged on `main`, `python/laplace/rl/`)**: Policy head controls the 6 macro decision screens while the Rust solver handles all combats. On Dread A10 Defect, fixed 200-seed greedy (`tau = 0`) eval climbed from `10 / 200 (5.0%)` at `r00` to **`96 / 200 (48.0%)`** at `r28`, while training (`tau = 1`, 2,000 fresh seeds/round) rose from `48` to **`715 / 2000 (35.8%)`** (measured; continuation still running; see [`plan/ppo-pilot`](docs/plan/ppo-pilot.md)).
+  - **Policy Inputs v2 (Merged on `main`, `feat_ver = 2`)**: Added three zero-initialized branches — event option content (324 option keys + entity projection, fixing `<UNK>` on Ancient events), 11-dim map downstream path features, and an upcoming-elite side branch — plus the zero-out ablation tool `ablate_inputs2` (4-arm eval pending; see [`plan/policy-inputs-v2`](docs/plan/policy-inputs-v2.md)).
+  - **Limited-Discrepancy Policy Retry (Merged on `main`, `rl/policy_retry.py`)**: Map-snapshot branching retry over alternative policy choices. Measured on 100 fresh Dread Defect seeds (`DRX-DEFECT-101..200`, ≤40 routes, ≤2 deviations): `r009` reaches **`59 / 100`** (Route 0: 6), `r012` reaches **`63 / 100`** (Route 0: 16, mean 323 combats/seed); latest-checkpoint benchmark pending (see [`plan/policy-retry`](docs/plan/policy-retry.md)).
+  - **Macro Beam v0 & Policy-Guided Beam (`v0` merged; `python/beam-policy-v2` in progress, unmerged)**: Hand-crafted `v0` measured `9 / 18` (width 4) and `8 / 14` (width 6) on Standard A10 small samples (no same-seed greedy control; untested on Dread; [`plan/macro-beam-v0-results`](docs/plan/macro-beam-v0-results.md)). Branch `python/beam-policy-v2` wires full-screen PPO actor control, probability gating, greedy-line reservation, value-blended ranking, and per-act budgets; unit tests and a 1-seed smoke test passed (unmerged; [`plan/omniscient-planner-roadmap`](docs/plan/omniscient-planner-roadmap.md)).
+  - **Kernel Round 10 Fixes (Branch `fix/kernel-round10`, unmerged)**: Offline kernel replay verified fixes for `NUNCHAKU`, `GENETIC_ALGORITHM` downgrade, and `KNIGHTS_ELITE` (not yet merged; current PPO checkpoints were trained without round 10).
 
-### Benchmark Highlights (Offline Host · `v0.114.0`)
+### Benchmark Highlights (Offline Host · `v0.114.0`, not verified in live GUI client)
 
-| Verification | Result | Notes |
+| Verification | Result | Scope & Notes |
 |---|---|---|
-| **Unit & Integration Tests** | Rust **467/467** + Python **157+** passing | Clean regression on `main` |
+| **Unit & Integration Tests** | Rust **467/467** + Python regression passing | Regression on `main` |
 | **Real-Game Lockstep Fuzzing** | **458 fights / 11,588 steps, 0 divergences** | Randomly generated runs (`Standard` & `Dread`) |
 | **Route Replay in `sts2.dll`** | **61 / 61** exact outcome match, **0 overestimates** | All 7 terminal summary fields match 61/61 |
 | **vs. Original C# Solver** | **72 vs 68** wins, **35.3 vs 36.7** adj. HP loss | 114 valid A10 Elite/Boss fights, 4 threads |
-| **Greedy Fresh-Seed Baseline (A10)** | `GreedyElite` **22.1%** vs. `Balanced` **13.8%** | 2,471 fresh seeds across 6 chars (Defect 13.7% vs. 7.7%) |
-| **Macro Beam Baseline (A10)** | Defect `v0` **37.5% (97/259)** | Fresh cloud seeds; Floor-48 pricing fix **+3.7 pp** (108 paired) |
-| **Macro Value Model v1.2** | Beam `f12-33` AUROC **0.756** (`V_0` 0.579) | 5-fold seed-grouped OOF (`python/laplace-oracle-v1`, with telemetry) |
+| **Dread Macro PPO (Single-Pass)** | Eval **`10 → 96 / 200 (48.0%)`**; Train **`48 → 715 / 2000`** | Measured (Defect `Dread` A10, `r00 → r28`, fixed 200 seeds `tau=0`; `lam/vf_coef` changed at `r12`, `feat_ver=2` at `r18`, no no-v2 control arm) |
+| **Dread Policy Retry** | `r009` **`59 / 100`**; `r012` **`63 / 100`** | Measured (`DRX-DEFECT-101..200`, ≤40 routes, ≤2 devs; Route 0: 6 and 16; latest checkpoint pending) |
+| **Dread Act 3 Boss Probe** | 2× / 4× budget flipped 1 fight each; final wins **0 / 35** | Measured (`r012`, 35 Act 3 boss losses re-solved; bottleneck confirmed as deck/HP margin) |
+| **Macro Beam v0 (Standard A10)** | Width 4 **`9 / 18`**; Width 6 **`8 / 14`** | Measured (hand-crafted eval, no same-seed control; untested on Dread) |
+| **Policy-Guided Beam (Unmerged)** | 1-seed smoke passed (B=1 exact 77-step match; B=4 floor 49, 110 solves) | Measured (`python/beam-policy-v2`, 1-seed pipeline smoke only; batch comparison pending) |
 
 ---
 
@@ -113,6 +115,20 @@ target/release/sts2 bench corpus/community/scenarios \
 | `corpus/` | Community (`community/`), restored (`restored/`), and gatekeeper corpora with reference tables |
 | `tools/` | Resident C# macro host (`laplace-host/`), lockstep host (`lockstep-host/`), cloud batch scripts (`cloud/`), source fingerprinting, and experiment scripts |
 | `docs/` | Architecture plans, interface specs, fidelity audits, profiling reports, and known issues ([`docs/README.md`](docs/README.md)) |
+
+---
+
+## Key Documentation
+
+| Topic | Entry Points |
+|---|---|
+| **Overall Roadmap (Current)** | [`plan/omniscient-planner-roadmap`](docs/plan/omniscient-planner-roadmap.md) (three-tier funnel, 3-arm benchmark & next steps) |
+| **Macro PPO Pilot & Inputs v2** | [`plan/ppo-pilot`](docs/plan/ppo-pilot.md) · [`plan/policy-inputs-v2`](docs/plan/policy-inputs-v2.md) · [`plan/policy-head-v1`](docs/plan/policy-head-v1.md) |
+| **Policy Retry & Macro Beam** | [`plan/policy-retry`](docs/plan/policy-retry.md) · [`plan/macro-beam-v0-results`](docs/plan/macro-beam-v0-results.md) · [`host/protocol`](docs/host/protocol.md) |
+| **CLI & Scenario Spec** | [`docs/reference/cli.md`](docs/reference/cli.md) |
+| **FFI & Resource Pricing** | [`reference/ffi-resident-handle`](docs/reference/ffi-resident-handle.md) · [`reference/resource-pricing`](docs/reference/resource-pricing.md) |
+| **Fidelity & Known Issues** | [`fidelity/replay-in-game`](docs/fidelity/replay-in-game.md) · [`known-issues`](docs/known-issues.md) |
+| **Full Documentation Index** | [`docs/README.md`](docs/README.md) |
 
 ---
 
