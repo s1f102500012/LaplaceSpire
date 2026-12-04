@@ -171,7 +171,11 @@ FakeMerchant（假商人）：原来是界面里的商店，现在是 `fake_merc
 | `nodes`（`coords`? 缺省全部可走点，`combat_rewards` 缺省 true） | 地图 | 每格进房后的房型、遭遇、事件与选项、商店货架、宝箱遗物、休息处选项；进房就停在决策点（如开战弹选牌）时另带 `pending` / `pendingLegal`（2026-12-02 补，写法同上）；战斗房再用「杀光敌人 + 判胜」结束，读战后奖励组 |
 | `path`（`coords`） | 地图 | 沿路线逐格进房（内容强制跳过），每格房型等；问号房房型准确，其余只对第一格准确 |
 | `event_options` | 事件 | 每个可选项试选后的生命 / 金币 / 牌组 / 遗物 / 药水与界面；停在决策点（选牌、卡牌奖励、奖励组、卡包、Crystal Sphere）时另带 `pendingLegal`（合法动作键）与 **`pending`**（2026-12-02 补：该界面的内容，与观测 `screen` 同一写法；选牌即来源 `context.kind` / `context.source` / `context.prompt`、候选牌 `options`、`min` / `max`、`inCombat`） |
+| `rest_options` | 休息处 | 与 `event_options` 同一写法（每个休息处选项选完之后），2026-12-04 补 |
+| `select_outcomes` | 房间里的选牌界面 | 每个候选「只选它（加入式选牌再确认）」之后的变化：`cands[i]` = `{action, screen, outcome}`；`context` = 选牌来源，`multi` = 这个界面可选多张（单张结果不代表多张一起选），2026-12-04 补 |
 | `combat_rewards` | 待解战斗 | 杀光敌人后的奖励组 |
+
+2026-12-04 补（分支 `python/policy-inputs4`）：`event_options` / `rest_options` 的每个选项另带 **`outcome`**：选完之后相对选之前的变化，`dhp` / `dmhp` / `dgold`、`hp` / `mhp`、`cardsAdded` / `cardsRemoved`（牌条目与观测同一写法，按 ID + 升级 + 附魔与层数 + 苦难的多重集求差，所以「变化」「升级」「附魔」都表现为失去旧牌、得到新牌）、`relicsAdded` / `relicsRemoved`、`potionsAdded` / `potionsRemoved`（ID）。查询给 **`expand: true`** 时，选项停在房间里的选牌界面的，对每个候选再试走一层（选项 → 选这张），结果放在该选项的 `select` = `{context, multi, cands}`（`cands` 同 `select_outcomes`，`outcome` 是相对「选项之后」的变化）。开销是候选数倍的恢复 + 重放。
 
 强制结束战斗读奖励的已知差别：逃跑的敌人（金币比例）、偷钱 / 偷牌的敌人、看战斗过程的遗物会让它与实打不同。
 
