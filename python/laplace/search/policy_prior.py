@@ -63,6 +63,8 @@ class PolicyPrior:
                 kw = {}
                 if getattr(self.scorer, "wants_tel", False):
                     kw["tel"] = telemetry_list(list(tel_records or []), int(((obs.get("run") or {}).get("act")) or 1))
+                if getattr(self.scorer, "wants_peek", False):
+                    kw["peek"] = resp.get("peek")    # 策略输入 v4：调用方放进响应里的外壳预看（没有 = None，特征按「没有」）
                 p = self.scorer(obs, screen, keys, fields, **kw)
                 self.st["calls"] += 1
             except Exception:

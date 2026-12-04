@@ -2,7 +2,9 @@
 战斗 solve_combat preset auto。推理走纯 NumPy（policy_np），不 import torch。
 
 训练局（tau=1）每局写一个 gzip JSON 到 scratch：{seed, won, floor, act, max_floor, max_act, wall_s, …,
-steps: [{obs, fields, tel, chosen, logp, keys, prog: [最高层, 最高幕]}]}；评测局（tau=0）不写步。
+steps: [{obs, fields, tel, chosen, logp, keys, prog: [最高层, 最高幕][, peek]}]}；评测局（tau=0）不写步。
+peek=True（策略输入 v4，缺省关）：选路 / 事件 / 休息处 / 房间里的选牌步在策略打分之前调一次外壳预看（models/peek_features.fetch_peek），
+压缩结果放进 resp["peek"]（NeuralPolicy 交给打分函数）并存进步记录的 peek 键；旧记录没有这个键 = 没有预看。
 外壳不写整局日志（reset 不带 log_dir），整局原始数据只在内存里，写出的是压缩后的策略步。
 """
 from __future__ import annotations
@@ -18,6 +20,7 @@ from ..host_client.runner import _close_quietly, _new_shell, load_catalog
 from ..policies.neural import NeuralPolicy
 
 _SCORERS = {}
+PEEK_SCREENS = ("map", "event", "rest_site", "card_select")   # peek=True 时在这些界面的策略步取外壳预看（选牌只在房间里、不在战斗里）
 
 
 def _scorer(prefix, catalog):
@@ -30,8 +33,9 @@ def _scorer(prefix, catalog):
 
 
 def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True, character="DEFECT", max_steps=4000, sample=0,
-              presets=None):
-    """presets：{房型: 求解预设}（只给训练局用，如 {"Elite": "fast-w48-n20k"}）；缺省全部 auto。sample：采样编号（同种子多遍）。"""
+              presets=None, peek=False):
+    """presets：{房型: 求解预设}（只给训练局用，如 {"Elite": "fast-w48-n20k"}）；缺省全部 auto。sample：采样编号（同种子多遍）。
+    peek：选路 / 事件的策略步先取外壳预看（见文件头）；摘要里记 peek_n / peek_ms / peek_err。"""
     name = f"Neural:{prefix}@tau={tau:g}" + (f"#s={sample}" if sample else "")
     pol = NeuralPolicy(name, catalog, seed=seed, scorer=_scorer(prefix, catalog))
     t0 = time.time()
@@ -41,6 +45,7 @@ def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True,
     combats = mismatch = solver_err = divergent = 0
     labels, err = [], None
     max_floor, max_act = 0, 1
+    pk_stats = {}
     while steps < max_steps:
         screen = resp["screen"]
         if screen in ("game_over", "aborted") or resp.get("aborted"):
@@ -69,12 +74,19 @@ def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True,
                     break
                 obs = resp["observation"]
                 tel = pol.telemetry(obs)
+                pk = None
+                if peek and screen in PEEK_SCREENS and decision_view(screen, obs.get("screen") or {}, resp["legal_actions"])[0]:
+                    from ..models.peek_features import fetch_peek
+                    pk = fetch_peek(sh, resp, pk_stats)
+                    resp["peek"] = pk
                 key = pol.act(resp)
                 ex = pol.step_extra().get("pol") or {}
                 if record and ex.get("policy_step"):
                     dv, _ = decision_view(screen, obs.get("screen") or {}, resp["legal_actions"])
                     rec.append({"obs": obs, "fields": dv[1], "tel": tel, "chosen": ex["chosen"], "logp": ex["logp"],
                                 "keys": ex["keys"], "prog": [max_floor, max_act], "screen": screen})
+                    if pk is not None:
+                        rec[-1]["peek"] = pk
                 r = sh.call("step", action=key, extra={"policy": "ppo", **({"pol": {k: ex[k] for k in ("chosen", "logp")}} if ex.get("policy_step") else {})})
         except ShellError as e:
             err = f"{e.code}: {e.message}"
@@ -92,6 +104,9 @@ def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True,
            "policy_steps": len(rec) if record else sum(v for k, v in pol.stats.items() if k.startswith("policy_step:")),
            "mismatch_combats": mismatch, "solver_error_combats": solver_err, "divergent_combats": divergent, "labels": labels[:20],
            "error": err, "aborted": resp.get("aborted") or end.get("abortReason"), "wall_s": round(time.time() - t0, 2)}
+    if peek:
+        out.update(peek_n=pk_stats.get("n", 0), peek_ms=round(pk_stats.get("ms", 0.0), 1), peek_err=pk_stats.get("err", 0),
+                   peek_err_codes=pk_stats.get("err_codes") or {})
     return out, rec
 
 
@@ -99,6 +114,7 @@ def worker(args):
     """args = (序号, [(种子, tau, 是否记录[, 采样编号])], 导出前缀, scratch 目录, catalog 路径, 模式, 每个外壳跑几局换新, 训练局求解预设)。"""
     idx, jobs, prefix, scratch, cat_path, mode, recycle = args[:7]
     train_presets = args[7] if len(args) > 7 else None
+    peek = bool(args[8]) if len(args) > 8 else False
     os.makedirs(os.path.join(scratch, "games"), exist_ok=True)
     res = []
     sh, n_sh, catalog = None, 0, None
@@ -113,7 +129,7 @@ def worker(args):
                 if catalog is None:
                     catalog = load_catalog(sh, scratch, cat_path)
                 g, rec = play_game(sh, seed, prefix, tau, catalog, mode=mode, record=record, sample=sample,
-                                   presets=train_presets if record else None)
+                                   presets=train_presets if record else None, peek=peek)
             except ShellDied as e:
                 g, rec = {"seed": seed, "sample": sample, "tau": tau, "crash": repr(e)[:300]}, []
             except Exception as e:
@@ -135,7 +151,7 @@ def worker(args):
     return res
 
 
-def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, train_presets=None, dispatch="static"):
+def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, train_presets=None, dispatch="static", peek=False):
     """一轮采样（训练局与评测局混在一个批里，经存档保护）。jobs = [(种子, tau, 是否记录[, 采样编号])]。返回 (每局摘要, guard 结果)。
     dispatch：static = 原来的静态分片（jobs[i::procs] 固定发给第 i 个进程）；dynamic = 共享队列、谁空闲谁领（见 dispatch_dynamic），
     返回顺序与 static 相同（static_order）。
@@ -147,14 +163,14 @@ def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, 
     os.makedirs(scratch, exist_ok=True)
     if dispatch == "dynamic":
         common = {"prefix": prefix, "scratch": scratch, "cat_path": cat_path, "mode": mode, "recycle": recycle,
-                  "train_presets": train_presets}
+                  "train_presets": train_presets, "peek": peek}
         with guard.Guard(f"ppo-round {scratch}") as g:
             allr = dispatch_dynamic(jobs, procs, common, ShellExec)
         return allr, {"guard_ok": g.ok, "guard": g.report}
     if dispatch != "static":
         raise ValueError(f"dispatch 只能是 static / dynamic（{dispatch}）")
     # 长局与短局交错分配：按序号轮流发给各进程
-    chunks = [(i, jobs[i::procs], prefix, scratch, cat_path, mode, recycle, train_presets) for i in range(procs)]
+    chunks = [(i, jobs[i::procs], prefix, scratch, cat_path, mode, recycle, train_presets, peek) for i in range(procs)]
     with guard.Guard(f"ppo-round {scratch}") as g:
         if procs == 1:
             allr = worker(chunks[0])
@@ -201,7 +217,7 @@ class ShellExec:
             if self.catalog is None:
                 self.catalog = load_catalog(self.sh, scratch, c["cat_path"])
             g, rec = play_game(self.sh, seed, c["prefix"], tau, self.catalog, mode=c["mode"], record=record, sample=sample,
-                               presets=c["train_presets"] if record else None)
+                               presets=c["train_presets"] if record else None, peek=bool(c.get("peek")))
         except ShellDied as e:
             g, rec = {"seed": seed, "sample": sample, "tau": tau, "crash": repr(e)[:300]}, []
         except Exception as e:

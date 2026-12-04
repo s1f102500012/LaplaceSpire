@@ -64,8 +64,8 @@ internal sealed partial class ShellDriver
         if (AbortReason != null) throw new ShellError("run_aborted", $"这一局已中止：{AbortReason}");
         string screen = Screen();
         bool atMap = screen == "map";
-        if (!atMap && screen is not ("event" or "combat"))
-            throw new ShellError("peek_unsupported", $"peek 只在地图、事件、待解战斗界面可用（当前 {screen}）");
+        if (!atMap && screen is not ("event" or "combat" or "card_select" or "rest_site"))
+            throw new ShellError("peek_unsupported", $"peek 只在地图、事件、待解战斗、房间里的选牌 / 休息处界面可用（当前 {screen}）");
         if (!atMap && (EntrySnapshot == null || RoomHadCombat))
             throw new ShellError("peek_unsupported", "本房间没有进房快照或已经打过战斗，不能在房间里试走");
         // 记下回到当前状态需要的东西
@@ -126,16 +126,23 @@ internal sealed partial class ShellDriver
                         BackTo(mapSnap, entry, roomActions);
                         break;
                     case "event_options":
+                    case "rest_options":
                     {
-                        if (screen != "event") throw new ShellError("peek_unsupported", "event_options 只在事件界面可用");
+                        // rest_options：休息处每个选项选完之后（与 event_options 同一写法）；expand = true：选项引出房间里的选牌时，
+                        // 对选牌界面的每个候选再试走一层（选它、多选时再确认），记「选它之后」相对「选项之后」的变化（select.cands）
+                        string want = kind == "event_options" ? "event" : "rest_site";
+                        if (screen != want) throw new ShellError("peek_unsupported", $"{kind} 只在 {want} 界面可用");
+                        bool expand = q!["expand"]?.GetValue<bool>() ?? false;
                         JsonArray opts = [];
-                        foreach (ShellAction a in LegalActions().Where(a => a.Kind == "event").ToList())
+                        foreach (ShellAction a in LegalActions().Where(a => a.Kind == (want == "event" ? "event" : "rest")).ToList())
                         {
+                            OutcomeState s0 = OutcomeState.Take();
                             JsonObject before = Brief();
                             Step(a.Key);
                             ThrowIfFatal();
                             JsonObject after = Brief();
-                            JsonObject o = new() { ["action"] = a.Key, ["before"] = before, ["after"] = after, ["screen"] = Screen() };
+                            JsonObject o = new() { ["action"] = a.Key, ["before"] = before, ["after"] = after, ["screen"] = Screen(),
+                                                   ["outcome"] = OutcomeState.Take().DiffFrom(s0) };
                             if (Screen() is "card_select" or "card_reward" or "rewards" or "choose_bundle" or "crystal_sphere")
                             {
                                 o["pendingLegal"] = new JsonArray(LegalActions().Select(x => (JsonNode)x.Key).ToArray());
@@ -143,11 +150,44 @@ internal sealed partial class ShellDriver
                                 o["pending"] = ShellObservation.ScreenJson(this, Screen());
                             }
                             if (AbortReason != null) o["aborted"] = AbortReason;
+                            if (expand && Screen() == "card_select" && AbortReason == null)
+                            {
+                                PendingCardSelect ps = ShellDecisions.CardSelect!;
+                                List<string> picks = LegalActions().Where(x => x.Kind is "card_select_pick" or "card_select_add").Select(x => x.Key).ToList();
+                                JsonArray cands = [];
+                                foreach (string pk in picks)
+                                {
+                                    BackTo(mapSnap, entry, roomActions);
+                                    Step(a.Key);
+                                    ThrowIfFatal();
+                                    cands.Add(PickOutcome(pk));
+                                    AbortReason = null; AbortCategory = null;
+                                }
+                                o["select"] = new JsonObject { ["context"] = ps.Ctx.Kind, ["multi"] = Math.Min(ps.Max, ps.Options.Count) > 1, ["cands"] = cands };
+                            }
                             opts.Add(o);
                             AbortReason = null; AbortCategory = null;
                             BackTo(mapSnap, entry, roomActions);
                         }
                         r["options"] = opts;
+                        break;
+                    }
+                    case "select_outcomes":
+                    {
+                        // 房间里的选牌界面：每个候选「只选它（多选时再确认）」之后的变化；multi = 这个界面可选多张（单张结果不代表多张一起选）
+                        if (screen != "card_select") throw new ShellError("peek_unsupported", "select_outcomes 只在选牌界面可用");
+                        PendingCardSelect ps = ShellDecisions.CardSelect!;
+                        List<string> picks = LegalActions().Where(x => x.Kind is "card_select_pick" or "card_select_add").Select(x => x.Key).ToList();
+                        JsonArray cands = [];
+                        foreach (string pk in picks)
+                        {
+                            cands.Add(PickOutcome(pk));
+                            AbortReason = null; AbortCategory = null;
+                            BackTo(mapSnap, entry, roomActions);
+                        }
+                        r["context"] = ps.Ctx.Kind;
+                        r["multi"] = Math.Min(ps.Max, ps.Options.Count) > 1;
+                        r["cands"] = cands;
                         break;
                     }
                     case "combat_rewards":
@@ -210,6 +250,22 @@ internal sealed partial class ShellDriver
         RoomActions.Clear();
         RoomActions.AddRange(roomActions);
         RoomHadCombat = false;
+    }
+
+    /// <summary>选牌界面上选 pk（加入式的再确认）之后的变化；调用方负责恢复。</summary>
+    JsonObject PickOutcome(string pk)
+    {
+        OutcomeState s0 = OutcomeState.Take();
+        Step(pk);
+        ThrowIfFatal();
+        if (pk.StartsWith("card_select:add:") && Screen() == "card_select" && LegalActions().Any(x => x.Key == "card_select:confirm"))
+        {
+            Step("card_select:confirm");
+            ThrowIfFatal();
+        }
+        JsonObject o = new() { ["action"] = pk, ["screen"] = Screen(), ["outcome"] = OutcomeState.Take().DiffFrom(s0) };
+        if (AbortReason != null) o["aborted"] = AbortReason;
+        return o;
     }
 
     JsonObject Brief()
@@ -303,5 +359,55 @@ internal sealed partial class ShellDriver
             }
             AfterAction();
         }
+    }
+}
+
+/// <summary>试走前后的玩家状态（生命、金币、牌组带升级 / 附魔 / 苦难的完整牌、遗物、药水），DiffFrom 给出多重集差。</summary>
+internal sealed class OutcomeState
+{
+    int _hp, _mhp, _gold;
+    readonly List<(string Key, JsonObject Card)> _cards = [];
+    readonly List<string> _relics = [], _potions = [];
+
+    static string CardKey(CardModel c) => $"{c.Id.Entry}+{c.CurrentUpgradeLevel}"
+        + (c.Enchantment == null ? "" : $"#{c.Enchantment.Id.Entry}x{c.Enchantment.Amount}")
+        + (c.Affliction == null ? "" : $"!{c.Affliction.Id.Entry}");
+
+    public static OutcomeState Take()
+    {
+        var me = ShellDriver.Me;
+        OutcomeState s = new() { _hp = me.Creature.CurrentHp, _mhp = me.Creature.MaxHp, _gold = me.Gold };
+        foreach (CardModel c in me.Deck.Cards) s._cards.Add((CardKey(c), ShellObservation.CardJson(c)));
+        s._relics.AddRange(me.Relics.Select(r => r.Id.Entry));
+        s._potions.AddRange(me.PotionSlots.Where(p => p != null).Select(p => p!.Id.Entry));
+        return s;
+    }
+
+    static (List<T> added, List<T> removed) Diff<T>(List<T> b, List<T> a, Func<T, string> key)
+    {
+        List<T> rem = [], add = [];
+        var pool = a.ToList();
+        foreach (T x in b)
+        {
+            int i = pool.FindIndex(y => key(y) == key(x));
+            if (i >= 0) pool.RemoveAt(i); else rem.Add(x);
+        }
+        add.AddRange(pool);
+        return (add, rem);
+    }
+
+    public JsonObject DiffFrom(OutcomeState b)
+    {
+        var (ca, cr) = Diff(b._cards, _cards, x => x.Key);
+        var (ra, rr) = Diff(b._relics, _relics, x => x);
+        var (pa, pr) = Diff(b._potions, _potions, x => x);
+        return new JsonObject
+        {
+            ["dhp"] = _hp - b._hp, ["dmhp"] = _mhp - b._mhp, ["dgold"] = _gold - b._gold, ["mhp"] = b._mhp, ["hp"] = _hp,
+            ["cardsAdded"] = new JsonArray(ca.Select(x => (JsonNode)x.Card.DeepClone()).ToArray()),
+            ["cardsRemoved"] = new JsonArray(cr.Select(x => (JsonNode)x.Card.DeepClone()).ToArray()),
+            ["relicsAdded"] = new JsonArray(ra.Select(x => (JsonNode)x).ToArray()), ["relicsRemoved"] = new JsonArray(rr.Select(x => (JsonNode)x).ToArray()),
+            ["potionsAdded"] = new JsonArray(pa.Select(x => (JsonNode)x).ToArray()), ["potionsRemoved"] = new JsonArray(pr.Select(x => (JsonNode)x).ToArray()),
+        };
     }
 }

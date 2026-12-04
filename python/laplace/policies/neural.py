@@ -175,10 +175,12 @@ class NeuralPolicy:
         if dv is not None:
             keys, fields, raw2i = dv
             t_inf = time.perf_counter()
+            kw = {}
             if getattr(self.scorer, "wants_tel", False):
-                probs = self.scorer(obs, screen, keys, fields, tel=self.telemetry(obs))
-            else:
-                probs = self.scorer(obs, screen, keys, fields)
+                kw["tel"] = self.telemetry(obs)
+            if getattr(self.scorer, "wants_peek", False):
+                kw["peek"] = resp.get("peek")      # 策略输入 v4：调用方（rollout）放进响应里的外壳预看，没有 = None
+            probs = self.scorer(obs, screen, keys, fields, **kw)
             self.stats["infer_us"] += int((time.perf_counter() - t_inf) * 1e6)   # 推理耗时（只进 runs 记录，不进逐步日志）
             if probs is not None:
                 probs = [float(x) for x in probs]

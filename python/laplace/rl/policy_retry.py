@@ -225,6 +225,7 @@ class ForcingScorer:
     def __init__(self, inner):
         self.inner = inner
         self.wants_tel = getattr(inner, "wants_tel", False)
+        self.wants_peek = getattr(inner, "wants_peek", False)
         self.plan = {}
         self.n = 0
         self.steps = []
@@ -233,8 +234,13 @@ class ForcingScorer:
         self.mismatch = None
         self._ctx = {}
 
-    def __call__(self, obs, screen, keys, fields, tel=None):
-        probs = self.inner(obs, screen, keys, fields, tel=tel) if self.wants_tel else self.inner(obs, screen, keys, fields)
+    def __call__(self, obs, screen, keys, fields, tel=None, peek=None):
+        kw = {}
+        if self.wants_tel:
+            kw["tel"] = tel
+        if self.wants_peek:
+            kw["peek"] = peek
+        probs = self.inner(obs, screen, keys, fields, **kw)
         if probs is None:
             return None
         probs = [float(x) for x in probs]
