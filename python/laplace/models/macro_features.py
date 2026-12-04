@@ -57,8 +57,16 @@ N_ELITE_SIDE = 2
 # 策略输入 v3 的旁路组（都不进注意力序列，各自零初始化加到 GLOBAL token；顺序 = 模型里注册参数的顺序，不能改）：
 #   组名: (状态字段, 槽位数, 取值表)。取值表 entity = 主干共享实体表；a_event = 策略头的事件表；omni_ancient = 新开的先古之民表
 N_AHEAD_SIDE, N_NORMAL_SIDE, N_EVQ_SIDE = 2, 3, 3
-RELIC_BAG_SLOTS = [("player", r) for r in ("common", "uncommon", "rare", "shop")] + \
-                  [("shared", r) for r in ("common", "uncommon", "rare", "shop", "event", "ancient")]
+# 遗物袋槽位 (袋, 稀有度, 位置)：位置 0 = 队首、-1 = 队尾、-2 = 倒数第二。r029 的 286 局实测：
+# - 战斗 / 宝箱 / 事件给的遗物是队首（player 与 shared 的 common / uncommon / rare）；
+# - 商店货架（每次 3 件）来自进店前 player 袋的队尾：shop 队尾 848/848 次、common 队尾 586 + 倒数第二 235、
+#   uncommon 队尾 431 + 倒数第二 113、rare 队尾 243（倒数第二只 36，不带）；shared 袋各位置都只有几十次，不带；
+# - shared.shop / shared.event 删掉（shared.event 在样本里恒为同一件）；shared.ancient 队首先留。
+RELIC_BAG_SLOTS = ([("player", r, 0) for r in ("common", "uncommon", "rare")]
+                   + [("shared", r, 0) for r in ("common", "uncommon", "rare")]
+                   + [("player", r, -1) for r in ("shop", "common", "uncommon", "rare")]
+                   + [("player", "common", -2), ("player", "uncommon", -2)]
+                   + [("shared", "ancient", 0)])
 SIDE_GROUPS = {
     "ahead": ("x_ahead", N_AHEAD_SIDE, "entity"),
     "normal": ("x_normal", N_NORMAL_SIDE, "entity"),
@@ -405,14 +413,18 @@ def normal_ids(obs: dict, vocab: Vocab) -> np.ndarray:
 
 
 def relic_bag_ids(obs: dict, vocab: Vocab) -> np.ndarray:
-    """遗物袋队首：RELIC_BAG_SLOTS 每个（袋, 稀有度）一个槽位，取 relicBags[袋].relic_id_lists[稀有度][0]（ID 去掉 `RELIC.` 前缀
-    接主干实体表 RELIC:<ID>）；袋空 / 没有这个列表时 0。槽位位置本身区分袋与稀有度（投影按槽位分块）。"""
+    """遗物袋：RELIC_BAG_SLOTS 每个（袋, 稀有度, 位置）一个槽位，取 relicBags[袋].relic_id_lists[稀有度][位置]（ID 去掉 `RELIC.`
+    前缀接主干实体表 RELIC:<ID>）；袋空、没有这个列表、或列表短到这个位置会和队首重叠（倒数第二要求长度 ≥ 2）时 0。
+    槽位位置本身区分袋、稀有度与队首 / 队尾（投影按槽位分块）。"""
     out = np.zeros(len(RELIC_BAG_SLOTS), np.int32)
     bags = (obs.get("omniscient") or {}).get("relicBags") or {}
-    for j, (bag, rar) in enumerate(RELIC_BAG_SLOTS):
+    for j, (bag, rar, pos) in enumerate(RELIC_BAG_SLOTS):
         lst = ((bags.get(bag) or {}).get("relic_id_lists") or {}).get(rar) or []
-        if lst and lst[0]:
-            rid = str(lst[0])
+        if len(lst) < (1 if pos >= -1 else -pos) or pos >= len(lst):
+            continue
+        rid = lst[pos]
+        if rid:
+            rid = str(rid)
             out[j] = vocab.entity("RELIC", rid.split(".", 1)[1] if rid.startswith("RELIC.") else rid)
     return out
 

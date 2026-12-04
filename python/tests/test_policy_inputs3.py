@@ -121,15 +121,18 @@ class SideInputsTest(unittest.TestCase):
         o3["omniscient"]["acts"][2]["normal"] = ["BOWLBUGS_NORMAL"] * 3
         o3["omniscient"]["acts"][2]["normalVisited"] = 0
         self.assertEqual(list(normal_ids(o3, v)), [E("BOWLBUGS_NORMAL")] * 3)   # 取的是本幕（第三幕）的列表
-        # 遗物袋：槽位顺序 = RELIC_BAG_SLOTS；空袋为 0；RELIC. 前缀去掉后接实体表
+        # 遗物袋：槽位顺序 = RELIC_BAG_SLOTS；空袋为 0；RELIC. 前缀去掉后接实体表；队尾 / 倒数第二
         r = dict(zip(RELIC_BAG_SLOTS, relic_bag_ids(o1, v)))
-        self.assertEqual(len(RELIC_BAG_SLOTS), 10)
-        self.assertEqual(r[("player", "common")], v.entity("RELIC", "ANCHOR"))
-        self.assertEqual(r[("player", "rare")], 0)
-        self.assertEqual(r[("shared", "event")], 0)
-        self.assertEqual(r[("shared", "ancient")], v.entity("RELIC", "DIVINE_RIGHT"))
-        self.assertTrue(all(x > 1 for k, x in r.items() if k not in (("player", "rare"), ("shared", "event"))))
-        self.assertEqual(list(relic_bag_ids({}, v)), [0] * 10)
+        R = lambda x: v.entity("RELIC", x)
+        self.assertEqual(len(RELIC_BAG_SLOTS), 13)
+        self.assertEqual(r, {("player", "common", 0): R("ANCHOR"), ("player", "uncommon", 0): R("BOWLER_HAT"), ("player", "rare", 0): 0,
+                             ("shared", "common", 0): R("BRONZE_SCALES"), ("shared", "uncommon", 0): R("ARCANE_SCROLL"),
+                             ("shared", "rare", 0): R("BIG_MUSHROOM"),
+                             ("player", "shop", -1): R("CENTENNIAL_PUZZLE"), ("player", "common", -1): R("AKABEKO"),
+                             ("player", "uncommon", -1): R("BOWLER_HAT"), ("player", "rare", -1): 0,
+                             ("player", "common", -2): R("ANCHOR"), ("player", "uncommon", -2): 0,   # 只有 1 件：倒数第二为空
+                             ("shared", "ancient", 0): R("DIVINE_RIGHT")})
+        self.assertEqual(list(relic_bag_ids({}, v)), [0] * 13)
         # 事件队列：从 eventsVisited = 2 起取 DOLL_ROOM、PUNCH_OFF，第三个没有 = 0；表外 = UNK
         self.assertEqual(list(event_queue_ids(o1, v)), [v.lookup("a_event", "DOLL_ROOM"), v.lookup("a_event", "PUNCH_OFF"), 0])
         # 先古之民：第 a 幕取 acts[a]（下一幕）；第三幕没有下一幕 = 0；表外 = UNK

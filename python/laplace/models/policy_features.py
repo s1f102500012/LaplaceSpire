@@ -21,7 +21,7 @@ optionId / option / event / textKey / proceed），本模块就能直接吃。
 v2 的新输入在模型里各走一条零初始化的支路（a_optkey 嵌入、ev_proj、a_proj2），升级时输出严格不变。
 
 策略输入 v3（`feat_ver = 3`）只在状态上加五组全知旁路输入（`macro_features.side_inputs`，组定义见 SIDE_GROUPS）：
-x_ahead 前方首领（第二幕首领、第三幕第一只首领）、x_normal 本幕接下来 3 场小怪、x_relic 10 个遗物袋队首、
+x_ahead 前方首领（第二幕首领、第三幕第一只首领）、x_normal 本幕接下来 3 场小怪、x_relic 13 个遗物袋槽位（队首与 player 袋队尾）、
 x_evq 本幕接下来 3 个问号房事件、x_ancient 下一幕先古之民；候选动作的特征与 v2 逐项相同。
 模型里每组一条零初始化的旁路（pcfg 各组单独开关）。
 """

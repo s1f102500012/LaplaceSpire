@@ -53,7 +53,7 @@ class PolicyConfig:
     # 策略输入 v3（缺省全关；每组单独开关，见 macro_features.SIDE_GROUPS）
     ahead_side: bool = False      # 前方首领（第二幕首领、第三幕第一只首领）
     normal_side: bool = False     # 本幕接下来 3 场小怪
-    relic_side: bool = False      # 10 个遗物袋队首
+    relic_side: bool = False      # 13 个遗物袋槽位（队首 / 进店前的 player 袋队尾，见 RELIC_BAG_SLOTS）
     evq_side: bool = False        # 本幕接下来 3 个问号房事件
     n_ancient: int = 0            # 下一幕先古之民（omni_ancient 表大小；0 = 没有这组）
 
