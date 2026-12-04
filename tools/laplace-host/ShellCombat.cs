@@ -89,7 +89,17 @@ internal sealed partial class ShellDriver
         RoomHadCombat = true;
         JsonObject log = RustLockstepFuzzer.ShellFight(this, room, opt, policyLoader);
         Stopwatch sw = Stopwatch.StartNew();
-        Pump(null, "战斗之后");
+        try { Pump(null, "战斗之后"); }
+        catch (ShellError ex) when (ex.Code == "stuck" && log["abort"] is JsonNode ab0)
+        {
+            // 战斗闭环已经中止（求解失败、发散后等不到可操作等），真游戏停在战斗里推不动是它的后果：
+            // 中止原因写战斗闭环的那条（原来被 stuck 盖掉，看不出根因），stuck 附在后面
+            log["postCombatStuck"] = ex.Message;
+            Abort("combat", $"{ab0.GetValue<string>()}；战后泵：{ex.Message}");
+            if (log["t"] is JsonObject t0) t0["postCombatPump"] = Math.Round(sw.Elapsed.TotalMilliseconds, 3);
+            CheckGameErrors(errBefore, "solve_combat");
+            return log;
+        }
         // 原版走完战后段（战后回血等、奖励已生成）之后的实际数值
         Player me = Me;
         log["afterPostCombat"] = new JsonObject { ["hp"] = me.Creature.CurrentHp, ["maxHp"] = me.Creature.MaxHp, ["gold"] = me.Gold, ["screen"] = Screen() };
@@ -393,7 +403,8 @@ internal static partial class RustLockstepFuzzer
                 if (rustResp == null) { status = "rust_route_broken"; stop = $"s{k} {rustErr}"; break; }
                 RealCombatAction? la = MapRouteAction(combat, player, rustCur, act, out string? why, out _);
                 if (la == null) { status = "live_map_fail"; stop = $"s{k} {why}"; break; }
-                RouteCardSelector selector = new(windows, player);
+                // SoftFail：选择对不上时不把异常抛进游戏（见 RouteCardSelector 的说明），动作照常走完后在下面按发散处理
+                RouteCardSelector selector = new(windows, player) { SoftFail = true };
                 Stopwatch lsw = Stopwatch.StartNew();
                 try
                 {
@@ -426,6 +437,22 @@ internal static partial class RustLockstepFuzzer
                 }
                 liveMs += lsw.Elapsed.TotalMilliseconds;
                 executed++;
+                if (selector.SoftError != null)
+                {
+                    // 这一步在真游戏里用兜底选择走完了，与路线（内核）已不同：不再信内核这一步的响应，按发散重新抓根重解。
+                    // 真游戏的战斗若因这一步结束，照常走下面的结局分支（结局比较会报对不上）。
+                    seg["pickFallback"] = $"s{k} 兜底 {selector.SoftFallbacks} 次：{Trim(selector.SoftError, 300)}";
+                    bool endedNow = live != HotCombatOutcome.Ongoing
+                        || !CombatManager.Instance.IsInProgress || !ReferenceEquals(CombatManager.Instance.DebugOnlyGetState(), combat);
+                    if (!endedNow)
+                    {
+                        status = "pick_map_fail";
+                        stop = $"s{k} {selector.SoftError}";
+                        break;
+                    }
+                    if (live == HotCombatOutcome.Ongoing) { combatGone = true; seg["goneAfterStep"] = k; }
+                    break;
+                }
                 rustLast = rustResp;
                 if (rustResp["state"] is JsonObject rk1) rustCur = rk1;
                 // 事件战等以逃跑方式结束时 GetLiveOutcome 仍报 Ongoing，但 CombatManager 已不在这场战斗中（冒烟文档外壳问题第 1 条）
