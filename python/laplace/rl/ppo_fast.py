@@ -21,7 +21,8 @@ import numpy as np
 
 from ..models.macro_features import COMBAT_FEAT_OFFSET, F_LIN, F_POT, F_RELIC, F_TEL, G_CAT_FINAL_BOSS, N_ELITE_SIDE, N_POT, \
     SIDE_GROUPS
-from ..models.policy_features import F_ACONT, F_ACONT2, X_KEYS, X_KEYS3
+from ..models.peek_features import F_DECK, N_ANCOPT
+from ..models.policy_features import F_ACONT, F_ACONT2, X_KEYS, X_KEYS3, X_KEYS4_INT, X_KEYS4_VEC
 
 A_INT = ("a_kind", "a_ent", "a_meta", "a_event", "a_ctok")
 
@@ -98,6 +99,8 @@ def merge_chunks(results):
                     a["a_ctok"] = int(remap[a["a_ctok"]])
                     if "a_xctok" in a:
                         a["a_xctok"] = int(remap[a["a_xctok"]])
+                    if "a_slctok" in a:                # v4 选牌预看的结果牌，也是牌键表行号
+                        a["a_slctok"] = int(remap[a["a_slctok"]])
         off = len(items)
         items.extend(its)
         games.extend(dict(g, lo=g["lo"] + off, hi=g["hi"] + off) for g in gs)
@@ -172,6 +175,14 @@ class StepStore:
                     if key in e:
                         sides[key][i] = e[key]
         A.update(sides)
+        # v4 状态输入（与 collate_states_np 相同：两个键总在；x_ancopt 是全知，消融时 0；x_deck 不是全知，照填；旧状态没有 = 0）
+        A["x_ancopt"] = np.zeros((N, 1 + 2 * N_ANCOPT), np.int64)
+        A["x_deck"] = np.zeros((N, F_DECK), np.float32)
+        for i, e in enumerate(sts):
+            if "x_ancopt" in e and not no_omni:
+                A["x_ancopt"][i] = e["x_ancopt"]
+            if "x_deck" in e:
+                A["x_deck"][i] = e["x_deck"]
         p_id = np.stack([e["p_id"] for e in sts]) if N else np.zeros((0, N_POT), np.int32)
         A["p_id"] = p_id.astype(np.int64)
         A["p_rar"] = (np.stack([e["p_rar"] for e in sts]) if N else np.zeros((0, N_POT), np.int32)).astype(np.int64)
@@ -202,6 +213,21 @@ class StepStore:
         if has3.any():
             for k in X_KEYS3:
                 A[k] = np.array([a.get(k, 0) for a in acts], np.int64).reshape(T)
+        has4 = np.array([any("a_pkent" in a for a in it["actions"]) for it in items], bool)   # v4 外壳预看
+        A["has_v4"] = has4
+        if has4.any():
+            from ..models import peek_features as pf
+            for k in X_KEYS4_INT:
+                A[k] = np.zeros(T, np.int64)
+            for k, (dim, dt) in X_KEYS4_VEC.items():
+                A[k] = np.zeros((T, getattr(pf, dim)), dt)
+            for j, a in enumerate(acts):
+                if "a_pkent" not in a:                         # 与 collate_actions_np 相同：不带的候选全 0
+                    continue
+                for k in X_KEYS4_INT:
+                    A[k][j] = a[k]
+                for k in X_KEYS4_VEC:
+                    A[k][j] = a[k]
         A["a_cnt"], A["a_off"] = cnt, off
         A["chosen"] = np.array([it["chosen"] for it in items], np.int64)
         A["tok_len"] = 1 + N_POT + c_len + r_len + o_len               # 分片排序用
@@ -229,7 +255,8 @@ class StepStore:
         O = 1 if self.no_omni else max(1, int(ol.max(initial=0)))
         O += (-(1 + N_POT + D + R + O)) % 8
         c_tok = A["c_tok"][ix, :D]
-        out = {k: A[k][ix] for k in ("g_cat", "g_cont", "x_lin", "x_tel", "x_elite", "p_id", "p_rar", "p_cont", "p_valid")}
+        out = {k: A[k][ix] for k in ("g_cat", "g_cont", "x_lin", "x_tel", "x_elite", "x_ancopt", "x_deck", "p_id", "p_rar", "p_cont",
+                                     "p_valid")}
         for key, _, _ in SIDE_GROUPS.values():
             out[key] = A[key][ix]
         out.update({"c_id": ctab["id"][c_tok], "c_type": ctab["type"][c_tok], "c_rar": ctab["rar"][c_tok],
@@ -272,6 +299,18 @@ class StepStore:
                 x = np.zeros((B, M), np.int64)
                 x[rows, cols] = A[k][src]
                 out[k] = x
+        if A["has_v4"][ix].any():
+            for k in X_KEYS4_INT:
+                x = np.zeros((B, M), np.int64)
+                x[rows, cols] = A[k][src]
+                out[k] = x
+            for k in X_KEYS4_VEC:
+                v = A[k]
+                x = np.zeros((B, M) + v.shape[1:], v.dtype)
+                x[rows, cols] = v[src]
+                out[k] = x
+            t = out["a_slctok"]
+            out["a_slcid"], out["a_slctype"], out["a_slcrar"], out["a_slccont"] = ctab["id"][t], ctab["type"][t], ctab["rar"][t], ctab["cont"][t]
         return out
 
     def batch(self, ix) -> dict:
