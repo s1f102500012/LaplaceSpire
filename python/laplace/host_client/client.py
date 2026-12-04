@@ -5,6 +5,7 @@
 import json
 import os
 import subprocess
+import threading
 
 from . import guard
 
@@ -58,6 +59,10 @@ class Shell:
         self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._err,
                                      cwd=os.path.dirname(os.path.abspath(stderr_path)))
         self._id = 0
+        # 单次请求的墙钟上限（秒）：给了就在每次 call 期间挂一个计时器，超时直接杀掉外壳进程（读响应随即 EOF，报 ShellDied）。
+        # 防外壳在一次请求里空转不返回、客户端永远阻塞在 readline（PPO 试点第 22 轮一局卡约 48 分钟）。None = 不限。
+        self.call_timeout_s = None
+        self._timed_out = None
         # 调试用：环境变量 LAPLACE_SHELL_TRACE 给了目录时，把发出的每条请求原样记到 <目录>/<进程号>.trace.jsonl（复现外壳问题用）
         tdir = os.environ.get("LAPLACE_SHELL_TRACE")
         self._trace = open(os.path.join(tdir, f"{self.proc.pid}.trace.jsonl"), "w") if tdir else None
@@ -72,6 +77,8 @@ class Shell:
         return self.proc.poll() is None
 
     def _died(self, where):
+        if self._timed_out:
+            where = f"{self._timed_out}；{where}"
         try:
             rc = self.proc.wait(timeout=10)  # EOF 之后进程可能还没被回收，等一下拿到真实退出码
         except subprocess.TimeoutExpired:
@@ -109,14 +116,31 @@ class Shell:
         if self._trace:
             self._trace.write(data.decode())
             self._trace.flush()
-        self._write(data)
-        resp = self._read()
+        timer = None
+        if self.call_timeout_s:
+            timer = threading.Timer(self.call_timeout_s, self._kill_on_timeout, args=(cmd, self.call_timeout_s))
+            timer.daemon = True
+            timer.start()
+        try:
+            self._write(data)
+            resp = self._read()
+        finally:
+            if timer is not None:
+                timer.cancel()
         if resp.get("id") != self._id:
             raise RuntimeError(f"响应编号不对：{resp.get('id')} != {self._id}")
         if check and not resp.get("ok"):
             e = resp.get("error", {})
             raise ShellError(e.get("code"), e.get("message"), resp)
         return resp
+
+    def _kill_on_timeout(self, cmd, limit):
+        if self.proc.poll() is None:
+            self._timed_out = f"请求 {cmd} 超过 {limit:g}s 没有返回，已杀掉外壳"
+            try:
+                self.proc.kill()
+            except OSError:
+                pass
 
     def close(self):
         try:
