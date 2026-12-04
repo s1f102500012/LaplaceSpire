@@ -269,6 +269,8 @@ internal sealed class ShellServer
                         _ => throw new ShellError("bad_request", "cached_route 要是对象（上一次 return_route 返回的 combat_log.route）"),
                     },
                     ReturnRoute = req["return_route"]?.GetValue<bool>() ?? false,
+                    CombatBudgetMs = req["combat_budget_ms"]?.GetValue<int>() ?? 0,
+                    OverBudgetPreset = req["over_budget_preset"]?.GetValue<string>() ?? "fast-normal",
                     SelectMode = req["select_mode"]?.GetValue<string>() is { } sm
                         ? (sm is "pause" or "push" ? sm : throw new ShellError("bad_request", $"select_mode 只支持 pause / push（{sm}）"))
                         : SolveOptions.DefaultSelectMode,
