@@ -1641,6 +1641,10 @@ impl ContentDispatcher for Sts2Content {
         cards::card_on_upgrade(state, card)
     }
 
+    fn card_on_downgrade(&self, state: &mut BattleState, card: CardHandle) -> Result<(), KernelError> {
+        cards::card_on_downgrade(state, card)
+    }
+
     fn card_comparison_base_values(
         &self,
         state: &BattleState,
