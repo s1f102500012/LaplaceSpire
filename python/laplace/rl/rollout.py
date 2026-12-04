@@ -177,11 +177,13 @@ def worker(args):
 
 
 def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, train_presets=None, dispatch="static", peek=False,
-              guard_opts=None):
+              guard_opts=None, on_done=None):
     """一轮采样（训练局与评测局混在一个批里，经存档保护）。jobs = [(种子, tau, 是否记录[, 采样编号])]。返回 (每局摘要, guard 结果)。
     dispatch：static = 原来的静态分片（jobs[i::procs] 固定发给第 i 个进程）；dynamic = 共享队列、谁空闲谁领（见 dispatch_dynamic），
     返回顺序与 static 相同（static_order）。
     peek：策略步取外壳预看（见文件头）；guard_opts：{combat_budget_ms, call_timeout_s}（见 _guard_opts），缺省不设。
+    on_done(j, 摘要)：每局结束在主进程里回调一次（j = jobs 里的下标；轮内断点续跑用它分块落盘，见 rl/spot.py）。
+    dynamic 一局打完就回调；static 要等整批结束才逐局回调（中途被杀时没有可续的进度）。缺省 None = 不回调。
     注意：用 spawn 起子进程，调用方脚本必须有 if __name__ == "__main__" 保护。"""
     import multiprocessing as mp
 
@@ -192,7 +194,7 @@ def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, 
         common = {"prefix": prefix, "scratch": scratch, "cat_path": cat_path, "mode": mode, "recycle": recycle,
                   "train_presets": train_presets, "peek": bool(peek), "guard_opts": guard_opts}
         with guard.Guard(f"ppo-round {scratch}") as g:
-            allr = dispatch_dynamic(jobs, procs, common, ShellExec)
+            allr = dispatch_dynamic(jobs, procs, common, ShellExec, on_done=on_done)
         return allr, {"guard_ok": g.ok, "guard": g.report}
     if dispatch != "static":
         raise ValueError(f"dispatch 只能是 static / dynamic（{dispatch}）")
@@ -205,6 +207,9 @@ def run_round(jobs, prefix, scratch, procs, cat_path, mode="Dread", recycle=25, 
         else:
             with mp.get_context("spawn").Pool(procs) as pool:
                 allr = [r for rs in pool.map(worker, chunks) for r in rs]
+    if on_done is not None:
+        for j, r in zip(static_order(len(jobs), procs), allr):
+            on_done(j, r)
     return allr, {"guard_ok": g.ok, "guard": g.report}
 
 
@@ -292,8 +297,9 @@ def _lost(job, why):
     return {"seed": seed, "sample": job[3] if len(job) > 3 else 0, "tau": tau, "crash": why}
 
 
-def dispatch_dynamic(jobs, procs, common, exec_cls, poll_s=5.0):
+def dispatch_dynamic(jobs, procs, common, exec_cls, poll_s=5.0, on_done=None):
     """共享队列派发。返回与 static 相同顺序（static_order）的结果列表，每个任务恰好一条。
+    on_done(j, 摘要)：每个任务第一次有结果时在主进程里回调（含进程整个死掉记的 crash），见 run_round。
     子进程整个死掉（不是局内异常，那由 exec_cls.run 自己兜住）：它手上那一局记 crash（worker_died），剩下的任务由别的进程领走；
     所有进程都死了还有没领的任务，这些也记 crash。exec_cls 必须能被 spawn 子进程按模块路径导入。"""
     import multiprocessing as mp
@@ -314,6 +320,12 @@ def dispatch_dynamic(jobs, procs, common, exec_cls, poll_s=5.0):
         p.start()
     res, inflight = {}, {}
 
+    def put(j, g):
+        if j not in res:
+            res[j] = g
+            if on_done is not None:
+                on_done(j, g)
+
     def take(msg):
         kind, i, j, g = msg
         if kind == "start":
@@ -321,7 +333,7 @@ def dispatch_dynamic(jobs, procs, common, exec_cls, poll_s=5.0):
         else:
             if inflight.get(i) == j:
                 del inflight[i]
-            res.setdefault(j, g)
+            put(j, g)
 
     handled = set()
     try:
@@ -345,10 +357,10 @@ def dispatch_dynamic(jobs, procs, common, exec_cls, poll_s=5.0):
                 handled.add(i)
                 if i in inflight:
                     j = inflight.pop(i)
-                    res.setdefault(j, _lost(jobs[j], f"worker_died: 进程 {i} 退出码 {ps[i].exitcode}"))
+                    put(j, _lost(jobs[j], f"worker_died: 进程 {i} 退出码 {ps[i].exitcode}"))
             if len(dead) == len(ps) and len(res) < n:
                 for j in range(n):
-                    res.setdefault(j, _lost(jobs[j], "worker_died: 所有采样进程都已退出，任务没被领走"))
+                    put(j, _lost(jobs[j], "worker_died: 所有采样进程都已退出，任务没被领走"))
     finally:
         for p in ps:
             p.join(timeout=30)

@@ -21,6 +21,8 @@ DRV-DEFECT-001..M）→ 读训练局的策略步、按当前模型重新编码 �
 
 --out 只放小文件（state.json、metrics.jsonl、ckpt/最近两轮的 policy.pt 与导出、rounds/<轮>.json 每轮摘要）；--resume 只依赖 --out。
 --scratch 放整局数据（每轮更新完清掉）。
+--resume 只能从上一轮写好的检查点接着跑；加 --spot 时轮内进度也能续（已完成的对局分块落盘到 --out 的 partial/，被杀后
+把 --out 还原到任何机器上 --resume 就接着这一轮，见 rl/spot.py）。--eval-every N：只在 k % N == 0 的轮打评测局。
 """
 from __future__ import annotations
 
@@ -455,17 +457,86 @@ def guard_opts(a):
     return {"combat_budget_ms": int(b * 1000) or None, "call_timeout_s": float(t) or None}
 
 
+# 新开关（--eval-every、--spot 等）取缺省值时不写进 state.json 的 args（与加这些开关之前的输出逐字相同）
+NEW_RUN_DEFAULTS = {"eval_every": 1, "skip_final_eval": False, "train_seed_prefix": "DRT-DEFECT", "eval_seed_prefix": "DRV-DEFECT",
+                    "spot": False, "chunk_s": 150.0, "chunk_games": 0, "spot_heartbeat_s": 30.0}
+UPDATE_ARG_KEYS = ("lr", "wd", "epochs", "minibatch", "clip", "lam", "vf_coef", "ent_coef", "target_kl", "max_grad_norm", "norm_adv",
+                   "seed", "prebatch", "update_procs", "seed_baseline", "threads", "encode_procs", "catalog", "train_seed_prefix")
+
+
+def _round_jobs(a, k, eval_seeds):
+    """第 k 轮的任务表与训练种子。--eval-every N：只有 k % N == 0 的轮带评测局（缺省 1 = 每轮都带）。"""
+    G = max(1, a.seed_repeat)
+    train_seeds = [f"{a.train_seed_prefix}-{k:03d}-{i:05d}" for i in range(1, a.games_per_round // G + 1)]
+    ev = eval_seeds if k % max(1, a.eval_every) == 0 else []
+    # 同一颗种子 G 遍：采样编号 0..G-1（NeuralPolicy 的随机数按采样编号独立）；遍与遍交错排进队列
+    jobs = [(s, 1.0, True, j) for j in range(G) for s in train_seeds] + [(s, 0.0, False, 0) for s in ev]
+    return jobs, train_seeds, ev, G
+
+
+def _spot_rollout(a, k, tag, jobs, ckpt_rel, scratch, rp_kw, live, **rr_kw):
+    """--spot 的采样：打开（或还原）这一轮的分块进度，只打还没落盘的局，返回 (按不中断时同一顺序排好的结果, guard 报告, RoundProgress)。"""
+    from . import spot
+    from .rollout import run_round, static_order
+
+    fp = spot.fingerprint({"jobs": [spot.job_key(j) for j in jobs], "ckpt": ckpt_rel, "tag": tag, "mode": a.mode,
+                           "peek": bool(getattr(a, "peek", False)), "presets": rr_kw.get("train_presets"),
+                           "guard": rr_kw.get("guard_opts")})
+    rp = spot.RoundProgress(a.out, tag, scratch, fp, chunk_s=a.chunk_s, chunk_games=a.chunk_games, log=log, **rp_kw)
+    live[:] = [rp]
+    done = rp.open()
+    rp.m["n_jobs"] = len(jobs)
+    keys = [spot.job_key(j) for j in jobs]
+    if not rp.rollout_done:
+        todo = [j for j, kk in enumerate(keys) if kk not in done]
+        rp.phase("rollout")
+        gr = []
+        if todo:
+            if done:
+                log(f"{tag}：{len(done)} 局已落盘，接着打剩下的 {len(todo)} 局")
+            sub = [jobs[j] for j in todo]
+            _, gd = run_round(sub, os.path.join(a.out, ckpt_rel, "policy"), scratch, a.procs, a.catalog,
+                              on_done=lambda j, g: rp.add(keys[todo[j]], g), **rr_kw)
+            if not gd["guard_ok"]:
+                rp.flush()
+                raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
+            gr = gd["guard"]
+        rp.finish_rollout(gr)
+        done = rp.results()
+    else:
+        log(f"{tag}：采样中断前已完成（{len(done)} 局），直接进学习端")
+    missing = [kk for kk in keys if kk not in done]
+    if missing:
+        raise spot.SpotError(f"{tag}：还有 {len(missing)} 局没有结果（如 {missing[:3]}）")
+    allr = [done[keys[j]] for j in static_order(len(jobs), a.procs)]
+    guard = [ln for seg in rp.m.get("guard", []) for ln in (seg or [])]
+    return allr, guard, rp
+
+
+def _save_ckpt_spot(dst, *args):
+    """--spot：先写 <dst>.tmp 再改名，任何时刻被杀都不会留下「目录在、文件不全」的检查点。"""
+    from . import spot
+
+    tmp = dst + ".tmp"
+    shutil.rmtree(tmp, ignore_errors=True)
+    save_ckpt(tmp, *args)
+    spot.kill_point("ckpt_tmp_written")
+    shutil.rmtree(dst, ignore_errors=True)
+    os.replace(tmp, dst)
+
+
+def _write_json_spot(p, obj):
+    from . import spot
+    spot.atomic_write_json(p, obj)
+
+
 def cmd_run(a):
     import torch
-
-    from ..data import holdout
-    from ..data.catalog import Catalog
-    from ..models.macro_features import omni_slot_ids
-    from .rollout import run_round
 
     torch.set_num_threads(a.threads)
     a.out, a.scratch = os.path.abspath(a.out), os.path.abspath(a.scratch)   # 外壳的工作目录不同：路径一律用绝对路径
     a.catalog = os.path.abspath(a.catalog) if a.catalog else None
+    SPOT = bool(getattr(a, "spot", False))
     os.makedirs(a.out, exist_ok=True)
     os.makedirs(a.scratch, exist_ok=True)
     state_p = os.path.join(a.out, "state.json")
@@ -475,35 +546,77 @@ def cmd_run(a):
             raise SystemExit(f"{a.out} 里已有 metrics.jsonl：续跑请加 --resume，重来请换目录")
         ck0 = os.path.join(a.out, "ckpt", "r000")
         shutil.copytree(a.init, ck0, dirs_exist_ok=True)
-        state = {"next_round": 0, "ckpt": "ckpt/r000", "args": vars(a)}
-        json.dump(state, open(state_p, "w"), indent=1)
+        state = {"next_round": 0, "ckpt": "ckpt/r000",
+                 "args": {k2: v for k2, v in vars(a).items() if not (k2 in NEW_RUN_DEFAULTS and v == NEW_RUN_DEFAULTS[k2])}}
+        json.dump(state, open(state_p + ".tmp", "w"), indent=1)
+        os.replace(state_p + ".tmp", state_p)
     log(f"从第 {state['next_round']} 轮开始（检查点 {state['ckpt']}）")
-    eval_seeds = [f"DRV-DEFECT-{i:03d}" for i in range(1, a.eval_games + 1)]
+    eval_seeds = [f"{a.eval_seed_prefix}-{i:03d}" for i in range(1, a.eval_games + 1)]
     cat_path = a.catalog
+    rp_kw = {"hb_s": a.spot_heartbeat_s} if SPOT else {}
+    live = []          # --spot：当前轮的 RoundProgress（异常退出时停掉心跳线程）
+    try:
+        _run_loop(a, state, state_p, eval_seeds, cat_path, rp_kw, live, SPOT)
+    finally:
+        for rp in live:
+            rp.close()
+
+
+def _run_loop(a, state, state_p, eval_seeds, cat_path, rp_kw, live, SPOT):
+    import torch
+
+    from ..data import holdout
+    from ..data.catalog import Catalog
+    from ..models.macro_features import omni_slot_ids
+    from .rollout import run_round
+
+    if SPOT:
+        from . import spot
     while state["next_round"] <= a.rounds:
         k = state["next_round"]
         if k == a.rounds:                 # 最后一轮更新之后：只评测最终策略（不采训练局、不更新）
-            if state.get("final_eval_round") == k or not eval_seeds:
+            if state.get("final_eval_round") == k or not eval_seeds or a.skip_final_eval:
                 break
             ckd = os.path.join(a.out, state["ckpt"])
             scratch = os.path.join(a.scratch, f"r{k:03d}-final")
             shutil.rmtree(scratch, ignore_errors=True)
             t0 = time.time()
-            allr, gd = run_round([(s, 0.0, False) for s in eval_seeds], os.path.join(ckd, "policy"), scratch, a.procs, a.catalog,
-                                 mode=a.mode, recycle=a.recycle, dispatch=getattr(a, "dispatch", "static"),
-                                 peek=getattr(a, "peek", False), guard_opts=guard_opts(a))
+            rr_kw = dict(mode=a.mode, recycle=a.recycle, dispatch=getattr(a, "dispatch", "static"),
+                         peek=getattr(a, "peek", False), guard_opts=guard_opts(a))
+            jobs = [(s, 0.0, False) for s in eval_seeds]
+            rp = None
+            if SPOT:
+                tag = f"r{k:03d}-final"
+                spot.clean_partials(a.out, tag)
+                allr, guard_rep, rp = _spot_rollout(a, k, tag, jobs, state["ckpt"], scratch, rp_kw, live, **rr_kw)
+                gd = {"guard_ok": True, "guard": guard_rep}
+            else:
+                allr, gd = run_round(jobs, os.path.join(ckd, "policy"), scratch, a.procs, a.catalog, **rr_kw)
             if not gd["guard_ok"]:
                 raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
             row = {"round": k, "ckpt_used": state["ckpt"], "train": None, "eval": summarize_games(allr), "update": None,
                    "t_rollout_s": round(time.time() - t0, 1), "final_eval": True, "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+            if SPOT:
+                sm = rp.summary()
+                row["t_rollout_s"] = sm["t"].get("rollout", row["t_rollout_s"])
+                row["n_interrupts"] = sm["n_interrupts"]
+                row["spot"] = sm
             os.makedirs(os.path.join(a.out, "rounds"), exist_ok=True)
-            with open(os.path.join(a.out, "rounds", f"r{k:03d}-final.json"), "w") as f:
-                json.dump({"row": row, "eval_games": allr, "guard": gd["guard"]}, f, ensure_ascii=False)
-            with open(os.path.join(a.out, "metrics.jsonl"), "a") as f:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+            rj = {"row": row, "eval_games": allr, "guard": gd["guard"]}
+            if SPOT:
+                _write_json_spot(os.path.join(a.out, "rounds", f"r{k:03d}-final.json"), rj)
+                spot.atomic_append_jsonl(os.path.join(a.out, "metrics.jsonl"), row,
+                                         lambda r: r.get("round") == k and bool(r.get("final_eval")))
+            else:
+                with open(os.path.join(a.out, "rounds", f"r{k:03d}-final.json"), "w") as f:
+                    json.dump(rj, f, ensure_ascii=False)
+                with open(os.path.join(a.out, "metrics.jsonl"), "a") as f:
+                    f.write(json.dumps(row, ensure_ascii=False) + "\n")
             state["final_eval_round"] = k
             json.dump(state, open(state_p + ".tmp", "w"), indent=1)
             os.replace(state_p + ".tmp", state_p)
+            if SPOT:
+                rp.remove()
             if not a.keep_scratch:
                 shutil.rmtree(scratch, ignore_errors=True)
             log(f"最终策略评测：通关 {row['eval'].get('wins')}/{row['eval'].get('n')}、层 {row['eval'].get('mean_floor49')}")
@@ -511,19 +624,24 @@ def cmd_run(a):
         ckd = os.path.join(a.out, state["ckpt"])
         prefix = os.path.join(ckd, "policy")
         scratch = os.path.join(a.scratch, f"r{k:03d}")
-        shutil.rmtree(scratch, ignore_errors=True)      # 上次中断留下的半轮数据作废，这一轮重采
-        G = max(1, a.seed_repeat)
-        train_seeds = [f"DRT-DEFECT-{k:03d}-{i:05d}" for i in range(1, a.games_per_round // G + 1)]
+        shutil.rmtree(scratch, ignore_errors=True)      # 上次中断留下的半轮数据作废，这一轮重采（--spot 时从 partial/ 的块还原）
+        jobs, train_seeds, ev_seeds, G = _round_jobs(a, k, eval_seeds)
         holdout.check(train_seeds, "ppo_pilot 训练种子")
         holdout.check_dev(train_seeds, "ppo_pilot 训练种子")
-        # 同一颗种子 G 遍：采样编号 0..G-1（NeuralPolicy 的随机数按采样编号独立）；遍与遍交错排进队列
-        jobs = [(s, 1.0, True, j) for j in range(G) for s in train_seeds] + [(s, 0.0, False, 0) for s in eval_seeds]
         # 评测局与训练局交错（评测局先排进队列前段，免得最后几个进程只剩长局）
         t0 = time.time()
-        log(f"第 {k} 轮：采样 {len(train_seeds)} 局训练 + {len(eval_seeds)} 局评测，{a.procs} 个外壳")
+        log(f"第 {k} 轮：采样 {len(train_seeds)} 局训练 + {len(ev_seeds)} 局评测，{a.procs} 个外壳")
         presets = {k2: v for k2, v in (("Elite", a.train_preset_elite), ("Boss", a.train_preset_boss)) if v}
-        allr, gd = run_round(jobs, prefix, scratch, a.procs, cat_path, mode=a.mode, recycle=a.recycle, train_presets=presets or None,
-                             dispatch=getattr(a, "dispatch", "static"), peek=getattr(a, "peek", False), guard_opts=guard_opts(a))
+        rr_kw = dict(mode=a.mode, recycle=a.recycle, train_presets=presets or None, dispatch=getattr(a, "dispatch", "static"),
+                     peek=getattr(a, "peek", False), guard_opts=guard_opts(a))
+        rp = None
+        if SPOT:
+            tag = f"r{k:03d}"
+            spot.clean_partials(a.out, tag)
+            allr, guard_rep, rp = _spot_rollout(a, k, tag, jobs, state["ckpt"], scratch, rp_kw, live, **rr_kw)
+            gd = {"guard_ok": True, "guard": guard_rep}
+        else:
+            allr, gd = run_round(jobs, prefix, scratch, a.procs, cat_path, **rr_kw)
         t_roll = time.time() - t0
         if not gd["guard_ok"]:
             raise SystemExit("存档比对有差异，停下：" + "\n".join(gd["guard"]))
@@ -534,11 +652,14 @@ def cmd_run(a):
         ev = [g for g in allr if g.get("tau") == 0.0]
         # 学习端
         t1 = time.time()
+        if SPOT:
+            rp.phase("encode")
+            log(f"SPOT_PHASE encode r{k:03d}")
         model, vocab, card_value, extra = load_ckpt(ckd)
         cat_file = cat_path or os.path.join(scratch, "catalog.json")
         raw_cat = json.load(open(cat_file))
         cat = Catalog(raw_cat)
-        paths = sorted(glob.glob(os.path.join(scratch, "games", "DRT-*.json.gz")))
+        paths = sorted(glob.glob(os.path.join(scratch, "games", f"{a.train_seed_prefix}-*.json.gz")))
         from .ppo_fast import auto_procs
         items, games, table = encode_games(paths, vocab, cat, raw_cat, card_value, int(extra.get("feat_ver", 1)),
                                            procs=auto_procs(getattr(a, "encode_procs", 1)))
@@ -554,24 +675,57 @@ def cmd_run(a):
                 log(f"优化器状态没接上：{e!r}")
         t_enc = time.time() - t1
         upd_tm = {}
+        if SPOT:
+            rp.phase("update")
+            log(f"SPOT_PHASE update r{k:03d}")
+            spot.kill_point("update_begin")
+            torch.manual_seed(spot.round_torch_seed(a.seed, k))   # dropout 掩码只取决于（seed, 轮号），续跑与一口气跑完相同
         st = ppo_update(model, opt, items, games, ctab, omni_ids, a, timing=upd_tm)
         st["timing"] = {k: round(v, 2) for k, v in upd_tm.items()}
         t_upd = time.time() - t1 - t_enc
         nk = f"ckpt/r{k + 1:03d}"
-        save_ckpt(os.path.join(a.out, nk), model, vocab, card_value, dict(extra, ppo_round=k + 1), opt)
+        if SPOT:
+            spot.kill_point("update_done")
+            rp.phase("save")
+            _save_ckpt_spot(os.path.join(a.out, nk), model, vocab, card_value, dict(extra, ppo_round=k + 1), opt)
+            spot.kill_point("ckpt_saved")
+        else:
+            save_ckpt(os.path.join(a.out, nk), model, vocab, card_value, dict(extra, ppo_round=k + 1), opt)
         row = {"round": k, "ckpt_used": state["ckpt"], "train": summarize_games(tr), "eval": summarize_games(ev), "update": st,
                "train_presets": presets or "auto", "seed_repeat": G, "seed_baseline": bool(a.seed_baseline),
                "t_rollout_s": round(t_roll, 1), "t_encode_s": round(t_enc, 1), "t_update_s": round(t_upd, 1),
                "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+        if not ev_seeds:
+            row["eval"]["skipped"] = True          # --eval-every：这一轮没打评测局
+        if SPOT:
+            sm = rp.summary()
+            row["t_rollout_s"] = sm["t"].get("rollout", 0.0)
+            row["t_encode_s"] = sm["t"].get("encode", round(t_enc, 1))
+            row["t_update_s"] = round(sm["t"].get("update", t_upd) + sm["t"].get("save", 0.0), 1)
+            row["n_interrupts"] = sm["n_interrupts"]
+            sm["update_args"] = {x: getattr(a, x, None) for x in UPDATE_ARG_KEYS}
+            sm["this_segment"] = {"t_encode_s": round(t_enc, 1), "t_update_s": round(t_upd, 1)}
+            row["spot"] = sm
         os.makedirs(os.path.join(a.out, "rounds"), exist_ok=True)
-        with open(os.path.join(a.out, "rounds", f"r{k:03d}.json"), "w") as f:
-            json.dump({"row": row, "train_games": tr, "eval_games": ev, "guard": gd["guard"]}, f, ensure_ascii=False)
-        with open(os.path.join(a.out, "metrics.jsonl"), "a") as f:
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        rj = {"row": row, "train_games": tr, "eval_games": ev, "guard": gd["guard"]}
+        if SPOT:
+            _write_json_spot(os.path.join(a.out, "rounds", f"r{k:03d}.json"), rj)
+            spot.kill_point("rounds_written")
+            spot.atomic_append_jsonl(os.path.join(a.out, "metrics.jsonl"), row,
+                                     lambda r: r.get("round") == k and not r.get("final_eval"))
+            spot.kill_point("metrics_written")
+        else:
+            with open(os.path.join(a.out, "rounds", f"r{k:03d}.json"), "w") as f:
+                json.dump(rj, f, ensure_ascii=False)
+            with open(os.path.join(a.out, "metrics.jsonl"), "a") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
         old = state["ckpt"]
         state.update(next_round=k + 1, ckpt=nk)
         json.dump(state, open(state_p + ".tmp", "w"), indent=1)
         os.replace(state_p + ".tmp", state_p)
+        if SPOT:
+            spot.kill_point("state_written")
+            rp.remove()
         # 只留最近两轮的检查点（r000 热启动另外留着）
         for d in sorted(glob.glob(os.path.join(a.out, "ckpt", "r*"))):
             b = os.path.basename(d)
@@ -643,6 +797,17 @@ def main(argv=None):
     r.add_argument("--call-timeout-s", type=float, default=CALL_TIMEOUT_S,
                    help="单次外壳请求墙钟上限（秒，0 = 不设）：超时杀掉外壳、这一局记崩溃、换新外壳")
     r.add_argument("--seed-baseline", action="store_true", help="同种子多遍时，优势减去只依赖种子的修正量（公式见 rl/ppo.seed_baseline_offsets）")
+    r.add_argument("--eval-every", type=int, default=1,
+                   help="只在轮号 k %% N == 0 的轮打评测局（缺省 1 = 每轮都打）；最后一轮之后的最终评测照旧")
+    r.add_argument("--skip-final-eval", action="store_true", help="跑到 --rounds 时不做最终评测（自检用）")
+    r.add_argument("--train-seed-prefix", default="DRT-DEFECT", help="训练种子前缀（种子 = <前缀>-<轮>-<序号>；自检用 DRX-DEFECT）")
+    r.add_argument("--eval-seed-prefix", default="DRV-DEFECT", help="评测种子前缀（种子 = <前缀>-<序号>）")
+    r.add_argument("--spot", action="store_true",
+                   help="轮内断点续跑（抢占式机器）：已完成的对局分块落盘到 OUT/partial/，被杀后还原 OUT 再 --resume 接着这一轮跑；"
+                        "每轮更新前按（--seed, 轮号）设 torch 种子。见 rl/spot.py")
+    r.add_argument("--chunk-s", type=float, default=150.0, help="--spot：攒够这么多秒就落一块（0 = 不按时间）")
+    r.add_argument("--chunk-games", type=int, default=0, help="--spot：攒够这么多局就落一块（0 = 不按局数）")
+    r.add_argument("--spot-heartbeat-s", type=float, default=30.0, help="--spot：阶段计时写进清单的间隔（秒）")
     a = ap.parse_args(argv)
     {"init": cmd_init, "run": cmd_run, "upgrade": cmd_upgrade}[a.cmd](a)
 
