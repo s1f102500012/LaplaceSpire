@@ -17,6 +17,7 @@
   不借候选动作的 a_event 嵌入，所以训练这组不会改动候选动作的输入；零初始化的嵌入直接相加，梯度 = GLOBAL 处的梯度，不会卡在 0）；
 - ancient：ancient_emb(先古之民)（新开的 omni_ancient 表，Embedding 零初始化直接相加，没有投影）。
 空槽位一律显式乘 0（不依赖 padding 行恰为 0）。
+- 候选牌附魔 / 苦难（`add_cand_mods`，注册在旁路组之前）：e_a 另加 a_ench_emb(附魔) + a_affl_emb(苦难)（单开小表，零初始化）。
 零初始化的支路前向贡献恰为 0（升级前后输出逐位相同），但它们的输入非零，梯度从第一步起就流到这些新权重上。
 """
 from __future__ import annotations
@@ -57,6 +58,8 @@ class PolicyConfig:
     relic_side: bool = False      # 13 个遗物袋槽位（队首 / 进店前的 player 袋队尾，见 RELIC_BAG_SLOTS）
     evq_side: bool = False        # 本幕接下来 3 个问号房事件
     n_ancient: int = 0            # 下一幕先古之民（omni_ancient 表大小；0 = 没有这组）
+    n_cand_ench: int = 0          # 候选牌附魔表大小（0 = 没有这条支路）
+    n_cand_affl: int = 0          # 候选牌苦难表大小
 
 
 class MacroPolicyNet(nn.Module):
@@ -83,6 +86,8 @@ class MacroPolicyNet(nn.Module):
             self.add_inputs2(pcfg.n_a_optkey, zero=False)
         if pcfg.elite_side:
             self.add_elite_side(zero=False)
+        if pcfg.n_cand_ench:                       # 注册在 v3 旁路组之前（升级时也先加它），参数顺序与升级一致
+            self.add_cand_mods(pcfg.n_cand_ench, pcfg.n_cand_affl, zero=False)
         for g in SIDE_GROUPS:
             if self.side_on(g):
                 self.add_side(g, zero=False, n_ancient=pcfg.n_ancient)
@@ -113,6 +118,17 @@ class MacroPolicyNet(nn.Module):
         self.elite_proj = nn.Linear(2 * d, d, bias=False)
         if zero:
             nn.init.zeros_(self.elite_proj.weight)
+
+    def add_cand_mods(self, n_ench: int, n_affl: int, zero: bool = True):
+        """候选牌的附魔 / 苦难嵌入（策略输入 v3）：两张小表各一个 Embedding，零初始化直接加到候选动作 token（RMSNorm 之前）。
+        零初始化 → 升级后所有候选（带不带附魔）输出都逐位不变；直接相加，梯度 = token 处的梯度，不会卡在 0。"""
+        d = self.ocfg.d_model
+        self.pcfg.n_cand_ench, self.pcfg.n_cand_affl = int(n_ench), int(n_affl)
+        self.a_ench_emb = nn.Embedding(n_ench, d, padding_idx=0)
+        self.a_affl_emb = nn.Embedding(n_affl, d, padding_idx=0)
+        if zero:
+            nn.init.zeros_(self.a_ench_emb.weight)
+            nn.init.zeros_(self.a_affl_emb.weight)
 
     def side_on(self, g: str) -> bool:
         return bool(self.pcfg.n_ancient) if g == "ancient" else bool(getattr(self.pcfg, g + "_side"))
@@ -170,6 +186,10 @@ class MacroPolicyNet(nn.Module):
             isx = b["a_xiscard"].unsqueeze(-1).to(self.a_proj.weight.dtype)
             xc = e.card_type(b["a_xctype"]) + e.rarity(b["a_xcrar"]) + e.c_proj(b["a_xccont"])
             x = x + self.a_optkey(b["a_optkey"]) + self.ev_proj(e.entity_emb(b["a_xent"]) + isx * xc) + self.a_proj2(b["a_cont2"])
+        if self.pcfg.n_cand_ench:
+            dt = self.a_ench_emb.weight.dtype
+            me, ma = b["a_cmench"], b["a_cmaffl"]
+            x = x + (self.a_ench_emb(me) * (me > 0).unsqueeze(-1).to(dt) + self.a_affl_emb(ma) * (ma > 0).unsqueeze(-1).to(dt))
         return self.a_norm(x)
 
     def elite_extra(self, b):
@@ -246,7 +266,7 @@ def extend_dominion(model: MacroPolicyNet, vocab, doms) -> list[str]:
 
 
 V2_PCFG_KEYS = ("n_a_optkey", "f_acont2", "ev_ent", "elite_side")
-V3_PCFG_KEYS = ("ahead_side", "normal_side", "relic_side", "evq_side", "n_ancient")
+V3_PCFG_KEYS = ("ahead_side", "normal_side", "relic_side", "evq_side", "n_ancient", "n_cand_ench", "n_cand_affl")
 INPUT_PCFG_KEYS = V2_PCFG_KEYS + V3_PCFG_KEYS     # 扩输入新增的 pcfg 字段（关着时不写进检查点）
 
 

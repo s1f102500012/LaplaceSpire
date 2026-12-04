@@ -106,6 +106,10 @@ class NpMacroPolicy:
             xc = W["enc.card_type.weight"][b["a_xctype"]] + W["enc.rarity.weight"][b["a_xcrar"]] + self._lin("enc.c_proj", b["a_xccont"])
             x = x + (W["a_optkey.weight"][b["a_optkey"]] + (E[b["a_xent"]] + isx * xc) @ W["ev_proj.weight"].T
                      + b["a_cont2"] @ W["a_proj2.weight"].T)
+        if self.pcfg.get("n_cand_ench"):     # 策略输入 v3：候选牌附魔 / 苦难嵌入
+            me, ma = b["a_cmench"], b["a_cmaffl"]
+            x = x + (W["a_ench_emb.weight"][me] * (me > 0)[..., None].astype(np.float32)
+                     + W["a_affl_emb.weight"][ma] * (ma > 0)[..., None].astype(np.float32))
         ea = _rms(x, W["a_norm.weight"])
         if self.pcfg.get("cross_attn"):
             B, M, D = ea.shape

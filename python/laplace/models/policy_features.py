@@ -23,7 +23,8 @@ v2 的新输入在模型里各走一条零初始化的支路（a_optkey 嵌入�
 策略输入 v3（`feat_ver = 3`）只在状态上加五组全知旁路输入（`macro_features.side_inputs`，组定义见 SIDE_GROUPS）：
 x_ahead 前方首领（第二幕首领、第三幕第一只首领）、x_normal 本幕接下来 3 场小怪、x_relic 13 个遗物袋槽位（队首与 player 袋队尾）、
 x_evq 本幕接下来 3 个问号房事件、x_ancient 下一幕先古之民；候选动作的特征与 v2 逐项相同。
-模型里每组一条零初始化的旁路（pcfg 各组单独开关）。
+模型里每组一条零初始化的旁路（pcfg 各组单独开关）。v3 另给每个候选牌带附魔 / 苦难的行号（a_cmench / a_cmaffl，
+单开的 cand_ench / cand_affl 表），模型里走零初始化的嵌入加到候选动作 token 上。
 """
 from __future__ import annotations
 
@@ -50,6 +51,26 @@ FEAT_VER = 3              # 当前最新的策略输入版本；旧检查点（e
 FEAT_VER_ELITE = 2        # 只升到 v2 结构（不加 v3 旁路组）时检查点记的版本
 CARD_VAL_GOOD = 2.5
 X_KEYS = ("a_xent", "a_xctok", "a_optkey")      # v2 的整数字段
+X_KEYS3 = ("a_cmench", "a_cmaffl")               # v3 的整数字段：候选牌的附魔 / 苦难（cand_ench / cand_affl 表的行号）
+# 候选牌附魔表（主干实体表里没有 ENCH:/AFFL: 行，查过去全是 UNK，所以单开小表）：r029 的 286 局里见过的 15 种附魔；
+# 苦难在样本里一次没出现过，表里只有 <PAD> / <UNK>（有苦难就记 UNK）。表外的记 UNK。
+CAND_ENCHANTMENTS = ["ADROIT", "CORRUPTED", "GLAM", "INSTINCT", "MOMENTUM", "NIMBLE", "PERFECT_FIT", "ROYALLY_APPROVED", "SHARP",
+                     "SLITHER", "SOWN", "SPIRAL", "SWIFT", "TEZCATARAS_EMBER", "VIGOROUS"]
+CAND_AFFLICTIONS: list[str] = []
+
+
+def card_mod_ids(card, vocab: Vocab) -> tuple[int, int]:
+    """候选牌的 (附魔, 苦难) 在 cand_ench / cand_affl 表里的行号；没有附魔 / 苦难、或词表没有这两张表（未升级）时 0。"""
+    out = []
+    for fld, tab, pre in (("enchantment", "cand_ench", "ENCHANTMENT."), ("affliction", "cand_affl", "AFFLICTION.")):
+        m = (card or {}).get(fld)
+        mid = m.get("id") if isinstance(m, dict) else m
+        if not mid or tab not in vocab.index:
+            out.append(PAD)
+            continue
+        mid = str(mid)
+        out.append(vocab.lookup(tab, mid[len(pre):] if mid.startswith(pre) else mid))
+    return out[0], out[1]
 
 
 def option_key(event, text_key):
@@ -258,6 +279,9 @@ def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, sca
                 if m_[0] == "CARD":
                     xctok = table.intern(card_key(_norm_card({"id": m_[1], "upgrades": 0}, cat)))
         out.update(a_xent=xent, a_xctok=xctok, a_optkey=okey, a_cont2=cont2)
+    if ver >= 3:
+        me, ma = card_mod_ids(card, vocab) if (card and card.get("id")) else (PAD, PAD)
+        out.update(a_cmench=me, a_cmaffl=ma)
     return out
 
 
@@ -313,6 +337,14 @@ def collate_actions_np(action_lists: list[list[dict]], ctab: dict) -> dict:
         out["a_xcrar"] = ctab["rar"][t]
         out["a_xccont"] = ctab["cont"][t]
         out["a_xiscard"] = (t > 0)
+    # v3：候选牌的附魔 / 苦难行号（同上，有一个候选带就整批都带）
+    if any("a_cmench" in a for acts in action_lists for a in acts):
+        for k in X_KEYS3:
+            out[k] = np.zeros((B, M), np.int64)
+        for i, acts in enumerate(action_lists):
+            for j, a in enumerate(acts):
+                for k in X_KEYS3:
+                    out[k][i, j] = a.get(k, 0)
     return out
 
 

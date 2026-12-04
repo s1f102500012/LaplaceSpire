@@ -121,6 +121,7 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
     """旧检查点目录 → 新输入结构的检查点目录。返回报告 dict。缺什么补什么，新支路全部零初始化（升级前后输出逐位相同）：
     - feat_ver 1 → 词表加 a_optkey 表（选项键，data/event_option_keys.json）、模型加 v2 候选动作支路；
     - 目标 omni 在 ELITE_SIDE_MODES（boss_dom_elite / boss_dom_elite_ahead）而模型还没有精英旁路 → 加精英旁路；
+    - 升到 v3 时先加候选牌附魔 / 苦难嵌入（词表加 cand_ench / cand_affl 两张小表），再加旁路组；
     - v3 旁路组（resolve_groups：--groups 或模式缺省；boss_dom_elite_omni = 五组全开）里模型还没有的 → 逐组加，
       ancient 组另在词表加 omni_ancient 表；有任何 v3 组时 feat_ver 记 3，否则记 2。
       已有 v3 组时只能往 SIDE_GROUPS 顺序的后面加（参数注册顺序要与构造函数一致，优化器状态才对得上），否则报错；
@@ -130,7 +131,7 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
     import torch
 
     from ..models.macro_features import ANCIENTS, ELITE_SIDE_MODES, OMNI_SLOTS, SIDE_GROUPS
-    from ..models.policy_features import FEAT_VER, FEAT_VER_ELITE, load_option_keys
+    from ..models.policy_features import CAND_AFFLICTIONS, CAND_ENCHANTMENTS, FEAT_VER, FEAT_VER_ELITE, load_option_keys
 
     model, vocab, card_value, extra = load_ckpt(src)
     fv_old = int((extra or {}).get("feat_ver", 1))
@@ -151,6 +152,15 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None):
     want = resolve_groups(omni, groups)
     have = [g for g in SIDE_GROUPS if model.side_on(g)]
     new_g = [g for g in want if g not in have]
+    if want and not model.pcfg.n_cand_ench:
+        # v3 的候选牌附魔 / 苦难嵌入：参数注册在旁路组之前，所以只能在还没有旁路组时加
+        if have:
+            raise SystemExit(f"已有旁路组 {have} 但没有候选牌附魔嵌入：参数顺序会对不上，请从 v2 检查点重新升级")
+        for tab, lst in (("cand_ench", CAND_ENCHANTMENTS), ("cand_affl", CAND_AFFLICTIONS)):
+            vocab.tables[tab] = ["<PAD>", "<UNK>"] + list(lst)
+            vocab.index[tab] = {t: i for i, t in enumerate(vocab.tables[tab])}
+        model.add_cand_mods(vocab.size("cand_ench"), vocab.size("cand_affl"))
+        added.append("cand_mods")
     order = list(SIDE_GROUPS)
     if new_g and have and min(order.index(g) for g in new_g) < max(order.index(g) for g in have):
         raise SystemExit(f"已有旁路组 {have}，要加的 {new_g} 排在它们前面：参数顺序会和构造函数对不上，请从更早的检查点一次升级")

@@ -7,12 +7,13 @@
 - zero_event   v2 事件选项支路：选项键嵌入 a_optkey + 选项名实体投影 ev_proj
 - zero_map     v2 地图候选格下游走法支路 a_proj2
 - zero_elite   v2 精英序列旁路 elite_proj
-- zero_v3      v3 的旁路组全部置零（检查点里有几组置几组）
+- zero_v3      v3 新增的全部置零（五组旁路 + 候选牌附魔嵌入；检查点里有几样置几样）
 - zero_ahead   v3 前方首领 ahead_proj（两个槽位一起：第二幕首领 + 第三幕第一只首领）
 - zero_normal  v3 本幕小怪 normal_proj
 - zero_relic   v3 遗物袋队首 relic_proj
 - zero_evq     v3 本幕事件队列 evq_emb（独立嵌入）
 - zero_ancient v3 下一幕先古之民 ancient_emb
+- zero_cand    v3 候选牌附魔 / 苦难嵌入 a_ench_emb + a_affl_emb
 v3 各组检查点里没有就自动跳过那一臂（v2 检查点只导出 zero_all / zero_event / zero_map / zero_elite）。--only 只导出列出的变体。
 （支路参数按模块名前缀取，前缀下的全部数组都置零；这几个模块都没有偏置，见 macro_policy.add_inputs2 / add_elite_side / add_side。）
 
@@ -42,8 +43,9 @@ BRANCHES = {
     "relic": ("relic_proj.",),
     "evq": ("evq_emb.",),
     "ancient": ("ancient_emb.",),
+    "cand": ("a_ench_emb.", "a_affl_emb."),
 }
-V3_BRANCHES = ("ahead", "normal", "relic", "evq", "ancient")
+V3_BRANCHES = ("ahead", "normal", "relic", "evq", "ancient", "cand")
 VARIANTS = {
     "zero_all": ("event", "map", "elite") + V3_BRANCHES,
     "zero_event": ("event",),

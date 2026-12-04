@@ -163,8 +163,9 @@ class SideInputsTest(unittest.TestCase):
             self.assertNotIn(key, st2)                    # v2 编码不带
             self.assertEqual(list(st3[key]), list(want[key]))
             self.assertEqual(len(st3[key]), n)
-        for x, y in zip(a2, a3):                          # 候选动作的特征 v2 / v3 逐项相同
-            self.assertEqual(set(x), set(y))
+        for x, y in zip(a2, a3):                          # 候选动作的特征 v2 / v3 逐项相同（v3 只多出附魔 / 苦难行号，这里都是 0）
+            self.assertEqual(set(y) - set(x), {"a_cmench", "a_cmaffl"})
+            self.assertEqual((y["a_cmench"], y["a_cmaffl"]), (0, 0))
             for k in x:
                 self.assertTrue(np.array_equal(np.asarray(x[k]), np.asarray(y[k])), k)
         ctab = table.arrays(env.cat, v)
@@ -211,9 +212,13 @@ class CardFieldsTest(unittest.TestCase):
         return encode_policy_step(obs, fields, None, e.cat, e.vocab, table or CardTable(), e.scat, e.scat, ver=ver)[1]
 
     def _same(self, a, b):
+        """逐项比；只有一边有的键只能是 v3 的附魔 / 苦难行号（v3 对 v2 比时），且必须是 0。"""
         for x, y in zip(a, b):
-            self.assertEqual(set(x), set(y))
-            for k in x:
+            for k in set(x) ^ set(y):
+                self.assertIn(k, ("a_cmench", "a_cmaffl"))
+                if (x.get(k) or y.get(k)):
+                    return False
+            for k in set(x) & set(y):
                 if not np.array_equal(np.asarray(x[k]), np.asarray(y[k])):
                     return False
         return True
@@ -340,9 +345,9 @@ class UpgradeV3Test(unittest.TestCase):
         return load_ckpt(d)
 
     def test_report(self):
-        self.assertEqual((self.rep["feat_ver_before"], self.rep["feat_ver"], self.rep["added"]), (2, 3, GROUPS))
-        self.assertEqual(self.rep["params_new"] - self.rep["params_old"], 5)
-        self.assertEqual(self.rep13["added"], ["inputs2", "elite_side"] + GROUPS)
+        self.assertEqual((self.rep["feat_ver_before"], self.rep["feat_ver"], self.rep["added"]), (2, 3, ["cand_mods"] + GROUPS))
+        self.assertEqual(self.rep["params_new"] - self.rep["params_old"], 7)
+        self.assertEqual(self.rep13["added"], ["inputs2", "elite_side", "cand_mods"] + GROUPS)
         _, v3, _, e3 = self._load(self.v3)
         self.assertEqual((e3["feat_ver"], e3["omni"], e3["omni_before"], e3["side_groups"]), (3, OMNI_V3, "boss_dom_elite", GROUPS))
         self.assertEqual(v3.tables["omni_ancient"][2:], ["DARV", "NEOW", "NONUPEIPE", "OROBAS", "PAEL", "TANX", "TEZCATARA", "VAKUU"])
@@ -350,7 +355,8 @@ class UpgradeV3Test(unittest.TestCase):
     def test_strict_invariance_v2_to_v3(self):
         m2, v2, _, _ = self._load(self.v2)
         m3, v3, _, _ = self._load(self.v3)
-        self.assertEqual({k: t for k, t in v3.tables.items() if k != "omni_ancient"}, v2.tables)   # 只多一张先古之民表
+        self.assertEqual({k: t for k, t in v3.tables.items() if k not in ("omni_ancient", "cand_ench", "cand_affl")}, v2.tables)
+        self.assertEqual(v3.tables["cand_affl"], ["<PAD>", "<UNK>"])
         for c in self.cases:
             with torch.no_grad():
                 a = self._fwd(m2, v2, 2, "boss_dom_elite", c)
@@ -474,6 +480,59 @@ class UpgradeV3Test(unittest.TestCase):
         g = m3.a_event.weight.grad
         self.assertTrue(g is None or float(g.abs().sum()) == 0.0)
 
+    def test_cand_mods(self):
+        """候选牌附魔嵌入：升级后（零初始化）关不关这条支路输出逐位相同；训练后只改带附魔的候选；npz 一致。"""
+        from laplace.data.policy_dataset import decision_view
+        from laplace.models.policy_np import load_policy
+        from laplace.rl.ppo_pilot import save_ckpt
+        from tests.test_macro_oracle import make_obs
+        from tests.test_ppo_pilot import _dread_obs
+
+        o = _with_act(_dread_obs(make_obs(floor=4, screen="card_select")), 1)
+        opts = [{"id": "BASH", "upgrades": 0, "enchantment": {"id": "SHARP", "amount": 2}, "affliction": None, "growth": None},
+                {"id": "MOLTEN_FIST", "upgrades": 0, "enchantment": {"id": "NOT_IN_TABLE", "amount": 1}, "affliction": None, "growth": None},
+                {"id": "DRUM_OF_BATTLE", "upgrades": 0, "enchantment": None, "affliction": None, "growth": None}]
+        o["screen"] = {"kind": "card_select", "options": opts, "context": {"kind": "FromDeckForTransformation"}}
+        legal = [{"kind": "card_select_pick", "index": i, "card": c["id"], "key": f"sel:{i}"} for i, c in enumerate(opts)]
+        case = (o, "card_select", legal)
+        m3, v3, cv, ex = self._load(self.v3)
+        from laplace.models.policy_features import encode_policy_step
+        from laplace.models.macro_features import CardTable
+        (keys, fields, _), _ = decision_view("card_select", o["screen"], legal)
+        acts = encode_policy_step(o, fields, None, self.env.cat, v3, CardTable(), self.env.scat, self.env.scat, ver=3)[1]
+        self.assertEqual([a["a_cmench"] for a in acts], [v3.lookup("cand_ench", "SHARP"), 1, 0])   # 表外 = UNK
+        off = copy.deepcopy(m3)
+        off.pcfg.n_cand_ench = 0
+        with torch.no_grad():
+            self.assertTrue(torch.equal(self._fwd(m3, v3, 3, OMNI_V3, case)["logp"], self._fwd(off, v3, 3, OMNI_V3, case)["logp"]))
+        m3.train()
+        o_ = self._fwd(m3, v3, 3, OMNI_V3, case)
+        (-o_["logp"][0, 2]).backward()
+        g = m3.a_ench_emb.weight.grad
+        self.assertGreater(float(g[v3.lookup("cand_ench", "SHARP")].abs().sum()), 0.0)
+        self.assertEqual(float(g[0].abs().sum()), 0.0)
+        with torch.no_grad():
+            m3.a_ench_emb.weight.normal_(0, 0.1)
+            m3.a_ench_emb.weight[0].zero_()
+        m3.eval()
+        out = os.path.join(self.td, "v3-cand")
+        save_ckpt(out, m3, v3, cv, ex)
+        sc = load_policy(os.path.join(out, "policy"), catalog=self.env.raw)
+        with torch.no_grad():
+            lp = self._fwd(m3, v3, 3, OMNI_V3, case)["logp"][0, :len(keys)].numpy()
+        p = sc(o, "card_select", keys, fields, tel=[0.1] * 8)
+        self.assertLess(float(np.abs(np.log(p) - lp).max()), 1e-5)
+        # 只有带附魔的候选 token 变了
+        from laplace.train.train_macro_policy import batch_of
+        from laplace.models.macro_features import omni_slot_ids
+        t = CardTable()
+        st, acts = encode_policy_step(o, fields, [0.1] * 8, self.env.cat, v3, t, self.env.scat, self.env.scat, ver=3)
+        b = batch_of([{"state": st, "actions": acts, "chosen": 0}], t.arrays(self.env.cat, v3), omni_slot_ids(v3, OMNI_V3), "cpu")
+        off.load_state_dict(m3.state_dict(), strict=False)
+        with torch.no_grad():
+            d = (m3.action_tokens(b) - off.action_tokens(b)).abs().amax(-1)[0]
+        self.assertTrue(d[0] > 0 and d[1] > 0 and d[2] == 0, d)
+
     def test_optimizer_expanded(self):
         m3, _, _, _ = self._load(self.v3)
         params = [p for p in m3.parameters() if p.requires_grad]
@@ -481,7 +540,7 @@ class UpgradeV3Test(unittest.TestCase):
         old = torch.load(os.path.join(self.v2, "optim.pt"))
         n_old = len(old["param_groups"][0]["params"])
         names = [n for n, p in m3.named_parameters() if p.requires_grad]
-        self.assertEqual(names[n_old:], ["ahead_proj.weight", "normal_proj.weight", "relic_proj.weight", "evq_emb.weight",
+        self.assertEqual(names[n_old:], ["a_ench_emb.weight", "a_affl_emb.weight", "ahead_proj.weight", "normal_proj.weight", "relic_proj.weight", "evq_emb.weight",
                                          "ancient_emb.weight"])
         for i, st in old["state"].items():
             self.assertTrue(torch.equal(sd["state"][i]["exp_avg"], st["exp_avg"]))
@@ -566,7 +625,8 @@ class UpgradeV3Test(unittest.TestCase):
         self.assertEqual(z["zero_relic"], ["relic_proj.weight"])
         self.assertEqual(z["zero_evq"], ["evq_emb.weight"])
         self.assertEqual(z["zero_ancient"], ["ancient_emb.weight"])
-        self.assertEqual(sorted(z["zero_v3"]), sorted(["ahead_proj.weight", "normal_proj.weight", "relic_proj.weight",
+        self.assertEqual(z["zero_cand"], ["a_affl_emb.weight", "a_ench_emb.weight"])
+        self.assertEqual(sorted(z["zero_v3"]), sorted(["a_ench_emb.weight", "a_affl_emb.weight", "ahead_proj.weight", "normal_proj.weight", "relic_proj.weight",
                                                        "evq_emb.weight", "ancient_emb.weight"]))
         self.assertTrue(set(z["zero_v3"]) < set(z["zero_all"]))
         self.assertEqual(rep["uncovered_v2_params"], [])
