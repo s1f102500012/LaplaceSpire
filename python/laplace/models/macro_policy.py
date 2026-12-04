@@ -18,6 +18,16 @@
 - ancient：ancient_emb(先古之民)（新开的 omni_ancient 表，Embedding 零初始化直接相加，没有投影）。
 空槽位一律显式乘 0（不依赖 padding 行恰为 0）。
 - 候选牌附魔 / 苦难（`add_cand_mods`，注册在旁路组之前）：e_a 另加 a_ench_emb(附魔) + a_affl_emb(苦难)（单开小表，零初始化）。
+策略输入 v4（`add_v4`，五组各自开关，按 V4_GROUPS 的固定顺序注册在 v3 参数之后；全部零初始化）：
+- pk_map（选路候选）：pk_room_emb(真实房型) + pk_evt_emb(问号房真实事件) + pk_map_proj([Σ_段 entity_emb]，MAP_SEGS 5 段 → Linear 5d→d)
+  + pk_map_cont(F_PKMAP 维)，加到候选动作 token；
+- pk_rew（战斗格的战后奖励）：pk_rew_proj(REW_SEGS 3 段) + pk_rew_cont(F_PKREW 维)，加到候选动作 token；
+- pk_ev（事件 / 休息处选项选完之后，含引出选牌的展开汇总）：pk_ev_proj(EV_SEGS 6 段) + pk_ev_cont(F_PKEV 维)，加到候选动作 token；
+- pk_sel（选牌候选「只选它」之后）：pk_sel_card(结果牌：entity_emb + 牌类型 / 稀有度嵌入 + c_proj，与候选牌同一表示) + pk_sel_ench(结果牌附魔)
+  + pk_sel_proj(SEL_SEGS 2 段) + pk_sel_cont(F_PKSEL 维)，加到候选动作 token；
+- anc_opt（接下来那位先古之民 + 3 个选项）：anc_who_emb(是谁) + Σ anc_opt_emb(选项键) + anc_rel_proj(Σ entity_emb(选项遗物))，加到 GLOBAL；
+- deck（牌组结构统计）：deck_proj(F_DECK 维)，加到 GLOBAL。
+段内求和（槽位次序不带信息），段与段拼接后投影（段位置带「货架 / 宝箱 / 奖励 / 得 / 失」）。空槽位显式乘 0。
 零初始化的支路前向贡献恰为 0（升级前后输出逐位相同），但它们的输入非零，梯度从第一步起就流到这些新权重上。
 """
 from __future__ import annotations
@@ -33,7 +43,19 @@ import torch.nn.functional as F
 from .combat_oracle import RMSNorm
 from .macro_features import SIDE_GROUPS
 from .macro_oracle import MacroConfig, MacroOracleNet
+from .peek_features import EV_SEGS, F_DECK, F_PKEV, F_PKMAP, F_PKREW, F_PKSEL, MAP_SEGS, REW_SEGS, SEL_SEGS
 from .policy_features import F_ACONT, F_ACONT2
+
+V4_GROUPS = ("pk_map", "pk_rew", "pk_ev", "pk_sel", "anc_opt", "deck")   # 注册顺序（不能改）
+
+
+def seg_sum(E, segs):
+    """(…, S, d) → (…, len(segs)·d)：每段槽位求和后拼接。"""
+    out, o = [], 0
+    for _, n in segs:
+        out.append(E[..., o:o + n, :].sum(-2))
+        o += n
+    return torch.cat(out, dim=-1)
 
 NEG = -1e9
 
@@ -60,6 +82,14 @@ class PolicyConfig:
     n_ancient: int = 0            # 下一幕先古之民（omni_ancient 表大小；0 = 没有这组）
     n_cand_ench: int = 0          # 候选牌附魔表大小（0 = 没有这条支路）
     n_cand_affl: int = 0          # 候选牌苦难表大小
+    # 策略输入 v4（缺省全关；每组单独开关，见 V4_GROUPS）
+    pk_map: bool = False          # 选路候选的预看（真实房型 / 问号房事件 / 货架 / 宝箱 / 遭遇）
+    n_peek_room: int = 0          # peek_room 表大小（pk_map 组要）
+    pk_rew: bool = False          # 战斗格的战后奖励
+    pk_ev: bool = False           # 事件 / 休息处选项选完之后的变化
+    pk_sel: bool = False          # 选牌候选选完之后的结果
+    anc_opt: bool = False         # 接下来那位先古之民与 3 个选项
+    deck_side: bool = False       # 牌组结构统计
 
 
 class MacroPolicyNet(nn.Module):
@@ -91,6 +121,9 @@ class MacroPolicyNet(nn.Module):
         for g in SIDE_GROUPS:
             if self.side_on(g):
                 self.add_side(g, zero=False, n_ancient=pcfg.n_ancient)
+        for g in V4_GROUPS:
+            if self.v4_on(g):
+                self.add_v4(g, zero=False, n_peek_room=pcfg.n_peek_room)
 
     def add_value_head(self):
         d = self.ocfg.d_model
@@ -157,6 +190,99 @@ class MacroPolicyNet(nn.Module):
             nn.init.zeros_(m.weight)
         setattr(self, g + "_proj", m)
 
+    def v4_on(self, g: str) -> bool:
+        return bool(getattr(self.pcfg, "deck_side" if g == "deck" else g))
+
+    def add_v4(self, g: str, zero: bool = True, n_peek_room: int = 0):
+        """策略输入 v4 的一组支路（g ∈ V4_GROUPS）。zero=True：新权重全 0（升级用）。"""
+        d = self.ocfg.d_model
+        mods = []
+        if g == "pk_map":
+            if n_peek_room < 2:
+                raise ValueError("pk_map 组要 peek_room 表大小 n_peek_room")
+            self.pcfg.n_peek_room = int(n_peek_room)
+            self.pk_room_emb = nn.Embedding(n_peek_room, d, padding_idx=0)
+            self.pk_evt_emb = nn.Embedding(self.pcfg.n_a_event, d, padding_idx=0)
+            self.pk_map_proj = nn.Linear(len(MAP_SEGS) * d, d, bias=False)
+            self.pk_map_cont = nn.Linear(F_PKMAP, d, bias=False)
+            mods = [self.pk_room_emb, self.pk_evt_emb, self.pk_map_proj, self.pk_map_cont]
+        elif g == "pk_rew":
+            self.pk_rew_proj = nn.Linear(len(REW_SEGS) * d, d, bias=False)
+            self.pk_rew_cont = nn.Linear(F_PKREW, d, bias=False)
+            mods = [self.pk_rew_proj, self.pk_rew_cont]
+        elif g == "pk_ev":
+            self.pk_ev_proj = nn.Linear(len(EV_SEGS) * d, d, bias=False)
+            self.pk_ev_cont = nn.Linear(F_PKEV, d, bias=False)
+            mods = [self.pk_ev_proj, self.pk_ev_cont]
+        elif g == "pk_sel":
+            if not self.pcfg.n_cand_ench:
+                raise ValueError("pk_sel 组要 v3 的候选牌附魔表（n_cand_ench）")
+            self.pk_sel_card = nn.Linear(d, d, bias=False)
+            self.pk_sel_ench = nn.Embedding(self.pcfg.n_cand_ench, d, padding_idx=0)
+            self.pk_sel_proj = nn.Linear(len(SEL_SEGS) * d, d, bias=False)
+            self.pk_sel_cont = nn.Linear(F_PKSEL, d, bias=False)
+            mods = [self.pk_sel_card, self.pk_sel_ench, self.pk_sel_proj, self.pk_sel_cont]
+        elif g == "anc_opt":
+            if not self.pcfg.n_ancient or not self.pcfg.n_a_optkey:
+                raise ValueError("anc_opt 组要 omni_ancient 表（v3 ancient 组）与选项键表（v2）")
+            self.anc_who_emb = nn.Embedding(self.pcfg.n_ancient, d, padding_idx=0)
+            self.anc_opt_emb = nn.Embedding(self.pcfg.n_a_optkey, d, padding_idx=0)
+            self.anc_rel_proj = nn.Linear(d, d, bias=False)
+            mods = [self.anc_who_emb, self.anc_opt_emb, self.anc_rel_proj]
+        elif g == "deck":
+            self.deck_proj = nn.Linear(F_DECK, d, bias=False)
+            mods = [self.deck_proj]
+        else:
+            raise ValueError(f"不认识的 v4 组 {g}")
+        setattr(self.pcfg, "deck_side" if g == "deck" else g, True)
+        if zero:
+            for m in mods:
+                nn.init.zeros_(m.weight)
+
+    def _ent_segs(self, x, segs):
+        """实体槽位 (…, S) → 段内求和拼接 (…, n_seg·d)；空槽位显式乘 0。"""
+        E = self.enc.entity_emb(x) * (x > 0).unsqueeze(-1).to(self.enc.entity_emb.weight.dtype)
+        return seg_sum(E, segs)
+
+    def v4_action(self, b):
+        """v4 加到候选动作 token 上的 (B, M, d)；没有开任何候选组时 None。"""
+        x = None
+        if self.pcfg.pk_map:
+            r, ev = b["a_pkroom"], b["a_pkevt"]
+            dt = self.pk_room_emb.weight.dtype
+            x = (self.pk_room_emb(r) * (r > 0).unsqueeze(-1).to(dt) + self.pk_evt_emb(ev) * (ev > 0).unsqueeze(-1).to(dt)
+                 + self.pk_map_proj(self._ent_segs(b["a_pkent"], MAP_SEGS)) + self.pk_map_cont(b["a_pkcont"]))
+        if self.pcfg.pk_rew:
+            v = self.pk_rew_proj(self._ent_segs(b["a_rwent"], REW_SEGS)) + self.pk_rew_cont(b["a_rwcont"])
+            x = v if x is None else x + v
+        if self.pcfg.pk_ev:
+            v = self.pk_ev_proj(self._ent_segs(b["a_eoent"], EV_SEGS)) + self.pk_ev_cont(b["a_eocont"])
+            x = v if x is None else x + v
+        if self.pcfg.pk_sel:
+            e = self.enc
+            dt = self.pk_sel_card.weight.dtype
+            t, en = b["a_slctok"], b["a_slench"]
+            rc = (e.entity_emb(b["a_slcid"]) + e.card_type(b["a_slctype"]) + e.rarity(b["a_slcrar"]) + e.c_proj(b["a_slccont"]))
+            v = (self.pk_sel_card(rc * (t > 0).unsqueeze(-1).to(dt)) + self.pk_sel_ench(en) * (en > 0).unsqueeze(-1).to(dt)
+                 + self.pk_sel_proj(self._ent_segs(b["a_slent"], SEL_SEGS)) + self.pk_sel_cont(b["a_slcont"]))
+            x = v if x is None else x + v
+        return x
+
+    def v4_state(self, b):
+        """v4 加到 GLOBAL token 上的 (B, d)；没有开任何状态组时 None。"""
+        g = None
+        if self.pcfg.anc_opt:
+            xa = b["x_ancopt"]
+            dt = self.anc_who_emb.weight.dtype
+            who, ok, rel = xa[:, 0], xa[:, 1:4], xa[:, 4:7]
+            g = (self.anc_who_emb(who) * (who > 0).unsqueeze(-1).to(dt)
+                 + (self.anc_opt_emb(ok) * (ok > 0).unsqueeze(-1).to(dt)).sum(1)
+                 + self.anc_rel_proj((self.enc.entity_emb(rel) * (rel > 0).unsqueeze(-1).to(dt)).sum(1)))
+        if self.pcfg.deck_side:
+            v = self.deck_proj(b["x_deck"])
+            g = v if g is None else g + v
+        return g
+
     def side_vec(self, g: str, b):
         """一组旁路加到 GLOBAL token 上的 (B, d) 向量。"""
         x = b[SIDE_GROUPS[g][0]]                                     # (B, k)
@@ -190,6 +316,9 @@ class MacroPolicyNet(nn.Module):
             dt = self.a_ench_emb.weight.dtype
             me, ma = b["a_cmench"], b["a_cmaffl"]
             x = x + (self.a_ench_emb(me) * (me > 0).unsqueeze(-1).to(dt) + self.a_affl_emb(ma) * (ma > 0).unsqueeze(-1).to(dt))
+        v4 = self.v4_action(b)
+        if v4 is not None:
+            x = x + v4
         return self.a_norm(x)
 
     def elite_extra(self, b):
@@ -202,6 +331,9 @@ class MacroPolicyNet(nn.Module):
             if self.side_on(k):
                 v = self.side_vec(k, b)
                 g = v if g is None else g + v
+        v = self.v4_state(b)
+        if v is not None:
+            g = v if g is None else g + v
         return g
 
     def forward(self, b):
@@ -267,7 +399,8 @@ def extend_dominion(model: MacroPolicyNet, vocab, doms) -> list[str]:
 
 V2_PCFG_KEYS = ("n_a_optkey", "f_acont2", "ev_ent", "elite_side")
 V3_PCFG_KEYS = ("ahead_side", "normal_side", "relic_side", "evq_side", "n_ancient", "n_cand_ench", "n_cand_affl")
-INPUT_PCFG_KEYS = V2_PCFG_KEYS + V3_PCFG_KEYS     # 扩输入新增的 pcfg 字段（关着时不写进检查点）
+V4_PCFG_KEYS = ("pk_map", "n_peek_room", "pk_rew", "pk_ev", "pk_sel", "anc_opt", "deck_side")
+INPUT_PCFG_KEYS = V2_PCFG_KEYS + V3_PCFG_KEYS + V4_PCFG_KEYS     # 扩输入新增的 pcfg 字段（关着时不写进检查点）
 
 
 def save_policy(path: str, model: MacroPolicyNet, extra: dict | None = None):

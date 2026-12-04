@@ -49,10 +49,12 @@ OMNI_SLOTS = {
     "boss_dom_elite_ahead": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
     # boss_dom_elite + 策略输入 v3 的全部五组旁路（前方首领、本幕小怪、遗物袋队首、本幕事件队列、下一幕先古之民），见 SIDE_GROUPS
     "boss_dom_elite_omni": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
+    # boss_dom_elite_omni + 策略输入 v4 的五组（外壳预看三组、先古之民选项、牌组结构统计），见 macro_policy.V4_GROUPS
+    "boss_dom_elite_omni4": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
     "none": set(),
 }
 # 精英序列走旁路的全知模式
-ELITE_SIDE_MODES = {"boss_dom_elite", "boss_dom_elite_ahead", "boss_dom_elite_omni"}
+ELITE_SIDE_MODES = {"boss_dom_elite", "boss_dom_elite_ahead", "boss_dom_elite_omni", "boss_dom_elite_omni4"}
 N_ELITE_SIDE = 2
 # 策略输入 v3 的旁路组（都不进注意力序列，各自零初始化加到 GLOBAL token；顺序 = 模型里注册参数的顺序，不能改）：
 #   组名: (状态字段, 槽位数, 取值表)。取值表 entity = 主干共享实体表；a_event = 策略头事件表的行号（嵌入是独立的 evq_emb）；
@@ -76,7 +78,10 @@ SIDE_GROUPS = {
     "ancient": ("x_ancient", 1, "omni_ancient"),
 }
 # 全知模式缺省开哪几组（升级时 --groups 可以另选任意子集）
-SIDE_GROUPS_BY_MODE = {"boss_dom_elite_ahead": ("ahead",), "boss_dom_elite_omni": tuple(SIDE_GROUPS)}
+SIDE_GROUPS_BY_MODE = {"boss_dom_elite_ahead": ("ahead",), "boss_dom_elite_omni": tuple(SIDE_GROUPS),
+                       "boss_dom_elite_omni4": tuple(SIDE_GROUPS)}
+# 策略输入 v4 各组的缺省（升级时 --groups4 可另选；组名见 macro_policy.V4_GROUPS）
+V4_GROUPS_BY_MODE = {"boss_dom_elite_omni4": ("pk_map", "pk_rew", "pk_ev", "pk_sel", "anc_opt", "deck")}
 # 先古之民（不在静态目录的事件表里，单开一张小表；表外的记 <UNK>）
 ANCIENTS = ["DARV", "NEOW", "NONUPEIPE", "OROBAS", "PAEL", "TANX", "TEZCATARA", "VAKUU"]
 # 来源 / 策略：束搜索各版本合成一个 beam；贪心按策略名。新策略名不在表里时按 <UNK>。
@@ -608,6 +613,15 @@ def collate_states_np(items: list[dict], ctab: dict, omni_ids: set[int] | None =
         for i, e in enumerate(items):
             if "x_elite" in e:
                 x_elite[i] = e["x_elite"]
+    # 策略输入 v4 的状态输入：接下来那位先古之民与 3 个选项（全知，消融时 0）、牌组结构统计（不是全知）；旧状态没有 = 0
+    from .peek_features import F_DECK, N_ANCOPT
+    x_ancopt = np.zeros((B, 1 + 2 * N_ANCOPT), np.int64)
+    x_deck = np.zeros((B, F_DECK), np.float32)
+    for i, e in enumerate(items):
+        if "x_ancopt" in e and not no_omni:
+            x_ancopt[i] = e["x_ancopt"]
+        if "x_deck" in e:
+            x_deck[i] = e["x_deck"]
     # 策略输入 v3 的旁路组（只有 pcfg 里开了对应组的模型读）；全知消融时全 0
     sides = {}
     for key, n, _ in SIDE_GROUPS.values():
@@ -619,6 +633,7 @@ def collate_states_np(items: list[dict], ctab: dict, omni_ids: set[int] | None =
         sides[key] = x
     out = {
         "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin, "x_tel": x_tel, "x_elite": x_elite, **sides,
+        "x_ancopt": x_ancopt, "x_deck": x_deck,
         "p_id": np.stack([e["p_id"] for e in items]).astype(np.int64),
         "p_rar": np.stack([e["p_rar"] for e in items]).astype(np.int64),
         "p_cont": np.stack([e["p_cont"] for e in items]),

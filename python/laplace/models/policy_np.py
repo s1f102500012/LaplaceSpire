@@ -21,7 +21,16 @@ from ..data.catalog import Catalog
 from ..data.vocab import Vocab
 from .macro_features import F_TEL, SIDE_GROUPS, CardTable, collate_states_np, encode_state, omni_slot_ids
 from .macro_oracle_np import NpMacroOracle, _Cards, _rms, _silu, _softmax
+from .peek_features import EV_SEGS, MAP_SEGS, REW_SEGS, SEL_SEGS
 from .policy_features import collate_actions_np, encode_policy_step
+
+
+def _seg_sum(E, segs):
+    out, o = [], 0
+    for _, n in segs:
+        out.append(E[..., o:o + n, :].sum(-2))
+        o += n
+    return np.concatenate(out, axis=-1)
 
 NEG = -1e9
 
@@ -65,10 +74,11 @@ class NpMacroPolicy:
             y = y + self.W[name + ".bias"]
         return y
 
-    def encode(self, obs, fields, tel=None):
-        """fields：decision_view 给的规范化动作字段。与训练端同一个函数（policy_features.encode_policy_step）。"""
+    def encode(self, obs, fields, tel=None, peek=None):
+        """fields：decision_view 给的规范化动作字段；peek：外壳预看的紧凑记录（策略输入 v4；None = 没有）。
+        与训练端同一个函数（policy_features.encode_policy_step）。"""
         return encode_policy_step(obs, fields, tel, self.cat, self.vocab, self.cards.table, self.scat, self.acat, ver=self.feat_ver,
-                                  source=self.source)
+                                  source=self.source, peek=peek)
 
     def batch(self, states, action_lists):
         ctab = self.cards.arrays()
@@ -96,6 +106,18 @@ class NpMacroPolicy:
                 xa = E[x] * (x > 0)[..., None].astype(np.float32)
                 v = xa.reshape(xa.shape[0], -1) @ W[g + "_proj.weight"].T
             g_extra = v if g_extra is None else g_extra + v
+        # 策略输入 v4 的状态组（与 MacroPolicyNet.v4_state 同序）
+        f32 = np.float32
+        if self.pcfg.get("anc_opt"):
+            xa = b["x_ancopt"]
+            who, ok, rel = xa[:, 0], xa[:, 1:4], xa[:, 4:7]
+            v = (W["anc_who_emb.weight"][who] * (who > 0)[:, None].astype(f32)
+                 + (W["anc_opt_emb.weight"][ok] * (ok > 0)[..., None].astype(f32)).sum(1)
+                 + (E[rel] * (rel > 0)[..., None].astype(f32)).sum(1) @ W["anc_rel_proj.weight"].T)
+            g_extra = v if g_extra is None else g_extra + v
+        if self.pcfg.get("deck_side"):
+            v = b["x_deck"] @ W["deck_proj.weight"].T
+            g_extra = v if g_extra is None else g_extra + v
         h, valid, z = self.enc.trunk(b, g_extra)
         isc = b["a_iscard"][..., None].astype(np.float32)
         card = W["enc.card_type.weight"][b["a_ctype"]] + W["enc.rarity.weight"][b["a_crar"]] + self._lin("enc.c_proj", b["a_ccont"])
@@ -110,6 +132,29 @@ class NpMacroPolicy:
             me, ma = b["a_cmench"], b["a_cmaffl"]
             x = x + (W["a_ench_emb.weight"][me] * (me > 0)[..., None].astype(np.float32)
                      + W["a_affl_emb.weight"][ma] * (ma > 0)[..., None].astype(np.float32))
+        v4 = None                            # 策略输入 v4 的候选组（与 MacroPolicyNet.v4_action 同序）
+
+        def ents(xx, segs):
+            return _seg_sum(E[xx] * (xx > 0)[..., None].astype(f32), segs)
+        if self.pcfg.get("pk_map"):
+            r, ev = b["a_pkroom"], b["a_pkevt"]
+            v4 = (W["pk_room_emb.weight"][r] * (r > 0)[..., None].astype(f32) + W["pk_evt_emb.weight"][ev] * (ev > 0)[..., None].astype(f32)
+                  + ents(b["a_pkent"], MAP_SEGS) @ W["pk_map_proj.weight"].T + b["a_pkcont"] @ W["pk_map_cont.weight"].T)
+        if self.pcfg.get("pk_rew"):
+            v = ents(b["a_rwent"], REW_SEGS) @ W["pk_rew_proj.weight"].T + b["a_rwcont"] @ W["pk_rew_cont.weight"].T
+            v4 = v if v4 is None else v4 + v
+        if self.pcfg.get("pk_ev"):
+            v = ents(b["a_eoent"], EV_SEGS) @ W["pk_ev_proj.weight"].T + b["a_eocont"] @ W["pk_ev_cont.weight"].T
+            v4 = v if v4 is None else v4 + v
+        if self.pcfg.get("pk_sel"):
+            t, en = b["a_slctok"], b["a_slench"]
+            rc = (E[b["a_slcid"]] + W["enc.card_type.weight"][b["a_slctype"]] + W["enc.rarity.weight"][b["a_slcrar"]]
+                  + self._lin("enc.c_proj", b["a_slccont"]))
+            v = ((rc * (t > 0)[..., None].astype(f32)) @ W["pk_sel_card.weight"].T + W["pk_sel_ench.weight"][en] * (en > 0)[..., None].astype(f32)
+                 + ents(b["a_slent"], SEL_SEGS) @ W["pk_sel_proj.weight"].T + b["a_slcont"] @ W["pk_sel_cont.weight"].T)
+            v4 = v if v4 is None else v4 + v
+        if v4 is not None:
+            x = x + v4
         ea = _rms(x, W["a_norm.weight"])
         if self.pcfg.get("cross_attn"):
             B, M, D = ea.shape
@@ -127,9 +172,9 @@ class NpMacroPolicy:
         logp = logits - m - np.log(np.exp(logits - m).sum(-1, keepdims=True))
         return {"logits": logits, "logp": logp}
 
-    def probs(self, obs, fields, tel=None):
+    def probs(self, obs, fields, tel=None, peek=None):
         """规范化动作的结构化字段（decision_view 给的）→ 概率列表（float64，和为 1）。"""
-        st, acts = self.encode(obs, fields, tel)
+        st, acts = self.encode(obs, fields, tel, peek)
         lp = self.forward(self.batch([st], [acts]))["logp"][0, :len(fields)].astype(np.float64)
         p = np.exp(lp - lp.max())
         return p / p.sum()
@@ -143,10 +188,11 @@ class PolicyScorer:
 
     def __init__(self, model: NpMacroPolicy):
         self.model = model
+        self.wants_peek = model.feat_ver >= 4      # 策略输入 v4 才要外壳预看
         self.calls = 0
         self.ms = 0.0
 
-    def __call__(self, obs, screen, keys, fields, tel=None):
+    def __call__(self, obs, screen, keys, fields, tel=None, peek=None):
         import time
 
         if screen not in ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select") or len(keys) < 2:
@@ -154,7 +200,7 @@ class PolicyScorer:
         if screen == "card_select" and (obs.get("screen") or {}).get("inCombat"):
             return None
         t0 = time.time()
-        p = self.model.probs(obs, fields, tel)
+        p = self.model.probs(obs, fields, tel, peek)
         self.ms += (time.time() - t0) * 1000
         self.calls += 1
         return [float(x) for x in p]

@@ -25,6 +25,16 @@ x_ahead 前方首领（第二幕首领、第三幕第一只首领）、x_normal 
 x_evq 本幕接下来 3 个问号房事件、x_ancient 下一幕先古之民；候选动作的特征与 v2 逐项相同。
 模型里每组一条零初始化的旁路（pcfg 各组单独开关）。v3 另给每个候选牌带附魔 / 苦难的行号（a_cmench / a_cmaffl，
 单开的 cand_ench / cand_affl 表），模型里走零初始化的嵌入加到候选动作 token 上。
+
+策略输入 v4（`feat_ver = 4`）：外壳「预看」给的紧邻下一步的准确结果（`peek_features`；步记录键 peek，没有 = 全 0）：
+- 选路候选：a_pkroom 真实房型（peek_room 表）、a_pkevt 问号房的真实事件（a_event 表行号）、a_pkent 货架遗物 / 牌 / 药水、宝箱遗物、
+  遭遇（MAP_SEGS，主干实体表行号）、a_pkcont（F_PKMAP 维）；战斗格的战后奖励 a_rwent（REW_SEGS）、a_rwcont（F_PKREW 维）；
+- 事件 / 休息处候选：选完之后得失的牌 / 遗物 / 药水 a_eoent（EV_SEGS）与生命 / 金币等变化 a_eocont（F_PKEV 维）；
+  选项引出选牌时另带展开汇总（增益最大的 4 个结果牌 + 候选数 / 最大 / 平均增益，peek_features.select_summary）；
+- 选牌候选：「只选它」之后的结果牌 a_slctok（牌键表，与候选牌同一表示）+ 附魔 a_slench（cand_ench 表）+ a_slent（SEL_SEGS）
+  + a_slcont（F_PKSEL 维）；可多选的界面置空；
+- 状态：x_ancopt 接下来那位先古之民与它的 3 个选项（观测 omniscient.acts[i].ancientOptions）、x_deck 牌组结构统计（F_DECK 维）。
+模型里各组一条零初始化的支路（pcfg 各组单独开关），v3 → v4 升级前后输出逐位相同；候选与状态的 v3 特征逐项不变。
 """
 from __future__ import annotations
 
@@ -47,11 +57,16 @@ META_TOKENS = (["pt:" + x for x in ("Monster", "Elite", "Unknown", "RestSite", "
                + [f"opt:{i}" for i in range(8)] + ["proceed", "src:reward"])
 F_ACONT = 16
 F_ACONT2 = F_MAP_PATH
-FEAT_VER = 3              # 当前最新的策略输入版本；旧检查点（extra 里没有 feat_ver）按 1
+FEAT_VER = 4              # 当前最新的策略输入版本；旧检查点（extra 里没有 feat_ver）按 1
+FEAT_VER_V3 = 3           # 只升到 v3 结构（不加 v4 支路）时检查点记的版本
 FEAT_VER_ELITE = 2        # 只升到 v2 结构（不加 v3 旁路组）时检查点记的版本
 CARD_VAL_GOOD = 2.5
 X_KEYS = ("a_xent", "a_xctok", "a_optkey")      # v2 的整数字段
 X_KEYS3 = ("a_cmench", "a_cmaffl")               # v3 的整数字段：候选牌的附魔 / 苦难（cand_ench / cand_affl 表的行号）
+X_KEYS4_INT = ("a_pkroom", "a_pkevt", "a_slctok", "a_slench")   # v4 的标量整数字段
+X_KEYS4_VEC = {"a_pkent": ("S_MAP", np.int64), "a_pkcont": ("F_PKMAP", np.float32), "a_rwent": ("S_REW", np.int64),
+               "a_rwcont": ("F_PKREW", np.float32), "a_eoent": ("S_EV", np.int64), "a_eocont": ("F_PKEV", np.float32),
+               "a_slent": ("S_SEL", np.int64), "a_slcont": ("F_PKSEL", np.float32)}
 # 候选牌附魔表（主干实体表里没有 ENCH:/AFFL: 行，查过去全是 UNK，所以单开小表）：r029 的 286 局里见过的 15 种附魔；
 # 苦难在样本里一次没出现过，表里只有 <PAD> / <UNK>（有苦难就记 UNK）。表外的记 UNK。
 CAND_ENCHANTMENTS = ["ADROIT", "CORRUPTED", "GLAM", "INSTINCT", "MOMENTUM", "NIMBLE", "PERFECT_FIT", "ROYALLY_APPROVED", "SHARP",
@@ -189,8 +204,8 @@ def _norm_card(c, cat):
     return out
 
 
-def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, scat, ver: int = 1) -> dict:
-    """ver：策略输入版本（1 = 原样；2 = 另加事件选项内容与地图下游走法，见文件头）。"""
+def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, scat, ver: int = 1, peek=None) -> dict:
+    """ver：策略输入版本（1 = 原样；2 = 另加事件选项内容与地图下游走法；3、4 见文件头）。peek：外壳预看的紧凑记录（v4 才读）。"""
     from ..search.scoring import card_val
 
     kind = a.get("kind")
@@ -282,15 +297,24 @@ def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, sca
     if ver >= 3:
         me, ma = card_mod_ids(card, vocab) if (card and card.get("id")) else (PAD, PAD)
         out.update(a_cmench=me, a_cmaffl=ma)
+    if ver >= 4:
+        from .peek_features import event_peek, map_peek, reward_peek, select_peek
+        room, evt, pkent, pkcont = map_peek(peek, a, obs, vocab)
+        rwent, rwcont = reward_peek(peek, a, obs, vocab)
+        eoent, eocont = event_peek(peek, a, vocab, scat)
+        slctok, slench, slent, slcont = select_peek(peek, a, card if (card and card.get("id")) else None, cat, vocab, table, scat)
+        out.update(a_pkroom=room, a_pkevt=evt, a_pkent=pkent, a_pkcont=pkcont, a_rwent=rwent, a_rwcont=rwcont, a_eoent=eoent,
+                   a_eocont=eocont, a_slctok=slctok, a_slench=slench, a_slent=slent, a_slcont=slcont)
     return out
 
 
 def encode_policy_step(obs: dict, fields: list, tel, cat, vocab: Vocab, table: CardTable, scat, acat, ver: int = 1,
-                       source: str = "beam") -> tuple[dict, list]:
+                       source: str = "beam", peek=None) -> tuple[dict, list]:
     """一个策略步的完整编码（状态 + 候选），训练端（ppo_pilot.encode_games）与采样端（policy_np.NpMacroPolicy.encode）
     都只调这一个函数。scat：状态 V_0 的估值口径（不带开关）；acat：候选 card_val 的口径（检查点的 card_value）。
     ver ≥ 2 时状态里另带 x_elite（精英旁路的两个实体行号；只有 ELITE_SIDE_MODES 的模型读）；
-    ver ≥ 3 时另带 v3 的五组旁路输入（side_inputs；模型只读 pcfg 里开着的组）。"""
+    ver ≥ 3 时另带 v3 的五组旁路输入（side_inputs；模型只读 pcfg 里开着的组）；
+    ver ≥ 4 时状态另带 x_ancopt / x_deck，候选另带外壳预看特征（peek = 步记录的 peek 键，None = 没有预看，对应特征全 0）。"""
     from ..search.scoring import node_scores
 
     st = encode_state(obs, cat, vocab, table, source=source, v0=node_scores(obs, scat))
@@ -299,7 +323,11 @@ def encode_policy_step(obs: dict, fields: list, tel, cat, vocab: Vocab, table: C
         st["x_elite"] = elite_ids(obs, vocab)
     if ver >= 3:
         st.update(side_inputs(obs, vocab))
-    acts = [action_features(fields_to_action(f, ver), obs, cat, vocab, table, acat, ver=ver) for f in fields]
+    if ver >= 4:
+        from .peek_features import ancient_options_ids, deck_stats
+        st["x_ancopt"] = ancient_options_ids(obs, vocab)
+        st["x_deck"] = deck_stats(obs, cat)
+    acts = [action_features(fields_to_action(f, ver), obs, cat, vocab, table, acat, ver=ver, peek=peek) for f in fields]
     return st, acts
 
 
@@ -345,6 +373,26 @@ def collate_actions_np(action_lists: list[list[dict]], ctab: dict) -> dict:
             for j, a in enumerate(acts):
                 for k in X_KEYS3:
                     out[k][i, j] = a.get(k, 0)
+    # v4：外壳预看（同上，有一个候选带就整批都带；不带的候选全 0）
+    if any("a_pkent" in a for acts in action_lists for a in acts):
+        from . import peek_features as pf
+        for k in X_KEYS4_INT:
+            out[k] = np.zeros((B, M), np.int64)
+        for k, (dim, dt) in X_KEYS4_VEC.items():
+            out[k] = np.zeros((B, M, getattr(pf, dim)), dt)
+        for i, acts in enumerate(action_lists):
+            for j, a in enumerate(acts):
+                if "a_pkent" not in a:
+                    continue
+                for k in X_KEYS4_INT:
+                    out[k][i, j] = a[k]
+                for k in X_KEYS4_VEC:
+                    out[k][i, j] = a[k]
+        t = out["a_slctok"]
+        out["a_slcid"] = ctab["id"][t]
+        out["a_slctype"] = ctab["type"][t]
+        out["a_slcrar"] = ctab["rar"][t]
+        out["a_slccont"] = ctab["cont"][t]
     return out
 
 
