@@ -21,7 +21,7 @@ import numpy as np
 
 from ..models.macro_features import COMBAT_FEAT_OFFSET, F_LIN, F_POT, F_RELIC, F_TEL, G_CAT_FINAL_BOSS, N_ELITE_SIDE, N_POT, \
     SIDE_GROUPS
-from ..models.policy_features import F_ACONT, F_ACONT2, X_KEYS
+from ..models.policy_features import F_ACONT, F_ACONT2, X_KEYS, X_KEYS3
 
 A_INT = ("a_kind", "a_ent", "a_meta", "a_event", "a_ctok")
 
@@ -196,6 +196,11 @@ class StepStore:
             for j, a in enumerate(acts):
                 if "a_cont2" in a:
                     A["a_cont2"][j] = a["a_cont2"]
+        has3 = np.array([any("a_cmench" in a for a in it["actions"]) for it in items], bool)   # v3 候选牌附魔 / 苦难
+        A["has_v3"] = has3
+        if has3.any():
+            for k in X_KEYS3:
+                A[k] = np.array([a.get(k, 0) for a in acts], np.int64).reshape(T)
         A["a_cnt"], A["a_off"] = cnt, off
         A["chosen"] = np.array([it["chosen"] for it in items], np.int64)
         A["tok_len"] = 1 + N_POT + c_len + r_len + o_len               # 分片排序用
@@ -261,6 +266,11 @@ class StepStore:
             out["a_cont2"] = x
             t = out["a_xctok"]
             out["a_xctype"], out["a_xcrar"], out["a_xccont"], out["a_xiscard"] = ctab["type"][t], ctab["rar"][t], ctab["cont"][t], t > 0
+        if A["has_v3"][ix].any():
+            for k in X_KEYS3:
+                x = np.zeros((B, M), np.int64)
+                x[rows, cols] = A[k][src]
+                out[k] = x
         return out
 
     def batch(self, ix) -> dict:

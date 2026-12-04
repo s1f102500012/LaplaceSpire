@@ -25,6 +25,7 @@ except ImportError:
     HAVE_TORCH = False
 
 OMNI_V3 = "boss_dom_elite_omni"
+AFFL = "FREEZING"          # 苦难表在 r029 样本里是空的：任何苦难都记 UNK（行号 1，非零）
 
 
 def _same(x, y, path="") -> list:
@@ -93,6 +94,10 @@ class PpoUpdateSpeedTest(unittest.TestCase):
                         (f(_map_obs(base)), "map", _map_legal())][(gi + k) % 3]
                 obs, screen, legal = case
                 (keys, fields, _), _ = decision_view(screen, obs.get("screen") or {}, legal)
+                for j, fd in enumerate(fields):                 # 一部分候选牌带附魔 / 苦难（v3 的 a_cmench / a_cmaffl 非零）
+                    if fd.get("cat") == "card_reward_pick" and (j + k + gi) % 2 == 0:
+                        fd["ench"] = "SHARPx2"
+                        fd["affl"] = AFFL + "x1"
                 steps.append({"obs": obs, "fields": fields, "tel": [0.1 * k] * 8, "chosen": int(rng.integers(0, len(fields))),
                               "logp": float(-rng.random()), "prog": [4 + k, act], "screen": screen})
             cls.games_raw.append({"seed": f"DRT-DEFECT-000-{gi:05d}", "max_floor": 8 + gi, "max_act": act, "won": False,
@@ -154,6 +159,12 @@ class PpoUpdateSpeedTest(unittest.TestCase):
         rng = np.random.default_rng(1)
         for omni in (omni_slot_ids(self.vocab, OMNI_V3), omni_slot_ids(self.vocab, "boss"), set()):
             store = StepStore.build(items, ctab, omni)
+            if omni == omni_slot_ids(self.vocab, OMNI_V3):   # v3 新增的键都在、且确实有非零值
+                full = store.batch(np.arange(len(items)))
+                for k in ("x_elite", "x_ahead", "x_normal", "x_relic", "x_evq", "x_ancient", "a_cmench", "a_cmaffl",
+                          "a_xent", "a_optkey", "a_cont2"):
+                    self.assertIn(k, full)
+                    self.assertTrue(bool(full[k].ne(0).any()), k)
             for n in (1, 3, 8, len(items)):
                 ix = rng.permutation(len(items))[:n]
                 ref = batch_of([items[i] for i in ix], ctab, omni, "cpu")
