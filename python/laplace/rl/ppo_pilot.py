@@ -4,7 +4,9 @@
     python -m laplace.rl.ppo_pilot init --from <policy-r1 训练目录> --ckpt policy.pt --catalog <catalog.json> --out <初始化目录>
     # 旧格式检查点 → 策略输入 v2（事件选项内容、地图下游走法、精英旁路；升级前后输出严格不变）
     python -m laplace.rl.ppo_pilot upgrade --from <旧检查点目录> --out <新目录> [--omni boss_dom_elite]
-    #   或就地接着一个训练目录续训（轮号与种子编号不重来）：upgrade --run-dir <小文件目录>，然后 run ... --resume
+    # v1 / v2 检查点 → 策略输入 v3（再加前方首领旁路：第二幕首领、第三幕第一只首领）
+    python -m laplace.rl.ppo_pilot upgrade --from <检查点目录> --out <新目录> --omni boss_dom_elite_ahead
+    #   或就地接着一个训练目录续训（轮号与种子编号不重来）：upgrade --run-dir <小文件目录> [--omni ...]，然后 run ... --resume
     # 训练（可断点续跑）
     python -m laplace.rl.ppo_pilot run --init <初始化目录> --out <小文件目录> --scratch <大文件目录> \\
         --rounds 10 --games-per-round 2000 --eval-games 200 --procs 60 [--resume]
@@ -100,33 +102,46 @@ def expand_optim_state(old_sd: dict, n_old: int, n_new: int) -> dict:
 
 
 def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None):
-    """旧格式（feat_ver 1）检查点目录 → 策略输入 v2 检查点目录。返回报告 dict。
-    - 词表加 a_optkey 表（选项键，data/event_option_keys.json）；模型加 v2 支路（全部零初始化）；omni 改 boss_dom_elite 时加精英旁路；
-    - extra 记 feat_ver = 2、omni、upgraded_from；
-    - optim.pt：原有参数的状态原样保留、新参数无状态（expand_optim_state）；旧目录没有 optim.pt 就不写。"""
+    """旧检查点目录 → 新输入结构的检查点目录。返回报告 dict。缺什么补什么，新支路全部零初始化（升级前后输出逐位相同）：
+    - feat_ver 1 → 词表加 a_optkey 表（选项键，data/event_option_keys.json）、模型加 v2 候选动作支路；
+    - 目标 omni 在 ELITE_SIDE_MODES（boss_dom_elite / boss_dom_elite_ahead）而模型还没有精英旁路 → 加精英旁路；
+    - 目标 omni 在 AHEAD_SIDE_MODES（boss_dom_elite_ahead）→ 加前方首领旁路（第二幕首领、第三幕第一只首领），feat_ver 记 3；否则记 2；
+    - extra 记 feat_ver、omni、upgraded_from、omni_before（多次升级时 upgraded_from / omni_before 记最近一次的来源）；
+    - optim.pt：原有参数的状态原样保留、新参数无状态（expand_optim_state）；旧目录没有 optim.pt 就不写。
+    什么都不用加（目标结构与现有相同）时报错退出。"""
     import torch
 
-    from ..models.macro_features import ELITE_SIDE_MODES, OMNI_SLOTS
-    from ..models.policy_features import FEAT_VER, load_option_keys
+    from ..models.macro_features import AHEAD_SIDE_MODES, ELITE_SIDE_MODES, OMNI_SLOTS
+    from ..models.policy_features import FEAT_VER, FEAT_VER_ELITE, load_option_keys
 
     model, vocab, card_value, extra = load_ckpt(src)
-    if int((extra or {}).get("feat_ver", 1)) >= 2:
-        raise SystemExit(f"{src} 已经是策略输入 v{extra['feat_ver']}，不用再升级")
+    fv_old = int((extra or {}).get("feat_ver", 1))
     if omni not in OMNI_SLOTS:
         raise SystemExit(f"不认识的全知模式 {omni}")
     n_old = sum(1 for p in model.parameters() if p.requires_grad)
-    keys = load_option_keys(option_keys)
-    vocab.tables["a_optkey"] = ["<PAD>", "<UNK>"] + keys
-    vocab.index["a_optkey"] = {t: i for i, t in enumerate(vocab.tables["a_optkey"])}
-    model.add_inputs2(vocab.size("a_optkey"))
-    if omni in ELITE_SIDE_MODES:
+    added, n_keys = [], None
+    if fv_old < 2:
+        keys = load_option_keys(option_keys)
+        n_keys = len(keys)
+        vocab.tables["a_optkey"] = ["<PAD>", "<UNK>"] + keys
+        vocab.index["a_optkey"] = {t: i for i, t in enumerate(vocab.tables["a_optkey"])}
+        model.add_inputs2(vocab.size("a_optkey"))
+        added.append("inputs2")
+    if omni in ELITE_SIDE_MODES and not model.pcfg.elite_side:
         model.add_elite_side()
+        added.append("elite_side")
+    if omni in AHEAD_SIDE_MODES and not model.pcfg.ahead_side:
+        model.add_ahead_side()
+        added.append("ahead_side")
+    if not added:
+        raise SystemExit(f"{src} 已经是策略输入 v{fv_old}（omni={(extra or {}).get('omni')}），升到 omni={omni} 不用再加支路")
+    fv_new = FEAT_VER if model.pcfg.ahead_side else max(fv_old, FEAT_VER_ELITE)
     n_new = sum(1 for p in model.parameters() if p.requires_grad)
-    extra = dict(extra or {}, feat_ver=FEAT_VER, omni=omni, upgraded_from=os.path.basename(os.path.normpath(src)),
+    extra = dict(extra or {}, feat_ver=fv_new, omni=omni, upgraded_from=os.path.basename(os.path.normpath(src)),
                  omni_before=(extra or {}).get("omni", OMNI))
     save_ckpt(out, model, vocab, card_value, extra)
-    rep = {"from": os.path.basename(os.path.normpath(src)), "feat_ver": FEAT_VER, "omni": omni, "n_optkey": len(keys),
-           "params_old": n_old, "params_new": n_new, "optim": None}
+    rep = {"from": os.path.basename(os.path.normpath(src)), "feat_ver_before": fv_old, "feat_ver": fv_new, "omni": omni,
+           "added": added, "n_optkey": n_keys, "params_old": n_old, "params_new": n_new, "optim": None}
     op = os.path.join(src, "optim.pt")
     if os.path.exists(op):
         sd = expand_optim_state(torch.load(op, map_location="cpu"), n_old, n_new)
@@ -139,13 +154,17 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None):
 
 def cmd_upgrade(a):
     if a.run_dir:
-        # 就地：把训练目录当前检查点升级成 <ckpt>-v2，state.json 指过去（原文件备份成 state.json.bak-v1）
+        # 就地：把训练目录当前检查点升级成 <ckpt>-v<新版本>，state.json 指过去（原文件备份成 state.json.bak-v<旧版本>）
+        from ..models.macro_features import AHEAD_SIDE_MODES
+        from ..models.policy_features import FEAT_VER, FEAT_VER_ELITE
+
         sp = os.path.join(a.run_dir, "state.json")
         state = json.load(open(sp))
         src = os.path.join(a.run_dir, state["ckpt"])
-        dst_rel = state["ckpt"].rstrip("/") + "-v2"
+        fv_to = FEAT_VER if a.omni in AHEAD_SIDE_MODES else FEAT_VER_ELITE
+        dst_rel = state["ckpt"].rstrip("/") + f"-v{fv_to}"
         rep = upgrade_ckpt(src, os.path.join(a.run_dir, dst_rel), a.omni, a.option_keys)
-        shutil.copy(sp, sp + ".bak-v1")
+        shutil.copy(sp, sp + f".bak-v{rep['feat_ver_before']}")
         state["ckpt"] = dst_rel
         state.setdefault("upgrades", []).append({"from": os.path.basename(src), "to": dst_rel, "feat_ver": rep["feat_ver"],
                                                   "omni": rep["omni"], "time": time.strftime("%Y-%m-%d %H:%M:%S")})
@@ -426,11 +445,12 @@ def main(argv=None):
     i.add_argument("--from", dest="src", required=True)
     i.add_argument("--ckpt", default="policy.pt")
     i.add_argument("--out", required=True)
-    u = sp.add_parser("upgrade", help="旧格式检查点 → 策略输入 v2（输出严格不变）")
+    u = sp.add_parser("upgrade", help="旧格式检查点 → 策略输入 v2 / v3（输出严格不变）")
     u.add_argument("--from", dest="src", default=None, help="旧检查点目录（policy.pt、policy_vocab.json、card_value.json[、optim.pt]）")
     u.add_argument("--out", default=None, help="新检查点目录")
     u.add_argument("--run-dir", default=None, help="就地升级一个 run 的小文件目录（state.json 指向的当前检查点），之后 run --resume")
-    u.add_argument("--omni", default=OMNI_V2, help="升级后的全知模式（缺省 boss_dom_elite = boss_dom + 精英旁路；boss_dom = 不开精英）")
+    u.add_argument("--omni", default=OMNI_V2, help="升级后的全知模式（缺省 boss_dom_elite = boss_dom + 精英旁路 = v2；"
+                   "boss_dom_elite_ahead = 再加前方首领旁路（第二幕首领、第三幕第一只首领）= v3；boss_dom = 不开精英）")
     u.add_argument("--option-keys", default=None, help="选项键表文件（缺省 python/laplace/data/event_option_keys.json）")
     r = sp.add_parser("run")
     r.add_argument("--init", required=True, help="init 子命令的输出目录（第一次运行时复制进 OUT/ckpt/r000）")

@@ -1,13 +1,15 @@
-"""策略输入 v2 新支路的置零消融：把检查点里 v2 新增的三条支路分别置零，导出只评测用的变体检查点目录。
+"""策略输入 v2 / v3 新支路的置零消融：把检查点里扩输入新增的支路分别置零，导出只评测用的变体检查点目录。
 
-    python -m laplace.rl.ablate_inputs2 --ckpt <feat_ver 2 检查点目录> --out <输出根目录>
+    python -m laplace.rl.ablate_inputs2 --ckpt <feat_ver 2 或 3 检查点目录> --out <输出根目录> [--only zero_ahead ...]
 
-在输出根目录下写 4 个变体（每个都是完整检查点目录，可直接当 `ppo_pilot run --init` 用）：
-- zero_all    三条支路全部置零
+在输出根目录下写变体（每个都是完整检查点目录，可直接当 `ppo_pilot run --init` 用）：
+- zero_all    检查点里有的扩输入支路全部置零（v2 检查点 = 下面前三条；v3 检查点再加前方首领旁路）
 - zero_event  事件选项支路：选项键嵌入 a_optkey + 选项名实体投影 ev_proj
 - zero_map    地图候选格下游走法支路 a_proj2
 - zero_elite  精英序列旁路 elite_proj
-（支路参数按模块名前缀取，前缀下的全部数组都置零；v2 的这几个模块都没有偏置，见 macro_policy.add_inputs2 / add_elite_side。）
+- zero_ahead  前方首领旁路 ahead_proj（两个槽位一起：第二幕首领 + 第三幕第一只首领；只有 v3 检查点有，v2 检查点自动跳过这一臂）
+--only 只导出列出的变体（缺省全部）。
+（支路参数按模块名前缀取，前缀下的全部数组都置零；这几个模块都没有偏置，见 macro_policy.add_inputs2 / add_elite_side / add_ahead_side。）
 
 policy.pt 与 policy.npz 同时改、改的是同一组数组；policy.json、policy_vocab.json、card_value.json 等其余文件原样复制；
 optim.pt 不复制（只评测：`run --rounds 0` 不读优化器状态）。policy.pt 的 extra 另记 ablation = 变体名，目录里另写 ablation.json。
@@ -30,23 +32,27 @@ BRANCHES = {
     "event": ("a_optkey.", "ev_proj."),
     "map": ("a_proj2.",),
     "elite": ("elite_proj.",),
+    "ahead": ("ahead_proj.",),
 }
 VARIANTS = {
-    "zero_all": ("event", "map", "elite"),
+    "zero_all": ("event", "map", "elite", "ahead"),
     "zero_event": ("event",),
     "zero_map": ("map",),
     "zero_elite": ("elite",),
+    "zero_ahead": ("ahead",),
 }
+# 检查点里可以没有的支路：缺了就跳过只含它的变体（zero_all 只置零检查点里有的支路）
+OPTIONAL_BRANCHES = {"ahead"}
 SKIP_FILES = {"policy.pt", "policy.npz", "optim.pt"}
 
 
 def v2_new_param_names(ck) -> list[str]:
-    """按代码定：同一 ocfg / pcfg 分别建「v2 支路全关」与「检查点本身」的模型，状态字典多出来的键就是 v2 新增参数。"""
+    """按代码定：同一 ocfg / pcfg 分别建「扩输入支路全关」与「检查点本身」的模型，状态字典多出来的键就是 v2 / v3 新增参数。"""
     from ..models.macro_oracle import MacroConfig
-    from ..models.macro_policy import V2_PCFG_KEYS, MacroPolicyNet, PolicyConfig
+    from ..models.macro_policy import INPUT_PCFG_KEYS, MacroPolicyNet, PolicyConfig
 
     p_on = dict(ck["pcfg"])
-    p_off = {k: v for k, v in p_on.items() if k not in V2_PCFG_KEYS}
+    p_off = {k: v for k, v in p_on.items() if k not in INPUT_PCFG_KEYS}
     k_on = set(MacroPolicyNet(MacroConfig(**ck["ocfg"]), PolicyConfig(**p_on)).state_dict())
     k_off = set(MacroPolicyNet(MacroConfig(**ck["ocfg"]), PolicyConfig(**p_off)).state_dict())
     return sorted(k_on - k_off)
@@ -75,7 +81,8 @@ def make_variant(src, dst, name, keys, ck, z):
     torch.save(ck2, os.path.join(dst, "policy.pt"))
     np.savez(os.path.join(dst, "policy.npz"), **{k: (np.zeros_like(z[k]) if k in keys else z[k]) for k in z.files})
     with open(os.path.join(dst, "ablation.json"), "w") as f:
-        json.dump({"variant": name, "branches": list(VARIANTS[name]), "zeroed": sorted(keys),
+        json.dump({"variant": name, "branches": sorted({b for b in VARIANTS[name] if branch_params(sorted(keys), b)}),
+                   "zeroed": sorted(keys),
                    "source": os.path.basename(os.path.normpath(src))}, f, ensure_ascii=False, indent=1)
 
 
@@ -105,7 +112,8 @@ def verify_variant(src_ck, src_z, dst, keys) -> dict:
     return {"ok": not bad, "problems": bad}
 
 
-def ablate(ckpt, out) -> dict:
+def ablate(ckpt, out, only=None) -> dict:
+    """only：只导出这些变体（None = 全部）。"""
     import torch
 
     ck = torch.load(os.path.join(ckpt, "policy.pt"), map_location="cpu", weights_only=False)
@@ -114,7 +122,7 @@ def ablate(ckpt, out) -> dict:
     fv = int((ck.get("extra") or {}).get("feat_ver", 1))
     new = v2_new_param_names(ck)
     if fv < 2 or not new:
-        raise SystemExit(f"{ckpt} 不是策略输入 v2 检查点（feat_ver={fv}、v2 新增参数 {len(new)} 个），没有可置零的支路")
+        raise SystemExit(f"{ckpt} 不是策略输入 v2 / v3 检查点（feat_ver={fv}、扩输入新增参数 {len(new)} 个），没有可置零的支路")
     if set(ck["state"]) != set(zd):
         raise SystemExit(f"policy.pt 与 policy.npz 的键不一致：{sorted(set(ck['state']) ^ set(zd))}")
     for k in ck["state"]:
@@ -129,10 +137,21 @@ def ablate(ckpt, out) -> dict:
         rep["branches"][b] = [{"name": k, "shape": list(zd[k].shape), "numel": int(zd[k].size), "rms_before": rms(zd[k])} for k in ks]
     rep["uncovered_v2_params"] = sorted(set(new) - covered)
     os.makedirs(out, exist_ok=True)
+    if only:
+        bad = sorted(set(only) - set(VARIANTS))
+        if bad:
+            raise SystemExit(f"不认识的变体 {bad}（可选 {sorted(VARIANTS)}）")
+    rep["skipped_variants"] = {}
     for name, bs in VARIANTS.items():
+        if only and name not in only:
+            continue
+        missing = [b for b in bs if not branch_params(new, b)]
+        if missing and set(missing) <= OPTIONAL_BRANCHES and len(missing) == len(bs):
+            rep["skipped_variants"][name] = f"检查点里没有支路 {missing}"
+            continue
+        if [b for b in missing if b not in OPTIONAL_BRANCHES]:
+            raise SystemExit(f"{name}：支路 {[b for b in missing if b not in OPTIONAL_BRANCHES]} 在检查点里找不到参数")
         keys = set(k for b in bs for k in branch_params(new, b))
-        if not keys:
-            raise SystemExit(f"{name}：支路 {bs} 在检查点里找不到参数")
         dst = os.path.join(out, name)
         make_variant(ckpt, dst, name, keys, ck, z)
         chk = verify_variant(ck, z, dst, keys)
@@ -144,19 +163,22 @@ def ablate(ckpt, out) -> dict:
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="策略输入 v2 新支路置零消融：导出 zero_all / zero_event / zero_map / zero_elite 四个变体检查点")
-    ap.add_argument("--ckpt", required=True, help="feat_ver 2 检查点目录（policy.pt、policy.npz、policy.json 等）")
-    ap.add_argument("--out", required=True, help="输出根目录（下建 4 个变体目录）")
+    ap = argparse.ArgumentParser(description="策略输入 v2 / v3 新支路置零消融：导出 zero_all / zero_event / zero_map / zero_elite / zero_ahead 变体检查点")
+    ap.add_argument("--ckpt", required=True, help="feat_ver 2 或 3 检查点目录（policy.pt、policy.npz、policy.json 等）")
+    ap.add_argument("--out", required=True, help="输出根目录（下建各变体目录）")
+    ap.add_argument("--only", nargs="+", default=None, help="只导出这些变体（如 --only zero_ahead）")
     a = ap.parse_args(argv)
-    rep = ablate(a.ckpt, a.out)
-    print(f"源检查点 {rep['ckpt']}（feat_ver {rep['feat_ver']}）；v2 新增参数 {len(rep['v2_new_params'])} 个：{rep['v2_new_params']}")
+    rep = ablate(a.ckpt, a.out, a.only)
+    print(f"源检查点 {rep['ckpt']}（feat_ver {rep['feat_ver']}）；扩输入新增参数 {len(rep['v2_new_params'])} 个：{rep['v2_new_params']}")
     if rep["already_zero_in_source"]:
         print(f"  其中源检查点里本来就全 0 的：{rep['already_zero_in_source']}")
     for name, v in rep["variants"].items():
         print(f"{name}：置零 {len(v['zeroed'])} 个数组、共 {v['numel_total']} 个元素；回读核对 {'通过' if v['verify']['ok'] else '失败'}")
         for x in v["zeroed"]:
             print(f"    {x['name']:<22} {x['numel']:>8} 个元素  置零前 RMS {x['rms_before']:.6g}")
-    print(f"没有被任何变体覆盖的 v2 新增参数：{rep['uncovered_v2_params'] or '无'}")
+    for name, why in rep["skipped_variants"].items():
+        print(f"{name}：跳过（{why}）")
+    print(f"没有被任何变体覆盖的扩输入新增参数：{rep['uncovered_v2_params'] or '无'}")
     with open(os.path.join(a.out, "ablation_report.json"), "w") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
 

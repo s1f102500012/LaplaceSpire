@@ -55,6 +55,9 @@ class NpMacroPolicy:
         self.omni_ids = omni_slot_ids(self.vocab, self.meta.get("omni", "boss"))
         self.source = self.meta.get("source", "beam")
         self.feat_ver = int(self.meta.get("feat_ver", 1))
+        from .policy_features import FEAT_VER
+        if self.feat_ver > FEAT_VER:
+            raise ValueError(f"{stem}：策略输入 v{self.feat_ver} 比这份代码认识的 v{FEAT_VER} 新，换新代码再加载")
 
     def _lin(self, name, x):
         y = x @ self.W[name + ".weight"].T
@@ -80,6 +83,10 @@ class NpMacroPolicy:
         if self.pcfg.get("elite_side"):
             xe = E[b["x_elite"]]
             g_extra = xe.reshape(xe.shape[0], -1) @ W["elite_proj.weight"].T
+        if self.pcfg.get("ahead_side"):      # 策略输入 v3：前方首领旁路（与 MacroPolicyNet.elite_extra 同序相加）
+            xa = E[b["x_ahead"]] * (b["x_ahead"] > 0)[..., None].astype(np.float32)
+            a3 = xa.reshape(xa.shape[0], -1) @ W["ahead_proj.weight"].T
+            g_extra = a3 if g_extra is None else g_extra + a3
         h, valid, z = self.enc.trunk(b, g_extra)
         isc = b["a_iscard"][..., None].astype(np.float32)
         card = W["enc.card_type.weight"][b["a_ctype"]] + W["enc.rarity.weight"][b["a_crar"]] + self._lin("enc.c_proj", b["a_ccont"])

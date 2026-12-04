@@ -10,6 +10,9 @@
 - e_a 另加 a_optkey 嵌入（选项键表，零初始化）+ ev_proj(entity_emb(a_xent) + [牌] 牌嵌入)（Linear d→d 无偏置，零初始化）
   + a_proj2(a_cont2)（地图下游走法 11 维，Linear 无偏置，零初始化；等价于 a_proj 扩新列）；
 - 精英旁路：GLOBAL token 另加 elite_proj([entity_emb(精英 1) ‖ entity_emb(精英 2)])（Linear 2d→d 无偏置，零初始化）。
+策略输入 v3（`add_ahead_side`，注册在 v2 参数之后）：
+- 前方首领旁路：GLOBAL token 另加 ahead_proj([entity_emb(第二幕首领) ‖ entity_emb(第三幕第一只首领)])
+  （Linear 2d→d 无偏置，零初始化；拼接 = 两个槽位各有一块投影），空槽位显式乘 0，与精英旁路相加。
 零初始化的支路前向贡献恰为 0（升级前后输出逐位相同），但它们的输入非零，梯度从第一步起就流到这些新权重上。
 """
 from __future__ import annotations
@@ -43,6 +46,8 @@ class PolicyConfig:
     f_acont2: int = 0             # 地图下游走法维数（0 = 没有）
     ev_ent: bool = False          # 事件选项实体支路
     elite_side: bool = False      # 精英旁路
+    # 策略输入 v3（缺省关）
+    ahead_side: bool = False      # 前方首领旁路（第二幕首领、第三幕第一只首领）
 
 
 class MacroPolicyNet(nn.Module):
@@ -69,6 +74,8 @@ class MacroPolicyNet(nn.Module):
             self.add_inputs2(pcfg.n_a_optkey, zero=False)
         if pcfg.elite_side:
             self.add_elite_side(zero=False)
+        if pcfg.ahead_side:
+            self.add_ahead_side(zero=False)
 
     def add_value_head(self):
         d = self.ocfg.d_model
@@ -97,6 +104,15 @@ class MacroPolicyNet(nn.Module):
         if zero:
             nn.init.zeros_(self.elite_proj.weight)
 
+    def add_ahead_side(self, zero: bool = True):
+        """前方首领旁路（策略输入 v3）：两个槽位的实体嵌入（空槽位乘 0）拼起来 → Linear → 加到 GLOBAL token。
+        zero=True：权重全 0（升级用）。"""
+        d = self.ocfg.d_model
+        self.pcfg.ahead_side = True
+        self.ahead_proj = nn.Linear(2 * d, d, bias=False)
+        if zero:
+            nn.init.zeros_(self.ahead_proj.weight)
+
     def freeze_encoder(self, on: bool = True):
         for p in self.enc.parameters():
             p.requires_grad_(not on)
@@ -114,11 +130,18 @@ class MacroPolicyNet(nn.Module):
         return self.a_norm(x)
 
     def elite_extra(self, b):
-        """精英旁路加到 GLOBAL token 上的向量（没有这条支路时 None）。"""
-        if not self.pcfg.elite_side:
-            return None
-        E = self.enc.entity_emb(b["x_elite"])                 # (B, 2, d)
-        return self.elite_proj(E.reshape(E.shape[0], -1))
+        """旁路加到 GLOBAL token 上的向量：精英旁路 + 前方首领旁路（都没有时 None）。"""
+        g = None
+        if self.pcfg.elite_side:
+            E = self.enc.entity_emb(b["x_elite"])                 # (B, 2, d)
+            g = self.elite_proj(E.reshape(E.shape[0], -1))
+        if self.pcfg.ahead_side:
+            x = b["x_ahead"]                                          # (B, 2)
+            # 空槽位（0）显式乘 0：不依赖 entity_emb 第 0 行恰为 0（padding_idx 行在正常训练里一直是 0，这里只是兜底）
+            E = self.enc.entity_emb(x) * (x > 0).unsqueeze(-1).to(self.ahead_proj.weight.dtype)   # (B, 2, d)
+            a3 = self.ahead_proj(E.reshape(E.shape[0], -1))
+            g = a3 if g is None else g + a3
+        return g
 
     def forward(self, b):
         """返回 {logits, logp}，形状 (B, M)；非法槽位 logits = −1e9、logp ≈ −1e9。"""
@@ -182,12 +205,14 @@ def extend_dominion(model: MacroPolicyNet, vocab, doms) -> list[str]:
 
 
 V2_PCFG_KEYS = ("n_a_optkey", "f_acont2", "ev_ent", "elite_side")
+V3_PCFG_KEYS = ("ahead_side",)
+INPUT_PCFG_KEYS = V2_PCFG_KEYS + V3_PCFG_KEYS     # 扩输入新增的 pcfg 字段（关着时不写进检查点）
 
 
 def save_policy(path: str, model: MacroPolicyNet, extra: dict | None = None):
-    """旧结构（v2 支路全关）的检查点不写 v2 的 pcfg 字段：旧代码照样能读，导出的 json 与以前逐字相同。"""
+    """关着的扩输入支路不写 pcfg 字段（v1 结构不写 v2 / v3 字段，v2 结构不写 ahead_side）：旧代码照样能读，导出的 json 与以前逐字相同。"""
     pcfg = asdict(model.pcfg)
-    for k in V2_PCFG_KEYS:
+    for k in INPUT_PCFG_KEYS:
         if not pcfg.get(k):
             pcfg.pop(k, None)
     torch.save({"ocfg": asdict(model.ocfg), "pcfg": pcfg, "state": model.state_dict(), "extra": extra or {}}, path)

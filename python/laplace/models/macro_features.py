@@ -44,11 +44,17 @@ OMNI_SLOTS = {
     # boss_dom + 本幕接下来两只未打精英（策略输入 v2）。注意精英不进注意力序列：走旁路 x_elite（见 elite_ids、
     # MacroPolicyNet.elite_proj，零初始化，升级前后输出严格相同），注意力里的 OMNI token 与 boss_dom 完全一样
     "boss_dom_elite": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
+    # boss_dom_elite + 前方首领旁路（策略输入 v3：槽 0 第二幕首领、槽 1 第三幕第一只首领）。同样不进注意力序列：走旁路
+    # x_ahead（见 ahead_boss_ids、MacroPolicyNet.ahead_proj，零初始化），注意力里的 OMNI token 仍与 boss_dom 完全一样
+    "boss_dom_elite_ahead": {"act_boss", "final_boss", "dominion_next", "dominion_final"},
     "none": set(),
 }
 # 精英序列走旁路的全知模式
-ELITE_SIDE_MODES = {"boss_dom_elite"}
+ELITE_SIDE_MODES = {"boss_dom_elite", "boss_dom_elite_ahead"}
 N_ELITE_SIDE = 2
+# 前方首领走旁路的全知模式（策略输入 v3）
+AHEAD_SIDE_MODES = {"boss_dom_elite_ahead"}
+N_AHEAD_SIDE = 2
 # 来源 / 策略：束搜索各版本合成一个 beam；贪心按策略名。新策略名不在表里时按 <UNK>。
 KNOWN_SOURCES = ["beam", "Balanced", "EpsilonExplore", "GreedyElite", "ThinDeck"]
 # G_CAT 列：character, game_mode, screen_kind, act_dominion, curr_act_boss(ENC), final_boss(ENC), source
@@ -350,6 +356,23 @@ def elite_ids(obs: dict, vocab: Vocab) -> np.ndarray:
     return out
 
 
+def ahead_boss_ids(obs: dict, vocab: Vocab) -> np.ndarray:
+    """前方首领旁路（策略输入 v3，只给 AHEAD_SIDE_MODES 用）的两个实体行号，空 = 0：
+    - 槽 0 = 第二幕首领 acts[1].boss：只在第一幕非空（到了第二幕它就是 act_boss，注意力序列里已经有）；
+      标准模式也照给（标准模式第一幕同样看不到第二幕首领）。
+    - 槽 1 = 第三幕第一只首领 acts[2].boss：只在第一 / 二幕、且第三幕有第二只首领（恐惧模式）时非空。
+      到了第三幕它就是 act_boss；标准模式没有第二只首领时 final_boss 取的就是 acts[2].boss，两种情况都已看得到，不重复给。
+    所以两个槽位只给 boss_dom 看不到的首领；置零消融量的就是这部分额外信息。观测里没有对应幕或首领时为 0。"""
+    out = np.zeros(N_AHEAD_SIDE, np.int32)
+    acts = (obs.get("omniscient") or {}).get("acts") or []
+    a = (obs.get("run") or {}).get("act") or 1
+    if a == 1 and len(acts) >= 2 and acts[1].get("boss"):
+        out[0] = vocab.entity("ENC", acts[1]["boss"])
+    if a < 3 and len(acts) >= 3 and acts[2].get("boss") and acts[2].get("secondBoss"):
+        out[1] = vocab.entity("ENC", acts[2]["boss"])
+    return out
+
+
 def linear_features(obs: dict, g_cont: np.ndarray, v0: dict) -> list[float]:
     """残差基线的线性输入（LIN_NAMES 的顺序）。g_cont 是 global_cont 的结果，v0 是 scoring.node_scores 的结果。"""
     run = obs.get("run") or {}
@@ -495,8 +518,14 @@ def collate_states_np(items: list[dict], ctab: dict, omni_ids: set[int] | None =
         for i, e in enumerate(items):
             if "x_elite" in e:
                 x_elite[i] = e["x_elite"]
+    # 前方首领旁路（只有 AHEAD_SIDE_MODES 的模型用）；全知消融时为 0
+    x_ahead = np.zeros((B, N_AHEAD_SIDE), np.int64)
+    if not no_omni:
+        for i, e in enumerate(items):
+            if "x_ahead" in e:
+                x_ahead[i] = e["x_ahead"]
     out = {
-        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin, "x_tel": x_tel, "x_elite": x_elite,
+        "g_cat": g_cat, "g_cont": g_cont, "x_lin": x_lin, "x_tel": x_tel, "x_elite": x_elite, "x_ahead": x_ahead,
         "p_id": np.stack([e["p_id"] for e in items]).astype(np.int64),
         "p_rar": np.stack([e["p_rar"] for e in items]).astype(np.int64),
         "p_cont": np.stack([e["p_cont"] for e in items]),
