@@ -168,6 +168,19 @@ class PolicyScorer:
         return [float(x) for x in p], v
 
 
+    def value_single(self, obs, fields, tel=None):
+        """只读的附加入口（漏杀诊断用）：规范化后只有 1 个动作的决策界面上的价值头输出（策略不接手这一步，probs_value 返回
+        None；这里照样前向一次、只取价值）。价值头缺失时 None。不计入 calls。"""
+        if not fields:
+            return None
+        import time
+
+        t0 = time.time()
+        _, v = self.model.probs_value(obs, fields, tel)
+        self.ms += (time.time() - t0) * 1000
+        return v
+
+
 def load_policy(prefix: str, catalog=None) -> PolicyScorer:
     """全仓唯一的策略推理入口：导出前缀（.npz / .json 同名）+ 静态目录 dict → PolicyScorer。"""
     return PolicyScorer(NpMacroPolicy(prefix, catalog))

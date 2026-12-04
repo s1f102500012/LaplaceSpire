@@ -123,7 +123,7 @@ class Node:
     __slots__ = ("branch_id", "parent", "parent_id", "depth", "order", "status", "reason", "obs", "data", "map_options",
                  "map_action", "map_room_type", "actions", "combats", "forks", "scores", "dedup", "niche", "prune_reason",
                  "dup_of", "state_before", "state_after", "rank_in_layer", "niche_ranks", "beam_cutoff_score", "tel",
-                 "actor", "cum_logp", "n_pol", "value", "pol_steps", "rank_info")
+                 "actor", "cum_logp", "n_pol", "value", "pol_steps", "rank_info", "value_single")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -364,6 +364,7 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
                     n.cum_logp = (par.cum_logp if par is not None else 0.0) + sum(x["logp"] for x in n.pol_steps)
                     n.n_pol = (par.n_pol if par is not None else 0) + len(n.pol_steps)
                     n.value = lf.get("value")
+                    n.value_single = lf.get("value_single")   # 只给 --probe-floors 记录用，不写进 layers.jsonl、不进排序
                     n.actor = lf.get("actor")
                     pb["actor_map_mismatch"] += int(bool(lf.get("actor_map_mismatch")))
                     for d in lf.get("room_decisions") or []:

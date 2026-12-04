@@ -10,7 +10,7 @@
    c. 束搜索最终没通关、而被淘汰分支续打能通关。
    「被淘汰」= 按分淘汰 + 去重淘汰；另报只算按分淘汰的一版。
 3. 同种子同层成对准确率：只取续打结局不同的候选对，看各排序分（混合分、V、S_total、平均 log p、累计 log p）是否把结局好的
-   那个排得高；同分记半对。两版：通关 对 没通关；按塑形回报（rl/ppo.progress_return：到达层、过首领、通关）分高下。按幕分开，带对数。
+   那个排得高；同分记半对。V 两栏：排序用的 V（只剩一格可走时为空）与 v_full（空时用单动作补算的价值头输出）。两版：通关 对 没通关；按塑形回报（rl/ppo.progress_return：到达层、过首领、通关）分高下。按幕分开，带对数。
    混合分只在去重后的候选里有定义（去重淘汰的没有），所以混合分的对数可能少于其它分。
 4. 幸存者自己的续打结局 vs 束搜索最终结局：束搜索比「从该层贪心续打（幸存者中任一能通关）」多救回 / 少救回几颗。
 """
@@ -22,7 +22,7 @@ import json
 import os
 import sys
 
-SCORES = ("mix", "value", "s_total", "avg_logp", "cum_logp")
+SCORES = ("mix", "value", "v_full", "s_total", "avg_logp", "cum_logp")
 PRUNED = ("beam_cut", "dedup")
 
 
@@ -111,7 +111,7 @@ def summarize(data):
                  "pruned_wins": sum(1 for r in pr if r["rollout"].get("won")),
                  "beam_cut_wins": sum(1 for r in prc if r["rollout"].get("won")),
                  "cands": [{"branch_id": r["branch_id"], "keep": r["keep"], "niche": r.get("niche"), "mix": r.get("mix"),
-                            "value": r.get("value"), "s_total": r.get("s_total"), "avg_logp": r.get("avg_logp"),
+                            "value": r.get("value"), "v_full": r.get("v_full"), "s_total": r.get("s_total"), "avg_logp": r.get("avg_logp"),
                             "won": bool(r["rollout"].get("won")), "status": r["rollout"].get("status"),
                             "end_act": r["rollout"].get("act"), "end_floor": r["rollout"].get("floor"),
                             "death": r["rollout"].get("death_encounter") or r["rollout"].get("death_event"),
@@ -191,7 +191,7 @@ def render_md(rep, title="漏杀率诊断"):
     L += ["", f"b 类种子：{', '.join(o['b']) or '无'}；c 类种子：{', '.join(o['c']) or '无'}", ""]
     for name, desc in (("win", "通关 对 没通关"), ("shaped", "按塑形回报分高下（到达层 / 过首领 / 通关）")):
         L += [f"## 同种子同层成对准确率：{desc}", "", "准确率 = (排对 + 0.5 × 同分) / 对数；括号里是对数。", "",
-              "| 幕 | 混合分 | V | S_total | 平均 log p | 累计 log p |", "|---|---|---|---|---|---|"]
+              "| 幕 | 混合分 | V（排序用） | V（含单动作补算） | S_total | 平均 log p | 累计 log p |", "|---|---|---|---|---|---|---|"]
         for act, d in rep["pairs"][name].items():
             cells = [f"{d[k]['acc'] if d[k]['acc'] is not None else '-'}（{d[k]['n_pairs']}）" for k in SCORES]
             L.append(f"| {'合计' if act == 'all' else act} | " + " | ".join(cells) + " |")
@@ -211,11 +211,11 @@ def render_md(rep, title="漏杀率诊断"):
         for Lr in s["layers"]:
             L += ["", f"- 束层 {Lr['depth']}（第 {Lr['act']} 幕第 {Lr['floor']} 层，标签 {Lr['tags']}）：候选 {Lr['candidates']}，留 {Lr['kept']}，"
                       f"按分淘汰 {Lr['beam_cut']}，去重淘汰 {Lr['dedup']}；续打通关：幸存 {Lr['survivor_wins']}、淘汰 {Lr['pruned_wins']}", "",
-                  "| 节点 | 去留 | 混合分 | V | S_total | 平均 log p | 续打结局 |", "|---|---|---|---|---|---|---|"]
+                  "| 节点 | 去留 | 混合分 | V | V（含补算） | S_total | 平均 log p | 续打结局 |", "|---|---|---|---|---|---|---|---|"]
             for c in Lr["cands"]:
                 end = "通关" if c["won"] else f"{c['status']} 第 {c['end_act']} 幕第 {c['end_floor']} 层 {c['death'] or ''}".strip()
                 keep = c["keep"] + (f"/{c['niche']}" if c.get("niche") else "")
-                L.append(f"| {c['branch_id']} | {keep} | {c['mix']} | {c['value']} | {c['s_total']} | {c['avg_logp']} | {end} |")
+                L.append(f"| {c['branch_id']} | {keep} | {c['mix']} | {c['value']} | {c.get('v_full')} | {c['s_total']} | {c['avg_logp']} | {end} |")
         L.append("")
     return "\n".join(L) + "\n"
 

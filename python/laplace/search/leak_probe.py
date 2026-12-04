@@ -124,7 +124,11 @@ def candidate_rec(n, keep, cutoff_mix):
          "prune_reason": n.prune_reason, "dedup_winner_id": n.dup_of,
          "mix": ri.get("mix"), "mix_rank": ri.get("mix_rank"), "z_value": ri.get("z_value"), "z_total": ri.get("z_total"),
          "z_logp": ri.get("z_logp"),
-         "value": None if n.value is None else round(n.value, 6), "s_total": round((n.scores or {}).get("total", 0.0), 4),
+         "value": None if n.value is None else round(n.value, 6),
+         # v_full：排序用的 V；没有时（只剩一格可走，策略不接手）用另算的单动作价值头输出
+         "value_single": None if n.value_single is None else round(n.value_single, 6),
+         "v_full": round(n.value, 6) if n.value is not None else (None if n.value_single is None else round(n.value_single, 6)),
+         "s_total": round((n.scores or {}).get("total", 0.0), 4),
          "avg_logp": round(avg, 6), "cum_logp": round(n.cum_logp or 0.0, 6), "n_pol": n.n_pol or 0,
          "hp": (n.state_after or {}).get("hp"), "map_room_type": n.map_room_type}
     if keep == "beam_cut" and cutoff_mix is not None and ri.get("mix") is not None:

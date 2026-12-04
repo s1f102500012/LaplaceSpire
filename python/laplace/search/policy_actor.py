@@ -263,6 +263,33 @@ def probe(pol, resp):
     return keys, fields, raw2i, [float(x) for x in p], v
 
 
+def value_single(pol, resp):
+    """规范化后只剩 1 个动作的界面（典型：地图上只有一格可走，decision_view 记 drop_single，probe 返回 None、节点没有 V）上
+    额外算一次价值头输出；不改策略状态。别的原因（不是决策界面、防打转上限、≥ 2 个动作）一律 None。
+    只给漏杀诊断记录用，不进 --policy-rank 的混合分（排序与以前逐字相同）。"""
+    from ..data.policy_dataset import DECISION_SCREENS, canon_legal, is_undo
+    screen = resp["screen"]
+    if screen not in DECISION_SCREENS:
+        return None
+    obs = resp["observation"]
+    scr = obs.get("screen") or {}
+    if screen == "card_select" and scr.get("inCombat"):
+        return None
+    legal = [a for a in resp.get("legal_actions") or [] if not is_undo(a, scr)]
+    keys, fields, _ = canon_legal(legal, scr)
+    if len(keys) != 1:
+        return None
+    inner = pol.scorer.inner
+    if not hasattr(inner, "value_single"):
+        return None
+    with _INFER_LOCK:
+        t0 = time.time()
+        try:
+            return inner.value_single(obs, fields, tel=pol.telemetry(obs))
+        finally:
+            _MS[0] += (time.time() - t0) * 1000
+
+
 def can_force(resp, want):
     """want（原始动作键）能否映射到本界面的规范化策略动作。"""
     from ..data.policy_dataset import decision_view

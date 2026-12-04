@@ -35,6 +35,53 @@ class PickerTest(unittest.TestCase):
         self.assertEqual(q.step(10, 1, 1), [8, 9])   # 落在同一层：探测一次、两个标签
 
 
+class SingleValueModel:
+    """假打分函数：≥ 2 个动作时同 PolicyScorer.probs_value；value_single 只在被调用时记一次。"""
+
+    def __init__(self):
+        self.single_calls = []
+
+    def probs_value(self, obs, screen, keys, fields, tel=None):
+        if len(keys) < 2:
+            return None, None
+        return [1.0 / len(keys)] * len(keys), 0.7
+
+    def value_single(self, obs, fields, tel=None):
+        self.single_calls.append([f.get("col") for f in fields])
+        return 0.3
+
+
+def map_resp(coords):
+    legal = [{"kind": "map", "col": c, "row": 5, "pointType": "Monster", "key": f"map:{c},5"} for c in coords]
+    return {"screen": "map", "legal_actions": legal,
+            "observation": {"run": {"act": 1, "floor": 6}, "player": {"hp": 50, "maxHp": 70, "deck": []}, "screen": {}}}
+
+
+class ValueSingleTest(unittest.TestCase):
+    def test_single_map_option_gets_value_without_touching_rank_path(self):
+        from laplace.search import policy_actor as PA
+        m = SingleValueModel()
+        pol = PA.new_actor(m, {"cards": [], "relics": [], "potions": []}, "S1")
+        self.assertIsNone(PA.probe(pol, map_resp([2])))          # 只剩一格：策略不接手，排序用的 V 仍为空
+        self.assertEqual(PA.value_single(pol, map_resp([2])), 0.3)
+        self.assertEqual(m.single_calls, [[2]])
+        self.assertIsNone(PA.value_single(pol, map_resp([2, 4])))  # ≥ 2 格不走这条
+        self.assertEqual(sum(pol.seen.values()), 0)                # 不改策略状态
+        resp = map_resp([2])
+        resp["screen"] = "combat"
+        self.assertIsNone(PA.value_single(pol, resp))
+
+    def test_candidate_rec_v_full(self):
+        from types import SimpleNamespace
+        n = SimpleNamespace(rank_info=None, cum_logp=-1.0, n_pol=2, branch_id="b", parent_id="p", niche="mix", prune_reason=None,
+                            dup_of=None, value=None, value_single=0.25, scores={"total": 3.0}, state_after={"hp": 9},
+                            map_room_type="Monster")
+        r = LP.candidate_rec(n, "survivor", None)
+        self.assertEqual((r["value"], r["value_single"], r["v_full"], r["avg_logp"]), (None, 0.25, 0.25, -0.5))
+        n.value = 0.9
+        self.assertEqual(LP.candidate_rec(n, "survivor", None)["v_full"], 0.9)
+
+
 class SwitchTest(unittest.TestCase):
     def test_default_off(self):
         self.assertEqual(BeamConfig().knobs(), {})

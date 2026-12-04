@@ -480,6 +480,9 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                         if po:
                             mopts = po
                         leaf["value"] = val
+                        if val is None:
+                            # 只剩一格可走时策略不接手、没有 V：另算一次只给漏杀诊断记录（不进排序）
+                            leaf["value_single"] = PA.value_single(br.actor, resp)
                         leaf["actor"] = br.actor
                         prior = None
                     if prior is not None:
