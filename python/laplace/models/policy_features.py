@@ -340,7 +340,12 @@ def fields_to_action(f: dict, ver: int = 1) -> dict:
     k = f.get("cat")
     a = {"kind": k}
     if k in ("card_reward_pick", "card_select_pick", "card_select_add"):
-        a["card_obj"] = {"id": f.get("card"), "upgrades": f.get("upgrades") or 0, "enchantment": _parse_ench(f.get("ench"))}
+        if ver >= 3:
+            a["card_obj"] = _card_obj_v3(f, f.get("card"))
+        else:
+            # 以前选牌的 fields 里没有 ench：ver < 3 时照旧当作无附魔（现在 fields 里有了也不读），保证 v2 逐位不变
+            ench = _parse_ench(f.get("ench")) if k == "card_reward_pick" else None
+            a["card_obj"] = {"id": f.get("card"), "upgrades": f.get("upgrades") or 0, "enchantment": ench}
     elif k == "card_reward_alt":
         a["option"] = f.get("option")
     elif k == "map":

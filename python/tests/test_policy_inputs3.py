@@ -241,6 +241,41 @@ class CardFieldsTest(unittest.TestCase):
         self.assertEqual(t2.keys[a2[1]["a_ctok"]][2], None)
         self.assertTrue(self._same(a3[2:], a2[2:]))                # 无升级无附魔的牌、遗物、离店：不变
 
+    def test_card_select_and_reward_fields(self):
+        from laplace.data.policy_dataset import decision_view
+        from laplace.models.macro_features import CardTable
+        from tests.test_macro_oracle import make_obs
+
+        o = make_obs(floor=4, screen="card_select")
+        opts = [{"id": "BASH", "upgrades": 1, "enchantment": {"id": "SHARP", "amount": 2}, "affliction": None, "growth": None},
+                {"id": "MOLTEN_FIST", "upgrades": 0, "enchantment": None, "affliction": None, "growth": 3},
+                {"id": "DRUM_OF_BATTLE", "upgrades": 0, "enchantment": None, "affliction": None, "growth": None}]
+        o["screen"] = {"kind": "card_select", "options": opts, "context": {"kind": "FromDeckForTransformation"}}
+        legal = [{"kind": "card_select_pick", "index": i, "card": c["id"], "key": f"sel:{i}"} for i, c in enumerate(opts)]
+        (keys, fields, _), _ = decision_view("card_select", o["screen"], legal)
+        self.assertEqual([(f["ench"], f["growth"]) for f in fields], [("SHARPx2", None), (None, 3), (None, None)])
+        old = [{k: v for k, v in f.items() if k not in ("ench", "affl", "growth")} for f in fields]
+        self.assertTrue(self._same(self._enc(o, fields, 2), self._enc(o, old, 2)))   # v2：新字段不读
+        self.assertTrue(self._same(self._enc(o, old, 3), self._enc(o, old, 2)))      # 旧步记录在 v3 下按缺省
+        t3, t2 = CardTable(), CardTable()
+        a3, a2 = self._enc(o, fields, 3, t3), self._enc(o, old, 3, t2)
+        k3, k2 = t3.keys[a3[0]["a_ctok"]], t2.keys[a2[0]["a_ctok"]]
+        self.assertEqual((k3[2:4], k2[2:4]), (("SHARP", 2), (None, None)))           # 附魔进牌键
+        self.assertEqual((t3.keys[a3[1]["a_ctok"]][6], t2.keys[a2[1]["a_ctok"]][6]), (3, None))   # 成长进牌键
+        # 第三张（无附魔无成长）：特征相同；两张牌表行号可能不同（状态里的牌先占了行），比牌键
+        strip = lambda xs: [{k: v for k, v in x.items() if k != "a_ctok"} for x in xs]
+        self.assertTrue(self._same(strip(a3[2:]), strip(a2[2:])))
+        self.assertEqual(t3.keys[a3[2]["a_ctok"]], t2.keys[a2[2]["a_ctok"]])
+        # 卡牌奖励：以前就有 ench；v3 另带 growth / affl
+        o2 = make_obs(floor=4, screen="card_reward")
+        o2["screen"] = {"kind": "card_reward", "cards": opts}
+        legal2 = [{"kind": "card_reward_pick", "index": i, "card": c["id"], "key": f"r:{i}"} for i, c in enumerate(opts)]
+        legal2.append({"kind": "card_reward_alt", "option": "Skip", "key": "r:skip"})
+        (_, f2, _), _ = decision_view("card_reward", o2["screen"], legal2)
+        self.assertEqual(f2[1]["growth"], 3)
+        old2 = [{k: v for k, v in f.items() if k not in ("affl", "growth")} for f in f2]
+        self.assertTrue(self._same(self._enc(o2, f2, 2), self._enc(o2, old2, 2)))
+
 
 @unittest.skipUnless(HAVE_TORCH, "需要 numpy + torch")
 class UpgradeV3Test(unittest.TestCase):

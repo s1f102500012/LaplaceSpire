@@ -87,6 +87,8 @@ def canon_action(a, scr):
         i = a.get("index")
         c = cards[i] if isinstance(i, int) and i < len(cards) else {"id": a.get("card"), "upgrades": a.get("upgrades")}
         f.update(card=c.get("id"), upgrades=c.get("upgrades") or 0, ench=card_ident(c).partition("#")[2] or None)
+        m = card_mods(c)
+        f.update(affl=m["affl"], growth=m["growth"])      # 策略输入 v3 才读
         return f"card_reward:pick:{card_ident(c)}", f
     if k == "card_reward_alt":
         f["option"] = a.get("option")
@@ -120,6 +122,8 @@ def canon_action(a, scr):
         i = a.get("index")
         c = opts[i] if isinstance(i, int) and i < len(opts) else {"id": a.get("card")}
         f.update(card=c.get("id"), upgrades=c.get("upgrades") or 0, context=_ctx_kind(scr))
+        m = card_mods(c)
+        f.update(ench=m["ench"], affl=m["affl"], growth=m["growth"])   # 策略输入 v3 才读（v2 的 fields_to_action 对选牌不读 ench）
         return f"card_select:{k.rsplit('_', 1)[1]}:{_ctx_kind(scr)}:{card_ident(c)}", f
     if k == "card_select_confirm":
         f["count"] = a.get("count")
