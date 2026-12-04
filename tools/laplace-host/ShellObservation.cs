@@ -164,6 +164,8 @@ internal static class ShellObservation
                 ["events"] = new JsonArray(rs.events.Select(e => (JsonNode)e.Id.Entry).ToArray()), ["eventsVisited"] = rs.eventsVisited,
                 ["boss"] = Safe(() => rs.Boss.Id.Entry), ["secondBoss"] = Safe(() => rs.SecondBoss?.Id.Entry), ["bossVisited"] = rs.bossEncountersVisited,
                 ["ancient"] = Safe(() => rs.HasAncient ? rs.Ancient.Id.Entry : null),
+                // 本幕及以后各幕：先古之民按当前牌组 / 遗物将会给出的初始选项（见 ShellAncient）；已过去的幕不给
+                ["ancientOptions"] = i >= st.CurrentActIndex ? ShellAncient.Options(st, rs) : null,
             });
         }
         return new JsonObject

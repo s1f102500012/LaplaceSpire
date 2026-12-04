@@ -85,6 +85,8 @@ Amalgamator 的 `Task.Delay(300)` 在事件转写里换成已完成的任务（�
 
 **领域序列**（`omniscient.dominions`，2026-12-01 补）：恐惧模式下是 3 项的数组，第 i 项是第 i 幕的领域，取该幕 `(SecondBossEncounter ?? BossEncounter).GetDominion()`（与 `DreadRunModel.ApplyCurrentDominion` 进幕时的取法相同；第 3 幕双首领时取第二只首领的领域），开局就能确定、每步重算；`omniscient.acts[i].dominion` 是同一个值。标准模式为空数组（`acts[i].dominion` 为 null）。与 `run.dominion`（当前生效的领域，首领战里为空）不同。实测：`IRONCLAD:D1` 恐惧模式开局 `["SOUL_FYSH_DOMINION","KNOWLEDGE_DEMON_DOMINION","QUEEN_DOMINION"]`，第一幕 `run.dominion` 与第 1 项相同。
 
+**先古之民选项预告**（`omniscient.acts[i].ancientOptions`，2026-12-04 补，代码 `tools/laplace-host/ShellAncient.cs`）：本幕及以后各幕（已过去的幕为 null）的先古之民事件将会给出的初始选项 `{event, options: [{textKey, relic}]}`（`relic` = 选项给的遗物 ID，不给遗物的选项为 null；被遗物挡掉时 `{blocked: true, options: []}`；出错时 `{error}`）。做法与进房相同：先古之民 `ToMutable`、`Owner` = 本局玩家、事件随机数按 `EventModel.BeginEvent` 的公式（局种子 + 玩家位 + 事件 ID 哈希）新建，再调它的 `GenerateInitialOptions`；不进房、不回血；生成时会碰到的局内随机数流（DARV 的 DUSTY_TOME 用玩家 Rewards 流）先记下、生成完恢复。随机数只由种子决定，但部分选项池看当前牌组 / 遗物，所以给的是「按当前牌组与遗物，现在进去会看到的选项」。自检 `python3 -m laplace.checks.ancient_options`：恐惧模式 DEFECT 3 颗种子 × 2 条路线，进房前最后一份观测的预告与实际选项 13/13 相同、开局第一份观测的 12/13 相同（差的那次是第三幕 DARV：中途拿到的遗物改变了可选池）、同种子两条路线实际选项 6/6 相同、「指纹 → observe → 指纹」24/24 逐字相同。
+
 ### 4.2 界面与动作（语义键）
 
 | 界面 `screen` | 内容 | 动作键 |
