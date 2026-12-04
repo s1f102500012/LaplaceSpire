@@ -1192,6 +1192,10 @@ fn clone_semantic_history_into(src: &SemanticHistory, dst: &mut SemanticHistory)
     dst.prior_player_unblocked_hits = src.prior_player_unblocked_hits;
     dst.prior_player_damaged_turn = src.prior_player_damaged_turn;
     dst.prior_exhaust_count = src.prior_exhaust_count;
+    // 两个记账字段也要拷：漏拷时复用的草稿状态一直留着上一个状态的值，偷牌怪（SwipePower）每在推演里死一次
+    // 就往这份旧列表上再追加一张，跨节点、跨求解（常驻句柄复用资源）无限增长，打包 / 解包随之变慢、内存涨到数 GB。
+    dst.gold_recoverable_on_victory = src.gold_recoverable_on_victory;
+    copy_vec_copy(&src.thief_returned_deck_cards, &mut dst.thief_returned_deck_cards);
     dst.turn_cache = src.turn_cache;
 }
 

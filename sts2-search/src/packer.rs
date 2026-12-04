@@ -7490,6 +7490,25 @@ mod tests {
         }
     }
 
+    /// 搜索复用草稿状态时（clone_battle_state_into）记账字段也要整份覆盖，不能留着目标状态的旧值：
+    /// 漏拷时偷牌怪每在推演里死一次就往旧列表追加一张，常驻句柄跨求解复用资源后列表越积越长，
+    /// 第二幕整局求解慢约 20 倍、外壳内存到数 GB（PPO 试点 DRV-DEFECT-147）。
+    #[test]
+    fn clone_into_overwrites_terminal_ledger() {
+        let mut src = empty_scratch_state(dummy_ctx());
+        src.run_rngs = RunRngSet::from_string_seed("LEDGER");
+        let mut dst = src.clone();
+        dst.semantic_history.gold_recoverable_on_victory = 99;
+        dst.semantic_history.thief_returned_deck_cards = vec![CardHandle(5); 1000];
+        crate::coordinator::clone_battle_state_into(&src, &mut dst);
+        assert_eq!(dst.semantic_history.gold_recoverable_on_victory, 0);
+        assert!(dst.semantic_history.thief_returned_deck_cards.is_empty());
+        src.semantic_history.gold_recoverable_on_victory = 12;
+        src.semantic_history.thief_returned_deck_cards = vec![CardHandle(3), CardHandle(9)];
+        crate::coordinator::clone_battle_state_into(&src, &mut dst);
+        assert_eq!(dst.semantic_history, src.semantic_history);
+    }
+
     /// 终局摘要的纯记账字段：打包往返不丢；为空时打包字节与加字段前相同（标志字节为 0）；
     /// 不进规范化键与两种局面哈希（只差记账字段的两个局面在去重时视为同一个）。
     #[test]
