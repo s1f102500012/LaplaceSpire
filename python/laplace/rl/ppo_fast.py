@@ -37,6 +37,24 @@ def auto_procs(n: int) -> int:
 _ENC = {}
 
 
+def teacher_masks(items) -> np.ndarray:
+    """每步老师选择的等价类位掩码（policy_dataset.potion_teacher_mask）；不是药水取舍的步为 0。
+    只带 teacher 下标、不带 teacher_mask 的步按单元素类处理。"""
+    out = np.zeros(len(items), np.int64)
+    for k, it in enumerate(items):
+        m = it.get("teacher_mask")
+        if m is None:
+            t = it.get("teacher", -1)
+            m = 0 if t is None or t < 0 else 1 << int(t)
+        out[k] = m
+    return out
+
+
+def mask_bool(masks, M: int) -> np.ndarray:
+    """位掩码 (B,) → 布尔 (B, M)。"""
+    return ((np.asarray(masks, np.int64)[:, None] >> np.arange(M, dtype=np.int64)) & 1) == 1
+
+
 def _enc_init(vocab, raw_cat, card_value, feat_ver):
     from ..data.catalog import Catalog
     from ..search.scoring import Cat, apply_valuation_dict
@@ -47,7 +65,7 @@ def _enc_init(vocab, raw_cat, card_value, feat_ver):
 
 def encode_chunk(gi0, paths, vocab, cat, scat, acat, feat_ver, table):
     """paths[k] 的局号 = gi0 + k。返回 (items, games)；games 的 lo / hi 是本块内的下标。与 ppo_pilot.encode_games 的循环体相同。"""
-    from ..data.policy_dataset import potion_teacher
+    from ..data.policy_dataset import potion_teacher, potion_teacher_mask
     from ..models.policy_features import encode_policy_step
     from .ppo import step_rewards
 
@@ -66,8 +84,9 @@ def encode_chunk(gi0, paths, vocab, cat, scat, acat, feat_ver, table):
             it = {"state": st, "actions": acts, "chosen": int(s["chosen"]), "logp_old": float(s["logp"]), "r": float(rt),
                   "game": gi0 + k, "screen": s.get("screen")}
             if s.get("screen") == "rewards":
-                t = potion_teacher(s["fields"])       # 药水取舍步：稀有度规则的选择（老师 KL 用）
+                t = potion_teacher(s["fields"])       # 药水取舍步：稀有度规则的选择与它的等价类（老师 KL、同意率用）
                 it["teacher"] = -1 if t is None else int(t)
+                it["teacher_mask"] = potion_teacher_mask(s["fields"])
             items.append(it)
         games.append({"seed": g["seed"], "lo": start, "hi": len(items), "ret": float(r.sum())})
     return items, games
@@ -245,6 +264,7 @@ class StepStore:
         A["a_cnt"], A["a_off"] = cnt, off
         A["chosen"] = np.array([it["chosen"] for it in items], np.int64)
         A["teacher"] = np.array([it.get("teacher", -1) for it in items], np.int64)
+        A["teacher_mask"] = teacher_masks(items)
         A["tok_len"] = 1 + N_POT + c_len + r_len + o_len               # 分片排序用
         return cls(A, ctab, no_omni)
 

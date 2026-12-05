@@ -3,6 +3,7 @@
     # 1. 采样：用升级后、还没热启动的检查点（potion_bc=0，动作仍由底座的稀有度规则出）跑局，记下每个药水决策点
     python -m laplace.rl.potion_bc collect --policy <检查点目录>/policy --out <数据目录> --games 700 --procs 3 [--catalog <目录文件>]
     # 2. 训练：真实决策态 + 换药水 ID 扩增，交叉熵（标签平滑）；按种子留 10% 真实态验收，同意率 < 门槛就停下、不写检查点
+    #    同价值的换法算同一个选择（policy_dataset.potion_equiv）：目标在等价类里均分，取最大落在等价类里就算一致
     python -m laplace.rl.potion_bc train --run-dir <小文件目录> --data <数据目录>      # 就地改 state.json 指向的检查点
     python -m laplace.rl.potion_bc train --ckpt <检查点目录> --out <新目录> --data <数据目录>
 
@@ -193,12 +194,14 @@ def is_val_seed(seed, frac=0.1):
 # ---------------------------------------------------------------- 训练
 
 def encode_items(recs, cat, vocab, table, scat, acat, ver):
+    """chosen = 规则真正执行的候选（potion_teacher）；teacher_mask = 它的等价类（学习目标与同意率按这个算）。"""
+    from ..data.policy_dataset import potion_teacher_mask
     from ..models.policy_features import encode_policy_step
 
     items = []
     for r in recs:
         st, acts = encode_policy_step(r["obs"], r["fields"], r["tel"], cat, vocab, table, scat, acat, ver=ver)
-        items.append({"state": st, "actions": acts, "chosen": int(r["teacher"])})
+        items.append({"state": st, "actions": acts, "chosen": int(r["teacher"]), "teacher_mask": potion_teacher_mask(r["fields"])})
     return items
 
 
@@ -208,11 +211,14 @@ def potion_params(model):
     return [(n, p) for n, p in model.named_parameters() if n.split(".")[0] in POTION_MODULES]
 
 
-def agreement(model, items, ctab, omni_ids, bs=256):
-    """取最大与老师一致的比例、老师动作的平均对数概率。"""
+def agreement(model, items, ctab, omni_ids, bs=256, strict=False):
+    """取最大落在老师等价类里的比例、老师等价类总概率的平均对数（policy_dataset.potion_equiv）。
+    strict=True：旧口径，只认规则真正执行的那一个候选（chosen）。"""
     import torch
 
     from ..train.train_macro_policy import batch_of
+    from .ppo_fast import teacher_masks
+    from .ppo_pilot import teacher_bool
 
     if not items:
         return None, None
@@ -222,9 +228,12 @@ def agreement(model, items, ctab, omni_ids, bs=256):
         for s0 in range(0, len(items), bs):
             it = items[s0:s0 + bs]
             lp = model(batch_of(it, ctab, omni_ids, "cpu"))["logp"]
-            t = torch.tensor([x["chosen"] for x in it])
-            hit += int((lp.argmax(-1) == t).sum())
-            lps.append(lp.gather(1, t[:, None]).squeeze(1).numpy())
+            if strict:
+                tm = torch.zeros_like(lp, dtype=torch.bool).scatter(1, torch.tensor([x["chosen"] for x in it])[:, None], True)
+            else:
+                tm = teacher_bool(teacher_masks(it), lp.shape[1])
+            hit += int(tm.gather(1, lp.argmax(-1)[:, None]).sum())
+            lps.append(torch.logsumexp(torch.where(tm, lp, torch.full_like(lp, -torch.inf)), -1).numpy())
     return hit / len(items), float(np.concatenate(lps).mean())
 
 
@@ -233,7 +242,8 @@ def train_bc(model, items, ctab, omni_ids, epochs, lr, bs, seed, eps=None, log_f
     import torch
 
     from ..train.train_macro_policy import batch_of
-    from .ppo_pilot import teacher_kl
+    from .ppo_fast import teacher_masks
+    from .ppo_pilot import teacher_bool, teacher_kl
 
     pp = potion_params(model)
     if not pp:
@@ -254,7 +264,7 @@ def train_bc(model, items, ctab, omni_ids, epochs, lr, bs, seed, eps=None, log_f
                 it = [items[i] for i in perm[s0:s0 + bs]]
                 b = batch_of(it, ctab, omni_ids, "cpu")
                 o = model(b)
-                loss = teacher_kl(o["logp"], b["a_valid"], torch.tensor([x["chosen"] for x in it]), eps)
+                loss = teacher_kl(o["logp"], b["a_valid"], teacher_bool(teacher_masks(it), o["logp"].shape[1]), eps)
                 opt.zero_grad()
                 loss.backward()
                 opt.step()
@@ -307,9 +317,10 @@ def cmd_train(a):
     recs = load_recs(dirs)
     holdout.check([r["seed"] for r in recs], "potion_bc 训练数据")
     holdout.check_dev([r["seed"] for r in recs], "potion_bc 训练数据")
-    bad = [r for r in recs if r.get("teacher") is None]
+    from ..data.policy_dataset import potion_teacher
+    bad = [r for r in recs if r.get("teacher") is None or r["teacher"] != potion_teacher(r["fields"])]
     if bad:
-        raise SystemExit(f"{len(bad)} 条决策态没有老师标签")
+        raise SystemExit(f"{len(bad)} 条决策态没有老师标签，或与按候选重算的不一致")
     val = [r for r in recs if is_val_seed(r["seed"], a.val_frac)]
     trn = [r for r in recs if not is_val_seed(r["seed"], a.val_frac)]
     rng = np.random.default_rng(a.seed)
@@ -341,7 +352,12 @@ def cmd_train(a):
     ag_val, lp_val = agreement(model, it_val, ctab, omni_ids)
     ag_aval, lp_aval = agreement(model, it_aval, ctab, omni_ids)
     ag_trn, lp_trn = agreement(model, it_real, ctab, omni_ids)
-    rep = {"n_games": n_seeds, "n_real": len(recs), "n_train_real": len(trn), "n_train_aug": len(aug_trn), "n_val": len(val),
+    strict = {k: agreement(model, it, ctab, omni_ids, strict=True)[0] for k, it in (("val", it_val), ("val_aug", it_aval),
+                                                                                     ("train_real", it_real))}
+    n_multi = lambda its: int(sum(bin(x["teacher_mask"]).count("1") > 1 for x in its))
+    rep = {"agree_rule": "equiv", "agree_strict": strict,
+           "n_equiv_multi": {"val": n_multi(it_val), "val_aug": n_multi(it_aval), "train": n_multi(it_trn)},
+           "n_games": n_seeds, "n_real": len(recs), "n_train_real": len(trn), "n_train_aug": len(aug_trn), "n_val": len(val),
            "n_val_aug": len(aug_val), "val_seeds": len({r["seed"] for r in val}), "keep_rate_real": keep_rate(recs),
            "agree_val": ag_val, "logp_val": lp_val, "agree_val_aug": ag_aval, "logp_val_aug": lp_aval,
            "agree_train_real": ag_trn, "logp_train_real": lp_trn, "agree_val_before": before["val"][0],
@@ -366,7 +382,7 @@ def cmd_train(a):
     os.replace(tmp, dst)
     if state is not None:
         shutil.copy(sp, sp + ".bak-bc0")
-        state.setdefault("upgrades", []).append({"potion_bc": 1, "ckpt": state["ckpt"], "agree_val": ag_val, "n_val": len(val),
+        state.setdefault("upgrades", []).append({"potion_bc": 1, "ckpt": state["ckpt"], "agree_val": ag_val, "agree_val_strict": strict["val"], "n_val": len(val),
                                                   "time": time.strftime("%Y-%m-%d %H:%M:%S")})
         json.dump(state, open(sp + ".tmp", "w"), indent=1)
         os.replace(sp + ".tmp", sp)

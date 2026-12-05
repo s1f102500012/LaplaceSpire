@@ -2,7 +2,8 @@
 - 升级前后其它决策逐位相同（torch 与 NumPy）；升级后、热启动前（potion_bc=0）采样端行为等于底座的稀有度规则；
 - 热启动只动药水支路：其它决策逐位相同，药水决策学到规则；torch 对 NumPy 的药水决策误差；
 - 两步衔接（丢药后必须领那瓶）、keep 不循环；老师标签与规则一致；扩增重算标签；
-- 优化器：老参数 Adam 状态保留、药水组单独成组且 lr 倍数生效；PPO 更新带药水步与老师 KL；StepStore 与 batch_of 逐位相同。
+- 优化器：老参数 Adam 状态保留、药水组单独成组且 lr 倍数生效；PPO 更新带药水步与老师 KL；StepStore 与 batch_of 逐位相同；
+- 同价值换法等价：等价类判定、老师目标在等价类里均分、同意率新口径（取最大落在等价类里）。
 
 python3 -m unittest tests.test_potion_policy
 """
@@ -434,10 +435,108 @@ class PotionPolicyTest(unittest.TestCase):
         want = float(((q * (torch.log(q.clamp_min(1e-30)) - lp)) * valid).sum(-1).mean())
         self.assertAlmostEqual(float(teacher_kl(lp, valid, t, eps)), want, places=5)
 
+    # ------------------------------------------------------------ 同价值换法等价
+
+    def test_potion_equiv_classes(self):
+        """等价类：swap 与「同一瓶新药水、丢的那瓶价值相同」的 swap 等价，keep 只与 keep 等价；位掩码与目标分布均分。"""
+        from laplace.data.policy_dataset import (POTION_SMOOTH, mask_indices, potion_equiv, potion_teacher, potion_teacher_dist,
+                                                 potion_teacher_mask)
+
+        sw = lambda new, old, vn, vo, s: {"cat": "potion_swap", "new": new, "old": old, "v_new": vn, "v_old": vo, "slot": s,
+                                          "i": 0, "j": None, "n_slots": 3}
+        # 栏：A(5) B(5) C(7)；被挡：R(10)、U(7)
+        f = [sw("R", "A", 10, 5, 0), sw("R", "B", 10, 5, 1), sw("R", "C", 10, 7, 2),
+             sw("U", "A", 7, 5, 0), sw("U", "B", 7, 5, 1), sw("U", "C", 7, 7, 2),
+             {"cat": "potion_keep", "new": "R", "old": "A", "v_new": 10, "v_old": 5, "n_slots": 3}]
+        self.assertEqual(potion_teacher(f), 0)                         # 规则丢栏号最小的 A
+        self.assertEqual(potion_equiv(f, 0), [0, 1])                   # 丢 B（同价值）等价；丢 C、拿 U 都不等价
+        self.assertEqual(potion_equiv(f, 1), [0, 1])
+        self.assertEqual(potion_equiv(f, 3), [3, 4])
+        self.assertEqual(potion_equiv(f, 2), [2])
+        self.assertEqual(potion_equiv(f, 6), [6])
+        self.assertEqual(potion_teacher_mask(f), 0b11)
+        self.assertEqual(mask_indices(0b1010), [1, 3])
+        d = potion_teacher_dist(f)
+        self.assertAlmostEqual(sum(d), 1.0, places=12)
+        e = POTION_SMOOTH / len(f)
+        for i, p in enumerate(d):
+            self.assertAlmostEqual(p, e + ((1 - POTION_SMOOTH) / 2 if i in (0, 1) else 0.0), places=12)
+        # 规则选 keep：等价类只有 keep；没有候选的步掩码为 0
+        fk = [sw("U", "A", 7, 7, 0), sw("U", "B", 7, 10, 1), {"cat": "potion_keep", "new": "U", "old": "A", "v_new": 7, "v_old": 7}]
+        self.assertEqual((potion_teacher(fk), potion_teacher_mask(fk)), (2, 0b100))
+        self.assertEqual(potion_equiv(fk, 0), [0])
+        self.assertEqual((potion_teacher_mask([]), potion_teacher_dist([])), (0, None))
+        # 真实情形：三瓶普通药水全在栏里、来一瓶稀有 → 丢哪一瓶普通的都等价
+        r = self._recs(extra_floors=(6,))[0]
+        self.assertEqual([r["fields"][i]["old"] for i in mask_indices(potion_teacher_mask(r["fields"]))], [C1, C2, C3])
+
+    def test_teacher_kl_equiv(self):
+        """老师 KL 的目标在等价类里均分（= potion_teacher_dist）；单个下标仍按单元素类。"""
+        from laplace.data.policy_dataset import potion_teacher_dist
+        from laplace.rl.ppo_fast import mask_bool, teacher_masks
+        from laplace.rl.ppo_pilot import teacher_bool, teacher_kl
+
+        sw = lambda new, old, vo, s: {"cat": "potion_swap", "new": new, "old": old, "v_new": 10, "v_old": vo, "slot": s}
+        f = [sw("R", "A", 5, 0), sw("R", "B", 5, 1), sw("R", "C", 7, 2), {"cat": "potion_keep", "new": "R", "old": "A"}]
+        q = torch.tensor([potion_teacher_dist(f, 0.1) + [0.0]], dtype=torch.float64)
+        valid = torch.tensor([[True] * 4 + [False]])
+        self.assertTrue(np.array_equal(teacher_masks([{"teacher_mask": 0b11}, {"teacher": 2}, {"teacher": -1}, {}]), [3, 4, 0, 0]))
+        self.assertTrue(np.array_equal(mask_bool([0b101], 4), [[True, False, True, False]]))
+        tm = teacher_bool(np.array([0b11]), 5)
+        lq = torch.where(valid, torch.log(q.clamp_min(1e-300)), torch.full_like(q, -1e9))
+        self.assertLess(abs(float(teacher_kl(lq, valid, tm, 0.1))), 1e-12)
+        lp = torch.log_softmax(torch.where(valid, torch.zeros(1, 5, dtype=torch.float64), torch.full((1, 5), -1e9, dtype=torch.float64)), -1)
+        want = float(((q * (torch.log(q.clamp_min(1e-300)) - lp)) * valid).sum(-1).mean())
+        self.assertAlmostEqual(float(teacher_kl(lp, valid, tm, 0.1)), want, places=10)
+        self.assertGreater(float(teacher_kl(lq, valid, torch.tensor([0]), 0.1)), 1e-3)   # 单元素类的目标不同
+
+    def test_agreement_equiv(self):
+        """同意率新口径：取最大落在老师等价类里（丢同价值的另一栏）算一致；strict=True 是旧口径。"""
+        from laplace.data.catalog import Catalog
+        from laplace.data.policy_dataset import mask_indices
+        from laplace.models.macro_features import omni_slot_ids
+        from laplace.rl.potion_bc import agreement
+        from laplace.rl.ppo_pilot import load_ckpt
+
+        _, v, _, _ = load_ckpt(self.v5)
+        recs = self._recs(extra_floors=(6,))
+        items, table = self._enc(v, recs)
+        multi = [k for k, it in enumerate(items) if len(mask_indices(it["teacher_mask"])) > 1]
+        self.assertTrue(multi)
+        for it in items:
+            self.assertEqual(it["chosen"], mask_indices(it["teacher_mask"])[0])   # 规则执行的是类里栏号最小的那个
+
+        class Fake:
+            """取最大固定在 pick[k]（其余候选均分剩下的概率）。"""
+            def __init__(self, pick):
+                self.pick, self.k = pick, 0
+
+            def eval(self):
+                return self
+
+            def __call__(self, b):
+                B, M = b["a_valid"].shape
+                lg = torch.where(b["a_valid"], torch.zeros(B, M), torch.full((B, M), -1e9))
+                for r in range(B):
+                    lg[r, self.pick[self.k + r]] = 3.0
+                self.k += B
+                return {"logp": torch.log_softmax(lg, -1)}
+
+        ctab, omni = table.arrays(Catalog(self.raw), v), omni_slot_ids(v, OMNI_V4)
+        last = [mask_indices(it["teacher_mask"])[-1] for it in items]             # 类里最后一个（多元素类 ≠ 规则执行的）
+        ag, lp = agreement(Fake(last), items, ctab, omni)
+        ags, _ = agreement(Fake(last), items, ctab, omni, strict=True)
+        self.assertEqual(ag, 1.0)
+        self.assertAlmostEqual(ags, 1 - len(multi) / len(items), places=12)
+        keep = [len(r["fields"]) - 1 for r in recs]
+        n_keep_t = sum(r["fields"][r["teacher"]]["cat"] == "potion_keep" for r in recs)
+        self.assertAlmostEqual(agreement(Fake(keep), items, ctab, omni)[0], n_keep_t / len(items), places=12)
+        self.assertLess(lp, 0.0)
+
     def test_ppo_update_with_potion_steps(self):
         """PPO 更新：药水步与其它步混在一批，StepStore 与 batch_of 的 logp 逐位相同；老师 KL 有值、只给药水组梯度不会出错。"""
         from laplace.data.catalog import Catalog
-        from laplace.data.policy_dataset import decision_view, potion_teacher
+        from laplace.data.policy_dataset import decision_view, mask_indices, potion_teacher, potion_teacher_mask
         from laplace.models.macro_features import CardTable, omni_slot_ids
         from laplace.models.policy_features import encode_policy_step
         from laplace.rl.ppo_fast import StepStore
@@ -458,7 +557,7 @@ class PotionPolicyTest(unittest.TestCase):
             for r in recs[gi * 4:gi * 4 + 4]:
                 st, acts = encode_policy_step(r["obs"], r["fields"], r["tel"], cat, v, table, Cat(self.raw), Cat(self.raw), ver=4)
                 items.append({"state": st, "actions": acts, "chosen": (gi + 1) % len(acts), "r": 0.0, "game": gi, "screen": "rewards",
-                              "teacher": potion_teacher(r["fields"])})
+                              "teacher": potion_teacher(r["fields"]), "teacher_mask": potion_teacher_mask(r["fields"])})
             items[-1]["r"] = 1.0 if gi % 2 else -1.0
         ctab = table.arrays(cat, v)
         omni = omni_slot_ids(v, OMNI_V4)
@@ -475,6 +574,10 @@ class PotionPolicyTest(unittest.TestCase):
         st = ppo_update(m, opt, items, games, ctab, omni, a)
         self.assertLess(st["lp_parity_max_abs"], 1e-6)
         self.assertEqual(st["potion"]["n_steps"], 16)
+        pot = [it for it in items if it.get("teacher_mask")]
+        want = np.mean([it["chosen"] in mask_indices(it["teacher_mask"]) for it in pot])     # 新口径：落在等价类里
+        self.assertAlmostEqual(st["potion"]["sampled_agree"], want, places=12)
+        self.assertNotEqual(want, np.mean([it["chosen"] == it["teacher"] for it in pot]))
         self.assertGreater(st["potion"]["teacher_kl"], 0.0)
         self.assertIsNotNone(st["potion"]["argmax_agree"])
         self.assertTrue(all(p in opt.state for p in opt.param_groups[1]["params"]))     # 药水组第一次有了 Adam 状态

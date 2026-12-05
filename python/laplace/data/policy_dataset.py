@@ -230,7 +230,8 @@ def potion_view(resp, base):
 
 def potion_teacher(fields):
     """稀有度规则（HeuristicPolicy._potion_swap）在这组候选上的选择：被挡药水里价值最高的那瓶（同分取排在前面的）严格好过
-    手上最差的那瓶（同分取栏号小的）→ swap(最好, 最差)，否则 keep。不是药水取舍的步返回 None。"""
+    手上最差的那瓶（同分取栏号小的）→ swap(最好, 最差)，否则 keep。不是药水取舍的步返回 None。
+    这是规则真正执行的那一个候选；当学习目标与验收口径时用它的等价类（potion_teacher_mask / potion_teacher_dist）。"""
     sw = [(k, f) for k, f in enumerate(fields) if f.get("cat") == "potion_swap"]
     keep = next((k for k, f in enumerate(fields) if f.get("cat") == "potion_keep"), None)
     if not sw or keep is None:
@@ -240,6 +241,39 @@ def potion_teacher(fields):
     if max(f["v_new"] for _, f in sw) <= worst["v_old"]:
         return keep
     return next(k for k, f in sw if f["new"] == best and f["old"] == worst["old"])
+
+
+def potion_equiv(fields, k):
+    """与候选 k 等价的换法（含 k 本身，升序）：keep 只与 keep 等价；swap 与「拿同一瓶新药水、丢的那瓶价值相同」的 swap 等价。
+    规则在同价值的旧药水之间按栏号取最小，网络输入里没有栏号，所以这些换法当成同一个选择（同意率与老师目标都按等价类算）。"""
+    f = fields[k]
+    if f.get("cat") != "potion_swap":
+        return [k]
+    return [i for i, g in enumerate(fields) if g.get("cat") == "potion_swap" and g["new"] == f["new"] and g["v_old"] == f["v_old"]]
+
+
+def potion_teacher_mask(fields):
+    """老师（稀有度规则）选择的等价类，按候选下标打成位掩码（第 i 位 = 候选 i）；不是药水取舍的步返回 0。"""
+    t = potion_teacher(fields)
+    if t is None:
+        return 0
+    if len(fields) > 62:
+        raise ValueError(f"药水取舍候选 {len(fields)} 个，位掩码放不下")
+    return sum(1 << i for i in potion_equiv(fields, t))
+
+
+def mask_indices(mask):
+    return [i for i in range(mask.bit_length()) if mask >> i & 1]
+
+
+def potion_teacher_dist(fields, eps=None):
+    """老师目标分布：1 − ε 在等价类里均分，ε 在全部候选上均分（与 ppo_pilot.teacher_kl 同一口径）。不是药水取舍的步返回 None。"""
+    eps = POTION_SMOOTH if eps is None else eps
+    m = potion_teacher_mask(fields)
+    if not m:
+        return None
+    eq = mask_indices(m)
+    return [eps / len(fields) + ((1.0 - eps) / len(eq) if i in eq else 0.0) for i in range(len(fields))]
 
 
 def is_potion_step(fields):

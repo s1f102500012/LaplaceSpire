@@ -441,7 +441,8 @@ def ppo_update(model, opt, items, games, ctab, omni_ids, a, timing=None):
     tm = timing if timing is not None else {}
     t0 = time.perf_counter()
     W = max(1, int(getattr(a, "update_procs", 1) or 1))
-    if W > 1 and float(getattr(a, "potion_kl_now", 0.0) or 0.0) > 0 and any(it.get("teacher", -1) >= 0 for it in items):
+    from .ppo_fast import teacher_masks
+    if W > 1 and float(getattr(a, "potion_kl_now", 0.0) or 0.0) > 0 and (teacher_masks(items) > 0).any():
         raise SystemExit("药水取舍的老师 KL 只在单进程更新里实现：去掉 --update-procs，或 --potion-kl-rounds 0")
     prebatch = getattr(a, "prebatch", True) or W > 1
     store = dp = None
@@ -491,13 +492,14 @@ def _ppo_update(model, opt, items, games, ctab, omni_ids, a, store, dp, tm):
     rng = np.random.default_rng(a.seed)
     hist = []
     stop = False
-    teacher = np.array([it.get("teacher", -1) for it in items], np.int64)
+    from .ppo_fast import teacher_masks
+    teacher = teacher_masks(items)          # 老师选择的等价类位掩码（0 = 不是药水取舍步）
     kl_coef = float(getattr(a, "potion_kl_now", 0.0) or 0.0)
-    n_pot = int((teacher >= 0).sum())
+    n_pot = int((teacher > 0).sum())
     if n_pot:
-        # 药水取舍步：采样所选与稀有度规则一致的比例（更新后取最大的一致率在末尾补）
-        ch = np.array([it["chosen"] for it in items])[teacher >= 0]
-        stats["potion"] = {"n_steps": n_pot, "sampled_agree": float(np.mean(ch == teacher[teacher >= 0])), "kl_coef": kl_coef}
+        # 药水取舍步：采样所选落在老师等价类里的比例（更新后取最大的一致率在末尾补）
+        ch = np.array([it["chosen"] for it in items], np.int64)[teacher > 0]
+        stats["potion"] = {"n_steps": n_pot, "sampled_agree": float(np.mean((teacher[teacher > 0] >> ch) & 1)), "kl_coef": kl_coef}
     pkl = []
     tm["gae_s"] = time.perf_counter() - t0
     t0 = time.perf_counter()
@@ -528,9 +530,9 @@ def _ppo_update(model, opt, items, games, ctab, omni_ids, a, store, dp, tm):
                                o["value"], a.clip)
                 loss = L["policy"] + a.vf_coef * L["value"] - a.ent_coef * L["entropy"]
                 tix = teacher[ix]
-                if kl_coef > 0 and (tix >= 0).any():
-                    m = torch.from_numpy(tix >= 0)
-                    kl = teacher_kl(o["logp"][m], b["a_valid"][m], torch.from_numpy(tix[tix >= 0]))
+                if kl_coef > 0 and (tix > 0).any():
+                    m = torch.from_numpy(tix > 0)
+                    kl = teacher_kl(o["logp"][m], b["a_valid"][m], teacher_bool(tix[tix > 0], o["logp"].shape[1]))
                     loss = loss + kl_coef * kl
                     pkl.append(float(kl.detach()))
                 opt.zero_grad()
@@ -561,8 +563,18 @@ def _ppo_update(model, opt, items, games, ctab, omni_ids, a, store, dp, tm):
     return stats
 
 
+def teacher_bool(masks, M):
+    """老师等价类位掩码 (B,) → 布尔张量 (B, M)。"""
+    import torch
+
+    from .ppo_fast import mask_bool
+
+    return torch.from_numpy(mask_bool(masks, M))
+
+
 def teacher_kl(logp, valid, t, eps=None):
-    """KL(老师 ‖ 策略) 的均值：老师 = 稀有度规则的选择 t 做标签平滑（所选 1 − ε，合法候选均分 ε）。logp / valid (B, M)。"""
+    """KL(老师 ‖ 策略) 的均值。老师 = 稀有度规则的选择做标签平滑：1 − ε 在等价类里均分（policy_dataset.potion_equiv），
+    合法候选均分 ε。logp / valid (B, M)；t：等价类布尔 (B, M)，或单个老师下标 (B,)（= 单元素类）。"""
     import torch
 
     from ..data.policy_dataset import POTION_SMOOTH
@@ -570,18 +582,20 @@ def teacher_kl(logp, valid, t, eps=None):
     eps = POTION_SMOOTH if eps is None else eps
     v = valid.to(logp.dtype)
     n = v.sum(-1, keepdim=True)
-    q = eps * v / n
-    q = q.scatter_add(1, t[:, None], torch.full((len(t), 1), 1.0 - eps, dtype=logp.dtype))
+    if t.dim() == 1:
+        t = torch.zeros_like(valid).scatter(1, t[:, None], True)
+    tm = (t & valid).to(logp.dtype)
+    q = eps * v / n + (1.0 - eps) * tm / tm.sum(-1, keepdim=True)
     lp = torch.where(valid, logp, torch.zeros_like(logp))
     lq = torch.where(q > 0, torch.log(q.clamp_min(1e-12)), torch.zeros_like(q))
     return (q * (lq - lp)).sum(-1).mean()
 
 
 def potion_argmax_agree(model, store, teacher, bs=256):
-    """更新后的模型在药水取舍步上取最大与稀有度规则一致的比例。"""
+    """更新后的模型在药水取舍步上取最大落在稀有度规则等价类里的比例。teacher：等价类位掩码（0 = 不是药水取舍步）。"""
     import torch
 
-    ix = np.nonzero(teacher >= 0)[0]
+    ix = np.nonzero(teacher > 0)[0]
     if not len(ix):
         return None
     hit = 0
@@ -590,7 +604,7 @@ def potion_argmax_agree(model, store, teacher, bs=256):
         for s0 in range(0, len(ix), bs):
             q = ix[s0:s0 + bs]
             lp = model(store.batch(q))["logp"]
-            hit += int((lp.argmax(-1).numpy() == teacher[q]).sum())
+            hit += int(((teacher[q] >> lp.argmax(-1).numpy()) & 1).sum())
     return hit / len(ix)
 
 
