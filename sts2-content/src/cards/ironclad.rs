@@ -7,6 +7,7 @@ use sts2_kernel::commands::{
     damage::{self, AttackBuilder, AttackTargetSpec},
     gold, power,
 };
+use super::is_upgraded_now;
 use sts2_kernel::content_dispatch::{CardPlayContext, CardPlayOutcome};
 use sts2_kernel::{
     hooks, BattleState, CardHandle, ChoiceTiming, ContentDispatcher, CreatureHandle, FieldValue,
@@ -594,7 +595,8 @@ pub fn on_play(
         }
         CardId::Armaments => {
             gain_block(state, content, owner, ctx, Dec::from_i32(5))?;
-            if upg {
+            // 原版格挡之后才读 IsUpgraded（格挡可经主宰打死 MagiKnight、本牌重新升级）
+            if is_upgraded_now(state, ctx.card) {
                 let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
                 for h in hand {
                     card_cmd::upgrade(state, content, h)?;
@@ -631,8 +633,8 @@ pub fn on_play(
         CardId::Bash => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 10 } else { 8 });
-            let vuln = Dec::from_i32(if upg { 3 } else { 2 });
             attack_single(state, content, owner, ctx, target, dmg, 1)?;
+            let vuln = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             apply_power(state, content, PowerId::VulnerablePower, target, vuln, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
@@ -650,13 +652,14 @@ pub fn on_play(
         }
         CardId::BloodWall => {
             self_damage(state, content, owner, ctx, 2)?;
-            let blk = Dec::from_i32(if upg { 20 } else { 16 });
+            // 原版失去生命之后才读 Block（失去生命可经地狱火打死 MagiKnight）
+            let blk = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 20 } else { 16 });
             gain_block(state, content, owner, ctx, blk)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::Bloodletting => {
             self_damage(state, content, owner, ctx, 3)?;
-            let energy = Dec::from_i32(if upg { 3 } else { 2 });
+            let energy = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             gold::gain_energy(state, content, energy)?;
             Ok(CardPlayOutcome::default())
         }
@@ -679,7 +682,8 @@ pub fn on_play(
                     if let Some(&h) = selected.first() {
                         card_pile::exhaust(state, content, h, false)?;
                     }
-                    let str_amt = Dec::from_i32(if upg { 2 } else { 1 });
+                    // 原版失去生命、消耗之后才读 Strength
+                    let str_amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
                     apply_power(state, content, PowerId::StrengthPower, owner, str_amt, owner, ctx.card)?;
                     Ok(CardPlayOutcome::default())
                 }
@@ -689,14 +693,14 @@ pub fn on_play(
         CardId::Break => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 30 } else { 20 });
-            let vuln = Dec::from_i32(if upg { 7 } else { 5 });
             attack_single(state, content, owner, ctx, target, dmg, 1)?;
+            let vuln = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 7 } else { 5 });
             apply_power(state, content, PowerId::VulnerablePower, target, vuln, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::Breakthrough => {
             self_damage(state, content, owner, ctx, 1)?;
-            let dmg = Dec::from_i32(if upg { 13 } else { 9 });
+            let dmg = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 13 } else { 9 });
             attack_all(state, content, owner, ctx, dmg, 1)?;
             Ok(CardPlayOutcome::default())
         }
@@ -714,7 +718,8 @@ pub fn on_play(
                     if let Some(&h) = selected.first() {
                         card_pile::exhaust(state, content, h, false)?;
                     }
-                    let cards = if upg { 3 } else { 2 };
+                    // 原版消耗之后才读 Cards（消耗可经卡戎之灰打死 MagiKnight）
+                    let cards = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
                     let _ = card_pile::draw(state, content, cards, false)?;
                     Ok(CardPlayOutcome::default())
                 }
@@ -849,7 +854,9 @@ pub fn on_play(
             } else {
                 1
             };
-            for _ in 0..gains {
+            for i in 0..gains {
+                // 原版每次把 BlockVar 交给 GainBlock，现读：第一次格挡经主宰打死 MagiKnight 后第二次按升级后算
+                let blk = if i == 0 { blk } else { Dec::from_i32(if is_upgraded_now(state, ctx.card) { 11 } else { 8 }) };
                 gain_block(state, content, owner, ctx, blk)?;
             }
             Ok(CardPlayOutcome::default())
@@ -879,10 +886,11 @@ pub fn on_play(
         CardId::Feed => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 12 } else { 10 });
-            let max_hp = Dec::from_i32(if upg { 4 } else { 3 });
             let can_trigger_fatal = hooks::should_owner_death_trigger_fatal(state, content, target)?;
             let results = attack_single(state, content, owner, ctx, target, dmg, 1)?;
             if can_trigger_fatal && results.iter().any(|r| r.was_target_killed) {
+                // 原版攻击之后才读 MaxHp（打死的正是 MagiKnight 时本牌已重新升级）
+                let max_hp = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 4 } else { 3 });
                 creature::gain_max_hp(state, content, owner, max_hp)?;
                 state
                     .semantic_history
@@ -897,27 +905,28 @@ pub fn on_play(
         }
         CardId::FiendFire => {
             let target = require_target(ctx, card.id)?;
-            let dmg = Dec::from_i32(if upg { 10 } else { 7 });
             let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
             for &h in &hand {
                 card_pile::exhaust(state, content, h, false)?;
             }
+            // 原版消耗完才读 Damage
+            let dmg = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 10 } else { 7 });
             attack_single(state, content, owner, ctx, target, dmg, hand.len() as i32)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::FightMe => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 6 } else { 5 });
-            let str_amt = Dec::from_i32(if upg { 4 } else { 3 });
             attack_single(state, content, owner, ctx, target, dmg, 2)?;
+            let str_amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 4 } else { 3 });
             apply_power(state, content, PowerId::StrengthPower, owner, str_amt, owner, ctx.card)?;
             apply_power(state, content, PowerId::StrengthPower, target, Dec::ONE, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::FlameBarrier => {
             let blk = Dec::from_i32(if upg { 16 } else { 12 });
-            let dmg_back = Dec::from_i32(if upg { 6 } else { 4 });
             gain_block(state, content, owner, ctx, blk)?;
+            let dmg_back = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 6 } else { 4 });
             apply_power(
                 state,
                 content,
@@ -960,8 +969,8 @@ pub fn on_play(
         }
         CardId::Hemokinesis => {
             let target = require_target(ctx, card.id)?;
-            let dmg = Dec::from_i32(if upg { 20 } else { 15 });
             self_damage(state, content, owner, ctx, 2)?;
+            let dmg = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 20 } else { 15 });
             attack_single(state, content, owner, ctx, target, dmg, 1)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1030,7 +1039,8 @@ pub fn on_play(
             let target = require_target(ctx, card.id)?;
             let amt = Dec::from_i32(if upg { 7 } else { 5 });
             gain_block(state, content, owner, ctx, amt)?;
-            attack_single(state, content, owner, ctx, target, amt, 1)?;
+            let dmg = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 7 } else { 5 });
+            attack_single(state, content, owner, ctx, target, dmg, 1)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::Juggernaut => {
@@ -1045,8 +1055,8 @@ pub fn on_play(
         CardId::Mangle => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 26 } else { 20 });
-            let str_loss = Dec::from_i32(if upg { 15 } else { 10 });
             attack_single(state, content, owner, ctx, target, dmg, 1)?;
+            let str_loss = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 15 } else { 10 });
             apply_power(state, content, PowerId::ManglePower, target, str_loss, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1084,7 +1094,7 @@ pub fn on_play(
         CardId::Offering => {
             self_damage(state, content, owner, ctx, 6)?;
             gold::gain_energy(state, content, Dec::TWO)?;
-            let cards = if upg { 5 } else { 3 };
+            let cards = if is_upgraded_now(state, ctx.card) { 5 } else { 3 };
             let _ = card_pile::draw(state, content, cards, false)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1147,8 +1157,8 @@ pub fn on_play(
         CardId::PommelStrike => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 10 } else { 9 });
-            let cards = if upg { 2 } else { 1 };
             attack_single(state, content, owner, ctx, target, dmg, 1)?;
+            let cards = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
             let _ = card_pile::draw(state, content, cards, false)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1185,7 +1195,8 @@ pub fn on_play(
             let target = require_target(ctx, card.id)?;
             let cur_dmg = rampage_damage(state, ctx.card);
             attack_single(state, content, owner, ctx, target, cur_dmg, 1)?;
-            let inc = Dec::from_i32(if upg { 10 } else { 5 });
+            // 原版攻击之后才读 Increase
+            let inc = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 10 } else { 5 });
             set_rampage_damage(state, ctx.card, cur_dmg.checked_add(inc)?);
             Ok(CardPlayOutcome::default())
         }
@@ -1195,7 +1206,6 @@ pub fn on_play(
             Ok(CardPlayOutcome::default())
         }
         CardId::SecondWind => {
-            let blk = Dec::from_i32(if upg { 7 } else { 5 });
             let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
             for h in hand {
                 if state.card(h).is_none() {
@@ -1203,6 +1213,8 @@ pub fn on_play(
                 }
                 if content.card_resolved_type(state, h)? != CardType::Attack {
                     card_pile::exhaust(state, content, h, false)?;
+                    // 原版每次消耗之后现读 Block
+                    let blk = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 7 } else { 5 });
                     gain_block(state, content, owner, ctx, blk)?;
                 }
             }
@@ -1211,8 +1223,8 @@ pub fn on_play(
         CardId::SetupStrike => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 9 } else { 7 });
-            let str_amt = Dec::from_i32(if upg { 4 } else { 3 });
             attack_single(state, content, owner, ctx, target, dmg, 1)?;
+            let str_amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 4 } else { 3 });
             apply_power(state, content, PowerId::SetupStrikePower, owner, str_amt, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1249,7 +1261,8 @@ pub fn on_play(
                 hand.len(),
                 RunRngType::CombatCardGeneration,
             );
-            let upg_level = if upg { 1 } else { 0 };
+            // 原版消耗之后才读 IsUpgraded
+            let upg_level = if is_upgraded_now(state, ctx.card) { 1 } else { 0 };
             // 原版 AddGeneratedCardsToCombat：消耗途中战斗已不在进行中就整批不加
             for gen_id in generated {
                 let h = card_pile::create_card_in_combat(state, content, gen_id, upg_level)?;
@@ -1303,8 +1316,8 @@ pub fn on_play(
         CardId::Taunt => {
             let target = require_target(ctx, card.id)?;
             let blk = Dec::from_i32(if upg { 7 } else { 6 });
-            let vuln = Dec::from_i32(if upg { 2 } else { 1 });
             gain_block(state, content, owner, ctx, blk)?;
+            let vuln = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             apply_power(state, content, PowerId::VulnerablePower, target, vuln, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1342,7 +1355,10 @@ pub fn on_play(
                     Some(selected),
                     None,
                 )?;
-                let next_dmg = cur_dmg.checked_add(mod_val)?;
+                // 原版攻击之后才读 Damage.BaseValue 再加上吞掉的伤害（这一击打死 MagiKnight、本牌重新升级时
+                // 按升级后的基础值算；字段在重新升级时已由 on_upgrade +2）
+                let now_level = state.card(ctx.card).map_or(0, |c| c.upgrade_level);
+                let next_dmg = thrash_damage(state, ctx.card, now_level).checked_add(mod_val)?;
                 set_thrash_damage(state, ctx.card, next_dmg);
                 card_pile::exhaust(state, content, selected, false)?;
             }
@@ -1374,7 +1390,8 @@ pub fn on_play(
         CardId::TrueGrit => {
             let blk = Dec::from_i32(if upg { 9 } else { 7 });
             gain_block(state, content, owner, ctx, blk)?;
-            if upg {
+            // 原版格挡之后才读 IsUpgraded
+            if is_upgraded_now(state, ctx.card) {
                 match select_from_hand(state, content, 1, 1, card.id.model_id_str(), choice_queue)? {
                     SelectResult::Selected(selected) => {
                         if let Some(&h) = selected.first() {
@@ -1415,8 +1432,9 @@ pub fn on_play(
         }
         CardId::Uppercut => {
             let target = require_target(ctx, card.id)?;
-            let amt = Dec::from_i32(if upg { 2 } else { 1 });
             attack_single(state, content, owner, ctx, target, Dec::from_i32(13), 1)?;
+            // 原版攻击之后才读 Power（读一次，弱化与易伤共用）
+            let amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             apply_power(state, content, PowerId::WeakPower, target, amt, owner, ctx.card)?;
             apply_power(state, content, PowerId::VulnerablePower, target, amt, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
@@ -1449,7 +1467,6 @@ pub fn on_play_resume(
     let card = *state
         .card(ctx.card)
         .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
-    let upg = card.upgrade_level > 0;
     let owner = state.player.creature_handle;
     match card.id {
         CardId::Armaments => {
@@ -1462,7 +1479,7 @@ pub fn on_play_resume(
             if let Some(&h) = selected.first() {
                 card_pile::exhaust(state, content, h, false)?;
             }
-            let str_amt = Dec::from_i32(if upg { 2 } else { 1 });
+            let str_amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             apply_power(state, content, PowerId::StrengthPower, owner, str_amt, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1470,7 +1487,7 @@ pub fn on_play_resume(
             if let Some(&h) = selected.first() {
                 card_pile::exhaust(state, content, h, false)?;
             }
-            let cards = if upg { 3 } else { 2 };
+            let cards = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
             let _ = card_pile::draw(state, content, cards, false)?;
             Ok(CardPlayOutcome::default())
         }

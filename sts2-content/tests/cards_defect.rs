@@ -1276,3 +1276,45 @@ fn adaptive_strike_records_generation_when_combat_is_ending() {
     assert!(!state.player.hand.contains(&c));
     assert_eq!(state.player.counters.cards_generated_this_combat, before);
 }
+
+// 第十一轮：给玩家挂 DampenPower 并登记施加者（挂上即降级全部已升级牌）。
+fn r11_put_dampen(state: &mut BattleState, caster: CreatureHandle) {
+    let content = Sts2Content;
+    let pc = state.player.creature_handle;
+    sts2_kernel::commands::power::apply(state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(caster), None).unwrap();
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    sts2_content::powers::batch_a_m::dampen_add_caster(state, pc, dampen_h, caster);
+}
+
+// 第十一轮：原版高射炮消耗完状态牌才读 Damage。消耗触发卡戎之灰打死 DampenPower 的施加者、本牌重新升级 →
+// 每下 11（不是 8）。
+#[test]
+fn flak_cannon_uses_upgraded_damage_after_charons_ashes_kills_dampen_caster() {
+    let content = Sts2Content;
+    let (mut state, enemy) = build_defect_battle(&[CardId::FlakCannon, CardId::Dazed], &[], 3);
+    let other = add_second_enemy(&mut state, MonsterId::FuzzyWurmCrawler, 50);
+    state.player.relics.push(sts2_kernel::RelicInst {
+        id: sts2_types::RelicId::CharonsAshes,
+        is_wax: false,
+        is_melted: false,
+        stack_count: 1,
+        floor_added_to_deck: None,
+        private_fields: sts2_kernel::FieldMap::new(),
+    });
+    state.invalidate_hook_cache();
+    let fc = state.player.hand[0];
+    upgrade_card(&mut state, &content, fc);
+    r11_put_dampen(&mut state, enemy);
+    assert_eq!(state.card(fc).unwrap().upgrade_level, 0);
+    play_hand_idx(&mut state, &content, 0, None);
+    assert!(state.creature(enemy).unwrap().is_dead());
+    assert_eq!(state.card(fc).unwrap().upgrade_level, 1);
+    assert_eq!(state.creature(other).unwrap().current_hp, 50 - 3 - 11);
+}

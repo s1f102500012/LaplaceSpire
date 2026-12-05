@@ -989,3 +989,60 @@ fn unplayed_autoplay_chain_in_one_action_is_cut_off_with_an_error() {
     // 打出去的只有第一张（束缚牌每回合一张），敌人还活着：截断靠的是「没打出去」的计数
     assert!(s.creature(enemy).unwrap().is_alive());
 }
+
+// 第十一轮：给玩家挂 DampenPower 并登记施加者（挂上即降级全部已升级牌）。
+fn r11_put_dampen(state: &mut BattleState, caster: CreatureHandle) {
+    let content = Sts2Content;
+    let pc = state.player.creature_handle;
+    sts2_kernel::commands::power::apply(state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(caster), None).unwrap();
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    sts2_content::powers::batch_a_m::dampen_add_caster(state, pc, dampen_h, caster);
+}
+
+// 第十一轮：复制一只敌人当第二只（活着的敌人让战斗不进入结束；结束中原版与内核都不还原升级）。
+fn r11_add_enemy(state: &mut BattleState, from: CreatureHandle, hp: i32) -> CreatureHandle {
+    let mut c = state.creature(from).unwrap().clone();
+    let h = CreatureHandle(state.next_creature_handle);
+    state.next_creature_handle += 1;
+    c.handle = h;
+    c.combat_id = Some(state.next_creature_id);
+    state.next_creature_id += 1;
+    c.current_hp = hp;
+    c.max_hp = hp;
+    c.powers.clear();
+    c.slot_name = Some(std::borrow::Cow::Borrowed("slot_1"));
+    state.creatures.push(c);
+    state.enemy_handles.push(h);
+    state.spawned_enemy_handles.push(h);
+    state.invalidate_creature_hooks();
+    h
+}
+
+// 第十一轮：原版剑柄打击攻击之后才读 Cards。这一击打死 DampenPower 的施加者、本牌当场重新升级，抽 2 不是 1。
+#[test]
+fn pommel_strike_draws_upgraded_count_after_killing_dampen_caster() {
+    let content = Sts2Content;
+    let (mut state, enemy) = build_ironclad_battle(
+        &[(CardId::PommelStrike, 0)],
+        &[(CardId::DefendIronclad, 0), (CardId::DefendIronclad, 0), (CardId::DefendIronclad, 0)],
+        &[],
+        9,
+    );
+    let _other = r11_add_enemy(&mut state, enemy, 50);
+    let ps = state.player.hand[0];
+    sts2_kernel::commands::card::upgrade(&mut state, &content, ps).unwrap();
+    r11_put_dampen(&mut state, enemy);
+    assert_eq!(state.card(ps).unwrap().upgrade_level, 0);
+    let hand_before = state.player.hand.len();
+    play_hand_idx(&mut state, 0, Some(enemy));
+    assert!(state.creature(enemy).unwrap().is_dead());
+    assert_eq!(state.card(ps).unwrap().upgrade_level, 1);
+    assert_eq!(state.player.hand.len(), hand_before - 1 + 2);
+}

@@ -791,3 +791,34 @@ fn discard_and_draw_does_nothing_while_combat_is_ending() {
     card_cmd::discard_batch(&mut ks, &Sts2Content, &[kh[1]]).unwrap();
     assert_eq!(ks.card(kh[1]).unwrap().pile, PileType::Hand);
 }
+
+// 第十一轮：给玩家挂 DampenPower 并登记施加者（挂上即降级全部已升级牌）。
+fn r11_put_dampen(state: &mut BattleState, caster: CreatureHandle) {
+    let content = Sts2Content;
+    let pc = state.player.creature_handle;
+    sts2_kernel::commands::power::apply(state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(caster), None).unwrap();
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    sts2_content::powers::batch_a_m::dampen_add_caster(state, pc, dampen_h, caster);
+}
+
+// 第十一轮：原版回响斩每一轮都把 DamageVar 交给 CreatureCmd.Damage 现读。第一轮打死 DampenPower 的施加者、
+// 本牌重新升级，打死一只多一轮，第二轮按升级后的 13 算（不是 10）。
+#[test]
+fn echoing_slash_second_pass_uses_upgraded_damage_after_killing_dampen_caster() {
+    let (mut state, hand, enemies) = build_combat(&[CardId::EchoingSlash], &[], &[5, 50], 3);
+    let es = hand[0];
+    upgrade_card(&mut state, es);
+    r11_put_dampen(&mut state, enemies[0]);
+    assert_eq!(state.card(es).unwrap().upgrade_level, 0);
+    play(&mut state, es, None, &[]);
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert_eq!(state.card(es).unwrap().upgrade_level, 1);
+    assert_eq!(state.creature(enemies[1]).unwrap().current_hp, 50 - 10 - 13);
+}

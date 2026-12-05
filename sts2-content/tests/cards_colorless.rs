@@ -1509,3 +1509,80 @@ fn beat_down_rolls_target_before_should_play_after_nested_choice() {
     let after = s.run_rngs.get(sts2_types::RunRngType::CombatTargets).counter;
     assert_eq!(after - before, 3);
 }
+
+// 第十一轮：给玩家挂 DampenPower 并登记施加者（挂上即降级全部已升级牌）。
+fn r11_put_dampen(state: &mut BattleState, caster: CreatureHandle) {
+    let content = Sts2Content;
+    let pc = state.player.creature_handle;
+    sts2_kernel::commands::power::apply(state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(caster), None).unwrap();
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    sts2_content::powers::batch_a_m::dampen_add_caster(state, pc, dampen_h, caster);
+}
+
+// 第十一轮：原版贪婪之手打死目标之后才读 Gold。打死的正是 DampenPower 的施加者、本牌重新升级 → 25 金。
+#[test]
+fn hand_of_greed_gains_upgraded_gold_after_killing_dampen_caster() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::HandOfGreed],
+        &[],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 10), (MonsterId::FuzzyWurmCrawler, 50)],
+    );
+    let hg = state.player.hand[0];
+    card_cmd::upgrade(&mut state, &content, hg).unwrap();
+    r11_put_dampen(&mut state, enemies[0]);
+    assert_eq!(state.card(hg).unwrap().upgrade_level, 0);
+    let gold_before = state.player.gold;
+    play_hand_card(&mut state, 0, Some(enemies[0]), vec![]).unwrap();
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert_eq!(state.card(hg).unwrap().upgrade_level, 1);
+    assert_eq!(state.player.gold - gold_before, 25);
+}
+
+fn r11_maul_damage(state: &BattleState, h: CardHandle) -> Option<Dec> {
+    let idx = state.card(h)?.ext_index?;
+    match state.card_extensions[idx as usize].private_fields.get("Maul._damage") {
+        Some(FieldValue::Decimal(d)) => Some(*d),
+        _ => None,
+    }
+}
+
+// 第十一轮：锤击（Maul）。
+// - 原版攻击之后才读 Increase：打死 DampenPower 的施加者、本牌重新升级 → 每张锤击 +3（不是 +2）。
+// - 原版降级把 Damage 还原为规范 5 再加回累积伤害；内核原来降级不动字段，重新升级又 +1，偏高 1。
+#[test]
+fn maul_increase_and_downgrade_follow_dampen_restore() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_battle(
+        CharacterId::Ironclad,
+        &[CardId::Maul, CardId::Maul],
+        &[],
+        &[],
+        &[(MonsterId::FuzzyWurmCrawler, 10), (MonsterId::FuzzyWurmCrawler, 50)],
+    );
+    let (ma, mb) = (state.player.hand[0], state.player.hand[1]);
+    card_cmd::upgrade(&mut state, &content, ma).unwrap();
+    card_cmd::upgrade(&mut state, &content, mb).unwrap();
+    // 先打一张升级锤击：两张都变成 6 + 3 = 9，累积 3
+    play_hand_card(&mut state, 0, Some(enemies[1]), vec![]).unwrap();
+    assert_eq!(r11_maul_damage(&state, mb), Some(Dec::from_i32(9)));
+    r11_put_dampen(&mut state, enemies[0]);
+    assert_eq!(state.card(mb).unwrap().upgrade_level, 0);
+    // 降级：规范 5 + 累积 3 = 8
+    assert_eq!(r11_maul_damage(&state, mb), Some(Dec::from_i32(8)));
+    let idx = state.player.hand.iter().position(|&h| h == mb).unwrap();
+    play_hand_card(&mut state, idx, Some(enemies[0]), vec![]).unwrap();
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert_eq!(state.card(mb).unwrap().upgrade_level, 1);
+    // 重新升级 9，再加升级后的 Increase 3
+    assert_eq!(r11_maul_damage(&state, mb), Some(Dec::from_i32(12)));
+}

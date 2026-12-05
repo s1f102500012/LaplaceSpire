@@ -308,12 +308,7 @@ fn generate_cards_in_discard(
     Ok(())
 }
 
-/// 这张牌此刻是否升级过。`on_play` 开头取的 `upg` 是打出那一刻的快照；原版的动态变量与 `IsUpgraded`
-/// 在用到时才读，攻击途中 DampenPower 因施加者死亡移除、把牌重新升级后，后续效果按升级后算。
-#[inline]
-fn is_upgraded_now(state: &BattleState, card: CardHandle) -> bool {
-    state.card(card).is_some_and(|c| c.upgrade_level > 0)
-}
+use super::is_upgraded_now;
 
 pub fn on_play(
     content: &dyn ContentDispatcher,
@@ -627,7 +622,8 @@ pub fn on_play(
                 content,
                 &statuses,
                 CardId::Fuel,
-                i32::from(upg),
+                // 原版格挡之后才读 IsUpgraded（格挡可经主宰打死 MagiKnight、本牌重新升级）
+                i32::from(is_upgraded_now(state, ctx.card)),
             )?;
             Ok(CardPlayOutcome::default())
         }
@@ -804,7 +800,6 @@ pub fn on_play(
         }
 
         CardId::FlakCannon => {
-            let dmg = Dec::from_i32(if upg { 11 } else { 8 });
             let mut statuses: SmallVec<[CardHandle; 8]> = SmallVec::new();
             for h in state
                 .player
@@ -825,6 +820,8 @@ pub fn on_play(
             for h in statuses {
                 card_pile::exhaust(state, content, h, false)?;
             }
+            // 原版消耗完才读 Damage（消耗可经卡戎之灰打死 MagiKnight）
+            let dmg = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 11 } else { 8 });
             AttackBuilder::from_card(
                 owner,
                 ctx.card,
@@ -876,7 +873,6 @@ pub fn on_play(
 
         CardId::GeneticAlgorithm => {
             let blk = Dec::from_i32(read_ga_current_block(state, ctx.card));
-            let inc = read_ga_increase(state, ctx.card);
             block::gain_block(
                 state,
                 content,
@@ -886,6 +882,8 @@ pub fn on_play(
                 Some(ctx.card),
                 Some(*ctx),
             )?;
+            // 原版格挡之后才读 Increase（格挡经主宰打死 MagiKnight 时本牌已重新升级）
+            let inc = read_ga_increase(state, ctx.card);
             buff_genetic_algorithm(state, ctx.card, inc);
             if let Some(deck_h) = card.deck_card_handle.get() {
                 if state
@@ -1412,6 +1410,8 @@ pub fn on_play(
                     if let Some(&chosen) = selected.first() {
                         card_pile::exhaust(state, content, chosen, false)?;
                     }
+                    // 原版消耗之后才读 Energy
+                    let energy = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
                     power::apply(
                         state,
                         content,
@@ -1790,7 +1790,6 @@ pub fn on_play_resume(
     let card = *state
         .card(ctx.card)
         .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
-    let upg = card.upgrade_level > 0;
     let owner = state.player.creature_handle;
     match card.id {
         CardId::Hologram => {
@@ -1803,7 +1802,7 @@ pub fn on_play_resume(
             if let Some(&chosen) = selected.first() {
                 card_pile::exhaust(state, content, chosen, false)?;
             }
-            let energy = Dec::from_i32(if upg { 3 } else { 2 });
+            let energy = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             power::apply(
                 state,
                 content,

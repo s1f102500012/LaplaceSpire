@@ -7,9 +7,11 @@ use sts2_kernel::commands::{
     damage::{AttackBuilder, AttackTargetSpec},
     gold, power,
 };
+use super::is_upgraded_now;
 use sts2_kernel::content_dispatch::{AttackContextInfo, CardPlayContext, CardPlayOutcome};
 use sts2_kernel::{
-    hooks, BattleState, CardHandle, CardTempFlags, ChoiceTiming, ContentDispatcher, CreatureHandle,
+    hooks, BattleState, CardHandle, CardTempFlags, ChoiceTiming, ContentDispatcher, ContinuationFrame,
+    CreatureHandle, StepOutcome,
     EnchantmentInst, FieldValue, HookArgs, HookListener, HookResult, KernelError,
     LocalEnergyModifier,
 };
@@ -294,9 +296,9 @@ pub fn on_play(
         CardId::Assassinate => {
             let target = require_target(ctx, "Assassinate")?;
             let dmg = Dec::from_i32(if upg { 13 } else { 10 });
-            let vuln = Dec::from_i32(if upg { 2 } else { 1 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let vuln = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             power::apply(state, content, PowerId::VulnerablePower, target, vuln, Some(owner), src)?;
             Ok(CardPlayOutcome::default())
         }
@@ -338,8 +340,10 @@ pub fn on_play(
             Ok(CardPlayOutcome::default())
         }
         CardId::BouncingFlask => {
-            let repeats = if upg { 4 } else { 3 };
-            for _ in 0..repeats {
+            // 原版每轮现读 Repeat 与 Poison（施加中毒可经巧手打死 MagiKnight、本牌重新升级）
+            let mut i = 0;
+            while i < if is_upgraded_now(state, ctx.card) { 4 } else { 3 } {
+                i += 1;
                 let enemies = collect_hittable_enemies(state, content)?;
                 let chosen = state
                     .run_rngs
@@ -405,7 +409,7 @@ pub fn on_play(
                 src,
                 Some(*ctx),
             )?;
-            let count = if upg { 2 } else { 1 };
+            let count = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
             create_shivs_in_hand(state, content, owner, count, false, false)?;
             Ok(CardPlayOutcome::default())
         }
@@ -439,7 +443,9 @@ pub fn on_play(
             let target = require_target(ctx, "Dash")?;
             let amt = Dec::from_i32(if upg { 13 } else { 10 });
             block::gain_block(state, content, owner, amt, ValueProp::MOVE, src, Some(*ctx))?;
-            AttackBuilder::from_card(owner, ctx.card, *ctx, amt, AttackTargetSpec::Single(target))
+            // 原版在格挡之后才读 Damage（格挡可经主宰打死 MagiKnight、本牌重新升级）
+            let dmg = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 13 } else { 10 });
+            AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
             Ok(CardPlayOutcome::default())
         }
@@ -466,7 +472,6 @@ pub fn on_play(
             Ok(CardPlayOutcome::default())
         }
         CardId::EchoingSlash => {
-            let dmg = Dec::from_i32(if upg { 13 } else { 10 });
             let attacker_dead = state.creature(owner).is_none_or(|c| c.is_dead());
             if hooks::is_over_or_ending_checked(state, content)? || attacker_dead {
                 return Ok(CardPlayOutcome::default());
@@ -490,6 +495,8 @@ pub fn on_play(
                     break;
                 }
                 let targets = collect_hittable_enemies(state, content)?;
+                // 原版每轮把 DamageVar 本身交给 CreatureCmd.Damage，现读：上一轮打死 MagiKnight 后按升级后算
+                let dmg = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 13 } else { 10 });
                 let results = damage::damage_targets(
                     state,
                     content,
@@ -517,7 +524,7 @@ pub fn on_play(
                 if state.card(drawn_h).is_some()
                     && content.card_resolved_type(state, drawn_h)? == CardType::Skill
                 {
-                    let blk = Dec::from_i32(if upg { 5 } else { 3 });
+                    let blk = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 5 } else { 3 });
                     block::gain_block(state, content, owner, blk, ValueProp::MOVE, src, Some(*ctx))?;
                 }
             }
@@ -645,11 +652,12 @@ pub fn on_play(
         }
         CardId::Haze => {
             let poison = Dec::from_i32(if upg { 6 } else { 4 });
-            let weak = Dec::from_i32(if upg { 2 } else { 1 });
             let enemies_p = collect_hittable_enemies(state, content)?;
             for enemy in enemies_p {
                 power::apply(state, content, PowerId::PoisonPower, enemy, poison, Some(owner), src)?;
             }
+            // 原版在施加中毒之后才读 Weak
+            let weak = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             let enemies_w = collect_hittable_enemies(state, content)?;
             for enemy in enemies_w {
                 power::apply(state, content, PowerId::WeakPower, enemy, weak, Some(owner), src)?;
@@ -662,7 +670,9 @@ pub fn on_play(
                     if !selected.is_empty() {
                         card_cmd::discard_batch(state, content, &selected)?;
                     }
-                    create_shivs_in_hand(state, content, owner, 2, upg, false)?;
+                    // 原版丢弃之后才读 IsUpgraded（丢弃可经铜钹打死 MagiKnight）
+                    let up = is_upgraded_now(state, ctx.card);
+                    create_shivs_in_hand(state, content, owner, 2, up, false)?;
                     Ok(CardPlayOutcome::default())
                 }
                 SelectResult::NeedsChoice(req) => Ok(CardPlayOutcome::with_choice(req, 1)),
@@ -687,13 +697,32 @@ pub fn on_play(
                     })
                 })
                 .collect();
-            if upg {
-                for &shiv_h in &shivs {
+            // 原版逐把：先现读 IsUpgraded 决定升不升这把，再自动打出。前几把打死 MagiKnight、本牌重新升级后，
+            // 后面的小刀按升级处理。某把停在选择上时，剩下的记进 AutoPlayResume（与 from_cards 相同），
+            // 续行时不再逐把判断升级（小刀本身不会发起选择，推断走不到）。
+            for (idx, &shiv_h) in shivs.iter().enumerate() {
+                if is_upgraded_now(state, ctx.card) {
                     card_cmd::upgrade(state, content, shiv_h)?;
                 }
-            }
-            if !shivs.is_empty() {
-                autoplay::from_cards(state, content, &shivs, Some(target), false)?;
+                let out = autoplay::from_cards(state, content, &[shiv_h], Some(target), false)?;
+                if matches!(out, StepOutcome::NeedsChoice(_)) {
+                    if let (Some(pending), true) = (state.pending.as_mut(), idx + 1 < shivs.len()) {
+                        pending.frames.insert(
+                            0,
+                            ContinuationFrame::AutoPlayResume {
+                                remaining_cards: shivs[idx + 1..].iter().copied().collect(),
+                                fixed_target: Some(target),
+                                spend_resources: false,
+                                force_exhaust: None,
+                                move_to_play: true,
+                            },
+                        );
+                    }
+                    break;
+                }
+                if !matches!(out, StepOutcome::Completed) {
+                    break;
+                }
             }
             Ok(CardPlayOutcome::default())
         }
@@ -708,8 +737,8 @@ pub fn on_play(
         CardId::LegSweep => {
             let target = require_target(ctx, "LegSweep")?;
             let blk = Dec::from_i32(if upg { 14 } else { 11 });
-            let weak = Dec::from_i32(if upg { 3 } else { 2 });
             block::gain_block(state, content, owner, blk, ValueProp::MOVE, src, Some(*ctx))?;
+            let weak = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             power::apply(state, content, PowerId::WeakPower, target, weak, Some(owner), src)?;
             Ok(CardPlayOutcome::default())
         }
@@ -767,9 +796,9 @@ pub fn on_play(
         CardId::Neutralize => {
             let target = require_target(ctx, "Neutralize")?;
             let dmg = Dec::from_i32(if upg { 4 } else { 3 });
-            let weak = Dec::from_i32(if upg { 2 } else { 1 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let weak = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             power::apply(state, content, PowerId::WeakPower, target, weak, Some(owner), src)?;
             Ok(CardPlayOutcome::default())
         }
@@ -802,9 +831,10 @@ pub fn on_play(
             Ok(CardPlayOutcome::default())
         }
         CardId::Outbreak => {
-            let poison = Dec::from_i32(if upg { 12 } else { 9 });
             let enemies = collect_hittable_enemies(state, content)?;
             for &enemy in &enemies {
+                // 原版逐个敌人现读 Poison（前一次施加可经巧手打死 MagiKnight）
+                let poison = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 12 } else { 9 });
                 power::apply(state, content, PowerId::PoisonPower, enemy, poison, Some(owner), src)?;
             }
             for enemy in enemies {
@@ -835,9 +865,10 @@ pub fn on_play(
             Ok(CardPlayOutcome::default())
         }
         CardId::PiercingWail => {
-            let amt = Dec::from_i32(if upg { 8 } else { 6 });
             let enemies = collect_hittable_enemies(state, content)?;
             for enemy in enemies {
+                // 原版逐个敌人现读 StrengthLoss（临时力量的 BeforeApplied 施加负力量，可经巧手打死 MagiKnight）
+                let amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 8 } else { 6 });
                 power::apply(state, content, PowerId::PiercingWailPower, enemy, amt, Some(owner), src)?;
             }
             Ok(CardPlayOutcome::default())
@@ -852,9 +883,9 @@ pub fn on_play(
         CardId::PoisonedStab => {
             let target = require_target(ctx, "PoisonedStab")?;
             let dmg = Dec::from_i32(if upg { 8 } else { 6 });
-            let poison = Dec::from_i32(if upg { 4 } else { 3 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let poison = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 4 } else { 3 });
             power::apply(state, content, PowerId::PoisonPower, target, poison, Some(owner), src)?;
             Ok(CardPlayOutcome::default())
         }
@@ -961,15 +992,17 @@ pub fn on_play(
             if !hand.is_empty() {
                 card_cmd::discard_batch(state, content, &hand)?;
             }
-            create_shivs_in_hand(state, content, owner, count, upg, false)?;
+            // 原版丢弃之后才读 IsUpgraded
+            let up = is_upgraded_now(state, ctx.card);
+            create_shivs_in_hand(state, content, owner, count, up, false)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::Strangle => {
             let target = require_target(ctx, "Strangle")?;
             let dmg = Dec::from_i32(if upg { 10 } else { 8 });
-            let strangle = Dec::from_i32(if upg { 3 } else { 2 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let strangle = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             power::apply(state, content, PowerId::StranglePower, target, strangle, Some(owner), src)?;
             Ok(CardPlayOutcome::default())
         }
@@ -983,18 +1016,18 @@ pub fn on_play(
         CardId::SuckerPunch => {
             let target = require_target(ctx, "SuckerPunch")?;
             let dmg = Dec::from_i32(if upg { 10 } else { 8 });
-            let weak = Dec::from_i32(if upg { 2 } else { 1 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let weak = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             power::apply(state, content, PowerId::WeakPower, target, weak, Some(owner), src)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::Suppress => {
             let target = require_target(ctx, "Suppress")?;
             let dmg = Dec::from_i32(if upg { 17 } else { 11 });
-            let weak = Dec::from_i32(if upg { 5 } else { 3 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let weak = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 5 } else { 3 });
             power::apply(state, content, PowerId::WeakPower, target, weak, Some(owner), src)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1084,7 +1117,6 @@ pub fn on_play_resume(
     let card = *state
         .card(ctx.card)
         .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
-    let upg = card.upgrade_level > 0;
     let owner = state.player.creature_handle;
     match card.id {
         CardId::Acrobatics | CardId::DaggerThrow | CardId::Prepared | CardId::Survivor => {
@@ -1097,7 +1129,8 @@ pub fn on_play_resume(
             if !selected.is_empty() {
                 card_cmd::discard_batch(state, content, selected)?;
             }
-            create_shivs_in_hand(state, content, owner, 2, upg, false)?;
+            let up = is_upgraded_now(state, ctx.card);
+            create_shivs_in_hand(state, content, owner, 2, up, false)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::HandTrick => {
