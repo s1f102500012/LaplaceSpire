@@ -361,6 +361,56 @@ class UpgradeV4Test(unittest.TestCase):
                       for c in self.cases]
             self.assertEqual({i for i, x in enumerate(dd) if x > 0}, hit, (flag, dd))
 
+    def test_beam_actor_peek_parity(self):
+        """束搜索 --policy-actor 取预看（search/policy_actor.attach_peek）与 rl/rollout 的做法在同一局面给出相同的概率与动作；
+        v3 检查点不取预看。用随机化 v4 支路的导出（NumPy 推理）与合成的外壳返回。"""
+        from laplace.models.peek_features import fetch_peek
+        from laplace.models.policy_np import load_policy
+        from laplace.policies.neural import NeuralPolicy
+        from laplace.rl.ppo_pilot import save_ckpt
+        from laplace.search import policy_actor as PA
+
+        raw = {"event_options": _event_result(), "nodes": _nodes_result(), "select_outcomes": _select_result()}
+
+        class Sh:
+            n = 0
+
+            def call(self, cmd, **kw):
+                Sh.n += 1
+                return {"results": [raw[kw["queries"][0]["kind"]]]}
+
+        m4, v4, cv, ex = self._load(self.v4)
+        with torch.no_grad():
+            for n, p in m4.named_parameters():
+                if n.startswith(("pk_", "anc_", "deck_")):
+                    p.normal_(0, 0.5)
+        out = os.path.join(self.td, "v4-beam")
+        save_ckpt(out, m4, v4, cv, ex)
+        sc = load_policy(os.path.join(out, "policy"), catalog=self.env.raw)
+        sc3 = load_policy(os.path.join(self.v3, "policy"), catalog=self.env.raw)
+        changed = 0
+        for obs, screen, legal, pk in self.cases:
+            if pk is None:
+                continue
+            resp = {"screen": screen, "legal_actions": legal, "observation": obs}
+            self.assertIsNone(PA.attach_peek(Sh(), copy.deepcopy(resp), sc3), screen)
+            r1 = copy.deepcopy(resp)
+            r1["peek"] = fetch_peek(Sh(), r1)
+            ref = NeuralPolicy("Neural:x@tau=0", self.env.raw, seed="S", scorer=sc)
+            k1 = ref.act(r1)
+            p1 = ref.step_extra()["pol"]["probs"]
+            r2 = copy.deepcopy(resp)
+            n0 = Sh.n
+            self.assertIsNotNone(PA.attach_peek(Sh(), r2, sc), screen)
+            self.assertEqual(Sh.n, n0 + 1)
+            pol = PA.new_actor(sc, self.env.raw, "S")
+            self.assertEqual(PA.probe(pol, r2)[3], p1, screen)
+            self.assertEqual(PA.act(pol, r2)[0], k1, screen)
+            p0 = PA.probe(PA.new_actor(sc, self.env.raw, "S"), copy.deepcopy(resp))[3]
+            changed += p0 != p1
+        self.assertEqual(Sh.n, 2 * 9)                                # v3 一次不取；v4 每步 rollout、束搜索各取一次
+        self.assertGreater(changed, 0)
+
     def test_old_records_without_peek(self):
         """旧步记录（没有 peek 键、观测没有 ancientOptions）：v4 编码照常，预看特征全 0。"""
         from laplace.data.policy_dataset import decision_view

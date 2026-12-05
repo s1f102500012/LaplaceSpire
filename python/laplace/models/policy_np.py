@@ -196,9 +196,9 @@ class NpMacroPolicy:
         p = np.exp(lp - lp.max())
         return p / p.sum()
 
-    def probs_value(self, obs, fields, tel=None):
+    def probs_value(self, obs, fields, tel=None, peek=None):
         """同 probs，另返回价值头输出（float；导出里没有价值头时为 None）。一次前向。"""
-        st, acts = self.encode(obs, fields, tel)
+        st, acts = self.encode(obs, fields, tel, peek)
         out = self.forward(self.batch([st], [acts]))
         lp = out["logp"][0, :len(fields)].astype(np.float64)
         p = np.exp(lp - lp.max())
@@ -220,16 +220,18 @@ class PolicyScorer:
         self.calls = 0
         self.ms = 0.0
 
+    def _accepts(self, obs, screen, keys, fields):
+        if screen == "rewards":
+            from ..data.policy_dataset import is_potion_step
+            return bool(self.potion_decisions and is_potion_step(fields)) and len(keys) >= 2
+        if screen not in ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select") or len(keys) < 2:
+            return False
+        return not (screen == "card_select" and (obs.get("screen") or {}).get("inCombat"))
+
     def __call__(self, obs, screen, keys, fields, tel=None, peek=None):
         import time
 
-        if screen == "rewards":
-            from ..data.policy_dataset import is_potion_step
-            if not (self.potion_decisions and is_potion_step(fields)) or len(keys) < 2:
-                return None
-        elif screen not in ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select") or len(keys) < 2:
-            return None
-        if screen == "card_select" and (obs.get("screen") or {}).get("inCombat"):
+        if not self._accepts(obs, screen, keys, fields):
             return None
         t0 = time.time()
         p = self.model.probs(obs, fields, tel, peek)
@@ -237,17 +239,15 @@ class PolicyScorer:
         self.calls += 1
         return [float(x) for x in p]
 
-    def probs_value(self, obs, screen, keys, fields, tel=None):
+    def probs_value(self, obs, screen, keys, fields, tel=None, peek=None):
         """只读的附加入口（束搜索 --policy-actor / --policy-rank 用）：(概率列表或 None, 价值或 None)。
-        界面过滤与 __call__ 相同；价值头缺失（旧导出）时价值为 None。"""
-        if screen not in ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select") or len(keys) < 2:
-            return None, None
-        if screen == "card_select" and (obs.get("screen") or {}).get("inCombat"):
+        界面过滤与 __call__ 相同（含奖励界面的药水取舍）；价值头缺失（旧导出）时价值为 None。peek：同 __call__（策略输入 v4 的外壳预看）。"""
+        if not self._accepts(obs, screen, keys, fields):
             return None, None
         import time
 
         t0 = time.time()
-        p, v = self.model.probs_value(obs, fields, tel)
+        p, v = self.model.probs_value(obs, fields, tel, peek)
         self.ms += (time.time() - t0) * 1000
         self.calls += 1
         return [float(x) for x in p], v

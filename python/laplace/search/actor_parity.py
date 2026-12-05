@@ -6,6 +6,7 @@
 做法：在 guard.Guard 的存档保护里起 1 个外壳，用 play_game 原样打一局（外壳包一层，只记下每一步发出的动作：
 step 记动作键、solve_combat 记 "combat:solve"）；束搜索那边从 layers.jsonl 沿 summary.final_branch_id 的父链拼出
 整局动作序列（每个节点的 room_actions，含进房的地图动作与 combat:solve）。逐步比较动作序列，另比较结局（通关、层数）。
+策略输入 v4 的检查点（wants_peek）单趟带 peek=True（与束搜索一样在 PEEK_SCREENS 的策略步取外壳预看）。
 结果写 <out>/parity.json 并打印；第一个不同的位置记 first_diff。
 """
 from __future__ import annotations
@@ -78,7 +79,7 @@ def main(argv=None):
     from ..host_client import guard
     from ..host_client.runner import _close_quietly, _new_shell
     from ..rl.rollout import play_game
-    from .policy_actor import resolve_prefix
+    from .policy_actor import get_model, resolve_prefix, wants_peek
 
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -87,20 +88,23 @@ def main(argv=None):
     prefix = resolve_prefix(os.path.abspath(a.ckpt))
     with open(os.path.join(os.path.abspath(a.beam_dir), "catalog.json")) as f:
         catalog = json.load(f)       # 与束搜索同一份静态目录
+    peek = wants_peek(get_model(prefix, catalog))
     with guard.Guard(f"actor-parity {out}") as g:
         sh = _new_shell(out, 0)
         try:
             rs = RecShell(sh)
-            game, _ = play_game(rs, a.seed, prefix, 0.0, catalog, mode=a.mode, asc=a.asc, record=False, character=a.character)
+            game, _ = play_game(rs, a.seed, prefix, 0.0, catalog, mode=a.mode, asc=a.asc, record=False, character=a.character,
+                                peek=peek)
         finally:
             _close_quietly(sh)
     roll_acts = rs.actions
     res = {"seed": a.seed, "beam_steps": len(beam_acts), "rollout_steps": len(roll_acts),
            "actions_identical": beam_acts == roll_acts, "first_diff": first_diff(beam_acts, roll_acts),
            "beam": {"won": summ.get("won"), "act": summ.get("best_act"), "floor": summ.get("best_floor"),
-                    "final_status": summ.get("final_status"), "combats_solved": summ.get("total_combats_solved")},
+                    "final_status": summ.get("final_status"), "combats_solved": summ.get("total_combats_solved"),
+                    "peek": (summ.get("policy_beam") or {}).get("peek")},
            "rollout": {k: game.get(k) for k in ("won", "act", "floor", "max_floor", "combats", "policy_steps", "error", "aborted",
-                                                 "wall_s")},
+                                                 "wall_s", "peek_n", "peek_err")},
            "guard_ok": g.ok}
     res["outcome_identical"] = (bool(res["beam"]["won"]), res["beam"]["floor"]) == (bool(game.get("won")), game.get("floor"))
     with open(os.path.join(out, "parity.json"), "w") as f:

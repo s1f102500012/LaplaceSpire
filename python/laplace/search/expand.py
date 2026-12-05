@@ -422,6 +422,7 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
     cap = cfg.max_room_children
     run_no = 0
     PA = None
+    pk_stats = {}
     if getattr(cfg, "policy_actor", None):
         from . import policy_actor as PA
         actor_model = PA.get_model(cfg.policy_actor, getattr(cat, "raw", None))
@@ -446,6 +447,8 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
             resp = start()
             if task.get("map_key"):
                 if PA is not None:
+                    if getattr(br.actor, "map_peek", None) is not None:
+                        resp["peek"] = br.actor.map_peek     # 父叶子在同一地图局面取的预看（策略输入 v4）
                     k, info = PA.act(br.actor, resp, want=task["map_key"])
                     if info is not None:
                         pol_steps.append(info)
@@ -476,6 +479,7 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                     prior = _prior(cfg, cat)
                     if PA is not None:
                         # --policy-actor：第一名取策略最大（--policy-gate：候选换成门控集合）；顺带记价值头输出
+                        br.actor.map_peek = PA.attach_peek(sh, resp, actor_model, pk_stats)
                         po, val = PA.map_options(br.actor, resp, nodes, cfg)
                         if po:
                             mopts = po
@@ -544,6 +548,8 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                 if getattr(cfg, "policy_prior", None):
                     br.tel_records = list(task.get("tel_base") or []) + [c["tel"] for c in combats if c.get("tel")]
                 cands = None
+                if PA is not None:
+                    PA.attach_peek(sh, resp, actor_model, pk_stats)
                 if PA is not None and gate_on:
                     cands = PA.gated_fork_candidates(resp, br, cfg, peek)
                 gated = cands is not None
@@ -609,4 +615,7 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
             sh.call("drop", slot="r0")
         except ShellError:
             pass
-    return {"idx": idx, "leaves": leaves, "new_cache": local, "solves": solves, "hits": hits, "rejected": rejected}
+    out = {"idx": idx, "leaves": leaves, "new_cache": local, "solves": solves, "hits": hits, "rejected": rejected}
+    if pk_stats:
+        out["peek"] = pk_stats
+    return out

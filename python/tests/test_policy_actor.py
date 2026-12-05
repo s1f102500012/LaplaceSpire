@@ -1,5 +1,7 @@
 """策略头接进束搜索（search/policy_actor.py）：门控、留存排序（保送席 / 混合分 / 同父上限）、按幕预算、策略状态与强制选择。
 用假打分函数，不加载真模型、不起外壳。"""
+import copy
+import math
 import unittest
 from types import SimpleNamespace
 
@@ -260,6 +262,141 @@ class ActorTest(unittest.TestCase):
         self.assertTrue(br.event_seen)
         self.assertEqual(PA.gated_fork_candidates(resp, br, cfg, peek), [])     # 第二页起不再分叉
 
+
+
+# ---------------------------------------------------------------- 策略输入 v4：束搜索取外壳预看（假模型、假外壳）
+
+class FakePeekModel(FakeModel):
+    """策略输入 v4 的假模型：wants_peek；有预看时偏好倒过来（打分看得出预看有没有传到）。记下每次打分收到的预看。"""
+    wants_peek = True
+
+    def __init__(self, prefs, value=0.5):
+        super().__init__(prefs, value)
+        self.peeks = []
+
+    def probs_value(self, obs, screen, keys, fields, tel=None, peek=None):
+        self.peeks.append(peek)
+        prefs = self.prefs
+        if peek is not None:
+            self.prefs = tuple(reversed(prefs))
+        try:
+            return super().probs_value(obs, screen, keys, fields, tel=tel)
+        finally:
+            self.prefs = prefs
+
+    def __call__(self, obs, screen, keys, fields, tel=None, peek=None):
+        return self.probs_value(obs, screen, keys, fields, tel=tel, peek=peek)[0]
+
+
+def _oc(dgold=0):
+    return {"dhp": 0, "dmhp": 0, "dgold": dgold, "mhp": 70, "hp": 50, "cardsAdded": [], "cardsRemoved": [], "relicsAdded": [],
+            "relicsRemoved": [], "potionsAdded": [], "potionsRemoved": []}
+
+
+class PeekShell:
+    """只接 peek：按查询类别给合成的外壳返回，记下每次查询。"""
+
+    def __init__(self):
+        self.queries = []
+
+    def call(self, cmd, **kw):
+        assert cmd == "peek", cmd
+        q = kw["queries"]
+        self.queries.append(q)
+        k = q[0]["kind"]
+        if k == "nodes":
+            res = {"kind": "nodes", "nodes": [{"coord": "0,0", "roomType": "Shop"}, {"coord": "2,0", "roomType": "Elite"}]}
+        elif k == "event_options":
+            res = {"kind": "event_options", "options": [{"action": "event:1:E.SAFE", "screen": "event", "outcome": _oc(50)}]}
+        elif k == "rest_options":
+            res = {"kind": "rest_options", "options": [{"action": "rest:SMITH", "screen": "card_select", "outcome": _oc()}]}
+        else:
+            res = {"kind": "select_outcomes", "context": "X", "multi": False,
+                   "cands": [{"action": "card_select:pick:0:A", "screen": "event", "outcome": _oc()}]}
+        return {"results": [res]}
+
+
+def peek_resps():
+    """[(界面名, resp, rollout 会不会取预看)]。"""
+    base = {"step": 9, "run": {"act": 1, "floor": 4}, "player": {"hp": 50, "maxHp": 70, "deck": [], "relics": []}}
+    ev = [{"kind": "event", "event": "E", "option": i, "textKey": t, "key": f"event:{i}:{t}"} for i, t in enumerate(("E.DIE", "E.SAFE"))]
+    mp = [{"kind": "map", "col": c, "row": 0, "pointType": "Unknown", "key": f"map:{c},0"} for c in (0, 2)]
+    rs = [{"kind": "rest", "optionId": o, "key": f"rest:{o}"} for o in ("HEAL", "SMITH")]
+    sel = [{"kind": "card_select_pick", "index": i, "card": c, "key": f"card_select:pick:{i}:{c}"} for i, c in enumerate("ABC")]
+    shop = [{"kind": "shop_buy", "entry": 0, "key": "shop:buy:0"}, {"kind": "shop_leave", "key": "shop:leave"}]
+
+    def r(screen, legal, scr):
+        return {"screen": screen, "legal_actions": legal, "observation": dict(base, screen=scr)}
+    return [("event", r("event", ev, {"kind": "event", "event": "E"}), True),
+            ("map", r("map", mp, {"kind": "map"}), True),
+            ("rest_site", r("rest_site", rs, {"kind": "rest_site"}), True),
+            ("card_select", r("card_select", sel, {"kind": "card_select", "options": [card(c) for c in "ABC"]}), True),
+            ("card_select_in_combat", r("card_select", sel, {"kind": "card_select", "inCombat": True,
+                                                             "options": [card(c) for c in "ABC"]}), False),
+            ("card_reward", reward_resp(), False),
+            ("shop", r("shop", shop, {"kind": "shop"}), False)]
+
+
+class PeekTest(unittest.TestCase):
+    def test_screen_set_matches_rollout(self):
+        from laplace.rl.rollout import PEEK_SCREENS
+        sh = PeekShell()
+        got = {name for name, resp, _ in peek_resps() if PA.attach_peek(sh, resp, FakePeekModel(("A",))) is not None}
+        self.assertEqual(got, {name for name, _, want in peek_resps() if want})
+        self.assertEqual({n for n in got if n != "card_select_in_combat"}, set(PEEK_SCREENS))
+        self.assertEqual([q[0]["kind"] for q in sh.queries], ["event_options", "nodes", "rest_options", "select_outcomes"])
+        self.assertTrue(sh.queries[1][0]["combat_rewards"])
+
+    def test_v4_peeks_v2_does_not(self):
+        sh = PeekShell()
+        st = {}
+        for name, resp, want in peek_resps():
+            self.assertIsNone(PA.attach_peek(sh, resp, FakeModel(("A",)), st), name)
+            self.assertNotIn("peek", resp)
+        self.assertEqual((sh.queries, st), ([], {}))
+        for name, resp, want in peek_resps():
+            pk = PA.attach_peek(sh, resp, FakePeekModel(("A",)), st)
+            self.assertEqual(pk is not None, want, name)
+            self.assertEqual("peek" in resp, want, name)
+        self.assertEqual(st["n"], 4)
+        acc = PA.merge_peek_stats(PA.merge_peek_stats({}, st), st)
+        self.assertEqual((acc["n"], acc["err"], acc["by_screen"]["map"]), (8, 0, 2))
+
+    def test_single_option_not_peeked(self):
+        sh = PeekShell()
+        resp = peek_resps()[1][1]
+        resp["legal_actions"] = resp["legal_actions"][:1]
+        self.assertIsNone(PA.attach_peek(sh, resp, FakePeekModel(("A",))))
+        self.assertEqual(sh.queries, [])
+
+    def test_beam_scores_match_rollout(self):
+        """同一局面：rollout 的做法（fetch_peek 放进 resp["peek"]，NeuralPolicy 直接用打分函数）与束搜索（attach_peek，
+        ActorScorer 包一层；probe / act）给出相同的概率、动作与 log p；预看确实改变了打分。"""
+        from laplace.models.peek_features import fetch_peek
+        from laplace.policies.neural import NeuralPolicy
+        from laplace.rl.rollout import PEEK_SCREENS
+        prefs = ("E.DIE", "E.SAFE", "map:0", "map:2", "HEAL", "SMITH", ":A+0", ":C+0")
+        for name, resp, want in peek_resps():
+            if not want:
+                continue
+            m = FakePeekModel(prefs)
+            r1 = copy.deepcopy(resp)
+            if r1["screen"] in PEEK_SCREENS:
+                r1["peek"] = fetch_peek(PeekShell(), r1)
+            ref = NeuralPolicy("Neural:x@tau=0", CAT_DATA, seed="S1", scorer=m)
+            k1 = ref.act(r1)
+            p1 = ref.step_extra()["pol"]["probs"]
+            r2 = copy.deepcopy(resp)
+            pol = PA.new_actor(m, CAT_DATA, "S1")
+            PA.attach_peek(PeekShell(), r2, m)
+            self.assertEqual(r2["peek"], r1["peek"], name)
+            self.assertEqual(PA.probe(pol, r2)[3], p1, name)
+            k2, info = PA.act(pol, r2)
+            self.assertEqual(k2, k1, name)
+            self.assertAlmostEqual(info["logp"], math.log(max(p1)), places=12)
+            nopk = PA.probe(PA.new_actor(m, CAT_DATA, "S1"), copy.deepcopy(resp))[3]
+            self.assertNotEqual(nopk, p1, name)
+            self.assertTrue(all(pk is not None for pk in m.peeks[:3]), name)
 
 if __name__ == "__main__":
     unittest.main()

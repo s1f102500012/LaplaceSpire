@@ -376,6 +376,44 @@ class PotionPolicyTest(unittest.TestCase):
                 self.assertGreaterEqual(pol.stats["policy_step:rewards"], 1)
                 self.assertEqual(pol.stats["potion_swap"], pol.stats["potion_take"])
 
+    def test_beam_actor_same_as_rollout(self):
+        """束搜索 --policy-actor 的策略状态（search/policy_actor，ActorScorer 包一层）与 rollout 的 NeuralPolicy(tau=0)
+        在药水取舍上逐步相同（potion_bc=1 时交给策略头）。"""
+        from laplace.policies.neural import NeuralPolicy
+        from laplace.search import policy_actor as PA
+
+        def play(act):
+            out = []
+            for k, (slots, rewards) in enumerate(SCENES):
+                sl, rw = list(slots), copy.deepcopy(rewards)
+                for step in range(20):
+                    key = act(k, _resp(self.base, sl, rw, step))
+                    out.append(key)
+                    if key == "reward:proceed":
+                        break
+                    parts = key.split(":")
+                    if parts[0] == "potion":
+                        sl[int(parts[2])] = None
+                        continue
+                    r = rw[int(parts[2])]
+                    if r["kind"] == "linked":
+                        r["taken"] = True
+                        r = r["rewards"][int(parts[3])]
+                    r["taken"] = True
+                    if r["kind"] == "potion":
+                        sl[sl.index(None)] = r["potion"]
+            return out
+
+        sc = self._scorer(self.bc)
+        refs, actors = {}, {}
+        ref = play(lambda k, resp: refs.setdefault(k, NeuralPolicy("Neural:x@tau=0", self.raw, seed=f"T{k}", scorer=sc)).act(resp))
+        beam = play(lambda k, resp: PA.act(actors.setdefault(k, PA.new_actor(sc, self.raw, f"T{k}")), resp)[0])
+        self.assertEqual(beam, ref)
+        self.assertTrue(all(a.potion_on for a in actors.values()))
+        self.assertEqual(sum(a.stats["policy_step:rewards"] for a in actors.values()),
+                         sum(a.stats["policy_step:rewards"] for a in refs.values()))
+        self.assertGreater(sum(a.stats["policy_step:rewards"] for a in actors.values()), 0)
+
     # ------------------------------------------------------------ 学习端
 
     def test_optimizer_groups_and_state(self):

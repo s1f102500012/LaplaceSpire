@@ -579,6 +579,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
             lsolves += r.get("solves", 0)
             lhits += r.get("hits", 0)
             rejected += r.get("rejected", 0)
+            if pb is not None and r.get("peek"):
+                PA.merge_peek_stats(pb.setdefault("peek", {}), r["peek"])
         used += lsolves
         hits += lhits
         if pb is not None:
@@ -633,6 +635,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         pb["act_solves"] = {str(k): v for k, v in sorted(pb["act_solves"].items())}
         pb["degrade_layers"] = [e for e in degrade_events if not e.get("act_switch")]
         pb.pop("act_switch", None)
+        if "peek" in pb:
+            summary["timing"]["peek_ms"] = round(pb["peek"].pop("ms", 0.0))    # 耗时放进 timing，摘要其余部分保持确定性
         summary["policy_beam"] = pb
         summary["timing"]["actor_infer_ms"] = round(PA.infer_ms())
     elif cfg.budget_by_act:

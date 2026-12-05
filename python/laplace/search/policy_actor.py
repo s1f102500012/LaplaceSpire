@@ -9,6 +9,10 @@
 - --policy-rank：同层留存换成「累计对数概率最高的节点保送 1 席 + 其余按 w·z(V) + (1−w)·z(S_total) + c·z(平均每步 log p)，
   同父最多 parent_cap 个」（select_by_policy）。
 - --budget-by-act：预算按幕分（budget_stage_by_act）。
+- 策略输入 v4 的检查点（导出 feat_ver ≥ 4，即 PolicyScorer.wants_peek）：rl/rollout.PEEK_SCREENS 里的策略步在打分之前照
+  rollout.play_game 取一次外壳预看（attach_peek），放进 resp["peek"]，主线、门控候选、地图候选的打分都用它；叶子地图界面取的
+  预看记在策略状态 map_peek 上，子任务恢复同一局面后进格那一步直接复用。v3 及更早的检查点不取，行为不变。
+- 做药水取舍的检查点（PolicyScorer.potion_decisions）：ActorScorer 照样声明，奖励界面的药水决策与 rollout 一样交给策略头。
 
 推理只走 laplace.models.policy_np（纯 NumPy）；同一导出前缀全进程只加载一次，调用加锁（各外壳线程共用）。
 """
@@ -183,14 +187,49 @@ def reset_infer_ms():
     _MS[0] = 0.0
 
 
-def _probs_value(inner, obs, screen, keys, fields, tel):
+def wants_peek(model):
+    return bool(getattr(model, "wants_peek", False))
+
+
+def attach_peek(sh, resp, model, stats=None):
+    """策略要外壳预看（wants_peek）且本界面是 rl/rollout 会取预看的策略步（界面在 PEEK_SCREENS、decision_view 给得出候选，
+    判定与 rollout.play_game 相同）时调一次 peek_features.fetch_peek，结果放进 resp["peek"]。返回预看或 None。
+    外壳的 peek 在保存 / 试走 / 恢复里取完并核对整份存档与之前逐字相同，不改局面（试走撞到致命中止时先恢复再报 run_aborted，照常抛出）。"""
+    from ..data.policy_dataset import decision_view
+    from ..rl.rollout import PEEK_SCREENS
+    screen = resp.get("screen")
+    if not wants_peek(model) or screen not in PEEK_SCREENS:
+        return None
+    if not decision_view(screen, resp["observation"].get("screen") or {}, resp.get("legal_actions") or [])[0]:
+        return None
+    from ..models.peek_features import fetch_peek
+    pk = fetch_peek(sh, resp, stats)
+    resp["peek"] = pk
+    return pk
+
+
+def merge_peek_stats(acc, st):
+    """fetch_peek 的计数（n / ms / err / err_codes / by_screen）累加进 acc。"""
+    for k in ("n", "ms", "err"):
+        acc[k] = acc.get(k, 0) + st.get(k, 0)
+    for k, v in (st.get("err_codes") or {}).items():
+        acc.setdefault("err_codes", {})[k] = acc.get("err_codes", {}).get(k, 0) + v
+    for k, v in (st.get("by_screen") or {}).items():
+        acc.setdefault("by_screen", {})[k] = acc.get("by_screen", {}).get(k, 0) + v[0]
+    return acc
+
+
+def _probs_value(inner, obs, screen, keys, fields, tel, peek=None):
+    kw = {"tel": tel}
+    if peek is not None:
+        kw["peek"] = peek
     with _INFER_LOCK:
         t0 = time.time()
         try:
             if hasattr(inner, "probs_value"):
-                p, v = inner.probs_value(obs, screen, keys, fields, tel=tel)
+                p, v = inner.probs_value(obs, screen, keys, fields, **kw)
             else:
-                p, v = inner(obs, screen, keys, fields, tel=tel), None
+                p, v = inner(obs, screen, keys, fields, **kw), None
         finally:
             _MS[0] += (time.time() - t0) * 1000
     return p, v
@@ -207,8 +246,16 @@ class ActorScorer:
         self.decide = None
         self.last = None
 
-    def __call__(self, obs, screen, keys, fields, tel=None):
-        p, v = _probs_value(self.inner, obs, screen, keys, fields, tel)
+    @property
+    def wants_peek(self):
+        return wants_peek(self.inner)
+
+    @property
+    def potion_decisions(self):
+        return bool(getattr(self.inner, "potion_decisions", False))
+
+    def __call__(self, obs, screen, keys, fields, tel=None, peek=None):
+        p, v = _probs_value(self.inner, obs, screen, keys, fields, tel, peek)
         if p is None:
             self.last = None
             return None
@@ -257,7 +304,9 @@ def probe(pol, resp):
     if pol.seen[sig] + 1 > LOOP_CAP:
         return None
     keys, fields, raw2i = dv
-    p, v = _probs_value(pol.scorer.inner, obs, screen, keys, fields, pol.telemetry(obs))
+    inner = pol.scorer.inner
+    pk = resp.get("peek") if wants_peek(inner) else None
+    p, v = _probs_value(inner, obs, screen, keys, fields, pol.telemetry(obs), pk)
     if p is None or len(p) != len(keys):
         return None
     return keys, fields, raw2i, [float(x) for x in p], v
@@ -310,7 +359,7 @@ def act(pol, resp, want=None):
     sc.decide = (lambda *_: want_i) if want_i is not None else None
     sc.last = None
     try:
-        key = pol.act(resp, peek=None)      # peek=None：与 rl/rollout.play_game 相同（底座不试走事件）
+        key = pol.act(resp, peek=None)      # peek=None：与 rl/rollout.play_game 相同（底座不试走事件）；策略的预看在 resp["peek"]
     finally:
         sc.decide = None
     ex = pol._extra or {}
