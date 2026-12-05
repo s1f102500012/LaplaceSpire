@@ -79,6 +79,22 @@ def load_ckpt(d):
     return model, vocab, card_value, extra
 
 
+def load_optim(opt, path, lr, wd):
+    """接上检查点的优化器状态（Adam 动量与步数），再把每个 param_group 的 lr / weight_decay 设回本次给的值
+    （load_state_dict 会把旧检查点里的 lr / weight_decay 一起写回，不设回的话命令行 --lr / --wd 不生效）。
+    返回检查点里原来的 (lr, weight_decay)；没有状态文件时返回 None。形状对不上时照旧抛异常，由调用方决定。"""
+    import torch
+
+    if not os.path.exists(path):
+        return None
+    opt.load_state_dict(torch.load(path))
+    old = (opt.param_groups[0].get("lr"), opt.param_groups[0].get("weight_decay"))
+    for g in opt.param_groups:
+        g["lr"] = lr
+        g["weight_decay"] = wd
+    return old
+
+
 def cmd_init(a):
     """模仿策略 → 热启动检查点：dominion 表加 12 种领域（新行置零）、加价值头（最后一层零初始化）、omni 改 boss_dom。"""
     from ..data.vocab import Vocab
@@ -669,11 +685,15 @@ def _run_loop(a, state, state_p, eval_seeds, cat_path, rp_kw, live, SPOT):
         omni_ids = omni_slot_ids(vocab, extra.get("omni", OMNI))
         opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=a.lr, weight_decay=a.wd)
         op = os.path.join(ckd, "optim.pt")
-        if os.path.exists(op):
-            try:
-                opt.load_state_dict(torch.load(op))
-            except Exception as e:  # 形状对不上（例如热启动检查点没有优化器状态）就从头来
-                log(f"优化器状态没接上：{e!r}")
+        old_hp = None
+        try:
+            old_hp = load_optim(opt, op, a.lr, a.wd)
+        except Exception as e:  # 形状对不上（例如热启动检查点没有优化器状态）就从头来
+            opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=a.lr, weight_decay=a.wd)
+            log(f"优化器状态没接上：{e!r}")
+        g0 = opt.param_groups[0]
+        log(f"优化器：生效 lr {g0['lr']:g}、weight_decay {g0['weight_decay']:g}"
+            + (f"（检查点里原为 lr {old_hp[0]:g}、weight_decay {old_hp[1]:g}）" if old_hp else "（无优化器状态，从头来）"))
         t_enc = time.time() - t1
         upd_tm = {}
         if SPOT:

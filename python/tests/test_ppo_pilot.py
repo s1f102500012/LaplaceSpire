@@ -233,3 +233,38 @@ class SeedBaselineTest(unittest.TestCase):
         self.assertAlmostEqual(first[:3].sum(), 0.0, places=12)       # 同种子各遍第一步优势之和为 0（λ = 1）
         self.assertAlmostEqual(first[3:5].sum(), 0.0, places=12)
         self.assertAlmostEqual(first[5], adv1[5][0])                  # 单遍种子不动
+
+
+@unittest.skipUnless(HAVE_TORCH, "需要 torch")
+class LoadOptimLrTest(unittest.TestCase):
+    def test_resume_uses_new_lr_and_keeps_moments(self):
+        import os
+        import tempfile
+
+        from laplace.rl.ppo_pilot import load_optim
+
+        torch.manual_seed(0)
+        net = torch.nn.Linear(4, 3)
+        opt = torch.optim.AdamW(net.parameters(), lr=1e-4, weight_decay=0.01)
+        for _ in range(3):
+            opt.zero_grad()
+            net(torch.randn(8, 4)).pow(2).sum().backward()
+            opt.step()
+        sd = opt.state_dict()
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "optim.pt")
+            torch.save(sd, p)
+            opt2 = torch.optim.AdamW(net.parameters(), lr=3e-5, weight_decay=0.0)
+            old = load_optim(opt2, p, 3e-5, 0.0)
+            self.assertIsNone(load_optim(opt2, os.path.join(d, "none.pt"), 1.0, 1.0))
+        self.assertEqual(old, (1e-4, 0.01))
+        for g in opt2.param_groups:
+            self.assertEqual(g["lr"], 3e-5)
+            self.assertEqual(g["weight_decay"], 0.0)
+        st2 = opt2.state_dict()["state"]
+        self.assertEqual(len(st2), len(net_params := list(net.parameters())))
+        for i in range(len(net_params)):
+            self.assertEqual(float(st2[i]["step"]), 3.0)
+            for k in ("exp_avg", "exp_avg_sq"):
+                self.assertTrue(torch.equal(st2[i][k], sd["state"][i][k]))
+                self.assertGreater(float(st2[i][k].abs().sum()), 0.0)
