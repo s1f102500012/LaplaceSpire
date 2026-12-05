@@ -1,4 +1,4 @@
-"""laplace.rl.policy_retry 不需要宿主的部分：偏离路线的枚举与排序、预算截断、分层先后、LHO 拒绝、ForcingScorer 的强制与前缀核对。"""
+"""laplace.rl.policy_retry 不需要宿主的部分：偏离路线的枚举与排序、预算截断、分层先后、LHO 拒绝、ForcingScorer 的强制与前缀核对、v4 预看。"""
 import unittest
 
 from laplace.data.holdout import HoldoutError
@@ -304,6 +304,102 @@ class TestSnapshotRestore(unittest.TestCase):
         s = pr.summarize(res, 2)
         self.assertEqual((s["restore_from_disk"], s["restore_fallbacks"], s["prefix_mismatches"], s["seed_errors"]), (1, 1, 1, 1))
         self.assertEqual(s["seed_error_list"][0]["seed"], "b")
+
+
+class PeekShell:
+    """reset → 地图 → 事件 → 结束；记下 step 的动作。"""
+
+    def __init__(self):
+        self.screens, self.calls = ["map", "event", "game_over"], []
+
+    def resp(self):
+        return {"screen": self.screens[0], "observation": {"run": {"floor": 1, "act": 1}}, "legal_actions": [{"key": "a"}, {"key": "b"}]}
+
+    def call(self, cmd, **kw):
+        self.calls.append(cmd)
+        if cmd == "reset":
+            return self.resp()
+        if cmd == "step":
+            self.screens.pop(0)
+            return self.resp()
+        raise AssertionError(cmd)
+
+
+class PeekPol:
+    def __init__(self):
+        self.seen = []
+
+    def act(self, resp):
+        self.seen.append((resp["screen"], resp.get("peek")))
+        return "a"
+
+
+class PeekInner:
+    def __init__(self, wants):
+        self.wants_peek = wants
+
+
+class TestRetryPeek(unittest.TestCase):
+    """v4 检查点（打分函数 wants_peek）：每个局外步在 pol.act 之前照 rollout 调 attach_peek，预看放进 resp["peek"]。"""
+
+    def play(self, wants, no_peek=False):
+        import laplace.search.policy_actor as pa
+
+        got = []
+
+        def fake_attach(sh, resp, model, stats=None):
+            got.append((resp["screen"], model))
+            stats["n"] = stats.get("n", 0) + 1
+            resp["peek"] = {"pk": resp["screen"]}
+            return resp["peek"]
+
+        orig = pa.attach_peek
+        pa.attach_peek = fake_attach
+        self.addCleanup(setattr, pa, "attach_peek", orig)
+
+        class A:
+            fork, max_dev, mode, asc, max_steps = "replay", 0, "Dread", 10, 50
+
+        A.no_peek = no_peek
+        inner = PeekInner(wants)
+        r = pr.SeedRunner(PeekShell(), "DRX-DEFECT-141", "p", None, inner, A())
+        pol = PeekPol()
+
+        def fresh():
+            st = pr.RunState(pol, pr.ForcingScorer(inner))
+            return st
+
+        r.fresh_state = fresh
+        rec = r.play({"id": 0, "depth": 0, "parent": None, "devs": [], "score": 0}, None)
+        return rec, got, pol, inner
+
+    def test_v4_takes_peek_before_act(self):
+        rec, got, pol, inner = self.play(True)
+        self.assertEqual([g[0] for g in got], ["map", "event"])
+        self.assertTrue(all(m is inner for _, m in got))
+        self.assertEqual(pol.seen, [("map", {"pk": "map"}), ("event", {"pk": "event"})])
+        self.assertEqual(rec["peek_n"], 2)
+
+    def test_old_ckpt_or_no_peek_unchanged(self):
+        for wants, no_peek in ((False, False), (True, True)):
+            rec, got, pol, _ = self.play(wants, no_peek)
+            self.assertEqual(got, [])
+            self.assertEqual(pol.seen, [("map", None), ("event", None)])
+            self.assertNotIn("peek_n", rec)
+
+    def test_forcing_scorer_forwards_peek(self):
+        seen = []
+
+        class Inner:
+            wants_peek = True
+
+            def __call__(self, obs, screen, keys, fields, peek=None):
+                seen.append(peek)
+                return [0.6, 0.4]
+
+        f = pr.ForcingScorer(Inner())
+        f({"run": {}}, "map", ["a", "b"], [{}, {}], peek={"x": 1})
+        self.assertEqual(seen, [{"x": 1}])
 
 
 if __name__ == "__main__":

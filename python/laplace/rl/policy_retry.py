@@ -23,6 +23,9 @@
 
 两种方式都会核对「偏离点之前的策略步」与父路线逐字相同（候选键与所选），不同就记 prefix_mismatch。
 
+策略输入 v4 的检查点（打分函数 wants_peek）：PEEK_SCREENS 里的策略步在打分之前照 rl/rollout.play_game(peek=True) 取一次外壳预看
+（search/policy_actor.attach_peek，判定相同），与训练 / 评测口径一致；--no-peek 关掉。v3 及更早的检查点不取，行为不变。
+
 只管策略头（policy.npz）的六类局外界面；其余界面走启发式底座，战斗走 solve_combat preset auto，与 laplace/rl/rollout.py 相同。
 LHO- 前缀种子一律拒绝。宿主一律在 guard.Guard 的存档保护里跑；游戏本体在跑时不起宿主。
 """
@@ -396,6 +399,9 @@ class SeedRunner:
         err = None
         steps0 = st.steps
         pol, sh = st.pol, self.sh
+        peek_on = self.peek_on()
+        pk_stats = {}
+        from ..search.policy_actor import attach_peek
         while st.steps - steps0 < self.a.max_steps:
             screen = resp["screen"]
             if screen in ("game_over", "aborted") or resp.get("aborted"):
@@ -421,6 +427,8 @@ class SeedRunner:
                             self.snaps[route["id"]][n] = (slot, st.clone(_shared_objs(pol, self.inner)))
                         except ShellError:
                             pass         # 不在可取快照的点（如还没离开房间）：跳过
+                    if peek_on:
+                        attach_peek(sh, resp, self.inner, pk_stats)     # 策略输入 v4：与 rl/rollout.play_game(peek=True) 同一判定
                     key = pol.act(resp)
                     st.actions.append(key)
                     r = sh.call("step", action=key, extra={"policy": "retry"})
@@ -440,7 +448,13 @@ class SeedRunner:
                 "floor": run.get("floor"), "death": end.get("deathEncounter") or end.get("deathEvent"),
                 "policy_steps": len(steps), "combats": st.combats, "prefix_mismatch": st.scorer.mismatch, "error": err,
                 "aborted": resp.get("aborted") or end.get("abortReason"), "wall_s": round(time.time() - t0, 2),
+                **({"peek_n": pk_stats.get("n", 0), "peek_err": pk_stats.get("err", 0),
+                    "peek_err_codes": pk_stats.get("err_codes") or {}} if peek_on else {}),
                 "_steps": steps, "_actions": st.actions}
+
+    def peek_on(self):
+        """策略要外壳预看（v4 检查点，打分函数 wants_peek）且没给 --no-peek 时取预看；v3 及更早的检查点行为不变。"""
+        return bool(getattr(self.inner, "wants_peek", False)) and not getattr(self.a, "no_peek", False)
 
     def drop_all(self):
         for s in self.slots:
@@ -510,7 +524,7 @@ def run_seed(args):
     out_p = os.path.join(a.out, "seeds", f"{seed}.json")
     res = {"seed": seed, "checkpoint": os.path.basename(os.path.normpath(a.ckpt)), "mode": a.mode, "fork": a.fork,
            "params": {"max_routes": a.max_routes, "max_dev": a.max_dev, "top_k": a.top_k, "rank": a.rank,
-                      "max_per_depth": a.max_per_depth},
+                      "max_per_depth": a.max_per_depth, "no_peek": bool(getattr(a, "no_peek", False))},
            "route0": None, "routes": [], "won_route": None, "won_depth": None, "winning_choices": None, "error": None}
     sh = None
 
@@ -607,6 +621,8 @@ def main(argv=None):
     ap.add_argument("--mode", default="Dread")
     ap.add_argument("--asc", type=int, default=10)
     ap.add_argument("--max-steps", type=int, default=4000)
+    ap.add_argument("--no-peek", action="store_true",
+                    help="v4 检查点也不取外壳预看（缺省：打分函数要预看时照 rl/rollout 的 peek=True 在 PEEK_SCREENS 的策略步取）")
     ap.add_argument("--catalog", default=None)
     ap.add_argument("--out", required=True)
     ap.add_argument("--scratch", default=None, help="外壳日志与目录缓存（缺省 <out>/scratch）")
