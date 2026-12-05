@@ -486,7 +486,7 @@ def cmd_recheck(a):
     from ..data.catalog import Catalog
     from ..models.macro_features import omni_slot_ids
     from .ppo_fast import auto_procs
-    from .ppo_pilot import OMNI, encode_games, load_ckpt, load_optim, ppo_update, save_ckpt
+    from .ppo_pilot import OMNI, encode_games, load_ckpt, load_optim, make_opt, potion_schedule, ppo_update, save_ckpt
 
     k = a.round
     tag = f"r{k:03d}"
@@ -507,11 +507,14 @@ def cmd_recheck(a):
                                        procs=auto_procs(int(ua.get("encode_procs", 1))))
     ctab = table.arrays(cat, vocab)
     omni_ids = omni_slot_ids(vocab, extra.get("omni", OMNI))
-    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=ns.lr, weight_decay=ns.wd)
+    if model.pcfg.potion_swap and extra.get("potion_round0") is None:
+        extra["potion_round0"] = k                      # 与 ppo_pilot run 相同（第一次训药水取舍的轮）
+    pmult, ns.potion_kl_now = potion_schedule(ns, extra, k)
+    opt = make_opt(model, ns.lr, ns.wd, pmult)
     try:
-        load_optim(opt, os.path.join(ckd, "optim.pt"), ns.lr, ns.wd)     # 与 ppo_pilot run 同一条加载路径
+        load_optim(opt, os.path.join(ckd, "optim.pt"), ns.lr, ns.wd, potion_mult=pmult)     # 与 ppo_pilot run 同一条加载路径
     except Exception:
-        opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=ns.lr, weight_decay=ns.wd)
+        opt = make_opt(model, ns.lr, ns.wd, pmult)
     torch.manual_seed(round_torch_seed(ns.seed, k))
     st = ppo_update(model, opt, items, games, ctab, omni_ids, ns)
     dst = os.path.join(a.work, f"recheck-r{k + 1:03d}")

@@ -167,6 +167,85 @@ def decision_view(screen, scr, legal):
     return (keys, fields, raw2i), None
 
 
+# ---------------------------------------------------------------- 奖励界面的药水取舍（策略网络的第 8 类决策）
+#
+# 只在「栏满 + 有被挡的药水奖励 + 底座已领完其它奖励」时出现（HeuristicPolicy.potion_point）。候选：
+# - potion:swap:<新>:<旧>：丢掉栏里的旧药水、领这瓶新药水（外壳两步：potion:discard:<栏> → reward:take:<奖励>:potion）；
+#   每个被挡的药水奖励 × 每个非空栏，同一 (新, 旧) 只留一个（栏号最小、奖励按价值从高到低排在前面的那个）；
+# - potion:keep：都不拿（reward:proceed）。
+# 判定要底座的状态（卡牌奖励开没开过从观测看不出来），所以不走 decision_view：采样端把 keys / fields 放进策略的逐步记录，
+# 训练端直接读记录里的 fields。
+
+POTION_KINDS = ("potion_swap", "potion_keep")
+POTION_SMOOTH = 0.1          # 老师（稀有度规则）标签的平滑：所选 1 − ε，其余候选均分 ε
+
+
+def potion_fields(obs, pend, value):
+    """药水取舍的候选。pend：[{i, j, potion, value}]（已按价值从高到低排好）；value(药水 ID) → 价值（W_P 口径）。
+    旧药水取观测里药水栏的非空栏（决策点上栏是满的）。返回 (keys, fields)；fields 里 slot / i / j 供采样端执行，编码只读药水与价值。"""
+    obs = obs or {}
+    slots = list((obs.get("player") or {}).get("potionSlots") or [])
+    keys, fields = [], []
+    for d in pend:
+        for s, old in enumerate(slots):
+            if not old:
+                continue
+            k = f"potion:swap:{d['potion']}:{old}"
+            if k in keys:
+                continue
+            keys.append(k)
+            fields.append({"cat": "potion_swap", "new": d["potion"], "old": old, "v_new": value(d["potion"]), "v_old": value(old),
+                           "slot": s, "i": d["i"], "j": d["j"], "n_slots": len(slots)})
+    held = [x for x in slots if x]
+    if not keys or not held:
+        return [], []
+    best = pend[0]["potion"]
+    worst = min(held, key=lambda x: (value(x), slots.index(x)))
+    keys.append("potion:keep")
+    fields.append({"cat": "potion_keep", "new": best, "old": worst, "v_new": value(best), "v_old": value(worst), "n_slots": len(slots)})
+    return keys, fields
+
+
+def potion_view(resp, base):
+    """采样端：在药水决策点上返回 (keys, fields, 原始键列表)，否则 None。原始键：swap → 丢药键（下一步再领 fields 里的 i / j），
+    keep → reward:proceed。base：本局的 HeuristicPolicy（决策点判定与价值口径都用它的）。"""
+    pend = base.potion_point(resp)
+    if not pend:
+        return None
+    keys, fields = potion_fields(resp["observation"], pend, base.cat.potion_value)
+    if not keys:
+        return None
+    disc = {a.get("slot"): a["key"] for a in resp["legal_actions"] if a.get("kind") == "potion_discard"}
+    proceed = next(a["key"] for a in resp["legal_actions"] if a.get("kind") == "reward_proceed")
+    raws = []
+    for f in fields:
+        if f["cat"] == "potion_keep":
+            raws.append(proceed)
+        elif f["slot"] in disc:
+            raws.append(disc[f["slot"]])
+        else:
+            return None            # 观测里的药水栏与外壳给的丢药动作对不上（不应出现）：交给底座
+    return keys, fields, raws
+
+
+def potion_teacher(fields):
+    """稀有度规则（HeuristicPolicy._potion_swap）在这组候选上的选择：被挡药水里价值最高的那瓶（同分取排在前面的）严格好过
+    手上最差的那瓶（同分取栏号小的）→ swap(最好, 最差)，否则 keep。不是药水取舍的步返回 None。"""
+    sw = [(k, f) for k, f in enumerate(fields) if f.get("cat") == "potion_swap"]
+    keep = next((k for k, f in enumerate(fields) if f.get("cat") == "potion_keep"), None)
+    if not sw or keep is None:
+        return None
+    best = max(sw, key=lambda t: (t[1]["v_new"], -t[0]))[1]["new"]
+    worst = min(sw, key=lambda t: (t[1]["v_old"], t[1]["slot"]))[1]
+    if max(f["v_new"] for _, f in sw) <= worst["v_old"]:
+        return keep
+    return next(k for k, f in sw if f["new"] == best and f["old"] == worst["old"])
+
+
+def is_potion_step(fields):
+    return bool(fields) and fields[0].get("cat") in POTION_KINDS
+
+
 def raw_key_for(i, legal, raw2i):
     """规范化下标 → 原始动作键：合法动作列表里（外壳给的次序）第一个规范化到 i 的动作。"""
     for a in legal:

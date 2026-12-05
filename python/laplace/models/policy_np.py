@@ -121,7 +121,12 @@ class NpMacroPolicy:
         h, valid, z = self.enc.trunk(b, g_extra)
         isc = b["a_iscard"][..., None].astype(np.float32)
         card = W["enc.card_type.weight"][b["a_ctype"]] + W["enc.rarity.weight"][b["a_crar"]] + self._lin("enc.c_proj", b["a_ccont"])
-        x = (W["a_kind.weight"][b["a_kind"]] + E[b["a_ent"]] + W["a_meta.weight"][b["a_meta"]] + W["a_event.weight"][b["a_event"]]
+        kind = b["a_kind"]
+        ext = None
+        if self.pcfg.get("potion_swap"):        # 药水取舍的种类走扩展表（与 MacroPolicyNet.action_tokens 相同）
+            ext = kind >= int(self.pcfg["n_a_kind"])
+            kind = np.where(ext, 0, kind)
+        x = (W["a_kind.weight"][kind] + E[b["a_ent"]] + W["a_meta.weight"][b["a_meta"]] + W["a_event.weight"][b["a_event"]]
              + isc * card + self._lin("a_proj", b["a_cont"]))
         if self.pcfg.get("ev_ent"):
             isx = b["a_xiscard"][..., None].astype(np.float32)
@@ -155,6 +160,14 @@ class NpMacroPolicy:
             v4 = v if v4 is None else v4 + v
         if v4 is not None:
             x = x + v4
+        if ext is not None:                   # 药水取舍支路（与 MacroPolicyNet.potion_action 相同）
+            ke = np.where(ext, b["a_kind"] - int(self.pcfg["n_a_kind"]) + 1, 0)
+            v = W["a_kind_ext.weight"][ke] * ext[..., None].astype(f32)
+            if "a_psent" in b:
+                pe = b["a_psent"]
+                xe = E[pe] * (pe > 0)[..., None].astype(f32)
+                v = v + xe.reshape(xe.shape[:-2] + (-1,)) @ W["ps_proj.weight"].T + b["a_pscont"] @ W["ps_cont.weight"].T
+            x = x + v
         ea = _rms(x, W["a_norm.weight"])
         if self.pcfg.get("cross_attn"):
             B, M, D = ea.shape
@@ -189,13 +202,19 @@ class PolicyScorer:
     def __init__(self, model: NpMacroPolicy):
         self.model = model
         self.wants_peek = model.feat_ver >= 4      # 策略输入 v4 才要外壳预看
+        # 奖励界面的药水取舍：有这条支路且热启动过（potion_bc）才做；否则 NeuralPolicy 交给底座的稀有度规则
+        self.potion_decisions = bool(model.meta.get("potion_swap") and model.meta.get("potion_bc"))
         self.calls = 0
         self.ms = 0.0
 
     def __call__(self, obs, screen, keys, fields, tel=None, peek=None):
         import time
 
-        if screen not in ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select") or len(keys) < 2:
+        if screen == "rewards":
+            from ..data.policy_dataset import is_potion_step
+            if not (self.potion_decisions and is_potion_step(fields)) or len(keys) < 2:
+                return None
+        elif screen not in ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select") or len(keys) < 2:
             return None
         if screen == "card_select" and (obs.get("screen") or {}).get("inCombat"):
             return None
@@ -224,6 +243,9 @@ def export(ckpt: str, out: str, source: str = "beam") -> dict:
             "omni": extra.get("omni", "boss"), "source": source}
     if int(extra.get("feat_ver", 1)) >= 2:
         meta["feat_ver"] = int(extra["feat_ver"])
+    for k in ("potion_swap", "potion_bc"):        # 药水取舍（没有这条支路的检查点不写，导出与以前逐字相同）
+        if extra.get("potion_swap"):
+            meta[k] = int(extra.get(k) or 0)
     cv = os.path.join(d, "card_value.json")
     if os.path.exists(cv):
         with open(cv) as f:

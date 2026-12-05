@@ -79,18 +79,68 @@ def load_ckpt(d):
     return model, vocab, card_value, extra
 
 
-def load_optim(opt, path, lr, wd):
+def param_groups(model, lr, potion_mult=1.0):
+    """优化器的参数分组。没有药水取舍支路的模型：一个平铺的参数列表（与以前逐字相同）。有的：两组，
+    第 0 组 = 原有参数，第 1 组 = 药水取舍支路（macro_policy.POTION_MODULES，注册在最后）、组上记 potion=True 与 lr_mult。
+    两种写法里参数的先后次序相同，所以优化器状态里的参数下标也相同（regroup_optim_state 可在两者之间换）。"""
+    from ..models.macro_policy import POTION_MODULES
+
+    named = [(n, p) for n, p in model.named_parameters() if p.requires_grad]
+    tail = [i for i, (n, _) in enumerate(named) if n.split(".")[0] in POTION_MODULES]
+    if not tail:
+        return [p for _, p in named]
+    if tail != list(range(len(named) - len(tail), len(named))):
+        raise ValueError("药水取舍支路的参数不在最后：参数注册顺序不对")
+    head = [p for _, p in named[:tail[0]]]
+    return [{"params": head}, {"params": [p for _, p in named[tail[0]:]], "lr": lr * potion_mult, "lr_mult": potion_mult, "potion": True}]
+
+
+def make_opt(model, lr, wd, potion_mult=1.0):
+    import torch
+
+    return torch.optim.AdamW(param_groups(model, lr, potion_mult), lr=lr, weight_decay=wd)
+
+
+def regroup_optim_state(sd: dict, opt) -> dict:
+    """优化器状态的分组换成 opt 当前的分组（参数总数相同、先后次序不变；参数下标与各参数的动量 / 步数原样保留）。
+    各组的超参取原状态第 0 组的，再补上 opt 当前组上的 potion / lr_mult 标记（lr 由 load_optim 随后设回）。"""
+    flat = [i for g in sd["param_groups"] for i in g["params"]]
+    sizes = [len(g["params"]) for g in opt.param_groups]
+    if len(flat) != sum(sizes):
+        raise ValueError(f"优化器状态的参数个数 {len(flat)} 与模型 {sum(sizes)} 对不上")
+    hp = {k: v for k, v in sd["param_groups"][0].items() if k not in ("params", "potion", "lr_mult")}
+    groups, o = [], 0
+    for g, n in zip(opt.param_groups, sizes):
+        ng = dict(hp, params=flat[o:o + n])
+        for k in ("potion", "lr_mult"):
+            if k in g:
+                ng[k] = g[k]
+        groups.append(ng)
+        o += n
+    return {"state": sd["state"], "param_groups": groups}
+
+
+def load_optim(opt, path, lr, wd, potion_mult=None):
     """接上检查点的优化器状态（Adam 动量与步数），再把每个 param_group 的 lr / weight_decay 设回本次给的值
     （load_state_dict 会把旧检查点里的 lr / weight_decay 一起写回，不设回的话命令行 --lr / --wd 不生效）。
+    药水取舍组（potion=True）的 lr = lr × potion_mult（None = 用组上记的 lr_mult）。保存时的分组与 opt 不同
+    （例如升级前一组、升级后两组）时先按参数次序换组（regroup_optim_state）。
     返回检查点里原来的 (lr, weight_decay)；没有状态文件时返回 None。形状对不上时照旧抛异常，由调用方决定。"""
     import torch
 
     if not os.path.exists(path):
         return None
-    opt.load_state_dict(torch.load(path))
+    sd = torch.load(path)
+    if len(sd["param_groups"]) != len(opt.param_groups):
+        sd = regroup_optim_state(sd, opt)
+    opt.load_state_dict(sd)
     old = (opt.param_groups[0].get("lr"), opt.param_groups[0].get("weight_decay"))
     for g in opt.param_groups:
-        g["lr"] = lr
+        m = 1.0
+        if g.get("potion"):
+            m = float(g.get("lr_mult", 1.0) if potion_mult is None else potion_mult)
+            g["lr_mult"] = m
+        g["lr"] = lr * m
         g["weight_decay"] = wd
     return old
 
@@ -115,16 +165,21 @@ def cmd_init(a):
 OMNI_V2 = "boss_dom_elite"
 
 
-def expand_optim_state(old_sd: dict, n_old: int, n_new: int) -> dict:
+def expand_optim_state(old_sd: dict, n_old: int, n_new: int, n_tail: int = 0) -> dict:
     """旧优化器状态 → 新模型（新参数都注册在原有参数之后、原有参数形状不变）：原有参数的动量与步数原样保留，
-    新参数没有状态（AdamW 第一次见到梯度时从 0 起，偏差修正按它自己的步数）。"""
+    新参数没有状态（AdamW 第一次见到梯度时从 0 起，偏差修正按它自己的步数）。
+    n_tail > 0：最后 n_tail 个参数（药水取舍支路）单独成第 1 组（potion=True、lr_mult 1，见 param_groups）。
+    旧状态可以已经分了组（参数次序不变，先拉平）。"""
     groups = old_sd["param_groups"]
-    if len(groups) != 1 or len(groups[0]["params"]) != n_old:
+    old_ids = [i for g in groups for i in g["params"]]
+    if len(old_ids) != n_old:
         raise ValueError(f"优化器状态的参数个数 {[len(g['params']) for g in groups]} 与旧模型 {n_old} 对不上")
-    g = dict(groups[0])
-    old_ids = list(g["params"])
-    g["params"] = old_ids + list(range(max(old_ids) + 1, max(old_ids) + 1 + n_new - n_old))
-    return {"state": dict(old_sd["state"]), "param_groups": [g]}
+    g = {k: v for k, v in groups[0].items() if k not in ("potion", "lr_mult")}
+    ids = old_ids + list(range(max(old_ids) + 1, max(old_ids) + 1 + n_new - n_old))
+    if not n_tail:
+        return {"state": dict(old_sd["state"]), "param_groups": [dict(g, params=ids)]}
+    return {"state": dict(old_sd["state"]),
+            "param_groups": [dict(g, params=ids[:n_new - n_tail]), dict(g, params=ids[n_new - n_tail:], lr_mult=1.0, potion=True)]}
 
 
 def resolve_groups(omni, groups=None) -> list[str]:
@@ -157,7 +212,7 @@ def resolve_groups4(omni, groups4=None) -> list[str]:
     return [g for g in V4_GROUPS if g in gs]
 
 
-def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None, groups4=None):
+def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None, groups4=None, potion=False, potion_round0=None):
     """旧检查点目录 → 新输入结构的检查点目录。返回报告 dict。缺什么补什么，新支路全部零初始化（升级前后输出逐位相同）：
     - feat_ver 1 → 词表加 a_optkey 表（选项键，data/event_option_keys.json）、模型加 v2 候选动作支路；
     - 目标 omni 在 ELITE_SIDE_MODES（boss_dom_elite / boss_dom_elite_ahead）而模型还没有精英旁路 → 加精英旁路；
@@ -168,12 +223,15 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None, groups4=
     - v4 组（resolve_groups4：--groups4 或模式缺省；boss_dom_elite_omni4 = 六组全开）里模型还没有的 → 逐组加（注册在 v3 参数之后，
       已有 v4 组时同样只能往后加、且之后不能再加 v3 组）；pk_map 另在词表加 peek_room 表；有任何 v4 组时 feat_ver 记 4；
     - extra 记 feat_ver、omni、upgraded_from、omni_before（多次升级时 upgraded_from / omni_before 记最近一次的来源）；
-    - optim.pt：原有参数的状态原样保留、新参数无状态（expand_optim_state）；旧目录没有 optim.pt 就不写。
+    - potion=True：奖励界面的药水取舍（词表 a_kind 表末尾加 POTION_ACTION_KINDS、模型加零初始化的 add_potion_swap 支路，
+      注册在所有参数之后）；extra 记 potion_swap=1、potion_bc=0（还没热启动：采样端照旧交给底座的稀有度规则，见 rl/potion_bc.py）、
+      potion_round0（从第几轮起训这类决策；退火的学习率倍数与老师 KL 按它算，None = 第一次 run 时记成当轮）；
+    - optim.pt：原有参数的状态原样保留、新参数无状态（expand_optim_state；药水取舍支路单独成第 1 组）；旧目录没有 optim.pt 就不写。
     什么都不用加（目标结构与现有相同）时报错退出。"""
     import torch
 
     from ..models.macro_features import ANCIENTS, ELITE_SIDE_MODES, OMNI_SLOTS, SIDE_GROUPS
-    from ..models.macro_policy import V4_GROUPS
+    from ..models.macro_policy import POTION_MODULES, V4_GROUPS
     from ..models.peek_features import PEEK_ROOMS
     from ..models.policy_features import CAND_AFFLICTIONS, CAND_ENCHANTMENTS, FEAT_VER, FEAT_VER_ELITE, FEAT_VER_V3, load_option_keys
 
@@ -193,8 +251,10 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None, groups4=
     if omni in ELITE_SIDE_MODES and not model.pcfg.elite_side:
         model.add_elite_side()
         added.append("elite_side")
-    want = resolve_groups(omni, groups)
     have = [g for g in SIDE_GROUPS if model.side_on(g)]
+    # 只加药水取舍（全知模式不变、没另给组）：旁路组保持检查点现有的（模式缺省可能比当年升级时选的子集多）
+    keep_groups = potion and omni == (extra or {}).get("omni") and not groups and not groups4
+    want = have if keep_groups else resolve_groups(omni, groups)
     new_g = [g for g in want if g not in have]
     if want and not model.pcfg.n_cand_ench:
         # v3 的候选牌附魔 / 苦难嵌入：参数注册在旁路组之前，所以只能在还没有旁路组时加
@@ -219,7 +279,7 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None, groups4=
             n_anc = vocab.size("omni_ancient")
         model.add_side(g, n_ancient=n_anc)
         added.append(g)
-    want4 = resolve_groups4(omni, groups4)
+    want4 = have4 if keep_groups else resolve_groups4(omni, groups4)
     new4 = [g for g in want4 if g not in have4]
     order4 = list(V4_GROUPS)
     if new4 and have4 and min(order4.index(g) for g in new4) < max(order4.index(g) for g in have4):
@@ -234,6 +294,19 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None, groups4=
             raise SystemExit("anc_opt 组要先有 v3 的 ancient 组（omni_ancient 表）与 v2 的选项键表")
         model.add_v4(g, n_peek_room=n_room)
         added.append(g)
+    n_tail = 0
+    if potion and not model.pcfg.potion_swap:
+        from ..models.policy_features import POTION_ACTION_KINDS
+        tab = vocab.tables["a_kind"]
+        if len(tab) != model.pcfg.n_a_kind or any(k in tab for k in POTION_ACTION_KINDS):
+            raise SystemExit(f"a_kind 表（{len(tab)} 行）与模型（{model.pcfg.n_a_kind}）对不上，或已有药水取舍的种类")
+        tab.extend(POTION_ACTION_KINDS)
+        vocab.index["a_kind"] = {t: i for i, t in enumerate(tab)}
+        model.add_potion_swap(1 + len(POTION_ACTION_KINDS))
+        added.append("potion_swap")
+        n_tail = sum(1 for n, p in model.named_parameters() if p.requires_grad and n.split(".")[0] in POTION_MODULES)
+    elif model.pcfg.potion_swap and (new_g or new4 or "inputs2" in added or "elite_side" in added or "cand_mods" in added):
+        raise SystemExit("已有药水取舍支路（注册在最后），不能再加别的输入支路：请从加药水之前的检查点升级")
     if not added:
         raise SystemExit(f"{src} 已经是策略输入 v{fv_old}（omni={(extra or {}).get('omni')}），升到 omni={omni} 不用再加支路")
     groups_now = [g for g in SIDE_GROUPS if model.side_on(g)]
@@ -246,44 +319,69 @@ def upgrade_ckpt(src, out, omni=OMNI_V2, option_keys=None, groups=None, groups4=
         extra["side_groups"] = groups_now
     if groups4_now:
         extra["v4_groups"] = groups4_now
+    if "potion_swap" in added:
+        extra.update(potion_swap=1, potion_bc=0)
+        if potion_round0 is not None:
+            extra["potion_round0"] = int(potion_round0)
     save_ckpt(out, model, vocab, card_value, extra)
     rep = {"from": os.path.basename(os.path.normpath(src)), "feat_ver_before": fv_old, "feat_ver": fv_new, "omni": omni,
            "added": added, "side_groups": groups_now, "v4_groups": groups4_now, "n_optkey": n_keys, "params_old": n_old,
            "params_new": n_new, "optim": None}
     op = os.path.join(src, "optim.pt")
     if os.path.exists(op):
-        sd = expand_optim_state(torch.load(op, map_location="cpu"), n_old, n_new)
-        opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=1e-4)
+        sd = expand_optim_state(torch.load(op, map_location="cpu"), n_old, n_new, n_tail)
+        opt = make_opt(model, 1e-4, 0.0)
         opt.load_state_dict(sd)              # 形状核对：对不上就在这里报错
         torch.save(opt.state_dict(), os.path.join(out, "optim.pt"))
-        rep["optim"] = f"expanded {n_old} -> {n_new}（原有参数状态保留 {len(sd['state'])} 个，新参数无状态）"
+        rep["optim"] = (f"expanded {n_old} -> {n_new}（原有参数状态保留 {len(sd['state'])} 个，新参数无状态"
+                        + (f"；药水取舍 {n_tail} 个参数单独成组" if n_tail else "") + "）")
     return rep
 
 
+def _upgrade_omni(a, ckpt_dir):
+    """--omni 没给时：只加药水取舍（--potion-swap）就沿用检查点现有的全知模式，否则按以前的缺省 boss_dom_elite。"""
+    if a.omni:
+        return a.omni
+    if getattr(a, "potion_swap", False):
+        with open(os.path.join(ckpt_dir, "policy.json")) as f:
+            return json.load(f).get("omni", OMNI)
+    return OMNI_V2
+
+
 def cmd_upgrade(a):
+    potion = bool(getattr(a, "potion_swap", False))
     if a.run_dir:
-        # 就地：把训练目录当前检查点升级成 <ckpt>-v<新版本>，state.json 指过去（原文件备份成 state.json.bak-v<旧版本>）
+        # 就地：把训练目录当前检查点升级成 <ckpt>-v<新版本>，state.json 指过去（原文件备份成 state.json.bak-v<旧版本>）。
+        # 只加药水取舍时新目录叫 <ckpt>-v5、备份叫 state.json.bak-potion，并把 state 的 next_round 记成 potion_round0
         from ..models.policy_features import FEAT_VER, FEAT_VER_ELITE, FEAT_VER_V3
 
         sp = os.path.join(a.run_dir, "state.json")
         state = json.load(open(sp))
         src = os.path.join(a.run_dir, state["ckpt"])
+        omni = _upgrade_omni(a, src)
         g4 = getattr(a, "groups4", None)
-        fv_to = (FEAT_VER if resolve_groups4(a.omni, g4) else
-                 FEAT_VER_V3 if resolve_groups(a.omni, getattr(a, "groups", None)) else FEAT_VER_ELITE)
-        dst_rel = state["ckpt"].rstrip("/") + f"-v{fv_to}"
-        rep = upgrade_ckpt(src, os.path.join(a.run_dir, dst_rel), a.omni, a.option_keys, getattr(a, "groups", None), g4)
-        shutil.copy(sp, sp + f".bak-v{rep['feat_ver_before']}")
+        fv_to = (FEAT_VER if resolve_groups4(omni, g4) else
+                 FEAT_VER_V3 if resolve_groups(omni, getattr(a, "groups", None)) else FEAT_VER_ELITE)
+        dst_rel = state["ckpt"].rstrip("/") + ("-v5" if potion else f"-v{fv_to}")
+        if os.path.exists(os.path.join(a.run_dir, dst_rel)):
+            raise SystemExit(f"{dst_rel} 已经存在，不覆盖")
+        rep = upgrade_ckpt(src, os.path.join(a.run_dir, dst_rel), omni, a.option_keys, getattr(a, "groups", None), g4,
+                           potion=potion, potion_round0=state.get("next_round") if potion else None)
+        shutil.copy(sp, sp + (".bak-potion" if potion else f".bak-v{rep['feat_ver_before']}"))
         state["ckpt"] = dst_rel
-        state.setdefault("upgrades", []).append({"from": os.path.basename(src), "to": dst_rel, "feat_ver": rep["feat_ver"],
-                                                  "omni": rep["omni"], "time": time.strftime("%Y-%m-%d %H:%M:%S")})
+        up = {"from": os.path.basename(src), "to": dst_rel, "feat_ver": rep["feat_ver"], "omni": rep["omni"],
+              "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+        if potion:
+            up["potion_swap"] = 1
+        state.setdefault("upgrades", []).append(up)
         json.dump(state, open(sp + ".tmp", "w"), indent=1)
         os.replace(sp + ".tmp", sp)
         rep["run_dir_ckpt"] = dst_rel
     else:
         if not a.src or not a.out:
             raise SystemExit("upgrade 要 --from 与 --out（或 --run-dir）")
-        rep = upgrade_ckpt(a.src, a.out, a.omni, a.option_keys, getattr(a, "groups", None), getattr(a, "groups4", None))
+        rep = upgrade_ckpt(a.src, a.out, _upgrade_omni(a, a.src), a.option_keys, getattr(a, "groups", None),
+                           getattr(a, "groups4", None), potion=potion)
     log("升级完成：" + json.dumps(rep, ensure_ascii=False))
 
 
@@ -340,6 +438,8 @@ def ppo_update(model, opt, items, games, ctab, omni_ids, a, timing=None):
     tm = timing if timing is not None else {}
     t0 = time.perf_counter()
     W = max(1, int(getattr(a, "update_procs", 1) or 1))
+    if W > 1 and float(getattr(a, "potion_kl_now", 0.0) or 0.0) > 0 and any(it.get("teacher", -1) >= 0 for it in items):
+        raise SystemExit("药水取舍的老师 KL 只在单进程更新里实现：去掉 --update-procs，或 --potion-kl-rounds 0")
     prebatch = getattr(a, "prebatch", True) or W > 1
     store = dp = None
     th0 = torch.get_num_threads()
@@ -388,6 +488,14 @@ def _ppo_update(model, opt, items, games, ctab, omni_ids, a, store, dp, tm):
     rng = np.random.default_rng(a.seed)
     hist = []
     stop = False
+    teacher = np.array([it.get("teacher", -1) for it in items], np.int64)
+    kl_coef = float(getattr(a, "potion_kl_now", 0.0) or 0.0)
+    n_pot = int((teacher >= 0).sum())
+    if n_pot:
+        # 药水取舍步：采样所选与稀有度规则一致的比例（更新后取最大的一致率在末尾补）
+        ch = np.array([it["chosen"] for it in items])[teacher >= 0]
+        stats["potion"] = {"n_steps": n_pot, "sampled_agree": float(np.mean(ch == teacher[teacher >= 0])), "kl_coef": kl_coef}
+    pkl = []
     tm["gae_s"] = time.perf_counter() - t0
     t0 = time.perf_counter()
     model.train()
@@ -416,6 +524,12 @@ def _ppo_update(model, opt, items, games, ctab, omni_ids, a, store, dp, tm):
                                torch.tensor(lp_old[ix], dtype=torch.float32), ad, torch.tensor(ret[ix], dtype=torch.float32),
                                o["value"], a.clip)
                 loss = L["policy"] + a.vf_coef * L["value"] - a.ent_coef * L["entropy"]
+                tix = teacher[ix]
+                if kl_coef > 0 and (tix >= 0).any():
+                    m = torch.from_numpy(tix >= 0)
+                    kl = teacher_kl(o["logp"][m], b["a_valid"][m], torch.from_numpy(tix[tix >= 0]))
+                    loss = loss + kl_coef * kl
+                    pkl.append(float(kl.detach()))
                 opt.zero_grad()
                 loss.backward()
                 h = {k: float(v.detach()) for k, v in L.items()}
@@ -437,7 +551,44 @@ def _ppo_update(model, opt, items, games, ctab, omni_ids, a, store, dp, tm):
     stats["kl_batch_max"] = float(max(h["approx_kl"] for h in hist)) if hist else None
     stats["minibatches"] = len(hist)
     stats["adv_mean"], stats["adv_std"] = float(adv.mean()), float(adv.std())
+    if n_pot:
+        stats["potion"]["teacher_kl"] = float(np.mean(pkl)) if pkl else None
+        if store is not None:
+            stats["potion"]["argmax_agree"] = potion_argmax_agree(model, store, teacher)
     return stats
+
+
+def teacher_kl(logp, valid, t, eps=None):
+    """KL(老师 ‖ 策略) 的均值：老师 = 稀有度规则的选择 t 做标签平滑（所选 1 − ε，合法候选均分 ε）。logp / valid (B, M)。"""
+    import torch
+
+    from ..data.policy_dataset import POTION_SMOOTH
+
+    eps = POTION_SMOOTH if eps is None else eps
+    v = valid.to(logp.dtype)
+    n = v.sum(-1, keepdim=True)
+    q = eps * v / n
+    q = q.scatter_add(1, t[:, None], torch.full((len(t), 1), 1.0 - eps, dtype=logp.dtype))
+    lp = torch.where(valid, logp, torch.zeros_like(logp))
+    lq = torch.where(q > 0, torch.log(q.clamp_min(1e-12)), torch.zeros_like(q))
+    return (q * (lq - lp)).sum(-1).mean()
+
+
+def potion_argmax_agree(model, store, teacher, bs=256):
+    """更新后的模型在药水取舍步上取最大与稀有度规则一致的比例。"""
+    import torch
+
+    ix = np.nonzero(teacher >= 0)[0]
+    if not len(ix):
+        return None
+    hit = 0
+    model.eval()
+    with torch.no_grad():
+        for s0 in range(0, len(ix), bs):
+            q = ix[s0:s0 + bs]
+            lp = model(store.batch(q))["logp"]
+            hit += int((lp.argmax(-1).numpy() == teacher[q]).sum())
+    return hit / len(ix)
 
 
 # ---------------------------------------------------------------- 统计
@@ -449,7 +600,13 @@ def summarize_games(gs):
         return {"n": 0, "crash": len(gs)}
     from .ppo import progress_return
     fl = [49 if g["won"] else g["max_floor"] for g in ok]
-    return {"n": n, "crash": len(gs) - n, "wins": sum(g["won"] for g in ok), "win": sum(g["won"] for g in ok) / n,
+    pot = {}
+    if any("potion_steps" in g for g in ok):
+        # 药水取舍（只有做这类决策的模型才有这几项）
+        pot = {"potion_steps_per_game": float(np.mean([g.get("potion_steps", 0) for g in ok])),
+               "potion_swaps_per_game": float(np.mean([g.get("potion_swaps", 0) for g in ok])),
+               "potion_take_missing": int(sum(g.get("potion_take_missing", 0) for g in ok))}
+    return {**pot, "n": n, "crash": len(gs) - n, "wins": sum(g["won"] for g in ok), "win": sum(g["won"] for g in ok) / n,
             "reach17": sum(f >= 17 for f in fl), "reach33": sum(f >= 33 for f in fl), "reach48": sum(f >= 48 for f in fl),
             "mean_floor49": float(np.mean(fl)),
             "mean_floor": float(np.mean([g["max_floor"] for g in ok])),
@@ -475,9 +632,11 @@ def guard_opts(a):
 
 # 新开关（--eval-every、--spot 等）取缺省值时不写进 state.json 的 args（与加这些开关之前的输出逐字相同）
 NEW_RUN_DEFAULTS = {"eval_every": 1, "skip_final_eval": False, "train_seed_prefix": "DRT-DEFECT", "eval_seed_prefix": "DRV-DEFECT",
-                    "spot": False, "chunk_s": 150.0, "chunk_games": 0, "spot_heartbeat_s": 30.0}
+                    "spot": False, "chunk_s": 150.0, "chunk_games": 0, "spot_heartbeat_s": 30.0,
+                    "potion_lr_mult": 10.0, "potion_boost_rounds": 5, "potion_kl_coef": 0.1, "potion_kl_rounds": 5}
 UPDATE_ARG_KEYS = ("lr", "wd", "epochs", "minibatch", "clip", "lam", "vf_coef", "ent_coef", "target_kl", "max_grad_norm", "norm_adv",
-                   "seed", "prebatch", "update_procs", "seed_baseline", "threads", "encode_procs", "catalog", "train_seed_prefix")
+                   "seed", "prebatch", "update_procs", "seed_baseline", "threads", "encode_procs", "catalog", "train_seed_prefix",
+                   "potion_lr_mult", "potion_boost_rounds", "potion_kl_coef", "potion_kl_rounds")
 
 
 def _round_jobs(a, k, eval_seeds):
@@ -545,6 +704,20 @@ def _save_ckpt_spot(dst, *args):
 def _write_json_spot(p, obj):
     from . import spot
     spot.atomic_write_json(p, obj)
+
+
+def potion_schedule(a, extra, k):
+    """第 k 轮药水取舍组的 (学习率倍数, 老师 KL 系数)。没有药水取舍支路的检查点：(1, 0)。
+    since = k − potion_round0（升级时记的起训轮；没记 = 本轮）：since < --potion-boost-rounds 时倍数 = --potion-lr-mult，否则 1；
+    KL 系数 = --potion-kl-coef × max(0, 1 − since / --potion-kl-rounds)（线性衰减到 0；rounds ≤ 0 = 不加）。"""
+    if not (extra or {}).get("potion_swap"):
+        return 1.0, 0.0
+    r0 = extra.get("potion_round0")
+    since = max(0, k - (k if r0 is None else int(r0)))
+    mult = float(getattr(a, "potion_lr_mult", 1.0)) if since < int(getattr(a, "potion_boost_rounds", 0)) else 1.0
+    kr = int(getattr(a, "potion_kl_rounds", 0))
+    kl = float(getattr(a, "potion_kl_coef", 0.0)) * max(0.0, 1.0 - since / kr) if kr > 0 else 0.0
+    return mult, kl
 
 
 def cmd_run(a):
@@ -683,17 +856,26 @@ def _run_loop(a, state, state_p, eval_seeds, cat_path, rp_kw, live, SPOT):
         holdout.check_dev([g["seed"] for g in games], "ppo_pilot 训练局")
         ctab = table.arrays(cat, vocab)
         omni_ids = omni_slot_ids(vocab, extra.get("omni", OMNI))
-        opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=a.lr, weight_decay=a.wd)
+        pmult, a.potion_kl_now = potion_schedule(a, extra, k)
+        if model.pcfg.potion_swap and extra.get("potion_round0") is None:
+            extra["potion_round0"] = k                 # 第一次训药水取舍的轮（存进这一轮写出的检查点，之后各轮按它算退火）
+            pmult, a.potion_kl_now = potion_schedule(a, extra, k)
+        opt = make_opt(model, a.lr, a.wd, pmult)
         op = os.path.join(ckd, "optim.pt")
         old_hp = None
         try:
-            old_hp = load_optim(opt, op, a.lr, a.wd)
+            old_hp = load_optim(opt, op, a.lr, a.wd, potion_mult=pmult)
         except Exception as e:  # 形状对不上（例如热启动检查点没有优化器状态）就从头来
-            opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=a.lr, weight_decay=a.wd)
+            opt = make_opt(model, a.lr, a.wd, pmult)
             log(f"优化器状态没接上：{e!r}")
         g0 = opt.param_groups[0]
         log(f"优化器：生效 lr {g0['lr']:g}、weight_decay {g0['weight_decay']:g}"
             + (f"（检查点里原为 lr {old_hp[0]:g}、weight_decay {old_hp[1]:g}）" if old_hp else "（无优化器状态，从头来）"))
+        if model.pcfg.potion_swap:
+            gp = next(g for g in opt.param_groups if g.get("potion"))
+            n_st = sum(1 for p in gp["params"] if p in opt.state)
+            log(f"药水取舍组：lr {gp['lr']:g}（×{gp['lr_mult']:g}）、{len(gp['params'])} 个参数（{n_st} 个有 Adam 状态）；"
+                f"老师 KL 系数 {a.potion_kl_now:g}；从第 {extra['potion_round0']} 轮起训（本轮第 {k} 轮）")
         t_enc = time.time() - t1
         upd_tm = {}
         if SPOT:
@@ -769,8 +951,11 @@ def main(argv=None):
     u.add_argument("--from", dest="src", default=None, help="旧检查点目录（policy.pt、policy_vocab.json、card_value.json[、optim.pt]）")
     u.add_argument("--out", default=None, help="新检查点目录")
     u.add_argument("--run-dir", default=None, help="就地升级一个 run 的小文件目录（state.json 指向的当前检查点），之后 run --resume")
-    u.add_argument("--omni", default=OMNI_V2, help="升级后的全知模式（缺省 boss_dom_elite = boss_dom + 精英旁路 = v2；"
-                   "boss_dom_elite_omni = 再加 v3 五组全知旁路 = v3；boss_dom_elite_ahead = v3 只开前方首领；boss_dom = 不开精英）")
+    u.add_argument("--omni", default=None, help="升级后的全知模式（缺省 boss_dom_elite = boss_dom + 精英旁路 = v2；"
+                   "boss_dom_elite_omni = 再加 v3 五组全知旁路 = v3；boss_dom_elite_ahead = v3 只开前方首领；boss_dom = 不开精英；"
+                   "只给 --potion-swap 时缺省沿用检查点现有的模式）")
+    u.add_argument("--potion-swap", action="store_true",
+                   help="加奖励界面的药水取舍（零初始化，输出不变；之后要先 rl.potion_bc 热启动，采样端才把这类决策交给网络）")
     u.add_argument("--groups", default=None, help="v3 旁路组，逗号分隔（ahead,normal,relic,evq,ancient 的任意子集；缺省按 --omni）")
     u.add_argument("--groups4", default=None, help="v4 组，逗号分隔（pk_map,pk_rew,pk_ev,pk_sel,anc_opt,deck 的任意子集；缺省按 --omni，"
                    "boss_dom_elite_omni4 = 六组全开）")
@@ -829,6 +1014,11 @@ def main(argv=None):
     r.add_argument("--chunk-s", type=float, default=150.0, help="--spot：攒够这么多秒就落一块（0 = 不按时间）")
     r.add_argument("--chunk-games", type=int, default=0, help="--spot：攒够这么多局就落一块（0 = 不按局数）")
     r.add_argument("--spot-heartbeat-s", type=float, default=30.0, help="--spot：阶段计时写进清单的间隔（秒）")
+    # 奖励界面的药水取舍（只对 upgrade --potion-swap 过的检查点起作用；按 since = 轮号 − potion_round0 算，见 potion_schedule）
+    r.add_argument("--potion-lr-mult", type=float, default=10.0, help="药水取舍组的学习率倍数（since < --potion-boost-rounds 时）")
+    r.add_argument("--potion-boost-rounds", type=int, default=5, help="药水取舍组用 --potion-lr-mult 的轮数（之后倍数 1）")
+    r.add_argument("--potion-kl-coef", type=float, default=0.1, help="药水取舍步对老师（稀有度规则，平滑标签）的 KL 系数起点")
+    r.add_argument("--potion-kl-rounds", type=int, default=5, help="老师 KL 系数线性衰减到 0 所用的轮数（≤ 0 = 不加）")
     a = ap.parse_args(argv)
     {"init": cmd_init, "run": cmd_run, "upgrade": cmd_upgrade}[a.cmd](a)
 

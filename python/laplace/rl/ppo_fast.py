@@ -22,7 +22,7 @@ import numpy as np
 from ..models.macro_features import COMBAT_FEAT_OFFSET, F_LIN, F_POT, F_RELIC, F_TEL, G_CAT_FINAL_BOSS, N_ELITE_SIDE, N_POT, \
     SIDE_GROUPS
 from ..models.peek_features import F_DECK, N_ANCOPT
-from ..models.policy_features import F_ACONT, F_ACONT2, X_KEYS, X_KEYS3, X_KEYS4_INT, X_KEYS4_VEC
+from ..models.policy_features import F_ACONT, F_ACONT2, F_PS, X_KEYS, X_KEYS3, X_KEYS4_INT, X_KEYS4_VEC
 
 A_INT = ("a_kind", "a_ent", "a_meta", "a_event", "a_ctok")
 
@@ -47,6 +47,7 @@ def _enc_init(vocab, raw_cat, card_value, feat_ver):
 
 def encode_chunk(gi0, paths, vocab, cat, scat, acat, feat_ver, table):
     """paths[k] 的局号 = gi0 + k。返回 (items, games)；games 的 lo / hi 是本块内的下标。与 ppo_pilot.encode_games 的循环体相同。"""
+    from ..data.policy_dataset import potion_teacher
     from ..models.policy_features import encode_policy_step
     from .ppo import step_rewards
 
@@ -62,8 +63,12 @@ def encode_chunk(gi0, paths, vocab, cat, scat, acat, feat_ver, table):
         for s, rt in zip(rec, r):
             st, acts = encode_policy_step(s["obs"], s["fields"], s["tel"], cat, vocab, table, scat, acat, ver=feat_ver,
                                           peek=s.get("peek"))
-            items.append({"state": st, "actions": acts, "chosen": int(s["chosen"]), "logp_old": float(s["logp"]), "r": float(rt),
-                          "game": gi0 + k, "screen": s.get("screen")})
+            it = {"state": st, "actions": acts, "chosen": int(s["chosen"]), "logp_old": float(s["logp"]), "r": float(rt),
+                  "game": gi0 + k, "screen": s.get("screen")}
+            if s.get("screen") == "rewards":
+                t = potion_teacher(s["fields"])       # 药水取舍步：稀有度规则的选择（老师 KL 用）
+                it["teacher"] = -1 if t is None else int(t)
+            items.append(it)
         games.append({"seed": g["seed"], "lo": start, "hi": len(items), "ret": float(r.sum())})
     return items, games
 
@@ -228,8 +233,18 @@ class StepStore:
                     A[k][j] = a[k]
                 for k in X_KEYS4_VEC:
                     A[k][j] = a[k]
+        hasp = np.array([any("a_psent" in a for a in it["actions"]) for it in items], bool)   # 药水取舍
+        A["has_ps"] = hasp
+        if hasp.any():
+            A["a_psent"] = np.zeros((T, 2), np.int64)
+            A["a_pscont"] = np.zeros((T, F_PS), np.float32)
+            for j, a in enumerate(acts):
+                if "a_psent" in a:
+                    A["a_psent"][j] = a["a_psent"]
+                    A["a_pscont"][j] = a["a_pscont"]
         A["a_cnt"], A["a_off"] = cnt, off
         A["chosen"] = np.array([it["chosen"] for it in items], np.int64)
+        A["teacher"] = np.array([it.get("teacher", -1) for it in items], np.int64)
         A["tok_len"] = 1 + N_POT + c_len + r_len + o_len               # 分片排序用
         return cls(A, ctab, no_omni)
 
@@ -311,6 +326,12 @@ class StepStore:
                 out[k] = x
             t = out["a_slctok"]
             out["a_slcid"], out["a_slctype"], out["a_slcrar"], out["a_slccont"] = ctab["id"][t], ctab["type"][t], ctab["rar"][t], ctab["cont"][t]
+        if "has_ps" in A and A["has_ps"][ix].any():
+            for k in ("a_psent", "a_pscont"):
+                v = A[k]
+                x = np.zeros((B, M) + v.shape[1:], v.dtype)
+                x[rows, cols] = v[src]
+                out[k] = x
         return out
 
     def batch(self, ix) -> dict:

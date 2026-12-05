@@ -1,5 +1,7 @@
 """策略头驱动的局外策略（采样端）。六类决策界面且规范化后合法动作 > 1 时，按打分函数给的概率按温度采样（或取最大）；
 其余界面与战斗照旧交给启发式底座 / 求解器。过滤与规范化直接用 data/policy_dataset.py 的 decision_view，与训练端同一份代码。
+另有药水取舍（奖励界面「栏满 + 有被挡的药水 + 底座已领完其它奖励」，见 policy_dataset.potion_view）：只有模型带
+potion_decisions（升级加了药水分支且热启动过）才由打分函数出，否则照旧交给底座的稀有度规则；这类步的 fields 放进 extra。
 
 策略名写法（与「底层策略@扰动概率」并列）：
 
@@ -24,7 +26,7 @@ import time
 import math
 import re
 
-from ..data.policy_dataset import decision_view, policy_logp, raw_key_for, sample_index, tempered
+from ..data.policy_dataset import decision_view, policy_logp, potion_teacher, potion_view, raw_key_for, sample_index, tempered
 from .heuristic import HeuristicPolicy, u01
 
 NEURAL_PREFIX = "Neural:"
@@ -136,6 +138,11 @@ class NeuralPolicy:
         self.seen = collections.Counter()
         self._extra = None
         self.tel = []    # 本局已打的战斗（search/oracle_tel.combat_record），在线累计战斗遥测用
+        # 奖励界面的药水取舍：打分函数声明会做（potion_decisions，即检查点 potion_swap 且 potion_bc）才交给它，否则底座的稀有度规则
+        self.potion_on = bool(getattr(self.scorer, "potion_decisions", False))
+        self.potion_record = False     # 采样热启动数据用：模型不做这类决策时，也把决策点（与规则的选择）记进 potion_log
+        self.potion_log = []
+        self._potion_take = None       # 上一步换药丢掉了旧药水：这一步必须领的那个奖励 (层, i, j)
 
     def observe_combat(self, log):
         """runner 每打完一场战斗调一次（combat_log）；遥测口径与训练端同一份代码（search/oracle_tel.py）。"""
@@ -162,6 +169,10 @@ class NeuralPolicy:
         screen = resp["screen"]
         scr = obs.get("screen") or {}
         self._extra = None
+        if screen == "rewards" and (self.potion_on or self.potion_record or self._potion_take is not None):
+            key = self._potion_act(resp)
+            if key is not None:
+                return key
         dv, _ = decision_view(screen, scr, legal)
         if dv is not None and screen == "card_reward" and self.base.forced_card:
             dv = None          # 不许跳过的奖励组被迫重开的卡牌奖励：交给启发式（它必选一张）
@@ -198,6 +209,63 @@ class NeuralPolicy:
         key = self.base.act(resp, peek=peek)
         self._extra = {"policy_step": False, "sample": self.sample, "tau": self.tau}
         return key
+
+    def _potion_act(self, resp):
+        """奖励界面的药水取舍（见 policy_dataset.potion_view）。返回动作键；None = 不是决策点，照常往下走。"""
+        obs = resp["observation"]
+        floor = (obs.get("run") or {}).get("floor")
+        take, self._potion_take = self._potion_take, None
+        if take is not None and take[0] == floor:
+            # 换药的第二步：领选中的那个奖励（不让底座按价值去领别的）
+            for a in resp["legal_actions"]:
+                if a.get("kind") == "reward_take" and a.get("index") == take[1] and a.get("linkedIndex") == take[2]:
+                    self.stats["potion_take"] += 1
+                    self._extra = {"policy_step": False, "sample": self.sample, "tau": self.tau}
+                    return a["key"]
+            self.stats["potion_take_missing"] += 1
+        pv = potion_view(resp, self.base)
+        if pv is None:
+            return None
+        keys, fields, raws = pv
+        sig = (floor, "rewards", tuple(a["key"] for a in resp["legal_actions"]))
+        self.seen[sig] += 1
+        if self.seen[sig] > LOOP_CAP:
+            self.stats["loop_fallback:rewards"] += 1
+            return None
+        if not self.potion_on:
+            # 只记录（热启动数据）：决策点、候选与规则的选择；动作仍由底座的规则出
+            self.potion_log.append({"obs": obs, "keys": keys, "fields": fields, "teacher": potion_teacher(fields),
+                                    "tel": self.telemetry(obs), "step": obs.get("step")})
+            return None
+        t_inf = time.perf_counter()
+        kw = {"tel": self.telemetry(obs)} if getattr(self.scorer, "wants_tel", False) else {}
+        probs = self.scorer(obs, "rewards", keys, fields, **kw)
+        self.stats["infer_us"] += int((time.perf_counter() - t_inf) * 1e6)
+        if probs is None:
+            self.stats["scorer_none:rewards"] += 1
+            return None
+        probs = [float(x) for x in probs]
+        if len(probs) != len(keys) or abs(sum(probs) - 1.0) > 1e-6 or min(probs) < 0:
+            raise ValueError(f"打分函数返回的概率不合法：{len(probs)} 个、和 {sum(probs)}（rewards）")
+        dist = tempered(probs, self.tau)
+        i = sample_index(dist, u01(self.seed, obs.get("step"), f"neural:{self.sample}"))
+        f = fields[i]
+        self._extra = {"policy_step": True, "sample": self.sample, "tau": self.tau, "keys": keys, "chosen": i,
+                       "logp": policy_logp(probs, self.tau, i), "probs": probs, "fields": fields}
+        self.stats["policy_step:rewards"] += 1
+        pend = self.base.potion_pending(obs)
+        if f["cat"] == "potion_swap":
+            # 记下「已为这瓶丢过药」（丢药没生效时不再反复问），下一步领它
+            for d in pend:
+                if d["i"] == f["i"] and d["j"] == f["j"]:
+                    self.base.potion_swapped.add(d["sig"])
+            self._potion_take = (floor, f["i"], f["j"])
+            self.stats["potion_swap"] += 1
+        else:
+            for d in pend:              # 都不拿：告诉底座这些药水已经决定不换
+                self.base.potion_swapped.add(d["sig"])
+            self.stats["potion_keep"] += 1
+        return raws[i]
 
     def _sync_base(self, resp, key):
         """策略替启发式做了决定时，补上启发式自己会记的状态（跳过的卡牌奖励不再重开）。"""

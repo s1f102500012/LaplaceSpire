@@ -47,6 +47,10 @@ POLICY_SCREENS = ("card_reward", "map", "rest_site", "shop", "fake_merchant", "e
 ACTION_KINDS = ["card_reward_pick", "card_reward_alt", "card_select_pick", "card_select_add", "card_select_confirm",
                 "card_select_none", "event", "map", "rest", "rest_leave", "shop_buy", "shop_remove", "shop_leave", "fake_merchant_buy",
                 "fake_merchant_leave"]
+# 奖励界面的药水取舍（policy_dataset.potion_view）：升级（ppo_pilot upgrade --potion-swap）时追加在 a_kind 表末尾，
+# 新建词表（build_policy_vocab）不带，所以旧检查点与新建检查点的 a_kind 表都与以前相同
+POTION_ACTION_KINDS = ["potion_swap", "potion_keep"]
+F_PS = 6                  # 药水取舍候选的连续特征（a_pscont），见 potion_action_features
 META_TOKENS = (["pt:" + x for x in ("Monster", "Elite", "Unknown", "RestSite", "Shop", "Treasure", "Boss", "Ancient")]
                + ["rest:" + x for x in ("HEAL", "SMITH", "RESTORE", "LIFT", "DIG", "CLONE", "RECALL", "TOKE", "COOK")]
                + ["ek:" + x for x in ("card", "relic", "potion", "card_removal")]
@@ -278,7 +282,11 @@ def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, sca
         if isinstance(a.get(k), int):
             cont[11] = min(a[k], 12) / 6.0
             break
+    if kind in POTION_ACTION_KINDS:
+        ent = vocab.entity("POT", a.get("new")) if kind == "potion_swap" else PAD
     out = {"a_kind": vocab.lookup("a_kind", kind), "a_ent": ent, "a_meta": meta, "a_event": event, "a_ctok": ctok, "a_cont": cont}
+    if kind in POTION_ACTION_KINDS:
+        out.update(potion_action_features(a, obs, vocab))
     if ver >= 2:
         cont2 = np.zeros(F_ACONT2, np.float32)
         xent, xctok, okey = PAD, 0, PAD
@@ -306,6 +314,21 @@ def action_features(a: dict, obs: dict, cat, vocab: Vocab, table: CardTable, sca
         out.update(a_pkroom=room, a_pkevt=evt, a_pkent=pkent, a_pkcont=pkcont, a_rwent=rwent, a_rwcont=rwcont, a_eoent=eoent,
                    a_eocont=eocont, a_slctok=slctok, a_slench=slench, a_slent=slent, a_slcont=slcont)
     return out
+
+
+def potion_action_features(a: dict, obs: dict, vocab: Vocab) -> dict:
+    """药水取舍候选（kind ∈ POTION_ACTION_KINDS）的专用输入，模型里走零初始化的 ps 支路（MacroPolicyNet.add_potion_swap）：
+    a_psent = [新药水, 旧药水] 的实体行号（swap：要领的 / 要丢的；keep：被挡药水里最好的 / 手上最差的）；
+    a_pscont（F_PS 维）：0 新药水价值 / 10，1 旧药水价值 / 10，2 差 / 10（价值 = W_P 按稀有度），3 药水栏数 / 5，
+    4 (48 − 层数) / 48，5 三层内有精英 / 首领。其它候选没有这两个键（collate 时补 0）。"""
+    from ..policies.heuristic import danger_within
+
+    floor = ((obs.get("run") or {}).get("floor")) or 0
+    vn, vo = float(a.get("v_new") or 0), float(a.get("v_old") or 0)
+    cont = np.array([vn / 10.0, vo / 10.0, (vn - vo) / 10.0, float(a.get("n_slots") or 0) / 5.0, max(0, 48 - floor) / 48.0,
+                     1.0 if danger_within(obs, 3) else 0.0], np.float32)
+    ent = np.array([vocab.entity("POT", a.get("new")), vocab.entity("POT", a.get("old"))], np.int64)
+    return {"a_psent": ent, "a_pscont": cont}
 
 
 def encode_policy_step(obs: dict, fields: list, tel, cat, vocab: Vocab, table: CardTable, scat, acat, ver: int = 1,
@@ -373,6 +396,15 @@ def collate_actions_np(action_lists: list[list[dict]], ctab: dict) -> dict:
             for j, a in enumerate(acts):
                 for k in X_KEYS3:
                     out[k][i, j] = a.get(k, 0)
+    # 药水取舍（同上，有一个候选带就整批都带；其它候选全 0）
+    if any("a_psent" in a for acts in action_lists for a in acts):
+        out["a_psent"] = np.zeros((B, M, 2), np.int64)
+        out["a_pscont"] = np.zeros((B, M, F_PS), np.float32)
+        for i, acts in enumerate(action_lists):
+            for j, a in enumerate(acts):
+                if "a_psent" in a:
+                    out["a_psent"][i, j] = a["a_psent"]
+                    out["a_pscont"][i, j] = a["a_pscont"]
     # v4：外壳预看（同上，有一个候选带就整批都带；不带的候选全 0）
     if any("a_pkent" in a for acts in action_lists for a in acts):
         from . import peek_features as pf
@@ -440,4 +472,6 @@ def fields_to_action(f: dict, ver: int = 1) -> dict:
         a.update(event=f.get("event"), option=f.get("option"), proceed=f.get("proceed"), textKey=f.get("text_key"))
     elif k == "card_select_confirm":
         a["count"] = f.get("count")
+    elif k in POTION_ACTION_KINDS:
+        a.update(new=f.get("new"), old=f.get("old"), v_new=f.get("v_new") or 0, v_old=f.get("v_old") or 0, n_slots=f.get("n_slots") or 0)
     return a

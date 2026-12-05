@@ -33,13 +33,17 @@ def _scorer(prefix, catalog):
 
 
 def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True, character="DEFECT", max_steps=4000, sample=0,
-              presets=None, peek=False, combat_budget_ms=None):
+              presets=None, peek=False, combat_budget_ms=None, potion_record=False):
     """presets：{房型: 求解预设}（只给训练局用，如 {"Elite": "fast-w48-n20k"}）；缺省全部 auto。sample：采样编号（同种子多遍）。
     peek：选路 / 事件的策略步先取外壳预看（见文件头）；摘要里记 peek_n / peek_ms / peek_err。
     combat_budget_ms：单场战斗墙钟兜底（外壳 solve_combat 的 combat_budget_ms，超了之后新开的重解 / 接续段改用便宜预设，
-    战斗日志记 over_budget；本局摘要 over_budget_combats 计场数）。None / 0 = 不设（旧行为）。"""
+    战斗日志记 over_budget；本局摘要 over_budget_combats 计场数）。None / 0 = 不设（旧行为）。
+    potion_record：模型不做药水取舍时也记下每个药水决策点（obs / 候选 / 规则的选择，见 NeuralPolicy.potion_log），
+    放进摘要的 potion_rec（热启动采样用，rl/potion_bc.py；调用方自己取走）。"""
     name = f"Neural:{prefix}@tau={tau:g}" + (f"#s={sample}" if sample else "")
     pol = NeuralPolicy(name, catalog, seed=seed, scorer=_scorer(prefix, catalog))
+    if potion_record:
+        pol.potion_record = True
     t0 = time.time()
     resp = sh.call("reset", character=character, seed=seed, ascension=asc, game_mode=mode, include_save=False,
                    run_id=f"{character}-{seed}-{mode}-A{asc}-ppo")
@@ -88,8 +92,9 @@ def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True,
                 key = pol.act(resp)
                 ex = pol.step_extra().get("pol") or {}
                 if record and ex.get("policy_step"):
-                    dv, _ = decision_view(screen, obs.get("screen") or {}, resp["legal_actions"])
-                    rec.append({"obs": obs, "fields": dv[1], "tel": tel, "chosen": ex["chosen"], "logp": ex["logp"],
+                    # 药水取舍步（奖励界面）的候选只有策略自己算得出（要底座的状态），直接用它记下的 fields
+                    fields = ex["fields"] if "fields" in ex else decision_view(screen, obs.get("screen") or {}, resp["legal_actions"])[0][1]
+                    rec.append({"obs": obs, "fields": fields, "tel": tel, "chosen": ex["chosen"], "logp": ex["logp"],
                                 "keys": ex["keys"], "prog": [max_floor, max_act], "screen": screen})
                     if pk is not None:
                         rec[-1]["peek"] = pk
@@ -114,6 +119,13 @@ def play_game(sh, seed, prefix, tau, catalog, mode="Dread", asc=10, record=True,
     if peek:
         out.update(peek_n=pk_stats.get("n", 0), peek_ms=round(pk_stats.get("ms", 0.0), 1), peek_err=pk_stats.get("err", 0),
                    peek_err_codes=pk_stats.get("err_codes") or {})
+    if getattr(pol, "potion_on", False):
+        # 药水取舍：策略步数、换 / 不换次数（只有做这类决策的模型才记，旧检查点的摘要与以前逐字相同）
+        out.update(potion_steps=pol.stats.get("policy_step:rewards", 0), potion_swaps=pol.stats.get("potion_swap", 0),
+                   potion_take_missing=pol.stats.get("potion_take_missing", 0))
+    if potion_record:
+        out["potion_rec"] = pol.potion_log
+        out["potion_rule_swaps"] = pol.base.stats.get("potion_swap", 0)
     return out, rec
 
 

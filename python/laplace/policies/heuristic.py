@@ -298,6 +298,9 @@ def event_low(opt):
 
 # ---------------------------------------------------------------- 奖励组
 
+REWARD_ORDER = {"gold": 0, "relic": 1, "potion": 2, "card": 3}     # 奖励组里底座领奖励的先后
+
+
 def reward_potion(rewards, a):
     """reward_take 动作对应的药水 ID（关联奖励组的子项按 linkedIndex 找）；不是药水或找不到时 None。"""
     i = a.get("index")
@@ -436,11 +439,11 @@ class HeuristicPolicy:
     _pending_card_reward = None
 
     # -- 奖励组
-    def _s_rewards(self, obs, legal, by, peek):
+    def _reward_cands(self, obs, by, count=True):
+        """奖励组里底座还会去领的 reward_take（跳过过的卡牌奖励除外）与跳过过的卡牌奖励。count：是否给「其它奖励」计数。"""
         scr = obs.get("screen") or {}
         rewards = scr.get("rewards") or []
         floor = (obs.get("run") or {}).get("floor")
-        order = {"gold": 0, "relic": 1, "potion": 2, "card": 3}
         cands = []
         skipped_left = []
         for a in by.get("reward_take", []):
@@ -452,18 +455,23 @@ class HeuristicPolicy:
                     skipped_left.append((a, sig))
                     continue
                 a = dict(a, _sig=sig)
-            elif kind not in order:
+            elif kind not in REWARD_ORDER and count:
                 self.stats[f"other_reward:{kind}"] += 1
             cands.append(a)
+        return cands, skipped_left
+
+    def _s_rewards(self, obs, legal, by, peek):
+        rewards = (obs.get("screen") or {}).get("rewards") or []
+        cands, skipped_left = self._reward_cands(obs, by)
         if cands:
             # min 稳定：同类取下标最小；药水之间先领价值高的
-            best = min(cands, key=lambda a: (order.get(a.get("rewardKind"), 4),
+            best = min(cands, key=lambda a: (REWARD_ORDER.get(a.get("rewardKind"), 4),
                                              -self.cat.potion_value(reward_potion(rewards, a)) if a.get("rewardKind") == "potion" else 0))
             if best.get("rewardKind") == "card":
                 self._pending_card_reward = best["_sig"]
             return best["key"]
         disc = by.get("potion_discard") or []
-        swap = self._potion_swap(obs, rewards, disc)
+        swap = self._potion_swap(obs, disc)
         if swap:
             return swap
         if disc and self._eps(obs, "potion_discard"):
@@ -478,11 +486,10 @@ class HeuristicPolicy:
             return skipped_left[0][0]["key"]
         return None
 
-    def _potion_swap(self, obs, rewards, disc):
-        """药水栏满（外壳给了 potion_discard）时：没领的药水奖励里价值最高的那瓶严格好过手上最差的那瓶，就先丢最差的。
-        丢完下一步栏里有空位，药水奖励的 reward_take 会出现，按价值从高到低领。每个奖励在同一药水栏状态下只丢一次。"""
-        if not disc:
-            return None
+    def potion_pending(self, obs):
+        """没领、也还没为之丢过药（potion_swapped）的药水奖励，按价值从高到低（同分按奖励下标、关联子下标）。
+        每项 {i, j（关联组子下标，普通奖励 None）, potion, value, sig}。"""
+        rewards = (obs.get("screen") or {}).get("rewards") or []
         slots = tuple((obs.get("player") or {}).get("potionSlots") or [])
         floor = (obs.get("run") or {}).get("floor")
         depth = (obs.get("screen") or {}).get("depth")
@@ -496,14 +503,39 @@ class HeuristicPolicy:
                 if x.get("kind") == "potion" and x.get("potion"):
                     sig = (floor, depth, i, j, x["potion"], slots)
                     if sig not in self.potion_swapped:
-                        pend.append((-self.cat.potion_value(x["potion"]), i, -1 if j is None else j, sig))
+                        pend.append({"i": i, "j": j, "potion": x["potion"], "value": self.cat.potion_value(x["potion"]), "sig": sig})
+        pend.sort(key=lambda d: (-d["value"], d["i"], -1 if d["j"] is None else d["j"]))
+        return pend
+
+    def potion_point(self, resp):
+        """药水取舍的决策点：奖励界面、外壳给了 potion_discard（栏满且有药水奖励被挡）、底座已经领完其它能领的奖励
+        （剩下的只有跳过过的卡牌奖励）、有 reward_proceed、还有没为之丢过药的药水奖励。是 → 返回 potion_pending 的列表，否则 None。
+        不改任何状态（策略网络在这里替底座做决定）。"""
+        if resp.get("screen") != "rewards":
+            return None
+        by = collections.defaultdict(list)
+        for a in resp.get("legal_actions") or []:
+            by[a["kind"]].append(a)
+        if not by.get("potion_discard") or not by.get("reward_proceed"):
+            return None
+        cands, _ = self._reward_cands(resp["observation"], by, count=False)
+        if cands:
+            return None
+        return self.potion_pending(resp["observation"]) or None
+
+    def _potion_swap(self, obs, disc):
+        """药水栏满（外壳给了 potion_discard）时：没领的药水奖励里价值最高的那瓶严格好过手上最差的那瓶，就先丢最差的。
+        丢完下一步栏里有空位，药水奖励的 reward_take 会出现，按价值从高到低领。每个奖励在同一药水栏状态下只丢一次。"""
+        if not disc:
+            return None
+        pend = self.potion_pending(obs)
         if not pend:
             return None
-        nv, _, _, sig = min(pend)
+        best = pend[0]
         worst = min(disc, key=lambda a: (self.cat.potion_value(a.get("potion")), a.get("slot", 0)))
-        if -nv <= self.cat.potion_value(worst.get("potion")):
+        if best["value"] <= self.cat.potion_value(worst.get("potion")):
             return None
-        self.potion_swapped.add(sig)
+        self.potion_swapped.add(best["sig"])
         self.stats["potion_swap"] += 1
         return worst["key"]
 
