@@ -107,6 +107,11 @@ class Catalog:
             return None
         return r.get("rarity")
 
+    def potion_value(self, pid):
+        """药水价值，与求解器同一口径（search.scoring.W_P 按稀有度）；目录里没有、或稀有度不在表里（事件 / 衍生）按 0。"""
+        from ..search.scoring import W_P   # 延迟导入：scoring 顶层导入了本模块
+        return W_P.get((self.potions.get(pid) or {}).get("rarity"), 0)
+
 
 def card_score(card, deck, act, params, catalog, empirical=None):
     """规格第 1 条：只用稀有度 / 升级 / 费用 / 类型 / 牌组大小与重复。card 是观测里的牌对象（id/upgrades/type/rarity）。"""
@@ -291,6 +296,19 @@ def event_low(opt):
     return (a.get("hp") or 0) < 0.15 * max(1, a.get("maxHp") or 1)
 
 
+# ---------------------------------------------------------------- 奖励组
+
+def reward_potion(rewards, a):
+    """reward_take 动作对应的药水 ID（关联奖励组的子项按 linkedIndex 找）；不是药水或找不到时 None。"""
+    i = a.get("index")
+    r = rewards[i] if isinstance(i, int) and 0 <= i < len(rewards) else {}
+    j = a.get("linkedIndex")
+    if j is not None:
+        kids = r.get("rewards") or []
+        r = kids[j] if 0 <= j < len(kids) else {}
+    return r.get("potion") if r.get("kind") == "potion" else None
+
+
 # ---------------------------------------------------------------- 选牌界面的分类
 
 NEGATIVE_KINDS = {"FromDeckForRemoval", "FromDeckForTransformation", "FromHandForDiscard"}
@@ -329,6 +347,7 @@ class HeuristicPolicy:
         self.forced_card = False             # 不许跳过的奖励组里只剩跳过过的卡牌奖励：再打开时必须选
         self.event_steps = collections.Counter()
         self.seen = collections.Counter()
+        self.potion_swapped = set()          # 已为之丢过药的药水奖励（每个奖励 + 药水栏状态只丢一次）
 
     # -- 工具
     def _eps(self, obs, tag):
@@ -437,11 +456,16 @@ class HeuristicPolicy:
                 self.stats[f"other_reward:{kind}"] += 1
             cands.append(a)
         if cands:
-            best = min(cands, key=lambda a: order.get(a.get("rewardKind"), 4))   # min 稳定：同类取下标最小
+            # min 稳定：同类取下标最小；药水之间先领价值高的
+            best = min(cands, key=lambda a: (order.get(a.get("rewardKind"), 4),
+                                             -self.cat.potion_value(reward_potion(rewards, a)) if a.get("rewardKind") == "potion" else 0))
             if best.get("rewardKind") == "card":
                 self._pending_card_reward = best["_sig"]
             return best["key"]
         disc = by.get("potion_discard") or []
+        swap = self._potion_swap(obs, rewards, disc)
+        if swap:
+            return swap
         if disc and self._eps(obs, "potion_discard"):
             return self._eps_choice(obs, "potion_discard", disc)["key"]
         if by.get("reward_proceed"):
@@ -453,6 +477,35 @@ class HeuristicPolicy:
             self._pending_card_reward = skipped_left[0][1]
             return skipped_left[0][0]["key"]
         return None
+
+    def _potion_swap(self, obs, rewards, disc):
+        """药水栏满（外壳给了 potion_discard）时：没领的药水奖励里价值最高的那瓶严格好过手上最差的那瓶，就先丢最差的。
+        丢完下一步栏里有空位，药水奖励的 reward_take 会出现，按价值从高到低领。每个奖励在同一药水栏状态下只丢一次。"""
+        if not disc:
+            return None
+        slots = tuple((obs.get("player") or {}).get("potionSlots") or [])
+        floor = (obs.get("run") or {}).get("floor")
+        depth = (obs.get("screen") or {}).get("depth")
+        pend = []
+        for i, r in enumerate(rewards):
+            if r.get("taken"):
+                continue
+            kids = [(None, r)] if r.get("kind") == "potion" else \
+                list(enumerate(r.get("rewards") or [])) if r.get("kind") == "linked" else []
+            for j, x in kids:
+                if x.get("kind") == "potion" and x.get("potion"):
+                    sig = (floor, depth, i, j, x["potion"], slots)
+                    if sig not in self.potion_swapped:
+                        pend.append((-self.cat.potion_value(x["potion"]), i, -1 if j is None else j, sig))
+        if not pend:
+            return None
+        nv, _, _, sig = min(pend)
+        worst = min(disc, key=lambda a: (self.cat.potion_value(a.get("potion")), a.get("slot", 0)))
+        if -nv <= self.cat.potion_value(worst.get("potion")):
+            return None
+        self.potion_swapped.add(sig)
+        self.stats["potion_swap"] += 1
+        return worst["key"]
 
     # -- 商店 / 假商人
     def _shop(self, obs, legal, buys, leave_key, kind_of, card_of):

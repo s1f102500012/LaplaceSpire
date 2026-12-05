@@ -352,6 +352,96 @@ class SelectAndMiscTest(unittest.TestCase):
         self.assertEqual(pol.stats["fallback:screen:brand_new"], 1)
 
 
+class PotionSwapTest(unittest.TestCase):
+    """奖励界面药水栏满时的换药：合法动作按外壳 RewardActions 的规则生成（栏满时药水奖励不列 reward_take、改列 potion_discard）。"""
+    cat = H.Catalog({"potions": [{"id": "C1", "rarity": "Common"}, {"id": "C2", "rarity": "Common"},
+                                 {"id": "U1", "rarity": "Uncommon"}, {"id": "R1", "rarity": "Rare"},
+                                 {"id": "EV", "rarity": "Event"}]})
+
+    @staticmethod
+    def resp(slots, rewards, step=1):
+        legal = []
+        blocked = False
+        for i, r in enumerate(rewards):
+            if r.get("taken"):
+                continue
+            if r["kind"] == "potion" and None not in slots:
+                blocked = True
+                continue
+            legal.append({"index": i, "key": f"reward:take:{i}:{r['kind']}", "kind": "reward_take", "rewardKind": r["kind"]})
+        if blocked:
+            legal += [{"slot": s, "potion": p, "key": f"potion:discard:{s}:{p}", "kind": "potion_discard"}
+                      for s, p in enumerate(slots) if p]
+        legal.append({"key": "reward:proceed", "kind": "reward_proceed"})
+        obs = {"step": step, "run": {"act": 1, "floor": 6}, "player": {"potionSlots": list(slots), "deck": []},
+               "screen": {"kind": "rewards", "depth": 1, "terminal": True, "rewards": rewards}}
+        return {"observation": obs, "legal_actions": legal, "screen": "rewards"}
+
+    def drive(self, pol, slots, rewards, cap=20):
+        """照外壳语义执行策略选的动作，直到 reward:proceed；返回 (动作序列, 最后的药水栏)。"""
+        slots, rewards, keys = list(slots), copy.deepcopy(rewards), []
+        for step in range(cap):
+            k = pol.act(self.resp(slots, rewards, step))
+            keys.append(k)
+            if k == "reward:proceed":
+                return keys, slots
+            parts = k.split(":")
+            if parts[0] == "potion":
+                slots[int(parts[2])] = None
+            else:
+                r = rewards[int(parts[2])]
+                r["taken"] = True
+                if r["kind"] == "potion":
+                    slots[slots.index(None)] = r["potion"]
+        self.fail(f"{cap} 步内没离开奖励界面：{keys}")
+
+    def test_value_matches_solver_scale(self):
+        from laplace.search.scoring import W_P
+        self.assertEqual([self.cat.potion_value(p) for p in ("C1", "U1", "R1", "EV", "NOPE")],
+                         [W_P["Common"], W_P["Uncommon"], W_P["Rare"], 0, 0])
+
+    def test_full_and_better_discards_worst_then_takes(self):
+        pol = H.HeuristicPolicy("Balanced", self.cat)
+        rewards = [{"kind": "gold", "amount": 20, "taken": True}, {"kind": "potion", "potion": "R1", "taken": False}]
+        self.assertEqual(pol.act(self.resp(["U1", "C1", "C2"], rewards)), "potion:discard:1:C1")   # 最差（同分取栏号小）
+        keys, slots = self.drive(H.HeuristicPolicy("Balanced", self.cat), ["U1", "C1", "C2"], rewards)
+        self.assertEqual(keys, ["potion:discard:1:C1", "reward:take:1:potion", "reward:proceed"])
+        self.assertEqual(slots, ["U1", "R1", "C2"])
+
+    def test_not_better_leaves(self):
+        for new in ("C1", "EV"):          # 同稀有度不换；更差也不换
+            pol = H.HeuristicPolicy("Balanced", self.cat)
+            rewards = [{"kind": "potion", "potion": new, "taken": False}]
+            self.assertEqual(pol.act(self.resp(["U1", "C2"], rewards)), "reward:proceed", new)
+            self.assertEqual(pol.stats["potion_swap"], 0)
+
+    def test_open_slot_takes_as_before(self):
+        pol = H.HeuristicPolicy("Balanced", self.cat)
+        rewards = [{"kind": "potion", "potion": "EV", "taken": False}]
+        self.assertEqual(pol.act(self.resp(["U1", None], rewards)), "reward:take:0:potion")
+        self.assertEqual(pol.stats["potion_swap"], 0)
+
+    def test_multiple_potions_best_first(self):
+        rewards = [{"kind": "potion", "potion": "U1", "taken": False}, {"kind": "card", "cards": [], "taken": True},
+                   {"kind": "potion", "potion": "R1", "taken": False}]
+        keys, slots = self.drive(H.HeuristicPolicy("Balanced", self.cat), ["C1", "C2"], rewards)
+        self.assertEqual(keys, ["potion:discard:0:C1", "reward:take:2:potion", "potion:discard:1:C2",
+                                "reward:take:0:potion", "reward:proceed"])
+        self.assertEqual(slots, ["R1", "U1"])
+        # 有一个空位时先领价值高的；第二瓶只在严格好过手上最差的时才换
+        keys, slots = self.drive(H.HeuristicPolicy("Balanced", self.cat), ["U1", None], rewards)
+        self.assertEqual(keys, ["reward:take:2:potion", "reward:proceed"])
+        self.assertEqual(slots, ["U1", "R1"])
+
+    def test_discard_not_repeated_if_slot_stays_full(self):
+        pol = H.HeuristicPolicy("Balanced", self.cat)
+        r = self.resp(["C1", "C2"], [{"kind": "potion", "potion": "R1", "taken": False}])
+        self.assertEqual(pol.act(r), "potion:discard:0:C1")
+        # 丢药没生效（栏还是满的、界面不变）：同一个奖励不再丢第二次
+        self.assertEqual(pol.act(self.resp(["C1", "C2"], r["observation"]["screen"]["rewards"], step=2)), "reward:proceed")
+        self.assertEqual(pol.stats["potion_swap"], 1)
+
+
 class DeterminismTest(unittest.TestCase):
     SAMPLES = ["map", "shop", "event_neow", "card_reward", "rewards", "card_select_reward", "card_select_2", "rest_site", "treasure"]
 
