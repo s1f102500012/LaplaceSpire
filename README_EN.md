@@ -51,7 +51,7 @@ flowchart TD
 - [x] **Step 2: Dread Macro PPO & Omniscient Inputs (Defect)** ([`plan/ppo-pilot`](docs/plan/ppo-pilot.md))
   - Policy network covers the 6 macro decision screens plus full-slot potion-swap decisions (warm-started from the heuristic at `0.992` equivalence agreement), with inputs at `feat_ver = 4` (global omniscient queues + exact next-step `peek` + deck stats), multiprocess update speedups (`rl/ppo_fast.py`), and chunked spot-instance resume (`rl/spot.py`). Annealing (`r046 → r054`) is currently running.
 - [ ] **Step 3 (In Progress): Whole-Run Solving, Live-Client Verification & Multi-Character Scaling** ([`plan/omniscient-planner-roadmap`](docs/plan/omniscient-planner-roadmap.md))
-  - Limited-discrepancy retry ([`rl/policy_retry.py`](python/laplace/rl/policy_retry.py)) is merged on `main`; policy-guided beam search (`python/beam-policy-v2`) and live GUI replay mod (`tools/replay-mod`) are under branch validation. Next steps: stratified multi-seed live GUI verification, Floor-48 double-boss pricing rules, and scaling beyond Defect.
+  - Limited-discrepancy retry ([`rl/policy_retry.py`](python/laplace/rl/policy_retry.py)) and policy-guided beam search (`search/policy_actor.py`, `--policy-actor`) are merged on `main`; the live GUI replay mod (`tools/replay-mod`) is under branch validation. Next steps: stratified multi-seed live GUI verification, Floor-48 double-boss pricing rules, and scaling beyond Defect.
 
 ---
 

@@ -51,7 +51,7 @@ flowchart TD
 - [x] **Step 2：恐惧模式局外 PPO 与全知输入（故障机器人）**（[`plan/ppo-pilot`](docs/plan/ppo-pilot.md)）
   - 策略网络接管六类局外界面及奖励界面药水取舍（规则热启动，等价类同意率 `0.992`），输入演进至 `feat_ver = 4`（全局全知队列 + 紧邻下一步 `peek` 准确结果 + 牌组结构统计），并配齐学习端多进程加速（`rl/ppo_fast.py`）与抢占式断点续跑（`rl/spot.py`）。当前正进行 `r046 → r054` 退火微调。
 - [ ] **Step 3（进行中）：整局求解、实机验证与多角色扩展**（[`plan/omniscient-planner-roadmap`](docs/plan/omniscient-planner-roadmap.md)）
-  - 换次选重试（[`rl/policy_retry.py`](python/laplace/rl/policy_retry.py)）已合入主线；策略引导束搜索（分支 `python/beam-policy-v2`）与实机照打模组（分支 `tools/replay-mod`）在旁支验证中；下一步推进多局实机照打验证、第 48 层双首领规则定价与其余角色扩展。
+  - 换次选重试（[`rl/policy_retry.py`](python/laplace/rl/policy_retry.py)）与策略引导束搜索（`search/policy_actor.py`，`--policy-actor`）已合入主线；实机照打模组（分支 `tools/replay-mod`）在旁支验证中；下一步推进多局实机照打验证、第 48 层双首领规则定价与其余角色扩展。
 
 ---
 
