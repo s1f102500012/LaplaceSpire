@@ -56,7 +56,8 @@ class RoomCfg:
     def __init__(self, max_room_children=3, card_reward_fork=True, event_cap=2, preset="auto", map_limit=3,
                  game_mode="Standard", rest_heal_below=REST_HEAL_BELOW, card_fork_top=CARD_FORK_TOP,
                  enchant_bonus=ENCHANT_BONUS, card_fork_keep_skip=False, shop_mode=SHOP_MODE, rest_heal_mid=None,
-                 rest_heal_preboss=None, policy_prior=None, policy_topk=2):
+                 rest_heal_preboss=None, policy_prior=None, policy_topk=2, policy_actor=None, policy_gate=None,
+                 policy_kmax=2, policy_gate_act3=0.30, policy_gate_ratio=None):
         self.max_room_children = max_room_children
         self.card_reward_fork = card_reward_fork
         self.event_cap = event_cap
@@ -72,6 +73,13 @@ class RoomCfg:
         self.rest_heal_preboss = rest_heal_preboss  # --rest-heal-preboss：离本幕首领不超过 2 层的篝火
         self.policy_prior = policy_prior            # --policy-prior：策略头导出前缀（缺省 None = 关），见 search/policy_prior.py
         self.policy_topk = policy_topk              # --policy-topk：卡牌奖励按策略概率展开前 K 个
+        # --policy-actor / --policy-gate（缺省关），见 search/policy_actor.py。只在打开时写进 __dict__，缺省时 to_dict 与以前相同
+        if policy_actor:
+            self.policy_actor = policy_actor
+            self.policy_gate = policy_gate
+            self.policy_kmax = policy_kmax
+            self.policy_gate_act3 = policy_gate_act3
+            self.policy_gate_ratio = policy_gate_ratio
 
     def to_dict(self):
         return dict(self.__dict__)
@@ -168,6 +176,7 @@ class Branch:
         self.event_seen = False
         self.fork_log = []
         self.tel_records = None    # --policy-prior：当前步之前的战斗记录（父节点 tel + 本房间已打的战斗），expand_task 维护
+        self.actor = None          # --policy-actor：本分支的策略状态（NeuralPolicy，从父节点深拷贝），br.pol 换成它的底座
 
 
 def _prior(cfg, cat):
@@ -350,6 +359,32 @@ def strategy_action(resp, br, peek):
 
 # ---------------------------------------------------------------- 一个任务
 
+def _actor_step(PA, resp, br, peek, pick, cands, gated, pol_steps):
+    """--policy-actor 下的单步动作：分叉选中的候选 / 名额用完时的门控第一名经策略状态强制走（策略状态照常更新），
+    其余取策略最大（底座界面交给策略自带的底座）。未开门控时商店仍按旧宏策略分叉（@shop:*，之后各步走宏策略）。"""
+    screen = resp["screen"]
+    want = None
+    if pick is not None:
+        val = pick[1]
+        if val.startswith("@shop:"):
+            br.shop_strategy = val.split(":", 1)[1]
+            return strategy_action(resp, br, peek)
+        want = val
+    elif gated and cands:
+        want = cands[0][1]      # 名额用完：门控候选第一名（= 策略最大；事件的策略最大是自杀项时为概率最高的安全项）
+    elif br.shop_strategy and screen in ("shop", "fake_merchant"):
+        return strategy_action(resp, br, peek)
+    if want is not None and not PA.can_force(resp, want):
+        # 底座界面上的分叉（choose_bundle、战斗内选牌）：照分叉走，不经策略
+        if screen == "card_reward" and pick is not None and pick[0] == "skip":
+            br.pol.card_skipped.add(br.pol._pending_card_reward)
+        return want
+    key, info = PA.act(br.actor, resp, want=want)
+    if info is not None:
+        pol_steps.append(info)
+    return key
+
+
 def merge_entry(ent, route, root0, cid):
     """把一条新解出的路线并进缓存条目（不改原条目）：segments 按根指纹去重追加，cids 记每个开战根对应的战斗编号。"""
     if ent is None:
@@ -386,6 +421,11 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
     queue = collections.deque([()])
     cap = cfg.max_room_children
     run_no = 0
+    PA = None
+    if getattr(cfg, "policy_actor", None):
+        from . import policy_actor as PA
+        actor_model = PA.get_model(cfg.policy_actor, getattr(cat, "raw", None))
+        gate_on = cfg.policy_gate is not None
     while queue:
         choices = queue.popleft()
         leaf_no = run_no
@@ -395,9 +435,22 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
         fork_no = 0
         taken = list(choices)      # 本分支在每个分叉序号上实际取的候选下标（压兄弟分支时用）
         leaf = {"leaf": leaf_no, "choices": list(choices), "actions": actions, "combats": combats}
+        pol_steps = []
+        if PA is not None:
+            # --policy-actor：策略状态从父节点深拷贝（根任务新建），底座 Balanced 换成策略自带的底座（状态一起传）
+            base = task.get("actor")
+            br.actor = PA.clone_actor(base) if base is not None else PA.new_actor(actor_model, hcat, task["seed"])
+            br.pol = br.actor.base
+            leaf["pol_steps"] = pol_steps
         try:
             resp = start()
             if task.get("map_key"):
+                if PA is not None:
+                    k, info = PA.act(br.actor, resp, want=task["map_key"])
+                    if info is not None:
+                        pol_steps.append(info)
+                    if k != task["map_key"]:
+                        leaf["actor_map_mismatch"] = k
                 resp = sh.call("step", action=task["map_key"], extra={"policy": "macro-beam-v0"})
                 actions.append(task["map_key"])
                 if resp["screen"] == "map":
@@ -421,6 +474,17 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                     nodes = peek([{"kind": "nodes", "combat_rewards": False}])["results"][0]["nodes"]
                     mopts = rank_map_options(resp["observation"], nodes, 3)
                     prior = _prior(cfg, cat)
+                    if PA is not None:
+                        # --policy-actor：第一名取策略最大（--policy-gate：候选换成门控集合）；顺带记价值头输出
+                        po, val = PA.map_options(br.actor, resp, nodes, cfg)
+                        if po:
+                            mopts = po
+                        leaf["value"] = val
+                        if val is None:
+                            # 只剩一格可走时策略不接手、没有 V：另算一次只给漏杀诊断记录（不进排序）
+                            leaf["value_single"] = PA.value_single(br.actor, resp)
+                        leaf["actor"] = br.actor
+                        prior = None
                     if prior is not None:
                         # --policy-prior：第一名换成策略概率最高的格，其余名额照房型去重规则（scoring.rank_map_options_first）
                         from .policy_prior import map_first_coord
@@ -469,6 +533,8 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                                     "outcome": log.get("live_outcome"), "terminal_summary_ok": log.get("terminal_summary_ok"),
                                     "encounter": log.get("encounter"), "room_type": log.get("room_type"),
                                     "tel": combat_record(log)})  # 战斗遥测（--oracle 用；定义见 oracle_tel.py）
+                    if PA is not None:
+                        br.actor.tel.append(combats[-1]["tel"])   # 同 NeuralPolicy.observe_combat
                     actions.append("combat:solve")
                     resp = r
                     continue
@@ -477,7 +543,12 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                     break
                 if getattr(cfg, "policy_prior", None):
                     br.tel_records = list(task.get("tel_base") or []) + [c["tel"] for c in combats if c.get("tel")]
-                cands = fork_candidates(resp, br, cfg, cat, peek)
+                cands = None
+                if PA is not None and gate_on:
+                    cands = PA.gated_fork_candidates(resp, br, cfg, peek)
+                gated = cands is not None
+                if cands is None:
+                    cands = fork_candidates(resp, br, cfg, cat, peek)
                 pick = None
                 branched = False
                 mode = "default"
@@ -495,7 +566,9 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                             branched = True
                         taken.append(0)
                         fork_no += 1
-                if pick is not None:
+                if PA is not None:
+                    key = _actor_step(PA, resp, br, peek, pick, cands, gated, pol_steps)
+                elif pick is not None:
                     val = pick[1]
                     if val.startswith("@shop:"):
                         br.shop_strategy = val.split(":", 1)[1]
@@ -508,6 +581,8 @@ def expand_task(sh, task, cache_ro, cat, hcat, cfg):
                     key = forced_rest_smith(resp, cfg, cat) or default_action(resp, br, peek)
                 if len(cands) >= 2:
                     # 房内决策明细：白名单分叉界面（含名额用完、没有展开的）
+                    if gated:
+                        mode += ":gate"            # --policy-gate：候选来自门控（heuristic_scores 一栏记的是策略概率）
                     br.fork_log.append({
                         "screen": screen, "step": len(actions), "legal_keys": [a["key"] for a in resp["legal_actions"]],
                         "candidates": [c[1] for c in cands], "heuristic_scores": {c[1]: c[2] for c in cands},

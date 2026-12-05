@@ -9,6 +9,10 @@ python3 -m laplace.search.cli run --out ../target/macro-beam/b4 --runs IRONCLAD:
     [--card-bonus FILE [--card-bonus-weight 1]] [--scout-route W [--scout-thr 3.5 --scout-lambda 0.02 --scout-cap 2 --scout-agg blend --scout-gamma 0.85 --scout-per-cand 3 --scout-max-routes 10]]
     [--policy-prior PREFIX [--policy-topk 2]] [--scout-lock-width] [--scout-loss-gamma G] [--rest-heal-mid X] [--rest-heal-preboss Y]
     [--oracle EXPORT.npz --oracle-mode lin|full --oracle-blend 1.0]       # 局外估值头排序（缺省关；见 search/oracle.py）
+    [--policy-actor CKPT_DIR|PREFIX [--no-fork] [--policy-gate 0.20 --policy-kmax 2 --policy-gate-act3 0.30 --policy-gate-ratio R]
+     [--policy-rank --value-mix 0.5 --logp-coef 0.25 --parent-cap 2]] [--budget-by-act] [--only-failed-from DIR]
+    [--probe-floors 8,24,40]                                               # 漏杀率诊断（缺省关；见 search/leak_probe.py）
+                                                                           # 策略头接进束搜索（缺省全关；见 search/policy_actor.py）
 python3 -m laplace.search.cli compare DIR_A DIR_B        # 确定性核对：逐层记录、摘要（去掉耗时）、最终轨迹动作键逐字比较
 python3 -m laplace.search.cli report --beam DIR... [--heur DIR] [--common]   # 汇总表
 
@@ -39,6 +43,7 @@ def load_catalog(out):
 
 
 def cmd_run(a):
+    from .leak_probe import parse_floors
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
     runs = [tuple(x.split(":", 1)) for x in a.runs.split(",") if x]
@@ -55,7 +60,15 @@ def cmd_run(a):
                      scout_max_routes=a.scout_max_routes, scout_cap=a.scout_cap, scout_agg=a.scout_agg, scout_gamma=a.scout_gamma,
                      rest_heal_mid=a.rest_heal_mid, rest_heal_preboss=a.rest_heal_preboss,
                      scout_lock_width=a.scout_lock_width, scout_loss_gamma=a.scout_loss_gamma,
-                     policy_prior=a.policy_prior, policy_topk=a.policy_topk)
+                     policy_prior=a.policy_prior, policy_topk=a.policy_topk,
+                     policy_actor=a.policy_actor, no_fork=a.no_fork, policy_gate=a.policy_gate, policy_kmax=a.policy_kmax,
+                     policy_gate_act3=a.policy_gate_act3, policy_gate_ratio=a.policy_gate_ratio, policy_rank=a.policy_rank,
+                     value_mix=a.value_mix, logp_coef=a.logp_coef, parent_cap=a.parent_cap, budget_by_act=a.budget_by_act,
+                     probe_floors=parse_floors(a.probe_floors))
+    if a.only_failed_from:
+        runs = [r for r in runs if r not in won_runs(a.only_failed_from)]
+        print(json.dumps({"only_failed_from": os.path.basename(os.path.normpath(a.only_failed_from)), "runs": len(runs)},
+                         ensure_ascii=False), flush=True)
     t0 = time.time()
     rows = []
     with guard.Guard(f"macro-beam {out}") as g:
@@ -97,6 +110,18 @@ def cmd_run(a):
         json.dump(batch, f, ensure_ascii=False, indent=1)
     print(json.dumps({k: v for k, v in batch.items() if k != "guard"}, ensure_ascii=False))
     return 0 if g.ok else 99
+
+
+def won_runs(d):
+    """另一批运行（runs.jsonl）里已通关的 (角色, 种子)。"""
+    out = set()
+    p = os.path.join(d, "runs.jsonl")
+    if os.path.exists(p):
+        for line in open(p):
+            r = json.loads(line)
+            if r.get("won"):
+                out.add((r.get("character"), r.get("seed")))
+    return out
 
 
 def _norm_summary(p):
@@ -285,6 +310,28 @@ def main():
     r.add_argument("--oracle-mode", default="lin", choices=["lin", "full"], help="lin = 只用线性项（含遥测）；full = 线性项 + 残差")
     r.add_argument("--oracle-blend", type=float, default=1.0,
                    help="排序总分 = (1−w)·本层最小-最大归一化的 S_total + w·模型通关概率；1 = 完全替换（缺省）")
+    r.add_argument("--policy-actor", default=None,
+                   help="策略头检查点目录（含 policy.npz）或导出前缀：策略界面（含商店）的缺省动作取策略概率最高的动作，"
+                        "其余界面走策略自带的 Balanced 底座（缺省关；见 search/policy_actor.py）")
+    r.add_argument("--no-fork", action="store_true", help="不分叉：地图每节点只走 1 格、房内 1 个叶子、卡牌奖励不分叉")
+    r.add_argument("--policy-gate", type=float, default=None,
+                   help="--policy-actor：分叉候选换成「概率最高的动作 + 其余 p ≥ 门槛的动作，取前 kmax 个」（缺省关；建议 0.20）")
+    r.add_argument("--policy-kmax", type=int, default=2, help="--policy-gate：每个分叉点最多几个候选（缺省 2）")
+    r.add_argument("--policy-gate-act3", type=float, default=0.30, help="--policy-gate：第三幕起的门槛（缺省 0.30）")
+    r.add_argument("--policy-gate-ratio", type=float, default=None, help="--policy-gate：另要求 p ≥ R·p_max（缺省不启用）")
+    r.add_argument("--policy-rank", action="store_true",
+                   help="--policy-actor：同层留存换成累计 log p 保送 1 席 + 混合分 w·z(V)+(1−w)·z(S_total)+c·z(平均 log p) + 同父上限")
+    r.add_argument("--value-mix", type=float, default=0.5, help="--policy-rank：混合分里价值头的权重 w（缺省 0.5）")
+    r.add_argument("--logp-coef", type=float, default=0.25, help="--policy-rank：平均每步 log p 的系数 c（缺省 0.25）")
+    r.add_argument("--parent-cap", type=int, default=2, help="--policy-rank：同一父节点最多留几个（缺省 2）")
+    r.add_argument("--budget-by-act", action="store_true",
+                   help="预算按幕分：第一幕累计 35%%、第二幕累计 70%% 的 --max-combats 时本幕内收紧一档，换幕恢复；第三幕至少 30%%；"
+                        "第三幕首领前 3 层束宽不降到 1")
+    r.add_argument("--only-failed-from", default=None,
+                   help="只跑另一批运行目录（runs.jsonl）里没通关的种子（如先用 --beam 1 --no-fork --policy-actor 打的第 0 趟）")
+    r.add_argument("--probe-floors", default=None,
+                   help="漏杀率诊断（配 --policy-actor，缺省关）：在每个 F 对应的束层（≥F、同幕、有淘汰的第一层）把排序前的全部活着的候选"
+                        "各自用策略头 tau=0 续打到局末，写 leak_probes.jsonl；续打的真解场数单独记、不计入 --max-combats")
     c = sp.add_parser("compare")
     c.add_argument("a")
     c.add_argument("b")

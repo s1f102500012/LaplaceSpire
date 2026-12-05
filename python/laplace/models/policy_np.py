@@ -183,7 +183,11 @@ class NpMacroPolicy:
         logits = np.where(b["a_valid"], logits, NEG)
         m = logits.max(-1, keepdims=True)
         logp = logits - m - np.log(np.exp(logits - m).sum(-1, keepdims=True))
-        return {"logits": logits, "logp": logp}
+        out = {"logits": logits, "logp": logp}
+        if "v1.weight" in W and "v2.weight" in W:
+            # PPO 价值头（macro_policy.MacroPolicy：value = v2(silu(v1(z)))）；旧导出没有这两组权重 = 不输出
+            out["value"] = self._lin("v2", _silu(self._lin("v1", z)))[..., 0]
+        return out
 
     def probs(self, obs, fields, tel=None, peek=None):
         """规范化动作的结构化字段（decision_view 给的）→ 概率列表（float64，和为 1）。"""
@@ -191,6 +195,15 @@ class NpMacroPolicy:
         lp = self.forward(self.batch([st], [acts]))["logp"][0, :len(fields)].astype(np.float64)
         p = np.exp(lp - lp.max())
         return p / p.sum()
+
+    def probs_value(self, obs, fields, tel=None):
+        """同 probs，另返回价值头输出（float；导出里没有价值头时为 None）。一次前向。"""
+        st, acts = self.encode(obs, fields, tel)
+        out = self.forward(self.batch([st], [acts]))
+        lp = out["logp"][0, :len(fields)].astype(np.float64)
+        p = np.exp(lp - lp.max())
+        v = float(out["value"][0]) if "value" in out else None
+        return p / p.sum(), v
 
 
 class PolicyScorer:
@@ -223,6 +236,34 @@ class PolicyScorer:
         self.ms += (time.time() - t0) * 1000
         self.calls += 1
         return [float(x) for x in p]
+
+    def probs_value(self, obs, screen, keys, fields, tel=None):
+        """只读的附加入口（束搜索 --policy-actor / --policy-rank 用）：(概率列表或 None, 价值或 None)。
+        界面过滤与 __call__ 相同；价值头缺失（旧导出）时价值为 None。"""
+        if screen not in ("card_reward", "map", "rest_site", "shop", "fake_merchant", "event", "card_select") or len(keys) < 2:
+            return None, None
+        if screen == "card_select" and (obs.get("screen") or {}).get("inCombat"):
+            return None, None
+        import time
+
+        t0 = time.time()
+        p, v = self.model.probs_value(obs, fields, tel)
+        self.ms += (time.time() - t0) * 1000
+        self.calls += 1
+        return [float(x) for x in p], v
+
+
+    def value_single(self, obs, fields, tel=None):
+        """只读的附加入口（漏杀诊断用）：规范化后只有 1 个动作的决策界面上的价值头输出（策略不接手这一步，probs_value 返回
+        None；这里照样前向一次、只取价值）。价值头缺失时 None。不计入 calls。"""
+        if not fields:
+            return None
+        import time
+
+        t0 = time.time()
+        _, v = self.model.probs_value(obs, fields, tel)
+        self.ms += (time.time() - t0) * 1000
+        return v
 
 
 def load_policy(prefix: str, catalog=None) -> PolicyScorer:
