@@ -387,6 +387,17 @@ class TestRetryPeek(unittest.TestCase):
             self.assertEqual(pol.seen, [("map", None), ("event", None)])
             self.assertNotIn("peek_n", rec)
 
+    def test_forcing_scorer_declares_potion_decisions(self):
+        """药水取舍的检查点：ForcingScorer 随内层声明 potion_decisions，NeuralPolicy 的 potion_on 才会开（否则走底座规则）。"""
+        class Inner:
+            potion_decisions = True
+
+            def __call__(self, *a, **k):
+                return None
+
+        self.assertTrue(pr.ForcingScorer(Inner()).potion_decisions)
+        self.assertFalse(pr.ForcingScorer(lambda *a: None).potion_decisions)
+
     def test_forcing_scorer_forwards_peek(self):
         seen = []
 

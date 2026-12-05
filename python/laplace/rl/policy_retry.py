@@ -229,6 +229,9 @@ class ForcingScorer:
         self.inner = inner
         self.wants_tel = getattr(inner, "wants_tel", False)
         self.wants_peek = getattr(inner, "wants_peek", False)
+        # 做药水取舍的检查点（potion_swap 且 potion_bc）：照样声明，NeuralPolicy 才把奖励界面的药水决策交给策略头（与 rollout 相同），
+        # 否则会退回底座的稀有度规则，重试的第 0 条与 tau=0 单趟不是同一个策略
+        self.potion_decisions = bool(getattr(inner, "potion_decisions", False))
         self.plan = {}
         self.n = 0
         self.steps = []
