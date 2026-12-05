@@ -11,6 +11,9 @@
     # v3 检查点 → 策略输入 v4（外壳预看四组 pk_map / pk_rew / pk_ev / pk_sel、先古之民选项 anc_opt、牌组统计 deck；--groups4 另选子集）
     python -m laplace.rl.ppo_pilot upgrade --from <v3 检查点目录> --out <新目录> --omni boss_dom_elite_omni4 [--groups4 pk_map,deck]
     #   v4 的采样要加 run --peek（选路 / 事件步取外壳预看）；不加时预看三组的输入全 0
+    # 奖励界面的药水取舍交给策略网络：就地加零初始化支路（<ckpt>-v5），再用规则热启动（rl/potion_bc.py），之后 run --resume
+    python -m laplace.rl.ppo_pilot upgrade --run-dir <小文件目录> --potion-swap
+    #   退火期：药水组 lr × --potion-lr-mult（前 --potion-boost-rounds 轮）、老师 KL --potion-kl-coef（--potion-kl-rounds 轮内衰减到 0）
     # 训练（可断点续跑）
     python -m laplace.rl.ppo_pilot run --init <初始化目录> --out <小文件目录> --scratch <大文件目录> \\
         --rounds 10 --games-per-round 2000 --eval-games 200 --procs 60 [--resume]
