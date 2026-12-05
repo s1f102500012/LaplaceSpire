@@ -1054,3 +1054,36 @@ fn punch_of_joy_kill_still_shuffles_sadness_with_card_selection_rng() {
         "正在结束时不变形"
     );
 }
+
+// 第十一轮：给玩家挂 DampenPower 并登记施加者（挂上即降级全部已升级牌）。
+fn r11_put_dampen(state: &mut BattleState, caster: CreatureHandle) {
+    let content = Sts2Content;
+    let pc = state.player.creature_handle;
+    sts2_kernel::commands::power::apply(state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(caster), None).unwrap();
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    sts2_content::powers::batch_a_m::dampen_add_caster(state, pc, dampen_h, caster);
+}
+
+// 第十一轮：原版箭刺攻击之后才读 AimPower。打死 DampenPower 的施加者、本牌重新升级 → 瞄准 8（不是 6）。
+#[test]
+fn arrow_stab_grants_upgraded_aim_after_killing_dampen_caster() {
+    let content = Sts2Content;
+    let (mut state, enemies) = build_fool_battle(&[10, 50], &[CardId::ArrowStab], &[], &[]);
+    let pc = state.player.creature_handle;
+    let aim_before = power_amount(&state, pc, PowerId::AimPower);
+    let st = state.player.hand[0];
+    card_cmd::upgrade(&mut state, &content, st).unwrap();
+    r11_put_dampen(&mut state, enemies[0]);
+    assert_eq!(state.card(st).unwrap().upgrade_level, 0);
+    play_hand_card(&mut state, &content, st, Some(enemies[0]));
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert_eq!(state.card(st).unwrap().upgrade_level, 1);
+    assert_eq!(power_amount(&state, pc, PowerId::AimPower) - aim_before, 8);
+}

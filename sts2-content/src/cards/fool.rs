@@ -6,6 +6,7 @@ use sts2_kernel::commands::{
     arrow, autoplay, block, card as card_cmd, card_factory, card_pile, card_select, damage, gold,
     melody, power,
 };
+use super::is_upgraded_now;
 use sts2_kernel::content_dispatch::{AttackContextInfo, CardPlayContext, CardPlayOutcome};
 use sts2_kernel::continuation::ChoiceTiming;
 use sts2_kernel::hooks;
@@ -405,12 +406,14 @@ pub fn on_play(
             let dmg = if upg { 15 } else { 13 };
             AttackBuilder::from_card(owner, ctx.card, *ctx, Dec::from_i32(dmg), AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            // 原版攻击之后才读 AimPower（这一击打死 MagiKnight、本牌重新升级时按升级后算）
+            let aim = if is_upgraded_now(state, ctx.card) { 8 } else { 6 };
             apply_power_to(
                 state,
                 content,
                 PowerId::AimPower,
                 owner,
-                if upg { 8 } else { 6 },
+                aim,
                 owner,
                 ctx.card,
             )?;
@@ -502,12 +505,16 @@ pub fn on_play(
         }
         CardId::BrightenUp => {
             generate_cards_into_hand(state, content, CardId::Sadness, 2, Some(owner))?;
-            generate_cards_into_hand(state, content, CardId::Joy, if upg { 3 } else { 2 }, Some(owner))?;
+            // 原版生成悲伤（状态牌，可经烟囱打死 MagiKnight）之后才读 Joy
+            let joy = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+            generate_cards_into_hand(state, content, CardId::Joy, joy, Some(owner))?;
             Ok(CardPlayOutcome::default())
         }
         CardId::ChoBarbs => {
             gain_player_block(state, content, ctx, owner, if upg { 10 } else { 8 })?;
-            apply_power_to(state, content, PowerId::ChoBarbsPower, owner, if upg { 3 } else { 2 }, owner, ctx.card)?;
+            // 原版格挡之后才读 ChoBarbsPower（格挡可经主宰打死 MagiKnight）
+            let barbs = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+            apply_power_to(state, content, PowerId::ChoBarbsPower, owner, barbs, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::ChoChorus => {
@@ -533,7 +540,9 @@ pub fn on_play(
         CardId::ChoFirm => {
             let blk = if upg { 7 } else { 5 };
             let gains = if arrow::player_has_any_arrows(state) { 2 } else { 1 };
-            for _ in 0..gains {
+            for i in 0..gains {
+                // 原版每次把 BlockVar 交给 GainBlock，现读
+                let blk = if i == 0 { blk } else if is_upgraded_now(state, ctx.card) { 7 } else { 5 };
                 gain_player_block(state, content, ctx, owner, blk)?;
             }
             Ok(CardPlayOutcome::default())
@@ -551,14 +560,17 @@ pub fn on_play(
         }
         CardId::ChoLimbs => {
             let blk = if upg { 7 } else { 5 };
-            for _ in 0..2 {
+            for i in 0..2 {
+                // 原版每次把 BlockVar 交给 GainBlock，现读
+                let blk = if i == 0 { blk } else if is_upgraded_now(state, ctx.card) { 7 } else { 5 };
                 gain_player_block(state, content, ctx, owner, blk)?;
             }
             Ok(CardPlayOutcome::default())
         }
         CardId::ChoReady => {
             gain_player_block(state, content, ctx, owner, if upg { 9 } else { 7 })?;
-            apply_power_to(state, content, PowerId::AimPower, owner, if upg { 4 } else { 3 }, owner, ctx.card)?;
+            let aim = if is_upgraded_now(state, ctx.card) { 4 } else { 3 };
+            apply_power_to(state, content, PowerId::AimPower, owner, aim, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::Coda => {
@@ -590,7 +602,8 @@ pub fn on_play(
             let dmg = if upg { 9 } else { 8 };
             AttackBuilder::from_card(owner, ctx.card, *ctx, Dec::from_i32(dmg), AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            apply_power_to(state, content, PowerId::DislikeYouPower, target, if upg { 75 } else { 50 }, owner, ctx.card)?;
+            let amt = if is_upgraded_now(state, ctx.card) { 75 } else { 50 };
+            apply_power_to(state, content, PowerId::DislikeYouPower, target, amt, owner, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::DivineShot => {
@@ -724,8 +737,10 @@ pub fn on_play(
         CardId::HobblingShot => {
             let target = require_target(ctx, card.id)?;
             if shoot_single_target_arrow(state, content, ctx, owner, target, if upg { 14 } else { 13 }, 1)? {
-                let amt = if upg { 2 } else { 1 };
+                // 原版射箭之后才读 Power，弱化与易伤各读一次（施加弱化可经巧手打死 MagiKnight）
+                let amt = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
                 apply_power_to(state, content, PowerId::WeakPower, target, amt, owner, ctx.card)?;
+                let amt = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
                 apply_power_to(state, content, PowerId::VulnerablePower, target, amt, owner, ctx.card)?;
             }
             Ok(CardPlayOutcome::default())
@@ -801,7 +816,8 @@ pub fn on_play(
             AttackBuilder::from_card(owner, ctx.card, *ctx, Dec::from_i32(dmg), AttackTargetSpec::Single(target))
                 .execute(state, content)?;
             if was_impaled {
-                let _ = card_pile::draw(state, content, if upg { 3 } else { 2 }, false)?;
+                let n = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+                let _ = card_pile::draw(state, content, n, false)?;
             }
             Ok(CardPlayOutcome::default())
         }
@@ -836,12 +852,13 @@ pub fn on_play(
                 AttackTargetSpec::Single(target),
             )
             .execute(state, content)?;
+            let energy = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
             apply_power_to(
                 state,
                 content,
                 PowerId::EnergyNextTurnPower,
                 owner,
-                if upg { 3 } else { 2 },
+                energy,
                 owner,
                 ctx.card,
             )?;
@@ -933,10 +950,12 @@ pub fn on_play(
             let target = require_target(ctx, card.id)?;
             if creature_is_impaled_by_arrow(state, target) {
                 let dmg = if upg { 25 } else { 20 };
-                let pwr = if upg { 3 } else { 2 };
                 AttackBuilder::from_card(owner, ctx.card, *ctx, Dec::from_i32(dmg), AttackTargetSpec::Single(target))
                     .execute(state, content)?;
+                // 原版攻击之后才读 Power，弱化与易伤各读一次
+                let pwr = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
                 apply_power_to(state, content, PowerId::WeakPower, target, pwr, owner, ctx.card)?;
+                let pwr = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
                 apply_power_to(state, content, PowerId::VulnerablePower, target, pwr, owner, ctx.card)?;
             }
             Ok(CardPlayOutcome::default())
@@ -990,7 +1009,8 @@ pub fn on_play(
                     &mut sel_rng,
                 )?;
                 *state.run_rngs.get_mut(RunRngType::CombatCardSelection) = sel_rng;
-                let take_n = if upg { 2 } else { 1 };
+                // 原版攻击之后才读 Cards
+                let take_n = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
                 for ch in sadness_in_hand.into_iter().take(take_n) {
                     let _ = card_cmd::transform(state, content, ch, CardId::Joy)?;
                 }
@@ -1287,7 +1307,8 @@ pub fn on_play(
                                 state,
                                 content,
                                 &targets,
-                                Dec::from_i32(if upg { 35 } else { 30 }),
+                                // 原版打死目标之后才读 OnKillDamage：打死的正是 MagiKnight 时本牌已重新升级
+                                Dec::from_i32(if is_upgraded_now(state, ctx.card) { 35 } else { 30 }),
                                 ValueProp::MOVE,
                                 Some(owner),
                                 Some(ctx.card),
@@ -1305,7 +1326,8 @@ pub fn on_play(
         CardId::TrickShot => {
             let target = require_target(ctx, card.id)?;
             if shoot_single_target_arrow(state, content, ctx, owner, target, if upg { 14 } else { 12 }, 1)? {
-                let _ = card_pile::draw(state, content, if upg { 3 } else { 2 }, false)?;
+                let n = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+                let _ = card_pile::draw(state, content, n, false)?;
             }
             Ok(CardPlayOutcome::default())
         }
@@ -1317,12 +1339,14 @@ pub fn on_play(
             let target = require_target(ctx, card.id)?;
             if creature_is_impaled_by_players_arrow(state, target) {
                 dislodge_all_player_arrows(state, content, target, ctx.card)?;
+                // 原版拔箭之后才读 Vulnerable（拔箭经麻绳格挡、再经主宰可打死 MagiKnight）
+                let vuln = if is_upgraded_now(state, ctx.card) { 4 } else { 3 };
                 apply_power_to(
                     state,
                     content,
                     PowerId::VulnerablePower,
                     target,
-                    if upg { 4 } else { 3 },
+                    vuln,
                     owner,
                     ctx.card,
                 )?;
@@ -1362,7 +1386,9 @@ pub fn on_play(
             let target = require_target(ctx, card.id)?;
             let amt = if upg { 5 } else { 3 };
             gain_player_block(state, content, ctx, owner, amt)?;
-            AttackBuilder::from_card(owner, ctx.card, *ctx, Dec::from_i32(amt), AttackTargetSpec::Single(target))
+            // 原版格挡之后才读 Damage
+            let dmg = if is_upgraded_now(state, ctx.card) { 5 } else { 3 };
+            AttackBuilder::from_card(owner, ctx.card, *ctx, Dec::from_i32(dmg), AttackTargetSpec::Single(target))
                 .execute(state, content)?;
             Ok(CardPlayOutcome::default())
         }
@@ -1371,8 +1397,11 @@ pub fn on_play(
             let amt = if upg { 10 } else { 8 };
             AttackBuilder::from_card(owner, ctx.card, *ctx, Dec::from_i32(amt), AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            gain_player_block(state, content, ctx, owner, amt)?;
-            let _ = card_pile::draw(state, content, if upg { 2 } else { 1 }, false)?;
+            // 原版攻击之后读 Block，格挡之后读 Cards
+            let blk = if is_upgraded_now(state, ctx.card) { 10 } else { 8 };
+            gain_player_block(state, content, ctx, owner, blk)?;
+            let n = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
+            let _ = card_pile::draw(state, content, n, false)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::WahHammer => {
@@ -1472,12 +1501,13 @@ pub fn on_play(
                 AttackTargetSpec::Single(target),
             )
             .execute(state, content)?;
+            let vuln = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
             apply_power_to(
                 state,
                 content,
                 PowerId::VulnerablePower,
                 target,
-                if upg { 2 } else { 1 },
+                vuln,
                 owner,
                 ctx.card,
             )?;
@@ -1491,7 +1521,8 @@ pub fn on_play(
             let target = require_target(ctx, card.id)?;
             if creature_is_impaled_by_players_arrow(state, target) {
                 dislodge_all_player_arrows(state, content, target, ctx.card)?;
-                let _ = card_pile::draw(state, content, if upg { 3 } else { 2 }, false)?;
+                let n = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+                let _ = card_pile::draw(state, content, n, false)?;
             }
             Ok(CardPlayOutcome::default())
         }

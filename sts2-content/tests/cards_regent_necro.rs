@@ -2033,3 +2033,72 @@ fn make_it_so_and_right_hand_hand_fast_path_respect_combat_ending() {
         assert!(!state.player.hand.contains(&lh));
     }
 }
+
+// 第十一轮：给玩家挂 DampenPower 并登记施加者（挂上即降级全部已升级牌）。
+fn r11_put_dampen(state: &mut BattleState, caster: CreatureHandle) {
+    let content = Sts2Content;
+    let pc = state.player.creature_handle;
+    sts2_kernel::commands::power::apply(state, &content, PowerId::DampenPower, pc, Dec::ONE, Some(caster), None).unwrap();
+    let dampen_h = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DampenPower)
+        .unwrap()
+        .handle;
+    sts2_content::powers::batch_a_m::dampen_add_caster(state, pc, dampen_h, caster);
+}
+
+// 第十一轮：原版引路之星攻击之后才读 Cards（下回合抽牌数）。打死 DampenPower 的施加者、本牌重新升级 → 3。
+#[test]
+fn guiding_star_grants_upgraded_draw_after_killing_dampen_caster() {
+    let content = Sts2Content;
+    let (mut state, enemies) =
+        build_battle(CharacterId::Regent, &[CardId::GuidingStar], &[], &[], &[], 2, 50);
+    state.creature_mut(enemies[0]).unwrap().current_hp = 10;
+    let gs = state.player.hand[0];
+    sts2_kernel::commands::card::upgrade(&mut state, &content, gs).unwrap();
+    r11_put_dampen(&mut state, enemies[0]);
+    assert_eq!(state.card(gs).unwrap().upgrade_level, 0);
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, gs, Some(enemies[0]), &mut choices).unwrap();
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert_eq!(state.card(gs).unwrap().upgrade_level, 1);
+    let pc = state.player.creature_handle;
+    let draw_next = state
+        .creature(pc)
+        .unwrap()
+        .powers
+        .iter()
+        .find(|p| p.id == PowerId::DrawCardsNextTurnPower)
+        .map_or(0, |p| p.amount);
+    assert_eq!(draw_next, 3);
+}
+
+// 第十一轮：原版收割攻击之后才读 IsUpgraded 决定生成的灵魂是否升级。打死 DampenPower 的施加者、
+// 本牌重新升级 → 放进抽牌堆的灵魂是升级版。
+#[test]
+fn reave_generates_upgraded_soul_after_killing_dampen_caster() {
+    let content = Sts2Content;
+    let (mut state, enemies) =
+        build_battle(CharacterId::Necrobinder, &[CardId::Reave], &[], &[], &[], 2, 50);
+    state.creature_mut(enemies[0]).unwrap().current_hp = 10;
+    let rv = state.player.hand[0];
+    sts2_kernel::commands::card::upgrade(&mut state, &content, rv).unwrap();
+    r11_put_dampen(&mut state, enemies[0]);
+    assert_eq!(state.card(rv).unwrap().upgrade_level, 0);
+    let mut choices = SmallVec::new();
+    CombatEngine::play_card(&mut state, &content, rv, Some(enemies[0]), &mut choices).unwrap();
+    assert!(state.creature(enemies[0]).unwrap().is_dead());
+    assert_eq!(state.card(rv).unwrap().upgrade_level, 1);
+    let souls: Vec<i32> = state
+        .player
+        .draw
+        .iter()
+        .filter_map(|&h| state.card(h))
+        .filter(|c| c.id == CardId::Soul)
+        .map(|c| c.upgrade_level)
+        .collect();
+    assert_eq!(souls, vec![1]);
+}

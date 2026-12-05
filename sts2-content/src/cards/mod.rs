@@ -37,6 +37,15 @@ pub fn card_meta(id: CardId) -> Result<&'static CardMeta, KernelError> {
     Ok(CARD_META_BY_ID[id as usize])
 }
 
+/// 这张牌此刻是否升级过（现读）。各角色 `on_play` 开头取的 `upg` 是打出那一刻的快照；原版的动态变量与
+/// `IsUpgraded` 在用到时才读。打出途中 DampenPower 的施加者死去（攻击、伤害、充能球，或经由主宰 /
+/// 巧手 / 加速者等钩子造成的伤害），Dampen 移除、这张牌当场重新升级，之后的效果按升级后算
+/// （第十轮故障机器人、第十一轮其余角色）。
+#[inline]
+pub(crate) fn is_upgraded_now(state: &BattleState, card: CardHandle) -> bool {
+    state.card(card).is_some_and(|c| c.upgrade_level > 0)
+}
+
 pub fn card_is_playable(state: &BattleState, card: CardHandle) -> Result<bool, KernelError> {
     let ci = state
         .card(card)
@@ -117,6 +126,66 @@ pub fn card_on_upgrade(state: &mut BattleState, card: CardHandle) -> Result<(), 
         CardPartition::Fool => fool::on_upgrade(state, card),
         CardPartition::ColorlessSpecial => colorless_special::on_upgrade(state, card),
     }
+}
+
+/// 原版 `CardModel.DowngradeInternal`：动态变量整组换回规范值，再按剩余升级级数重放 `OnUpgrade`、调 `AfterDowngraded`。
+/// 内核里以私有字段镜像动态变量的牌，在这里删掉那些字段，让读取处回到「规范值 + 升级级数」的缺省
+/// （本函数在升级级数清零之前调用，读取发生在清零之后）。
+///
+/// 只收录核对过 `AfterDowngraded` 的牌（锤击 / 痛击见下方分支注释）：
+/// - 遗传算法：`Increase` 回到规范 3；存档属性 `IncreasedBlock` / `CurrentBlock` 不动（第十轮，KNIGHTS_ELITE 的 DampenPower）。
+/// - 爪击：`Increase` 回到规范 2；`Damage` 回到规范 3 再加回战斗中爪击累积的额外伤害（原版 `AfterDowngraded`）。
+///   内核的 `Claw._damage` 是「规范 + 每级升级 1 + 累积」合在一起的值，所以减掉升级部分即可。
+pub fn card_on_downgrade(state: &mut BattleState, card: CardHandle) -> Result<(), KernelError> {
+    let (id, level) = state
+        .card(card)
+        .map(|c| (c.id, c.upgrade_level))
+        .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
+    let keys: &[&str] = match id {
+        CardId::GeneticAlgorithm => &["GeneticAlgorithm._increase"],
+        CardId::Claw => {
+            if let Some(ext) = state.card_ext_mut(card) {
+                if let Some(sts2_kernel::FieldValue::Decimal(d)) =
+                    ext.private_fields.get("Claw._damage").cloned()
+                {
+                    ext.private_fields.insert(
+                        std::borrow::Cow::Borrowed("Claw._damage"),
+                        sts2_kernel::FieldValue::Decimal(d.checked_sub(sts2_types::Dec::from_i32(level))?),
+                    );
+                }
+            }
+            &["Claw._increase"]
+        }
+        // 第十一轮：锤击（Maul）与痛击（Thrash）的攻击后读值改成现读之后，降级也要还原，否则
+        // 「降级时字段没动、重新升级又 +1 / +2」会让攻击之后现读到的值偏高。
+        // - Maul：原版 AfterDowngraded 把 Damage 还原为规范 5 再加回 ExtraDamageFromMaulPlays，Increase 回到规范 2。
+        //   内核 `Maul._damage` = 5 + 升级级数 + 累积，减掉升级部分；`_increase` 删掉，读取处回到「2 + 升级」。
+        // - Thrash：原版 AfterDowngraded 把 Damage 还原为规范 4 再加回 ExtraDamage。内核 `Thrash._damage`
+        //   = 4 + 每级 2 + 吞噬累积，减掉升级部分。
+        CardId::Maul | CardId::Thrash => {
+            let (key, per_level) = if id == CardId::Maul { ("Maul._damage", 1) } else { ("Thrash._damage", 2) };
+            if let Some(ext) = state.card_ext_mut(card) {
+                if let Some(sts2_kernel::FieldValue::Decimal(d)) = ext.private_fields.get(key).cloned() {
+                    ext.private_fields.insert(
+                        std::borrow::Cow::Borrowed(key),
+                        sts2_kernel::FieldValue::Decimal(d.checked_sub(sts2_types::Dec::from_i32(level * per_level))?),
+                    );
+                }
+            }
+            if id == CardId::Maul {
+                &["Maul._increase"]
+            } else {
+                &[]
+            }
+        }
+        _ => return Ok(()),
+    };
+    if let Some(ext) = state.card_ext_mut(card) {
+        for k in keys {
+            ext.private_fields.remove(*k);
+        }
+    }
+    Ok(())
 }
 
 pub fn card_comparison_base_values(

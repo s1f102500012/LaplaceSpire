@@ -559,8 +559,9 @@ pub fn dispatch_hook(
         RelicId::Nunchaku => {
             if slot == HookSlot::AfterCardPlayed {
                 if let HookArgs::CardPlay(cp) = args {
-                    if let Some(c) = state.card(cp.card) {
-                        if state.fast_card_meta(content, c.id)?.card_type == CardType::Attack {
+                    if state.card(cp.card).is_some() {
+                        // 原版按 cardPlay.Card.Type：疯狂科学取 TinkerTime 选定的类型（与钢笔尖同一口径）
+                        if content.card_resolved_type(state, cp.card)? == CardType::Attack {
                             state.mark_relic_dirty(relic_idx);
                             let next = state.player.relics[relic_idx]
                                 .private_fields

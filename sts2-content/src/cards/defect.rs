@@ -308,6 +308,8 @@ fn generate_cards_in_discard(
     Ok(())
 }
 
+use super::is_upgraded_now;
+
 pub fn on_play(
     content: &dyn ContentDispatcher,
     state: &mut BattleState,
@@ -396,9 +398,9 @@ pub fn on_play(
         CardId::BeamCell => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 4 } else { 3 });
-            let vuln = Dec::from_i32(if upg { 2 } else { 1 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let vuln = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             power::apply(
                 state,
                 content,
@@ -507,8 +509,10 @@ pub fn on_play(
         }
 
         CardId::Chaos => {
-            let repeat = if upg { 2 } else { 1 };
-            for _ in 0..repeat {
+            // 原版每轮循环都现读 Repeat：充能球激发打死 MagiKnight、本牌重新升级后多生成一个
+            let mut i = 0;
+            while i < if is_upgraded_now(state, ctx.card) { 2 } else { 1 } {
+                i += 1;
                 if let Some(&orb_id) = state
                     .run_rngs
                     .get_mut(RunRngType::CombatOrbs)
@@ -554,9 +558,10 @@ pub fn on_play(
         CardId::Claw => {
             let target = require_target(ctx, card.id)?;
             let dmg = read_claw_damage(state, ctx.card);
-            let inc = read_claw_increase(state, ctx.card);
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            // 原版在攻击之后才读 Increase（这一击打死 MagiKnight、本牌重新升级时按升级后算）
+            let inc = read_claw_increase(state, ctx.card);
             let all_claws: SmallVec<[CardHandle; 8]> = state
                 .player
                 .hand
@@ -617,7 +622,8 @@ pub fn on_play(
                 content,
                 &statuses,
                 CardId::Fuel,
-                i32::from(upg),
+                // 原版格挡之后才读 IsUpgraded（格挡可经主宰打死 MagiKnight、本牌重新升级）
+                i32::from(is_upgraded_now(state, ctx.card)),
             )?;
             Ok(CardPlayOutcome::default())
         }
@@ -633,8 +639,10 @@ pub fn on_play(
         }
 
         CardId::ConsumingShadow => {
-            let repeat = if upg { 3 } else { 2 };
-            for _ in 0..repeat {
+            // 原版每轮循环现读 Repeat（激发打死 MagiKnight 后本牌可能已重新升级）
+            let mut i = 0;
+            while i < if is_upgraded_now(state, ctx.card) { 3 } else { 2 } {
+                i += 1;
                 orb::channel(state, content, OrbId::DarkOrb)?;
             }
             power::apply(
@@ -665,7 +673,8 @@ pub fn on_play(
 
         CardId::Coolheaded => {
             orb::channel(state, content, OrbId::FrostOrb)?;
-            let _ = card_pile::draw(state, content, if upg { 2 } else { 1 }, false)?;
+            let n = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
+            let _ = card_pile::draw(state, content, n, false)?;
             Ok(CardPlayOutcome::default())
         }
 
@@ -684,11 +693,11 @@ pub fn on_play(
 
         CardId::Darkness => {
             orb::channel(state, content, OrbId::DarkOrb)?;
-            let trigger_count = if upg { 2 } else { 1 };
             let orb_count = state.player.orbs.len();
             for idx in 0..orb_count {
                 if state.player.orbs.get(idx).is_some_and(|o| o.id == OrbId::DarkOrb) {
-                    for _ in 0..trigger_count {
+                    orb::passive(state, content, idx, None, false)?;
+                    if is_upgraded_now(state, ctx.card) {
                         orb::passive(state, content, idx, None, false)?;
                     }
                 }
@@ -791,7 +800,6 @@ pub fn on_play(
         }
 
         CardId::FlakCannon => {
-            let dmg = Dec::from_i32(if upg { 11 } else { 8 });
             let mut statuses: SmallVec<[CardHandle; 8]> = SmallVec::new();
             for h in state
                 .player
@@ -812,6 +820,8 @@ pub fn on_play(
             for h in statuses {
                 card_pile::exhaust(state, content, h, false)?;
             }
+            // 原版消耗完才读 Damage（消耗可经卡戎之灰打死 MagiKnight）
+            let dmg = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 11 } else { 8 });
             AttackBuilder::from_card(
                 owner,
                 ctx.card,
@@ -829,9 +839,9 @@ pub fn on_play(
         CardId::FocusedStrike => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 11 } else { 9 });
-            let focus = Dec::from_i32(if upg { 2 } else { 1 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let focus = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             power::apply(
                 state,
                 content,
@@ -847,9 +857,9 @@ pub fn on_play(
         CardId::Ftl => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 6 } else { 5 });
-            let play_max = if upg { 4 } else { 3 };
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let play_max = if is_upgraded_now(state, ctx.card) { 4 } else { 3 };
             if state.player.counters.cards_played_this_turn < play_max {
                 let _ = card_pile::draw(state, content, 1, false)?;
             }
@@ -863,7 +873,6 @@ pub fn on_play(
 
         CardId::GeneticAlgorithm => {
             let blk = Dec::from_i32(read_ga_current_block(state, ctx.card));
-            let inc = read_ga_increase(state, ctx.card);
             block::gain_block(
                 state,
                 content,
@@ -873,6 +882,8 @@ pub fn on_play(
                 Some(ctx.card),
                 Some(*ctx),
             )?;
+            // 原版格挡之后才读 Increase（格挡经主宰打死 MagiKnight 时本牌已重新升级）
+            let inc = read_ga_increase(state, ctx.card);
             buff_genetic_algorithm(state, ctx.card, inc);
             if let Some(deck_h) = card.deck_card_handle.get() {
                 if state
@@ -923,9 +934,9 @@ pub fn on_play(
         CardId::GoForTheEyes => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 4 } else { 3 });
-            let weak = Dec::from_i32(if upg { 2 } else { 1 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let weak = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             if target_intends_attack(content, state, target)? {
                 power::apply(
                     state,
@@ -992,8 +1003,10 @@ pub fn on_play(
                 Some(owner),
                 Some(ctx.card),
             )?;
-            let frost_count = if upg { 3 } else { 2 };
-            for _ in 0..frost_count {
+            // 原版每轮循环现读 Repeat（激发打死 MagiKnight 后本牌可能已重新升级）
+            let mut i = 0;
+            while i < if is_upgraded_now(state, ctx.card) { 3 } else { 2 } {
+                i += 1;
                 orb::channel(state, content, OrbId::FrostOrb)?;
             }
             Ok(CardPlayOutcome::default())
@@ -1272,9 +1285,9 @@ pub fn on_play(
         CardId::Null => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 13 } else { 10 });
-            let weak = Dec::from_i32(if upg { 2 } else { 1 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let weak = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             power::apply(
                 state,
                 content,
@@ -1359,7 +1372,10 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 14 } else { 13 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            let _ = card_pile::draw(state, content, if upg { 2 } else { 1 }, false)?;
+            // 原版在攻击之后才读 Cards 动态变量：这一击打死 MagiKnight 时 DampenPower 移除、本牌当场重新升级，
+            // 抽牌数按升级后算（第十轮，KNIGHTS_ELITE live_map_fail）。
+            let draw_n = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
+            let _ = card_pile::draw(state, content, draw_n, false)?;
             Ok(CardPlayOutcome::default())
         }
 
@@ -1394,6 +1410,8 @@ pub fn on_play(
                     if let Some(&chosen) = selected.first() {
                         card_pile::exhaust(state, content, chosen, false)?;
                     }
+                    // 原版消耗之后才读 Energy
+                    let energy = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
                     power::apply(
                         state,
                         content,
@@ -1412,9 +1430,9 @@ pub fn on_play(
         CardId::Scrape => {
             let target = require_target(ctx, card.id)?;
             let dmg = Dec::from_i32(if upg { 10 } else { 7 });
-            let draw_count = if upg { 5 } else { 4 };
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let draw_count = if is_upgraded_now(state, ctx.card) { 5 } else { 4 };
             let drawn = card_pile::draw(state, content, draw_count, false)?;
             let mut to_discard: SmallVec<[CardHandle; 8]> = SmallVec::new();
             for ch in drawn {
@@ -1625,7 +1643,8 @@ pub fn on_play(
                     .is_some_and(|o| o.id == OrbId::LightningOrb)
                 {
                     orb::passive(state, content, idx, Some(target), false)?;
-                    if upg {
+                    // 原版每次都现读 IsUpgraded（攻击打死 MagiKnight 后可能已重新升级）
+                    if is_upgraded_now(state, ctx.card) {
                         orb::passive(state, content, idx, Some(target), false)?;
                     }
                 }
@@ -1771,7 +1790,6 @@ pub fn on_play_resume(
     let card = *state
         .card(ctx.card)
         .ok_or_else(|| KernelError::InvalidState("missing card".to_owned()))?;
-    let upg = card.upgrade_level > 0;
     let owner = state.player.creature_handle;
     match card.id {
         CardId::Hologram => {
@@ -1784,7 +1802,7 @@ pub fn on_play_resume(
             if let Some(&chosen) = selected.first() {
                 card_pile::exhaust(state, content, chosen, false)?;
             }
-            let energy = Dec::from_i32(if upg { 3 } else { 2 });
+            let energy = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             power::apply(
                 state,
                 content,

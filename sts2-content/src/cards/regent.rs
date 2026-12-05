@@ -6,6 +6,7 @@ use sts2_kernel::commands::{
     autoplay, block, card as card_cmd, card_factory, card_pile, card_select,
     damage::AttackBuilder, damage::AttackTargetSpec, forge, gold, power,
 };
+use super::is_upgraded_now;
 use sts2_kernel::content_dispatch::{CardPlayContext, CardPlayOutcome};
 use sts2_kernel::{
     hooks, BattleState, CardHandle, CardInst, CardTempFlags, ChoiceTiming, ContentDispatcher,
@@ -587,8 +588,10 @@ pub fn on_play(
                 })
                 .count() as i32;
             let current_attack_hits = results.len() as i32;
-            let forge_amt = forge_per_hit
-                .checked_add(forge_per_hit.checked_mul(Dec::from_i32(owner_hits_this_turn - current_attack_hits))?)?;
+            // 原版攻击之后才读 CalculationBase / CalculationExtra（这一击打死 MagiKnight、本牌重新升级时按升级后算）
+            let per_hit_now = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 7 } else { 5 });
+            let forge_amt = per_hit_now
+                .checked_add(per_hit_now.checked_mul(Dec::from_i32(owner_hits_this_turn - current_attack_hits))?)?;
             forge::forge(state, content, forge_amt)?;
             Ok(CardPlayOutcome::default())
         }
@@ -637,7 +640,9 @@ pub fn on_play(
                 Some(ctx.card),
                 Some(*ctx),
             )?;
-            forge::forge(state, content, Dec::from_i32(if upg { 13 } else { 10 }))?;
+            // 原版格挡之后才读 Forge（格挡可经主宰打死 MagiKnight）
+            let forge_amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 13 } else { 10 });
+            forge::forge(state, content, forge_amt)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::BundleOfJoy => {
@@ -748,7 +753,8 @@ pub fn on_play(
             let target = require_target(ctx, "Constellation")?;
             let _ = card_pile::draw(state, content, 1, false)?;
             gold::gain_energy(state, content, Dec::ONE)?;
-            let blk = Dec::from_i32(if upg { 12 } else { 9 });
+            // 原版抽牌之后才读 Block（抽牌可经加速者打死 MagiKnight）
+            let blk = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 12 } else { 9 });
             block::gain_block(
                 state,
                 content,
@@ -837,7 +843,8 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 9 } else { 8 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::AllOpponents)
                 .execute(state, content)?;
-            let str_loss = Dec::from_i32(if upg { 2 } else { 1 });
+            // 原版攻击之后才读 StrengthLoss（一次 Apply 施加给全体，读一次）
+            let str_loss = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
             for enemy in enemies {
                 power::apply(
                     state,
@@ -898,8 +905,9 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 11 } else { 9 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::AllOpponents)
                 .execute(state, content)?;
-            let str_loss = Dec::from_i32(if upg { 11 } else { 9 });
             for enemy in enemies {
+                // 原版逐个敌人现读 StrengthLoss（攻击或前一次施加可打死 MagiKnight）
+                let str_loss = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 11 } else { 9 });
                 power::apply(
                     state,
                     content,
@@ -1067,13 +1075,8 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 13 } else { 12 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            apply_self_power(
-                content,
-                state,
-                ctx,
-                PowerId::DrawCardsNextTurnPower,
-                if upg { 3 } else { 2 },
-            )?;
+            let cards = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+            apply_self_power(content, state, ctx, PowerId::DrawCardsNextTurnPower, cards)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::HammerTime => {
@@ -1095,13 +1098,8 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 18 } else { 15 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            apply_self_power(
-                content,
-                state,
-                ctx,
-                PowerId::EnergyNextTurnPower,
-                if upg { 3 } else { 2 },
-            )?;
+            let energy = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+            apply_self_power(content, state, ctx, PowerId::EnergyNextTurnPower, energy)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::HeirloomHammer => {
@@ -1126,13 +1124,9 @@ pub fn on_play(
         }
         CardId::HiddenCache => {
             gold::gain_stars(state, content, Dec::ONE)?;
-            apply_self_power(
-                content,
-                state,
-                ctx,
-                PowerId::StarNextTurnPower,
-                if upg { 4 } else { 3 },
-            )?;
+            // 原版得星之后才读 StarNextTurnPower（得星可经黑洞打死 MagiKnight）
+            let stars = if is_upgraded_now(state, ctx.card) { 4 } else { 3 };
+            apply_self_power(content, state, ctx, PowerId::StarNextTurnPower, stars)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::IAmInvincible => {
@@ -1227,7 +1221,9 @@ pub fn on_play(
                 Some(ctx.card),
                 Some(*ctx),
             )?;
-            generate_distinct_colorless(content, state, 1, upg)?;
+            // 原版格挡之后才读 IsUpgraded
+            let up = is_upgraded_now(state, ctx.card);
+            generate_distinct_colorless(content, state, 1, up)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::MeteorShower => {
@@ -1336,7 +1332,8 @@ pub fn on_play(
                 Some(ctx.card),
                 Some(*ctx),
             )?;
-            apply_self_power(content, state, ctx, PowerId::VigorPower, if upg { 3 } else { 2 })?;
+            let vigor = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+            apply_self_power(content, state, ctx, PowerId::VigorPower, vigor)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::PhotonCut => {
@@ -1344,7 +1341,8 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 13 } else { 10 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            let _ = card_pile::draw(state, content, if upg { 2 } else { 1 }, false)?;
+            let draw_n = if is_upgraded_now(state, ctx.card) { 2 } else { 1 };
+            let _ = card_pile::draw(state, content, draw_n, false)?;
             let cands: SmallVec<[CardHandle; 16]> = state.player.hand.iter().copied().collect();
             match select_from_hand(state, content, &cands, 1, 1, source_id, choice_queue)? {
                 SelectResult::Selected(sel) => {
@@ -1503,7 +1501,8 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 10 } else { 9 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            gold::gain_stars(state, content, Dec::from_i32(if upg { 2 } else { 1 }))?;
+            let stars = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 2 } else { 1 });
+            gold::gain_stars(state, content, stars)?;
             Ok(CardPlayOutcome::default())
         }
         CardId::SpectrumShift => {
@@ -1606,7 +1605,8 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 9 } else { 7 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            forge::forge(state, content, Dec::from_i32(if upg { 9 } else { 7 }))?;
+            let forge_amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 9 } else { 7 });
+            forge::forge(state, content, forge_amt)?;
             Ok(CardPlayOutcome::default())
         }
         _ => Err(KernelError::unsupported(

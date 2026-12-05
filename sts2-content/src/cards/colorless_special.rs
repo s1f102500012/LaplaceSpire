@@ -7,6 +7,7 @@ use sts2_kernel::commands::{
     creature as creature_cmd, damage, damage::AttackBuilder, damage::AttackTargetSpec, gold, orb,
     power,
 };
+use super::is_upgraded_now;
 use sts2_kernel::content_dispatch::{AttackContextInfo, CardPlayContext, CardPlayOutcome};
 use sts2_kernel::{
     BattleState, CardHandle, CardInst, CardTempFlags, ChoiceTiming, ContentDispatcher,
@@ -835,7 +836,7 @@ pub fn on_play(
             )?;
             Ok(CardPlayOutcome::default())
         }
-        CardId::Catastrophe => catastrophe_autoplay(content, state, if upg { 3 } else { 2 }),
+        CardId::Catastrophe => catastrophe_autoplay(content, state, ctx.card, if upg { 3 } else { 2 }),
         CardId::Clash => {
             let target = require_target(ctx, "Clash")?;
             let dmg = Dec::from_i32(if upg { 18 } else { 14 });
@@ -1246,7 +1247,9 @@ pub fn on_play(
             )
             .execute(state, content)?;
             if should_trigger_fatal && results.iter().any(|r| r.was_target_killed) {
-                gold::gain_gold(state, content, Dec::from_i32(if upg { 25 } else { 20 }))?;
+                // 原版打死目标之后才读 Gold：打死的正是 MagiKnight 时本牌已重新升级
+                let gold_amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 25 } else { 20 });
+                gold::gain_gold(state, content, gold_amt)?;
                 state
                     .semantic_history
                     .record_growth(sts2_kernel::GrowthSource::HandOfGreed);
@@ -1409,11 +1412,12 @@ pub fn on_play(
                         }
                     }
                 }
-                let gen_upg = if upg { 1 } else { 0 };
                 for picked in rolled {
                     if !state.is_in_progress {
                         break;
                     }
+                    // 原版攻击之后、逐张现读 IsUpgraded
+                    let gen_upg = if is_upgraded_now(state, ctx.card) { 1 } else { 0 };
                     let _ = card_pile::add_generated_card_to_combat(
                         state,
                         content,
@@ -1455,12 +1459,13 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 14 } else { 10 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             power::apply(
                 state,
                 content,
                 PowerId::KnockdownPower,
                 target,
-                Dec::from_i32(if upg { 3 } else { 2 }),
+                amt,
                 Some(owner),
                 Some(ctx.card),
             )?;
@@ -1500,15 +1505,16 @@ pub fn on_play(
                 "Maul._damage",
                 Dec::from_i32(if upg { 6 } else { 5 }),
             );
+            AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
+                .with_hit_count(2)
+                .execute(state, content)?;
+            // 原版攻击之后才读 Increase（这一击打死 MagiKnight、本牌重新升级时按升级后算）
             let inc = get_card_dec_field(
                 state,
                 ctx.card,
                 "Maul._increase",
-                Dec::from_i32(if upg { 3 } else { 2 }),
+                Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 }),
             );
-            AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
-                .with_hit_count(2)
-                .execute(state, content)?;
             let all_mauls: Vec<CardHandle> = state
                 .player
                 .hand
@@ -1688,7 +1694,8 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 14 } else { 10 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            let retrieve = if upg { 3 } else { 2 };
+            // 原版攻击之后才读 Cards
+            let retrieve = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
             let count = retrieve.min(card_pile::MAX_CARDS_IN_HAND.saturating_sub(state.player.hand.len()));
             if count == 0
                 || hooks::is_ending_checked(state, content)?
@@ -1975,7 +1982,6 @@ pub fn on_play(
         }
         CardId::Relax => {
             let blk = Dec::from_i32(if upg { 18 } else { 16 });
-            let amt = Dec::from_i32(if upg { 3 } else { 2 });
             block::gain_block(
                 state,
                 content,
@@ -1985,6 +1991,8 @@ pub fn on_play(
                 Some(ctx.card),
                 Some(*ctx),
             )?;
+            // 原版格挡之后才读 Cards / Energy（中间只隔给自己的能力，读一次即可）
+            let amt = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             power::apply(
                 state,
                 content,
@@ -2017,11 +2025,14 @@ pub fn on_play(
         }
         CardId::Restlessness => {
             if state.player.hand.is_empty() {
-                let draw_count = if upg { 3 } else { 2 };
-                for _ in 0..draw_count {
+                // 原版 for 每轮现读 Cards，抽完再读 Energy（抽牌可经加速者打死 MagiKnight）
+                let mut i = 0;
+                while i < if is_upgraded_now(state, ctx.card) { 3 } else { 2 } {
+                    i += 1;
                     let _ = card_pile::draw(state, content, 1, false)?;
                 }
-                gold::gain_energy(state, content, Dec::from_i32(if upg { 3 } else { 2 }))?;
+                let energy = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
+                gold::gain_energy(state, content, energy)?;
             }
             Ok(CardPlayOutcome::default())
         }
@@ -2273,12 +2284,13 @@ pub fn on_play(
             let dmg = Dec::from_i32(if upg { 12 } else { 10 });
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
+            let vuln = Dec::from_i32(if is_upgraded_now(state, ctx.card) { 3 } else { 2 });
             power::apply(
                 state,
                 content,
                 PowerId::VulnerablePower,
                 target,
-                Dec::from_i32(if upg { 3 } else { 2 }),
+                vuln,
                 Some(owner),
                 Some(ctx.card),
             )?;
@@ -2373,7 +2385,8 @@ pub fn on_play(
             let dmg = get_card_dec_field(state, ctx.card, "TheBall._damage", Dec::from_i32(10));
             AttackBuilder::from_card(owner, ctx.card, *ctx, dmg, AttackTargetSpec::Single(target))
                 .execute(state, content)?;
-            let next_dmg = dmg.checked_add(Dec::from_i32(if upg { 15 } else { 10 }))?;
+            // 原版攻击之后才读 Increase
+            let next_dmg = dmg.checked_add(Dec::from_i32(if is_upgraded_now(state, ctx.card) { 15 } else { 10 }))?;
             if let Some(ext) = state.card_ext_mut(ctx.card) {
                 ext.private_fields
                     .insert(Cow::Borrowed("TheBall._damage"), FieldValue::Decimal(next_dmg));
@@ -2407,12 +2420,14 @@ pub fn on_play(
             for h in hand {
                 card_pile::exhaust(state, content, h, false)?;
             }
+            // 原版消耗之后才在预载回调里读 IsUpgraded（预载期间只有洗牌，读一次即可）
+            let up = is_upgraded_now(state, ctx.card);
             let _ = autoplay::from_top_of_draw_pile_with_upgrade(
                 state,
                 content,
                 count,
                 false,
-                upg,
+                up,
                 choice_queue,
             )?;
             Ok(CardPlayOutcome::default())
@@ -2444,7 +2459,7 @@ pub fn on_play(
             )?;
             Ok(CardPlayOutcome::default())
         }
-        CardId::TheFool => the_fool_autoplay(content, state, if upg { 3 } else { 2 }),
+        CardId::TheFool => the_fool_autoplay(content, state, ctx.card, if upg { 3 } else { 2 }),
         CardId::TheGambit => {
             let blk = Dec::from_i32(if upg { 75 } else { 50 });
             block::gain_block(
@@ -2493,7 +2508,7 @@ pub fn on_play(
         CardId::TheHermit => {
             match card_select::from_hand_for_discard(state, content, 1, "CARD.THE_HERMIT", choice_queue)? {
                 SelectResult::Selected(sel) => {
-                    apply_the_hermit(content, state, &sel, upg)?;
+                    apply_the_hermit(content, state, &sel, ctx.card)?;
                     Ok(CardPlayOutcome::default())
                 }
                 SelectResult::NeedsChoice(req) => {
@@ -2561,7 +2576,10 @@ pub fn on_play(
                 sts2_types::OrbId::PlasmaOrb,
                 sts2_types::OrbId::GlassOrb,
             ];
-            for _ in 0..repeat {
+            // 原版 for 每轮现读 Repeat（生成充能球可经节拍器打死 MagiKnight）；加槽在前，用的是快照
+            let mut i = 0;
+            while i < if is_upgraded_now(state, ctx.card) { 4 } else { 3 } {
+                i += 1;
                 if let Some(&oid) = state
                     .run_rngs
                     .get_mut(RunRngType::CombatOrbs)
@@ -2622,7 +2640,9 @@ pub fn on_play(
         CardId::TheSun => {
             let amt = if upg { 3 } else { 2 };
             let _ = card_pile::draw(state, content, amt, false)?;
-            gold::gain_energy(state, content, Dec::from_i32(amt))?;
+            // 原版抽牌之后才读 Energy
+            let energy = if is_upgraded_now(state, ctx.card) { 3 } else { 2 };
+            gold::gain_energy(state, content, Dec::from_i32(energy))?;
             for _ in 0..2 {
                 // 原版 AddToCombatAndPreview 只看玩家是否死亡、战斗是否还在进行中；正在结束时
                 // 仍记生成，只是不放进抽牌堆（`enter_combat`，也不掷随机位置）。
@@ -2873,10 +2893,10 @@ pub fn on_play_resume(
             Ok(CardPlayOutcome::default())
         }
         (CardId::Catastrophe, step) if step > STEP_CATASTROPHE_CONTINUE && step <= STEP_CATASTROPHE_CONTINUE + 3 => {
-            catastrophe_autoplay(content, state, step - STEP_CATASTROPHE_CONTINUE)
+            catastrophe_autoplay(content, state, ctx.card, step - STEP_CATASTROPHE_CONTINUE)
         }
         (CardId::TheFool, step) if step > STEP_THE_FOOL_CONTINUE && step <= STEP_THE_FOOL_CONTINUE + 3 => {
-            the_fool_autoplay(content, state, step - STEP_THE_FOOL_CONTINUE)
+            the_fool_autoplay(content, state, ctx.card, step - STEP_THE_FOOL_CONTINUE)
         }
         (CardId::BeatDown, STEP_BEAT_DOWN_CONTINUE) => {
             let remaining: SmallVec<[CardHandle; 4]> = state
@@ -2921,7 +2941,7 @@ pub fn on_play_resume(
             Ok(CardPlayOutcome::default())
         }
         (CardId::TheHermit, STEP_THE_HERMIT_SELECT) => {
-            apply_the_hermit(content, state, selected, upg)?;
+            apply_the_hermit(content, state, selected, ctx.card)?;
             Ok(CardPlayOutcome::default())
         }
         (CardId::ThinkingAhead, STEP_THINKING_AHEAD_SELECT) => {
@@ -3386,12 +3406,31 @@ fn get_card_nullable_int_field(state: &BattleState, card: CardHandle, key: &str)
 
 /// 原版 Catastrophe.OnPlay：每次从抽牌堆（优先可打出的）随机取 1 张 await CardCmd.AutoPlay，
 /// 下一张在上一张（含其中的选择）结算完之后才选。停在选择上时记下剩余次数，选完回到这里。
+/// 剩余次数随本牌升级状态调整：原版 `for` 每轮现读 Cards，被自动打出的牌打死 DampenPower 的施加者、
+/// 本牌重新升级后多打一张（第十一轮）。
+#[inline]
+fn adjust_remaining_for_upgrade(state: &BattleState, card: CardHandle, assumed_up: &mut bool, remaining: &mut u8) {
+    let now = is_upgraded_now(state, card);
+    if now != *assumed_up {
+        if now {
+            *remaining += 1;
+        } else {
+            *remaining = remaining.saturating_sub(1);
+        }
+        *assumed_up = now;
+    }
+}
+
 fn catastrophe_autoplay(
     content: &dyn ContentDispatcher,
     state: &mut BattleState,
+    card: CardHandle,
     remaining: u8,
 ) -> Result<CardPlayOutcome, KernelError> {
-    for i in 0..remaining {
+    let mut remaining = remaining;
+    let mut assumed_up = is_upgraded_now(state, card);
+    while remaining > 0 {
+        remaining -= 1;
         let mut candidates: SmallVec<[CardHandle; 64]> = SmallVec::new();
         let draw: SmallVec<[CardHandle; 64]> = SmallVec::from_slice(&state.player.draw);
         for h in draw {
@@ -3418,8 +3457,9 @@ fn catastrophe_autoplay(
             continue;
         }
         let _ = autoplay::from_cards(state, content, &[picked_h], None, false)?;
+        adjust_remaining_for_upgrade(state, card, &mut assumed_up, &mut remaining);
         if state.pending.is_some() {
-            return Ok(nested_continue(STEP_CATASTROPHE_CONTINUE, remaining - i - 1));
+            return Ok(nested_continue(STEP_CATASTROPHE_CONTINUE, remaining));
         }
     }
     Ok(CardPlayOutcome::default())
@@ -3429,9 +3469,13 @@ fn catastrophe_autoplay(
 fn the_fool_autoplay(
     content: &dyn ContentDispatcher,
     state: &mut BattleState,
+    card: CardHandle,
     remaining: u8,
 ) -> Result<CardPlayOutcome, KernelError> {
-    for i in 0..remaining {
+    let mut remaining = remaining;
+    let mut assumed_up = is_upgraded_now(state, card);
+    while remaining > 0 {
+        remaining -= 1;
         let mut candidates: Vec<CardHandle> = Vec::new();
         let hand: SmallVec<[CardHandle; 16]> = SmallVec::from_slice(&state.player.hand);
         for h in hand {
@@ -3447,8 +3491,9 @@ fn the_fool_autoplay(
                 && state.player_creature().is_some_and(|c| c.is_alive())
             {
                 let _ = autoplay::from_cards(state, content, &[picked_h], None, false)?;
+                adjust_remaining_for_upgrade(state, card, &mut assumed_up, &mut remaining);
                 if state.pending.is_some() {
-                    return Ok(nested_continue(STEP_THE_FOOL_CONTINUE, remaining - i - 1));
+                    return Ok(nested_continue(STEP_THE_FOOL_CONTINUE, remaining));
                 }
             }
         }
@@ -3833,7 +3878,7 @@ fn apply_the_hermit(
     content: &dyn ContentDispatcher,
     state: &mut BattleState,
     selected: &[CardHandle],
-    upg: bool,
+    the_hermit: CardHandle,
 ) -> Result<(), KernelError> {
     for &h in selected {
         let is_curse = state
@@ -3845,7 +3890,9 @@ fn apply_the_hermit(
             card_cmd::discard_single(state, content, h)?;
         }
     }
-    let _ = card_pile::draw(state, content, if upg { 4 } else { 3 }, false)?;
+    // 原版丢弃 / 消耗之后才读 Cards（可经铜钹 / 卡戎之灰打死 MagiKnight）
+    let n = if is_upgraded_now(state, the_hermit) { 4 } else { 3 };
+    let _ = card_pile::draw(state, content, n, false)?;
     Ok(())
 }
 
