@@ -473,6 +473,8 @@ def run_seed(pool, catalog_data, character, seed, game_mode, ascension, cfg, out
         used += r.get("solves", 0)
         hits += r.get("hits", 0)
         rejected += r.get("rejected", 0)
+        if pb is not None and r.get("peek"):
+            PA.merge_peek_stats(pb.setdefault("peek", {}), r["peek"])
     if pb is not None:
         pb["act_solves"][1] = used
     kids = make_children(0, [root_task], res)
